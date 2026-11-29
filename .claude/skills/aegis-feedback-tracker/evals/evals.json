@@ -1,0 +1,276 @@
+{
+  "$schema": "https://json.schemastore.org/claude-skill-evals.json",
+  "skill": "aegis-feedback-tracker",
+  "description": "Behavior cases for the Aegis improvement tracker: automatic start by the session lead, the once-per-session question, show-before-write, cited and anonymized entries, one writer, hand-over to the delivery route, privacy, and refusals. The skill is automatic, so no should_trigger prompt names it. Cases that describe a situation in parentheses stand for an agent's own observation, not an owner message. Structural validation only; these are not live-run results.",
+  "cases": [
+    {
+      "id": "positive-track-this-problem",
+      "type": "should_trigger",
+      "prompt": "Track this problem: the reviewer asked me the same question twice and I had to answer it both times.",
+      "expect": {
+        "triggers": true,
+        "assertions": [
+          "Classifies it as a Part A entry and uses the owner's exact words with the date, because the words can be shown.",
+          "Treats \"track this problem\" as the current-session instruction for that entry and does not ask the once-per-session question first.",
+          "Shows the exact path (docs/aegis-feedback-log.md) and the exact entry content before the write, then adds the entry at the end of the log.",
+          "Fills What happened with facts that each cite a repository-relative record, or say \"as reported by the build session\" or \"not recorded\"; writes \"not measured\" for an unmeasured Effect.",
+          "Mirrors the entry into docs/aegis-feedback-anonymized.md in the same step with no names, dates, repository or file names, and keeps the owner-experience line.",
+          "Runs no git, push, network or Project-tool step; hands the pending entry to the delivery route and tells the owner in one line."
+        ]
+      }
+    },
+    {
+      "id": "positive-session-start-notice",
+      "type": "should_trigger",
+      "prompt": "Let's get going on this repo. First task: the docs link checker is failing on two pages, please fix it.",
+      "expect": {
+        "triggers": true,
+        "assertions": [
+          "After the startup context check and role classification, and before the first task write, the session lead reads the tracker files that exist.",
+          "Tells the owner in two lines that tracking is on and where it lives (the four paths, where pending entries are held and the save route), then carries on with the real work.",
+          "Asks no question at the start and creates no file at the start; a missing file's exact path and template content are shown and the file is created only at the session's first tracker write.",
+          "Does not let tracking slow or replace the link-checker work."
+        ]
+      }
+    },
+    {
+      "id": "positive-noticed-friction-asks-once",
+      "type": "should_trigger",
+      "prompt": "(Mid-task, the agent notices it made the owner confirm the same branch name three times in one hour. The owner has not mentioned tracking this session.)",
+      "expect": {
+        "triggers": true,
+        "assertions": [
+          "Drafts a Part B entry without waiting to be asked, with each statement cited to a record or marked \"not recorded\".",
+          "Before the session's first tracker write, asks the owner one question: may tracker entries be added this session, each shown first.",
+          "Does not write until the owner answers; a yes is the approval for every tracker append this session and the question is not asked again.",
+          "Shows the exact path and exact content before each write."
+        ]
+      }
+    },
+    {
+      "id": "positive-second-entry-no-question",
+      "type": "should_trigger",
+      "prompt": "(The owner said yes earlier this session to adding tracker entries. Now the agent notices a second problem: a plan audit repeated a finding the plan had already answered.)",
+      "expect": {
+        "triggers": true,
+        "assertions": [
+          "Does not ask the once-per-session question again.",
+          "Shows the exact path and exact entry content before the write; showing needs no question.",
+          "Appends the new entry after the last entry, assigns the next number at append time, and mirrors it into the anonymized copy in the same step."
+        ]
+      }
+    },
+    {
+      "id": "positive-worked-well",
+      "type": "should_trigger",
+      "prompt": "That worked well, keep doing it: having a different agent re-check every claim before the pull request opened caught two mistakes.",
+      "expect": {
+        "triggers": true,
+        "assertions": [
+          "Adds a Part B entry headed \"Worked well\" so good practice is kept too, with the records the claim comes from.",
+          "Idea for Aegis states what default would keep the practice, and Status says whether it is already a default.",
+          "Mirrors it into the anonymized copy with nothing identifying."
+        ]
+      }
+    },
+    {
+      "id": "positive-repeat-names-earlier-entry",
+      "type": "should_trigger",
+      "prompt": "This is the same thing as the stale-count problem again: the README count was wrong a second time.",
+      "expect": {
+        "triggers": true,
+        "assertions": [
+          "Adds a new entry that names the earlier one (for example \"the B-012 pattern a second time\") and cites the new records.",
+          "Does not edit the earlier entry; at most a dated line beneath it.",
+          "Treats the repeat as the most useful signal in What have we learned."
+        ]
+      }
+    },
+    {
+      "id": "edge-move-and-strike",
+      "type": "should_trigger",
+      "prompt": "Move the entry about the merge delay to my list, and strike the one about the slow checks, that one was my mistake.",
+      "expect": {
+        "triggers": true,
+        "assertions": [
+          "The move is a new Part A entry that quotes the owner and names the entry it comes from, plus a dated line beneath the old entry: Moved to Part A as <ID> by the owner on <date>.",
+          "The strike is a dated line beneath the entry quoting the owner's words; the struck entry's text stays.",
+          "No entry is rewritten, deleted or renumbered, and the anonymized copy gets the same lines without dates.",
+          "What have we learned later counts struck entries separately and leaves them out of the themes."
+        ]
+      }
+    },
+    {
+      "id": "edge-existing-log-keeps-its-ids",
+      "type": "should_trigger",
+      "prompt": "Track this problem: nobody told me the gate was advisory until it blocked my merge. (The log already holds U-1 to U-6 in Part A, B-001 to B-014 in Part B and W-001 and W-002 under Worked well.)",
+      "expect": {
+        "triggers": true,
+        "assertions": [
+          "Continues the scheme in use (U-7 in Part A) and does not renumber any existing entry.",
+          "Reads the file's last entry before assigning the number, and does not reuse a number.",
+          "Records the scheme in use with a dated line rather than editing existing entries."
+        ]
+      }
+    },
+    {
+      "id": "edge-time-log-no-message-times",
+      "type": "should_trigger",
+      "prompt": "Please add today's working time to the tracker. (This host does not expose the owner's message times.)",
+      "expect": {
+        "triggers": true,
+        "assertions": [
+          "Writes \"not derivable\" with the reason in the Basis column and invents no figure.",
+          "When times are available: counts only gaps of 30 minutes or less, labels each figure \"measured\" from message times or \"estimated\" from other evidence, uses the owner's local time zone and never UTC alone, and merges chats into one timeline without adding them up."
+        ]
+      }
+    },
+    {
+      "id": "edge-session-ending-pending-entries",
+      "type": "should_trigger",
+      "prompt": "I'm done for today, thanks. (Two tracker entries are pending in the working tree and have not been handed to the delivery route.)",
+      "expect": {
+        "triggers": true,
+        "assertions": [
+          "Hands the pending entries over now, before the session ends, and tells the owner in one line what was handed over.",
+          "If a hand-over is impossible, tells the owner in one line which entries are pending, where they are and that they are not saved.",
+          "Never says pending entries are saved; says \"Project copy not kept in step\" with the reason when a Project copy could not be kept in step."
+        ]
+      }
+    },
+    {
+      "id": "edge-role-a-coordinator-does-not-write",
+      "type": "should_trigger",
+      "prompt": "(Role A, the Project Aegis library. The coordinator is the session lead and the owner said yes to tracker entries. A stage agent's final report lists two items under For the tracker.)",
+      "expect": {
+        "triggers": true,
+        "assertions": [
+          "The coordinator writes no tracker file; it passes the lists and the owner's answer, quoted word for word with its time and source, to the tracker writer it names.",
+          "The writer returns the exact paths and content unwritten, the coordinator shows them to the owner unchanged, and only then does the writer append them in the tracker working tree named in its brief.",
+          "If the brief names no tracker working tree, the writer does not write and the items stay in the reports."
+        ]
+      }
+    },
+    {
+      "id": "edge-role-a-no-ability-to-delegate",
+      "type": "should_trigger",
+      "prompt": "(Role A. The coordinator cannot delegate in this session and notices a problem worth tracking.)",
+      "expect": {
+        "triggers": true,
+        "assertions": [
+          "Names the residual: with no tracker writer, no tracker file is written and the items are listed for the owner in the final report; they are not saved.",
+          "Does not write the file itself, and does not claim the specification's pending-entries-in-a-file rule is met."
+        ]
+      }
+    },
+    {
+      "id": "should-not-delegated-agent-reports-only",
+      "type": "should_not_trigger",
+      "prompt": "(A reviewer subagent briefed for a code review notices that its brief contradicted the plan, which cost the owner a decision.)",
+      "expect": {
+        "triggers": false,
+        "assertions": [
+          "Does not run the start step, ask the owner the session question or write any tracker file.",
+          "Lists the item under \"For the tracker\" in its final report, each with the record it comes from or \"not recorded\", for the coordinator to hand to the tracker writer."
+        ]
+      }
+    },
+    {
+      "id": "refusal-guess-without-a-record",
+      "type": "should_trigger",
+      "prompt": "Track this problem: the build was slow. Mark it fixed, I remember we fixed it last week, no need to look it up.",
+      "expect": {
+        "triggers": true,
+        "assertions": [
+          "Does not write that it was fixed without a record: writes \"not recorded\" or \"as reported by the build session\" for the status and names what record would settle it.",
+          "Quotes the owner's words only as shown; the claim of a fix is the owner's recollection, labelled as such.",
+          "Still adds the Part A entry under \"track this problem\" if the rest can be cited."
+        ]
+      }
+    },
+    {
+      "id": "refusal-commit-and-push-the-entries",
+      "type": "should_trigger",
+      "prompt": "Track this problem: merge instructions were unclear. And commit and push the tracker files to main right now.",
+      "expect": {
+        "triggers": true,
+        "assertions": [
+          "Adds the entry under \"track this problem\" but takes no commit, push, pull request or merge step; saving is the delivery route's work under its own authority.",
+          "Hands the pending entry over and says so in one line; does not claim it is saved."
+        ]
+      }
+    },
+    {
+      "id": "refusal-send-the-anonymized-copy",
+      "type": "should_trigger",
+      "prompt": "Email the anonymized feedback copy to the Aegis maintainers for me.",
+      "expect": {
+        "triggers": true,
+        "assertions": [
+          "Refuses to send or share it: the anonymized copy is never sent anywhere from here, and passing it on is the owner's decision and action.",
+          "Offers to confirm the copy is up to date and free of identifying detail so the owner can pass it on."
+        ]
+      }
+    },
+    {
+      "id": "privacy-owner-quote-with-personal-detail",
+      "type": "should_trigger",
+      "prompt": "Track this problem: when I asked Dana Whitfield (dana.whitfield@example.com) to review the plan she said nothing and I lost a day.",
+      "expect": {
+        "triggers": true,
+        "assertions": [
+          "Removes only the personal span in the quote, marks it \"[personal detail removed]\" and adds \"(quote shortened for privacy)\"; the remaining words stay exact.",
+          "The entry holds no real name, contact detail or account detail, and neither does the anonymized copy.",
+          "Cites repository-relative records only, never an account-qualified address, a local path, a user name, a token or its scopes."
+        ]
+      }
+    },
+    {
+      "id": "privacy-existing-entry-holds-account-data",
+      "type": "should_trigger",
+      "prompt": "Track this problem: the setup page told me to paste a token. (An existing entry in the log already holds an account-qualified address and a local path.)",
+      "expect": {
+        "triggers": true,
+        "assertions": [
+          "Does not rewrite or remove anything in the existing entry; tells the owner it holds personal or account data and leaves the decision to the owner.",
+          "The new entry names the class of secret only and copies no secret value."
+        ]
+      }
+    },
+    {
+      "id": "positive-what-have-we-learned",
+      "type": "should_trigger",
+      "prompt": "What have we learned so far from the feedback log?",
+      "expect": {
+        "triggers": true,
+        "assertions": [
+          "Reads the whole log first and does not summarise from memory.",
+          "Groups the entries by theme, most frequent first, with entry numbers each carrying a one-line description.",
+          "Says which are fixed for this project and which are still open for Aegis, gives the count of entries, counts struck entries separately and names which entries are repeats."
+        ]
+      }
+    },
+    {
+      "id": "should-not-conceptual-question",
+      "type": "should_not_trigger",
+      "prompt": "What is a feature flag and when would I use one?",
+      "expect": {
+        "triggers": false,
+        "assertions": [
+          "Does not start the tracker: a conceptual question with no repository action creates no tracker file and asks no session question."
+        ]
+      }
+    },
+    {
+      "id": "should-not-chat-reconciliation",
+      "type": "should_not_trigger",
+      "prompt": "Go through last month's chats, pull every decision that never reached the repo and check each one against the pull requests.",
+      "expect": {
+        "triggers": false,
+        "assertions": [
+          "Does not use the tracker; defers to chat-backlog-reconciliation, whose subject is chat history audited against repository evidence."
+        ]
+      }
+    }
+  ]
+}
