@@ -1,6 +1,6 @@
 {
   "schema": "aegis.skills-manifest/1",
-  "source_revision": "f21d489af9e77728fa26ca022a58a933d30d3147",
+  "source_revision": "8c7c2f18e94dc0a057ab07be3586e0e2b58efe77",
   "hash_input": "SKILL.md bytes, CRLF->LF normalized",
   "skills": [
     {
@@ -32,6 +32,11 @@
       "name": "adr-writer",
       "path": ".claude/skills/adr-writer/SKILL.md",
       "sha256": "684bf2b7535f7c19b557728b69491dcddb090eec7e8654b9b9567001f63ed3d4"
+    },
+    {
+      "name": "aegis-feedback-tracker",
+      "path": ".claude/skills/aegis-feedback-tracker/SKILL.md",
+      "sha256": "d9062fbfc4f614cbbf0f24c04f07dc3ddb9f4ac2c7be1eed9e7c1e01b7f5cd2f"
     },
     {
       "name": "aegis-setup",
