@@ -3,18 +3,18 @@
     "tool": "audit-skill-contracts",
     "version": "1.14.1",
     "engine_sha256": "bff7782400676476c270d26f4a453e2bdd6f096912f629a3c56303fb0af64877",
-    "repo_sha": "7ebe96c4291c2e8cad929345873b9b399532f230",
+    "repo_sha": "595a9d4226c28b931df6b2698caad63cab8ed88a",
     "branch": "",
     "working_tree_dirty": false,
     "dirty_paths_in_scanned_surfaces": [],
-    "audited_file_count": 1022,
-    "audited_byte_count": 7218920,
-    "corpus_content_hash": "934b74187fbfca5efb60dd606e6d8a8fe17fcbcf2786b749502ff60c6deba0d1",
+    "audited_file_count": 1027,
+    "audited_byte_count": 7335026,
+    "corpus_content_hash": "a040249c43e21fb5eaf19c0807be624ac784518e4cd648c17dbf0cfe67366b11",
     "corpus_hash_byte_form": "sha256 over, for each audited file sorted by repo-relative POSIX path: path-bytes + NUL + the file's raw on-disk bytes + NUL. Reproducible only from an equivalent checkout \u2014 line endings are part of the hashed bytes. Covers the AUDITED SKILL CORPUS ONLY (each skill's SKILL.md + references + eval JSONs). It does NOT cover the AUXILIARY inputs that also affect output \u2014 docs/skills-catalog.md (content \u2192 manifest `family`), the `.claude/agents/` filenames (\u2192 known_names + manifest), and the `docs/paths/` filenames (\u2192 manifest); those are summarized separately under `auxiliary_inputs`. The engine that produced the scan is identified separately by engine_sha256.",
     "auxiliary_inputs": {
       "skills_catalog": {
         "kind": "auxiliary content (feeds manifest `family`); not in corpus hash",
-        "sha256": "c16ebdc0985bce657021bb1e2f9b2e474a24349a3bc0d75cf82276d52dc4e0fc"
+        "sha256": "54a8ea08bb690874625aed57929713c63e3cb1a9b7e0a7cf6ed896e53725d066"
       },
       "agent_names_enumerated": {
         "kind": "enumerated name only (feeds known_names + manifest); not in corpus hash",
@@ -43,14 +43,14 @@
         ]
       }
     },
-    "skill_count": 263,
+    "skill_count": 264,
     "rule_count": 28,
-    "finding_count": 489,
+    "finding_count": 494,
     "by_severity": {
       "P0": 3,
       "P1": 101,
       "P2": 41,
-      "info": 344
+      "info": 349
     },
     "by_rule": {
       "ARTF-001": 10,
@@ -58,12 +58,12 @@
       "EVAL-003": 3,
       "PARITY-001": 38,
       "REF-003": 1,
-      "ROUTE-002": 344,
+      "ROUTE-002": 349,
       "SIDE-004": 87,
       "STATE-001": 2,
       "STATE-002": 1
     },
-    "mechanical_count": 387,
+    "mechanical_count": 392,
     "semantic_review_candidates": 102
   },
   "rule_inventory": [
@@ -359,7 +359,7 @@
       "negative_fixture": "clean-skill",
       "aegis_map": [],
       "limits": "many one-directional exclusions are correct (hub skills cannot name every excluder); CENSUS data, maps to NO AEGIS id",
-      "hit_count": 344
+      "hit_count": 349
     },
     {
       "id": "ROUTE-003",
@@ -826,6 +826,86 @@
       "remediation_owner": "adr-writer",
       "confidence": "low",
       "mechanical": false
+    },
+    {
+      "rule": "ROUTE-002",
+      "severity": "info",
+      "file": ".claude/skills/aegis-feedback-tracker/SKILL.md",
+      "line": 0,
+      "owning_skill": "aegis-feedback-tracker",
+      "related_skills": [
+        "agent-memory-governance"
+      ],
+      "evidence": "exclusion toward `agent-memory-governance` is not reciprocated (agent-memory-governance's description never mentions this skill) \u2014 census evidence, no AEGIS id",
+      "family": "route",
+      "aegis_map": [],
+      "remediation_owner": "aegis-feedback-tracker",
+      "confidence": "low",
+      "mechanical": true
+    },
+    {
+      "rule": "ROUTE-002",
+      "severity": "info",
+      "file": ".claude/skills/aegis-feedback-tracker/SKILL.md",
+      "line": 0,
+      "owning_skill": "aegis-feedback-tracker",
+      "related_skills": [
+        "ai-closeout-reporter"
+      ],
+      "evidence": "exclusion toward `ai-closeout-reporter` is not reciprocated (ai-closeout-reporter's description never mentions this skill) \u2014 census evidence, no AEGIS id",
+      "family": "route",
+      "aegis_map": [],
+      "remediation_owner": "aegis-feedback-tracker",
+      "confidence": "low",
+      "mechanical": true
+    },
+    {
+      "rule": "ROUTE-002",
+      "severity": "info",
+      "file": ".claude/skills/aegis-feedback-tracker/SKILL.md",
+      "line": 0,
+      "owning_skill": "aegis-feedback-tracker",
+      "related_skills": [
+        "chat-backlog-reconciliation"
+      ],
+      "evidence": "exclusion toward `chat-backlog-reconciliation` is not reciprocated (chat-backlog-reconciliation's description never mentions this skill) \u2014 census evidence, no AEGIS id",
+      "family": "route",
+      "aegis_map": [],
+      "remediation_owner": "aegis-feedback-tracker",
+      "confidence": "low",
+      "mechanical": true
+    },
+    {
+      "rule": "ROUTE-002",
+      "severity": "info",
+      "file": ".claude/skills/aegis-feedback-tracker/SKILL.md",
+      "line": 0,
+      "owning_skill": "aegis-feedback-tracker",
+      "related_skills": [
+        "scoped-approval-register"
+      ],
+      "evidence": "exclusion toward `scoped-approval-register` is not reciprocated (scoped-approval-register's description never mentions this skill) \u2014 census evidence, no AEGIS id",
+      "family": "route",
+      "aegis_map": [],
+      "remediation_owner": "aegis-feedback-tracker",
+      "confidence": "low",
+      "mechanical": true
+    },
+    {
+      "rule": "ROUTE-002",
+      "severity": "info",
+      "file": ".claude/skills/aegis-feedback-tracker/SKILL.md",
+      "line": 0,
+      "owning_skill": "aegis-feedback-tracker",
+      "related_skills": [
+        "skill-usage-ledger"
+      ],
+      "evidence": "exclusion toward `skill-usage-ledger` is not reciprocated (skill-usage-ledger's description never mentions this skill) \u2014 census evidence, no AEGIS id",
+      "family": "route",
+      "aegis_map": [],
+      "remediation_owner": "aegis-feedback-tracker",
+      "confidence": "low",
+      "mechanical": true
     },
     {
       "rule": "ROUTE-002",
@@ -5374,7 +5454,7 @@
       "rule": "STATE-001",
       "severity": "P0",
       "file": ".claude/skills/project-orchestrator/references/project-state-template.md",
-      "line": 187,
+      "line": 210,
       "owning_skill": "project-orchestrator",
       "related_skills": [],
       "evidence": "append-only-declared file carries mutable placeholder 'none yet' (will demand later replacement the contract forbids)",
@@ -5391,7 +5471,7 @@
       "rule": "STATE-001",
       "severity": "P0",
       "file": ".claude/skills/project-orchestrator/references/project-state-template.md",
-      "line": 199,
+      "line": 222,
       "owning_skill": "project-orchestrator",
       "related_skills": [],
       "evidence": "append-only-declared file carries mutable placeholder 'none yet' (will demand later replacement the contract forbids)",
@@ -8580,6 +8660,12 @@
       "durable": 1,
       "proposed": 5
     },
+    "aegis-feedback-tracker": {
+      "committed": 3,
+      "complete": 3,
+      "durable": 1,
+      "estimated": 6
+    },
     "aegis-setup": {
       "complete": 2,
       "verified": 3
@@ -9246,7 +9332,9 @@
       "verified": 3
     },
     "requirements-gathering-facilitator": {
-      "complete": 2
+      "complete": 3,
+      "proposed": 4,
+      "ready": 1
     },
     "resilience-architecture-reviewer": {
       "accepted": 1,

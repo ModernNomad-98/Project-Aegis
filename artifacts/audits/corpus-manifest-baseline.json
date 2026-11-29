@@ -2,18 +2,18 @@
   "tool": "audit-skill-contracts",
   "version": "1.14.1",
   "engine_sha256": "bff7782400676476c270d26f4a453e2bdd6f096912f629a3c56303fb0af64877",
-  "repo_sha": "7ebe96c4291c2e8cad929345873b9b399532f230",
+  "repo_sha": "595a9d4226c28b931df6b2698caad63cab8ed88a",
   "branch": "",
   "working_tree_dirty": false,
   "dirty_paths_in_scanned_surfaces": [],
-  "audited_file_count": 1022,
-  "audited_byte_count": 7218920,
-  "corpus_content_hash": "934b74187fbfca5efb60dd606e6d8a8fe17fcbcf2786b749502ff60c6deba0d1",
+  "audited_file_count": 1027,
+  "audited_byte_count": 7335026,
+  "corpus_content_hash": "a040249c43e21fb5eaf19c0807be624ac784518e4cd648c17dbf0cfe67366b11",
   "corpus_hash_byte_form": "sha256 over, for each audited file sorted by repo-relative POSIX path: path-bytes + NUL + the file's raw on-disk bytes + NUL. Reproducible only from an equivalent checkout \u2014 line endings are part of the hashed bytes. Covers the AUDITED SKILL CORPUS ONLY (each skill's SKILL.md + references + eval JSONs). It does NOT cover the AUXILIARY inputs that also affect output \u2014 docs/skills-catalog.md (content \u2192 manifest `family`), the `.claude/agents/` filenames (\u2192 known_names + manifest), and the `docs/paths/` filenames (\u2192 manifest); those are summarized separately under `auxiliary_inputs`. The engine that produced the scan is identified separately by engine_sha256.",
   "auxiliary_inputs": {
     "skills_catalog": {
       "kind": "auxiliary content (feeds manifest `family`); not in corpus hash",
-      "sha256": "c16ebdc0985bce657021bb1e2f9b2e474a24349a3bc0d75cf82276d52dc4e0fc"
+      "sha256": "54a8ea08bb690874625aed57929713c63e3cb1a9b7e0a7cf6ed896e53725d066"
     },
     "agent_names_enumerated": {
       "kind": "enumerated name only (feeds known_names + manifest); not in corpus hash",
@@ -42,7 +42,7 @@
       ]
     }
   },
-  "skill_count": 263,
+  "skill_count": 264,
   "skills": [
     {
       "name": "ab-test-designer",
@@ -146,6 +146,25 @@
       "declares_read_only": false,
       "approval_related": false,
       "state_related": false,
+      "writes_artifacts": false
+    },
+    {
+      "name": "aegis-feedback-tracker",
+      "skill_md": ".claude/skills/aegis-feedback-tracker/SKILL.md",
+      "family": "Skills (Phase 1 \u2014 operating-discipline pack)",
+      "description_chars": 1015,
+      "references": [
+        ".claude/skills/aegis-feedback-tracker/references/accuracy-privacy-and-saving.md",
+        ".claude/skills/aegis-feedback-tracker/references/tracker-file-formats.md"
+      ],
+      "has_evals": true,
+      "has_trigger_evals": true,
+      "eval_cases": 21,
+      "trigger_cases": 8,
+      "manual_only": false,
+      "declares_read_only": false,
+      "approval_related": true,
+      "state_related": true,
       "writes_artifacts": false
     },
     {
@@ -337,7 +356,7 @@
       ],
       "has_evals": true,
       "has_trigger_evals": true,
-      "eval_cases": 10,
+      "eval_cases": 11,
       "trigger_cases": 5,
       "manual_only": false,
       "declares_read_only": false,
@@ -1598,7 +1617,7 @@
       "name": "disaster-recovery-plan-author",
       "skill_md": ".claude/skills/disaster-recovery-plan-author/SKILL.md",
       "family": "Skills (Operational continuity \u2014 family 25, EVG-1, EVG-10, EVG-11)",
-      "description_chars": 996,
+      "description_chars": 985,
       "references": [
         ".claude/skills/disaster-recovery-plan-author/references/dr-plan-template.md"
       ],
@@ -2918,7 +2937,7 @@
       ],
       "has_evals": true,
       "has_trigger_evals": true,
-      "eval_cases": 8,
+      "eval_cases": 10,
       "trigger_cases": 17,
       "manual_only": false,
       "declares_read_only": false,
@@ -2954,7 +2973,7 @@
       ],
       "has_evals": true,
       "has_trigger_evals": true,
-      "eval_cases": 8,
+      "eval_cases": 10,
       "trigger_cases": 17,
       "manual_only": false,
       "declares_read_only": false,
@@ -3346,7 +3365,7 @@
       ],
       "has_evals": true,
       "has_trigger_evals": true,
-      "eval_cases": 14,
+      "eval_cases": 23,
       "trigger_cases": 4,
       "manual_only": false,
       "declares_read_only": false,

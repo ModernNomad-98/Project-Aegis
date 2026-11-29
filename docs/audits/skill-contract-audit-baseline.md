@@ -1,10 +1,10 @@
 # Skill-contract audit — baseline report
 
 - Tool: `audit-skill-contracts` v1.14.1 (engine sha256 `bff7782400676476…`)
-- Repo SHA: `7ebe96c4291c2e8cad929345873b9b399532f230` (branch ``; working tree dirty: false; dirty scanned surfaces: none)
-- Corpus content hash: `934b74187fbfca5efb60dd606e6d8a8fe17fcbcf2786b749502ff60c6deba0d1` (1022 files, 7218920 bytes)
-- Skills scanned: **263**; rules implemented: **28** (complete inventory, incl. zero-hit rules, in the JSON report)
-- Findings: **489** (387 mechanical, 102 semantic-review candidates)
+- Repo SHA: `595a9d4226c28b931df6b2698caad63cab8ed88a` (branch ``; working tree dirty: false; dirty scanned surfaces: none)
+- Corpus content hash: `a040249c43e21fb5eaf19c0807be624ac784518e4cd648c17dbf0cfe67366b11` (1027 files, 7335026 bytes)
+- Skills scanned: **264**; rules implemented: **28** (complete inventory, incl. zero-hit rules, in the JSON report)
+- Findings: **494** (392 mechanical, 102 semantic-review candidates)
 
 Findings are EXPECTED here: this report records the corpus as it is
 at the Repo SHA above, after whatever remediation that commit already
@@ -47,7 +47,7 @@ mechanically proven defects.
 | STATE-005 | P1 | semantic-candidate | narrative approved-state section inside an append-only contract | 0 |
 | ARTF-001 | P1 | semantic-candidate | durability claim without a durability level | 10 |
 | ROUTE-001 | P1 | mechanical | routing reference to a name that is not on disk | 0 |
-| ROUTE-002 | info | mechanical | exclusion toward a neighbor that never reciprocates (CENSUS) | 344 |
+| ROUTE-002 | info | mechanical | exclusion toward a neighbor that never reciprocates (CENSUS) | 349 |
 | ROUTE-003 | P1 | mechanical | a Stage-2 route reaches the commitments skill without a readiness/NOT-COMMIT-ABLE guard ON THAT ROUTE, or the roadmap owner is not independently classified | 0 |
 | VOCAB-002 | P1 | semantic-candidate | committed used as a roadmap horizon label | 0 |
 | VOCAB-003 | P0 | semantic-candidate | approved scope described as a commitment | 0 |
@@ -63,7 +63,7 @@ mechanically proven defects.
 
 ## Coverage (what was and was not reviewed)
 
-- **Mechanically scanned:** all 263 shipped skills' SKILL.md + references + eval JSONs (this report).
+- **Mechanically scanned:** all 264 shipped skills' SKILL.md + references + eval JSONs (this report).
 - **Enumerated only (NOT content-audited):** reviewer agents (`.claude/agents/`) and guided-path docs (`docs/paths/`) — their FILENAMES feed name resolution and the manifest; their content is left to `scripts/validate-skills.py`, which checks agent frontmatter and guided-path links.
 - **Auxiliary input (content read, NOT in the corpus hash):** `docs/skills-catalog.md` supplies the manifest `family` field. It, and the agent/guided-path filenames, are recorded separately under provenance `auxiliary_inputs`; the corpus content hash covers the skill corpus only. All input surfaces are containment-checked fail-closed before any read: a link or path that leads outside the repository stops the run.
 - **Semantically reviewed:** none by this tool — semantic candidates are queued for the named reviewer skills, not executed here.
@@ -75,7 +75,7 @@ mechanically proven defects.
 | P0 | 3 |
 | P1 | 101 |
 | P2 | 41 |
-| info | 344 |
+| info | 349 |
 
 | Rule | Count |
 |---|---:|
@@ -84,7 +84,7 @@ mechanically proven defects.
 | EVAL-003 | 3 |
 | PARITY-001 | 38 |
 | REF-003 | 1 |
-| ROUTE-002 | 344 |
+| ROUTE-002 | 349 |
 | SIDE-004 | 87 |
 | STATE-001 | 2 |
 | STATE-002 | 1 |
@@ -151,8 +151,8 @@ mechanically proven defects.
 - **SIDE-004** [P1/low/SEMANTIC-REVIEW CANDIDATE] `.claude/skills/production-safe-smoke-tester/SKILL.md` (owner: production-safe-smoke-tester; maps: AEGIS-020, AEGIS-057) — auto-invocable skill's Workflow instructs a §5 mutation [deploy-provision]: 'deploy' — semantic-review candidate (instruction vs teaching is the reviewer's judgment)
 - **SIDE-004** [P1/low/SEMANTIC-REVIEW CANDIDATE] `.claude/skills/project-orchestrator/SKILL.md` (owner: project-orchestrator; maps: AEGIS-020, AEGIS-057) — auto-invocable skill's Workflow instructs a §5 mutation [deploy-provision]: 'deployment' — semantic-review candidate (instruction vs teaching is the reviewer's judgment)
 - **SIDE-004** [P1/low/SEMANTIC-REVIEW CANDIDATE] `.claude/skills/project-orchestrator/SKILL.md` (owner: project-orchestrator; maps: AEGIS-020, AEGIS-057) — auto-invocable skill's Workflow instructs a §5 mutation [doc-state-write]: 'create leg — the COMPLETE initial document' — semantic-review candidate (instruction vs teaching is the reviewer's judgment)
-- **STATE-001** [P0/high/SEMANTIC-REVIEW CANDIDATE] `.claude/skills/project-orchestrator/references/project-state-template.md:187` (owner: project-orchestrator; maps: AEGIS-002, AEGIS-006) — append-only-declared file carries mutable placeholder 'none yet' (will demand later replacement the contract forbids)
-- **STATE-001** [P0/high/SEMANTIC-REVIEW CANDIDATE] `.claude/skills/project-orchestrator/references/project-state-template.md:199` (owner: project-orchestrator; maps: AEGIS-002, AEGIS-006) — append-only-declared file carries mutable placeholder 'none yet' (will demand later replacement the contract forbids)
+- **STATE-001** [P0/high/SEMANTIC-REVIEW CANDIDATE] `.claude/skills/project-orchestrator/references/project-state-template.md:210` (owner: project-orchestrator; maps: AEGIS-002, AEGIS-006) — append-only-declared file carries mutable placeholder 'none yet' (will demand later replacement the contract forbids)
+- **STATE-001** [P0/high/SEMANTIC-REVIEW CANDIDATE] `.claude/skills/project-orchestrator/references/project-state-template.md:222` (owner: project-orchestrator; maps: AEGIS-002, AEGIS-006) — append-only-declared file carries mutable placeholder 'none yet' (will demand later replacement the contract forbids)
 - **SIDE-004** [P1/low/SEMANTIC-REVIEW CANDIDATE] `.claude/skills/qa-automation-architect/SKILL.md` (owner: qa-automation-architect; maps: AEGIS-020, AEGIS-057) — auto-invocable skill's Workflow instructs a §5 mutation [deploy-provision]: 'deploys' — semantic-review candidate (instruction vs teaching is the reviewer's judgment)
 - **SIDE-004** [P1/low/SEMANTIC-REVIEW CANDIDATE] `.claude/skills/qa-orchestrator/SKILL.md` (owner: qa-orchestrator; maps: AEGIS-020, AEGIS-057) — auto-invocable skill's Workflow instructs a §5 mutation [doc-state-write]: 'record entry' — semantic-review candidate (instruction vs teaching is the reviewer's judgment)
 - **SIDE-004** [P1/low/SEMANTIC-REVIEW CANDIDATE] `.claude/skills/qa-strategy-architect/SKILL.md` (owner: qa-strategy-architect; maps: AEGIS-020, AEGIS-057) — auto-invocable skill's Workflow instructs a §5 mutation [data-store-write]: 'seeded database' — semantic-review candidate (instruction vs teaching is the reviewer's judgment)
@@ -200,7 +200,7 @@ mechanically proven defects.
 
 - **EVAL-002** × 3 — e.g. `.claude/skills/complete-project-checkpoint/evals/trigger-evals.json`: trigger-evals case 'authoring-skill' names no expected_skill — unjudgeable as written
 - **PARITY-001** × 38 — e.g. `.claude/skills/application-layer-pattern-advisor/SKILL.md`: Validation Checklist contains no checkbox items — nothing verifiable
-- **ROUTE-002** × 344 — e.g. `.claude/skills/ab-test-designer/SKILL.md`: exclusion toward `event-schema-architect` is not reciprocated (event-schema-architect's description never mentions this skill) — census evidence, no AEGIS id
+- **ROUTE-002** × 349 — e.g. `.claude/skills/ab-test-designer/SKILL.md`: exclusion toward `event-schema-architect` is not reciprocated (event-schema-architect's description never mentions this skill) — census evidence, no AEGIS id
 
 ## Vocabulary census (non-zero skills)
 
@@ -210,6 +210,7 @@ mechanically proven defects.
 - `admin-console-architect`: committed×1, complete×1, durable×2
 - `adr-sequencer`: accepted×11, proposed×14
 - `adr-writer`: accepted×4, complete×1, durable×1, proposed×5
+- `aegis-feedback-tracker`: committed×3, complete×3, durable×1, estimated×6
 - `aegis-setup`: complete×2, verified×3
 - `agent-authorization-matrix`: accepted×1, complete×1, deployed×1, durable×8, verified×1
 - `agent-containment-reviewer`: durable×3
@@ -366,7 +367,7 @@ mechanically proven defects.
 - `readme-craftsman`: complete×1, verified×3
 - `realtime-subscription-architect`: accepted×1, complete×1
 - `release-readiness-reviewer`: deployed×1, ready×1, verified×3
-- `requirements-gathering-facilitator`: complete×2
+- `requirements-gathering-facilitator`: complete×3, proposed×4, ready×1
 - `resilience-architecture-reviewer`: accepted×1, planned×1, verified×4
 - `retrieval-engineering-designer`: accepted×1, complete×2
 - `reviewable-diff-discipline`: verified×1
