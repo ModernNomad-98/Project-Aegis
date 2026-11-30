@@ -7,7 +7,8 @@ Structural validator for the canonical context map at `docs/context/INDEX.md`.
 It checks the header (`date`, `scanned-commit`), that the scan commit is an ancestor
 of HEAD, that the four required sections are present and non-empty, that at least five
 domains each carry an owner, a root, an entry point, a map file and at least one path
-under that root, and that every declared path exists at the scan commit.
+under that root, and that every declared path exists at the scan commit — except domain
+`map:` pages, which are checked in the working tree.
 
 Paths are checked at the recorded `scanned-commit`, **except domain `map:` pages**. A map page
 may be added by the change under review and therefore may not exist at the scan commit, so map
