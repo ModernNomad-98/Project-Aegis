@@ -1,0 +1,93 @@
+{
+  "skill": "aegis-feedback-tracker",
+  "description": "Trigger discrimination: the Aegis improvement tracker (owner-raised and noticed process problems, what worked, what have we learned) against chat-backlog-reconciliation (chat sweep audited against repository evidence), ai-closeout-reporter (one finished task), skill-usage-ledger (which skills were used), skill-usage-instrumenter (usage telemetry design), scoped-approval-register (a granted approval) and agent-memory-governance (manual-only agent memory).",
+  "overlaps_with": [
+    "chat-backlog-reconciliation",
+    "ai-closeout-reporter",
+    "skill-usage-ledger",
+    "skill-usage-instrumenter",
+    "scoped-approval-register",
+    "agent-memory-governance"
+  ],
+  "cases": [
+    {
+      "id": "tracker-wins-for-track-this-problem",
+      "prompt": "Track this problem: the agent stopped halfway and I had to ask it to continue twice.",
+      "expected_skill": "aegis-feedback-tracker",
+      "should_not_trigger": [
+        "chat-backlog-reconciliation",
+        "ai-closeout-reporter",
+        "skill-usage-ledger",
+        "skill-usage-instrumenter",
+        "scoped-approval-register"
+      ],
+      "reason": "An owner-raised process problem to be kept as a cited, append-only entry with an anonymized copy is this skill, not a chat sweep, a task closeout, a skills-used record, usage telemetry or an approval record."
+    },
+    {
+      "id": "tracker-wins-for-what-have-we-learned",
+      "prompt": "What have we learned from the Aegis feedback log so far, and which of it is still open for Aegis?",
+      "expected_skill": "aegis-feedback-tracker",
+      "should_not_trigger": [
+        "chat-backlog-reconciliation",
+        "ai-closeout-reporter"
+      ],
+      "reason": "Answering from the whole tracker log, grouped by theme with counts, is this skill; it is not a reconciliation of chat history or a closeout of one task."
+    },
+    {
+      "id": "chat-sweep-goes-to-chat-backlog-reconciliation",
+      "prompt": "Go through all of last month's AI chats, pull out every decision and backlog item that never reached the repo, and check each one against what was actually merged.",
+      "expected_skill": "chat-backlog-reconciliation",
+      "should_not_trigger": [
+        "aegis-feedback-tracker"
+      ],
+      "reason": "A cadenced sweep of chat history audited against pull request evidence is chat-backlog-reconciliation; the tracker records process problems and what worked as they happen."
+    },
+    {
+      "id": "single-task-report-goes-to-closeout",
+      "prompt": "You just finished the docs fix. Write up what changed, what you skipped, and what you validated.",
+      "expected_skill": "ai-closeout-reporter",
+      "should_not_trigger": [
+        "aegis-feedback-tracker"
+      ],
+      "reason": "A terminal report of one finished task is ai-closeout-reporter; a process lesson from the task would be a separate tracker entry."
+    },
+    {
+      "id": "skills-used-record-goes-to-skill-usage-ledger",
+      "prompt": "Which Aegis skills did you use on this task, with their hashes, for the pull request description?",
+      "expected_skill": "skill-usage-ledger",
+      "should_not_trigger": [
+        "aegis-feedback-tracker",
+        "ai-closeout-reporter"
+      ],
+      "reason": "A record of which skills were used, bound to manifest hashes, is skill-usage-ledger, not an improvement-tracker entry."
+    },
+    {
+      "id": "usage-telemetry-design-goes-to-skill-usage-instrumenter",
+      "prompt": "Design how we would measure which skills in the library actually fire in real sessions and which never do.",
+      "expected_skill": "skill-usage-instrumenter",
+      "should_not_trigger": [
+        "aegis-feedback-tracker",
+        "skill-usage-ledger"
+      ],
+      "reason": "Designing the library's own usage measurement is skill-usage-instrumenter; the tracker records one project's process feedback."
+    },
+    {
+      "id": "approval-record-goes-to-scoped-approval-register",
+      "prompt": "I just approved the one-time exception for the failing check. Record exactly what I approved so nobody re-asks.",
+      "expected_skill": "scoped-approval-register",
+      "should_not_trigger": [
+        "aegis-feedback-tracker"
+      ],
+      "reason": "Recording a granted approval with its scope is scoped-approval-register; the tracker's save approval is the owner's answer for the session and is never recorded as a grant."
+    },
+    {
+      "id": "agent-memory-goes-to-agent-memory-governance",
+      "prompt": "Explicitly invoke agent-memory-governance. Audit the agent's persistent memory store for stale entries and secrets and propose per-entry dispositions.",
+      "expected_skill": "agent-memory-governance",
+      "should_not_trigger": [
+        "aegis-feedback-tracker"
+      ],
+      "reason": "Governing persistent agent memory is agent-memory-governance (manual-only, so the prompt names it); the tracker is a set of repository documents, not agent memory."
+    }
+  ]
+}

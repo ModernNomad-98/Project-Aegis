@@ -314,15 +314,15 @@ convention, decision D3 — present and well-formed, not "passing").
 | `reviewable-diff-discipline` | #271 (+#272 exact-file staging) | **no** (manual-only; executes state-changing operations) | Small intentional diffs; exact-path staging; staged set must equal declared intent. |
 | `ai-closeout-reporter` | #274 | yes | Terminal closeout with a mandatory "intentionally not done / omitted" section. live read-back for every GitHub/remote-change claim in ALL status reports (missing or negative read-back = UNVERIFIED). |
 | `skill-usage-ledger` | D91 | yes | Emits the six-field record of which Aegis skills a task used, each bound to its skills-manifest SHA-256; writes nothing itself (the user pastes). |
+| `aegis-feedback-tracker` | D129 (owner directive 2026-11-28; beyond roadmap, joins this family) | yes | Keep the Aegis improvement tracker automatically in any repository that uses Aegis: a cited, append-only feedback log with its anonymized copy, time log and owner-questions record, started once per session by the agent the owner works with directly and written by one agent; asks once per session before the first write and shows each entry first (documentation-write exception); saving and sharing stay with the delivery route and the owner. |
 | `agent-failure-recovery` | #275 | **no** (manual-only; mutates git state) | Preserve-first recovery of broken git/tree state; destructive cleanup needs backup + approval. |
 | `agent-instruction-consolidator` | #276 | **no** (manual-only; edits behavior-steering files) | Align agent instruction files to one canonical source with rule-preservation proof. |
 | `complete-project-checkpoint` | owner instruction 6560045180 (beyond roadmap; joins this family) | **no** (manual-only) | Finish existing authorized finite work and save a complete project checkpoint for a fresh chat: finite agent AND process barrier, late-result reconciliation, complete queue/decisions/authority/memory/schedule/evidence preservation with FULL/BOUNDED/NOT-READ coverage, immutable generation + readback, exact-bound resume card. Never an emergency immediate stop. |
 
-Trigger-overlap coverage (`evals/trigger-evals.json`) ships for the two overlap clusters:
-context/truth (`agent-startup-context-gate`, `source-of-truth-reconciler`) and
-change governance (`change-classification-gate`, `human-approval-boundary`,
-`reviewable-diff-discipline`). `ai-closeout-reporter` also ships one, pinning
-terminal reporting against the later-phase skills that route toward it.
+Trigger-overlap coverage (`evals/trigger-evals.json`) ships for the two overlap clusters: context/truth (`agent-startup-context-gate`, `source-of-truth-reconciler`) and change governance (`change-classification-gate`, `human-approval-boundary`, `reviewable-diff-discipline`).
+`ai-closeout-reporter` also ships one, pinning terminal reporting against the later-phase skills that route toward it. `aegis-feedback-tracker` also ships one, pinning the improvement tracker against the chat-history sweep
+(`chat-backlog-reconciliation`), one-task closeout (`ai-closeout-reporter`), skills-used record (`skill-usage-ledger`),
+usage telemetry (`skill-usage-instrumenter`), approval record (`scoped-approval-register`) and agent-memory (`agent-memory-governance`) neighbours.
 
 ### Skills (Phase 1.5 — AI-SDLC governance completion)
 

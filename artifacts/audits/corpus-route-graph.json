@@ -31,6 +31,11 @@
       "declares_read_only": false
     },
     {
+      "name": "aegis-feedback-tracker",
+      "manual_only": false,
+      "declares_read_only": false
+    },
+    {
       "name": "aegis-setup",
       "manual_only": true,
       "declares_read_only": false
@@ -1490,6 +1495,31 @@
     {
       "from": "adr-writer",
       "to": "tech-spec-writer",
+      "type": "description-mention"
+    },
+    {
+      "from": "aegis-feedback-tracker",
+      "to": "agent-memory-governance",
+      "type": "description-mention"
+    },
+    {
+      "from": "aegis-feedback-tracker",
+      "to": "ai-closeout-reporter",
+      "type": "description-mention"
+    },
+    {
+      "from": "aegis-feedback-tracker",
+      "to": "chat-backlog-reconciliation",
+      "type": "description-mention"
+    },
+    {
+      "from": "aegis-feedback-tracker",
+      "to": "scoped-approval-register",
+      "type": "description-mention"
+    },
+    {
+      "from": "aegis-feedback-tracker",
+      "to": "skill-usage-ledger",
       "type": "description-mention"
     },
     {
@@ -8289,6 +8319,7 @@
     }
   ],
   "unreferenced_skills": [
+    "aegis-feedback-tracker",
     "aegis-setup",
     "architecture-fitness-function-designer",
     "architecture-spike-planner",
@@ -8329,7 +8360,6 @@
     "security-impact-note-author",
     "security-regression-harness-designer",
     "skill-selection-advisor",
-    "skill-usage-ledger",
     "technical-debt-classifier",
     "usage-metering-and-cost-attribution-pipeline-designer",
     "user-preference-architect"
