@@ -7,6 +7,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest import mock
 from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
@@ -211,6 +212,118 @@ class PreflightCheckTests(unittest.TestCase):
         self.assertTrue(report["ok"])
         self.assertEqual(report["source_scan_findings"], [])
 
+
+class Pf08ReuseCompositionTests(unittest.TestCase):
+    """PF-08 decision logic with the reuse validator stubbed in process.
+
+    These tests need no temporary directory: the bundle is built in memory and
+    the subprocess runner is replaced. They cover both PASS paths, the exit-1
+    BLOCKED path, the target-unavailable BLOCKED path, the schema FAIL path and
+    the exit-0-not-VALID FAIL path. They do not prove the validator passes a real
+    record; the clean bundle exercises the real BLOCKED path.
+    """
+
+    HEAD = "a" * 40
+
+    def bundle(self, decisions, head=None):
+        document = {
+            "subject": {"candidate": {"head_sha": self.HEAD if head is None else head}},
+            "inputs": {"reuse_decisions": decisions},
+        }
+        return models.Bundle(path=Path("/nonexistent/bundle.json"), document=document)
+
+    def context(self, bundle):
+        return checks.Context(
+            bundle=bundle,
+            repo_root=Path("/nonexistent"),
+            fixture_mode=True,
+            code_root=REPO_ROOT,
+        )
+
+    @staticmethod
+    def valid_payload():
+        return json.dumps(
+            {
+                "schema_version": "aegis.evidence-reuse-validation/v1",
+                "effective_decision": "VALID",
+                "valid": True,
+                "violations": [],
+            }
+        )
+
+    def test_pf08_without_reuse_decisions_passes(self) -> None:
+        result = checks.check_pf08(self.context(self.bundle([])))
+        self.assertEqual("PF-08", result["check_id"])
+        self.assertEqual("PASS", result["status"])
+        self.assertEqual("OK", result["reason_code"])
+        self.assertIn("nothing to reuse", result["message"])
+
+    def test_pf08_valid_reuse_decision_passes(self) -> None:
+        bundle = self.bundle(["reuse.json"])
+        with mock.patch.object(checks, "_run", return_value=(0, self.valid_payload(), "")):
+            result = checks.check_pf08(self.context(bundle))
+        self.assertEqual("PASS", result["status"])
+        self.assertEqual("OK", result["reason_code"])
+        self.assertIn("1 reuse decision(s) validated VALID", result["message"])
+
+    def test_pf08_validator_violation_blocks(self) -> None:
+        payload = json.dumps(
+            {
+                "schema_version": "aegis.evidence-reuse-validation/v1",
+                "effective_decision": "INVALID",
+                "valid": False,
+                "violations": [{"code": "RU-13_HEADS_UNRESOLVED"}, {"code": "RU-01_NOT_OBJECT"}],
+            }
+        )
+        bundle = self.bundle(["reuse.json"])
+        with mock.patch.object(checks, "_run", return_value=(1, payload, "")):
+            result = checks.check_pf08(self.context(bundle))
+        self.assertEqual("BLOCKED", result["status"])
+        self.assertEqual("PF08_REUSE_NOT_VALID", result["reason_code"])
+        self.assertIn("RU-13_HEADS_UNRESOLVED", result["message"])
+        self.assertIn("RU-01_NOT_OBJECT", result["message"])
+
+    def test_pf08_unknown_schema_fails(self) -> None:
+        payload = json.dumps(
+            {
+                "schema_version": "wrong/v9",
+                "effective_decision": "VALID",
+                "valid": True,
+                "violations": [],
+            }
+        )
+        bundle = self.bundle(["reuse.json"])
+        with mock.patch.object(checks, "_run", return_value=(0, payload, "")):
+            result = checks.check_pf08(self.context(bundle))
+        self.assertEqual("FAIL", result["status"])
+        self.assertEqual("PF08_VALIDATOR_ERROR", result["reason_code"])
+        self.assertIn("output schema is invalid", result["message"])
+
+
+    def test_pf08_exit_zero_not_valid_fails(self) -> None:
+        payload = json.dumps(
+            {
+                "schema_version": "aegis.evidence-reuse-validation/v1",
+                "effective_decision": "INVALID",
+                "valid": False,
+                "violations": [],
+            }
+        )
+        bundle = self.bundle(["reuse.json"])
+        with mock.patch.object(checks, "_run", return_value=(0, payload, "")):
+            result = checks.check_pf08(self.context(bundle))
+        self.assertEqual("FAIL", result["status"])
+        self.assertEqual("PF08_VALIDATOR_ERROR", result["reason_code"])
+        self.assertIn("exited 0", result["message"])
+
+    def test_pf08_without_candidate_head_blocks(self) -> None:
+        bundle = self.bundle(["reuse.json"], head="not-a-sha")
+        with mock.patch.object(checks, "_run") as runner:
+            result = checks.check_pf08(self.context(bundle))
+        runner.assert_not_called()
+        self.assertEqual("BLOCKED", result["status"])
+        self.assertEqual("PF08_TARGET_UNAVAILABLE", result["reason_code"])
+        self.assertIn("no candidate head is available", result["message"])
 
 if __name__ == "__main__":
     unittest.main()
