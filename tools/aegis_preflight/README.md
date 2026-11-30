@@ -159,9 +159,13 @@ record inputs are built from the merged checker's own synthetic fixture builder
 
 PF-08 runs the evidence-reuse validator, which since RU-13 verifies the dependency delta
 against a real repository. A synthetic fixture record has no resolvable heads, so PF-08
-returns **BLOCKED** on it — the correct fail-closed answer, not a defect.
+returns **BLOCKED** on it - the correct fail-closed answer, not a defect.
 
 The clean-bundle fixture therefore expects `PF-08: BLOCKED` and exit code 1. The reuse
-validator''s VALID path is covered by `tools/aegis_evidence_reuse/tests/test_dependency.py`
+validator's VALID path is covered by `tools/aegis_evidence_reuse/tests/test_dependency.py`
 over a disposable repository, not through this fixture.
 
+PF-08's own decision logic - both PASS paths, the exit-1 BLOCKED path, the target-unavailable
+BLOCKED path, the schema FAIL path and the exit-0-not-VALID FAIL path - is unit-tested in `tests/test_checks.py` with the subprocess runner stubbed, so it needs no real
+validator and no temporary directory. That covers how PF-08 reads a validator result, not whether
+the validator passes a real record; the integration gap stays open.
