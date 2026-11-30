@@ -1,103 +1,122 @@
-# Aegis Maturity Package — item 12: Context-Map Foundation and Delivery-Efficiency Measurement
+# Context-Map Foundation — plan v2 (revised after Stage 3 audit)
 
-**Status:** Stage 2 plan, frozen. **Owner authority:** direct execution directive of
-2026-11-29. **Item name (readable):** *Context-Map Foundation and Delivery-Efficiency
-Measurement*. **Reference label:** AM-12 (tracking field only, never the name).
+**Status:** Stage 2 revision, round 2. **Authority:** owner execution directive of
+2026-11-29 (session record). **Program registration:** the Aegis Maturity Package
+canonical list (`docs/roadmaps/aegis-maturity-package.md` S3) fixes **11** named items
+and forbids a second maintained list (S2 rule 6). This work therefore carries **no
+item number**; registering a 12th item is a governance change escalated to the owner,
+not assumed here.
 
-**Why this item exists, in one line:** Aegis ships the *design* of a context
-co-update gate but has no context map for itself, so every agent rediscovers the
-repository and the gate has nothing to enforce.
+**Freeze references:** base `12c48ec6` (origin/main), plan commit `f4f88518` (v1),
+this revision's commit is recorded in the PR.
 
-## 1. Evidence (measured in this initiative; commands and outputs in the preflight record)
+## 1. Evidence (each row: command and observed output)
 
-| Observation | Value | How |
+| Fact | Observed | Command |
 | --- | --- | --- |
-| `docs/context/` exists | **No** | `Test-Path docs/context` |
-| Clean base available | `12c48ec6` (main) | fresh HTTPS clone |
-| Pre-existing checkout | `370bc8db`, 1801 commits behind, 488 dirty entries | `git rev-list --count HEAD..origin/main`; `git status --porcelain` |
-| Registered worktrees in that checkout | **614** | `git worktree list` |
-| Context-gate design already present | `.claude/skills/context-co-update-ci-gate/SKILL.md` (10,880 b) | direct read |
-| Delivery control plane present | `tools/aegis_delivery_control/` (authority, contracts, adapters, ci_durations, evidence, dispatch) | directory listing |
-| Model diversity available for independent audit | **None** — one provider `deepseek-account` | `list_subagent_models({})` |
+| `docs/context/` absent | `False` | `Test-Path docs/context` (clone @ `12c48ec6`) |
+| No wired context gate | 5 workflow files, none references a context check | `Select-String .github/workflows/*.yml -Pattern 'context'` → 0 |
+| Existing gate skill defines deliverables, not a distinction | "Deliverables: important-paths list, co-update rule with a declared (never silent) no-change-needed escape hatch, check logic + failure message, protocol doc" | `.claude/skills/context-co-update-ci-gate/SKILL.md`, description block |
+| The words "structural"/"generated"/"semantic" occur in that skill | `structural` **0** hits; `semantic` only "Skip semantics" (L155) | `Select-String` |
+| Test runner used by this repo | `unittest` — 30 hits in `validate-skills.yml`; `pytest` 0 hits in workflows and absent from both requirements files | `Select-String`; `requirements*.txt` |
+| Pre-existing checkout state | `370bc8db`; **1,801** behind origin/main; **488** dirty; **614** worktrees | `git -C "C:/src/Project Aegis/Project-Aegis" rev-list --count HEAD..origin/main`, `status --porcelain`, `worktree list` |
+
+**Not measured, and not claimed:** the navigation cost of the missing map. v1 said
+"every agent rediscovers the repository"; that is withdrawn. What is demonstrated is
+absence of the artifact and of any wired gate — not the cost of that absence.
 
 ## 2. Objective
 
-Give Project Aegis a canonical, deterministically generated, verifiable context map,
-so that (a) a new or resuming agent can navigate the repository without rediscovery,
-and (b) the existing context co-update gate has a real artifact to govern.
+(a) One canonical, **authored** context map for Project Aegis, committed, with a
+header naming its date and the commit it was scanned at.
+(b) A deterministic validator that fails when the map is structurally broken or names
+a path that does not resolve at the recorded commit.
+(c) The gate specification the existing skill requires (important-paths list, declared
+no-op escape hatch, failure message, update protocol), committed as a spec.
+
+**Explicitly not delivered:** the gate is **not wired**, and no agent is routed to the
+map. The only existing pointer is `AGENTS.md` line 45 ("use the repository's context
+map or index if it has one"), which `docs/roadmaps/aegis-maturity-package.md` lists as
+a **protected surface**. Discoverability therefore requires a later, separately
+authorized change to a protected entry point. This increment ships an unreferenced
+artifact and says so.
 
 ## 3. Scope
 
-In scope, this increment:
-1. `tools/context_map/generate.py` — deterministic generator (stdlib only, offline).
-2. `tools/context_map/check.py` — structural + freshness check for the generated map.
-3. `docs/context/INDEX.md` — short, human-authored navigation index.
-4. Generated `docs/context/code-index.md` and `docs/context/map/<domain>.md`.
-5. Tests: determinism, structure, staleness detection.
+In: `docs/context/INDEX.md`; `docs/context/map/<domain>.md` (≥5 domains);
+`docs/context/GATE-SPEC.md`; `tools/context_map/check.py`; `tools/context_map/tests/`.
 
-**Explicit exclusions:** no CI wiring, no required-check changes, no protected-path
-edits, no change to `docs/delivery-workflow.md`, no evidence-reuse implementation
-(that is a later item), no consumer-package changes, no deletion of any existing file
-or worktree.
+Out: CI wiring (tests will not run in CI — recorded as a limitation, not hidden); the
+generator; evidence reuse; any change to `AGENTS.md`, workflows, protected paths.
 
-## 4. Reuse (do not rebuild)
+**Why the generator is deferred.** v1 planned a generator with no measurement that a
+generated inventory beats `git ls-files`/`grep`. The reused skill's own order is to
+"offer the minimal map shape first" (`SKILL.md` L159–161). A generator is justified
+only by a measurement this increment does not have; it moves to a later item gated on
+that measurement.
 
-- `context-co-update-ci-gate` — its required artifact names, declared no-op rule and
-  "structural vs generated vs semantic" distinction define what the check must and
-  must not claim.
-- `tools/aegis_delivery_control/ci_durations`, `evidence`, `contracts` — later items;
-  not modified here.
-- `tools/plan_preservation/lint.py` — pattern for a small stdlib validator with tests.
+## 4. What the reused skill requires (line-cited, not paraphrased)
+
+- Deliverables: important-paths list; co-update rule with a **declared** no-change
+  escape hatch; check logic **and failure message**; protocol doc — `SKILL.md` L69–119.
+- Every update stamps **date + commit SHA scanned** — `SKILL.md` L87–88, L128.
+- Amend **surgically; no wholesale rewrites** — `SKILL.md` L93–94.
+- Offer the minimal shape first when no artifact exists — `SKILL.md` L159–161.
+
+Where this plan departs from the skill (no CI gate; no automatic co-update), the
+departure is stated above rather than attributed to the skill.
 
 ## 5. Design
 
-**Generated vs authored, separated by file and by marker.** Generated files carry a
-`<!-- generated: context_map v1 -->` header and are rewritten whole; `INDEX.md` is
-authored and never overwritten. A generated file that lacks the marker is treated as
-authored and is never replaced (fail closed).
+**Map.** `INDEX.md` is a short entry point: purpose, domain table (domain, owner,
+path globs, entry points), important paths, known unknowns. Each `map/<domain>.md`
+lists that domain's source roots, entry points, and what depends on it. Authored, not
+generated; every listed path must resolve.
 
-**Domains are discovered, not invented.** A domain is a top-level directory that
-contains tracked source or documentation (e.g. `tools`, `scripts`, `.github`,
-`docs`, `.claude/skills`). Dependency edges are derived from imports where cheaply
-extractable, and otherwise recorded as `unknown` — never guessed.
+**Validator.** `check.py` parses the header (`scanned-commit`, `date`), then checks:
+every backticked repo path in the map exists via `git cat-file -e <sha>:<path>`;
+every domain section has an owner and ≥1 path; every required section is non-empty;
+the scanned commit exists. It exits non-zero naming the first violation. It does **not**
+claim semantic correctness.
 
-**Freshness is a content hash over the inputs the generator read**, stored in the
-generated header (`source-set: <sha256>`). `check.py` recomputes it and fails on
-difference. This is *generated-map consistency*; it is not a claim of semantic
-correctness, and the check output says so.
+**Freshness in this increment:** the validator binds content to a commit. Detecting
+that the map has *drifted* from a later commit is a gate-time concern, deferred with
+the gate.
 
-## 6. Acceptance criteria (each observable)
+## 6. Acceptance criteria (each falsifiable; a marker-only map must fail)
 
-1. `python tools/context_map/generate.py --repo . ` exits 0 and writes the map.
-2. Running it twice on the same revision produces **byte-identical** output.
-3. `python tools/context_map/check.py --repo .` exits 0 on a fresh generation.
-4. It exits non-zero, with a named reason, when a mapped source file is added or
-   removed without regeneration.
-5. A file without the generated marker is never overwritten; a test proves it.
-6. `python -m pytest tools/context_map/tests -q` passes.
-7. No file outside `docs/context/` and `tools/context_map/` is modified.
+1. `python tools/context_map/check.py --repo .` exits 0 on the committed map.
+2. A fixture whose map body is empty except the header fails AC1 (content is required).
+3. A fixture listing `docs/does-not-exist.md` fails, naming that path.
+4. A fixture with a domain section lacking an owner fails, naming the domain.
+5. A fixture whose header lacks `scanned-commit` fails.
+6. The real map contains ≥5 domains, each with owner + ≥1 existing path (asserted by test).
+7. `python -m unittest discover -s tools/context_map/tests -p "test_*.py" -v` passes.
+8. `git diff --stat 12c48ec6..HEAD` touches only `docs/context/**`,
+   `tools/context_map/**`, and the plan file.
 
 ## 7. Validation strategy
 
-Determinism (2), structure (3), negative case (4), safety (5), unit tests (6),
-scope diff (7). Hosted CI is not modified, so no required-check change is implied.
+AC 7 runs locally; the same command CI uses for other tools
+(`validate-skills.yml` L566) is used so the wiring, when authorized, is a one-line
+addition. AC 2–5 are negative tests over checked-in fixtures.
 
 ## 8. Rollback
 
-Single commit; `git revert` restores the prior tree. Generated files are additive and
-no existing file is deleted, so rollback has no data-loss surface.
+Additive commit; `git revert` restores the tree. No existing file is deleted or
+edited, so rollback has no data-loss surface.
 
 ## 9. Risks and limits
 
-- Generated maps can be *structurally valid and semantically wrong*; the check will not
-  claim otherwise, and `INDEX.md` remains the place for human judgement.
-- Import extraction is language-specific; unknown edges are recorded as unknown.
-- This increment does not yet enforce co-update in CI (deliberate: enforcement needs a
-  proven generator first).
-- Independent audit here is a separate agent context, **not** a different model; the
-  verdict must state that limitation.
+- Structural validity is not semantic correctness; the map can be accurate in shape and
+  wrong in emphasis. `INDEX.md` carries the judgement; the validator does not.
+- No drift detection and no CI enforcement in this increment.
+- No agent is routed here until a protected entry point changes (escalated).
+- Independent audit is a separate agent context, **not** a different model (one provider).
+- Only tracked paths are checked; untracked working-tree divergence is not detected.
 
-## 10. Estimated wall time
+## 10. Cost
 
-90 minutes for this work package (Stage 2 through Stage 5). Recorded per the review
-economy rule; actual time will be reported.
+Estimate: **60 minutes** wall from Stage 2 revision to Stage 5 (implement 30, audit and
+validation 20, final review 10). Rounds at Stage 3: v1 REVISE (round 1), this revision
+(round 2). Candidate heads: 1 (`f4f88518`) so far.
