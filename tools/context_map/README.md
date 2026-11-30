@@ -9,6 +9,10 @@ of HEAD, that the four required sections are present and non-empty, that at leas
 domains each carry an owner, a root, an entry point, a map file and at least one path
 under that root, and that every declared path exists at the scan commit.
 
+Paths are checked at the recorded `scanned-commit`, **except domain `map:` pages**. A map page
+may be added by the change under review and therefore may not exist at the scan commit, so map
+pages are checked in the working tree. All other declared paths are checked at the scan commit.
+
 It does **not** claim semantic correctness, freshness after the scan commit, or that
 untracked files are covered. It never edits the map.
 

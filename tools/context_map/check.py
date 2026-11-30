@@ -2,8 +2,9 @@
 """Structural validator for the canonical context map.
 
 Checks structure, the recorded scan commit, and that every declared path exists
-at that commit. It does NOT claim semantic correctness, drift after the scan
-commit, or that the map is current.
+at that commit -- except domain "map:" pages, which may be added by the change
+under review and are checked in the working tree. It does NOT claim semantic
+correctness, drift after the scan commit, or that the map is current.
 """
 
 from __future__ import annotations

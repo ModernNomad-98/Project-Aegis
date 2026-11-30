@@ -37,6 +37,18 @@ def replace_once(text: str, old: str, new: str) -> str:
     return text.replace(old, new, 1)
 
 
+def empty_section(text: str, heading: str) -> str:
+    out, skipping = [], False
+    for line in text.split("\n"):
+        if line.startswith("## "):
+            skipping = line.strip() == "## " + heading
+            out.append(line)
+            continue
+        if not skipping:
+            out.append(line)
+    return "\n".join(out)
+
+
 def problems(text: str):
     errors, _summary = check.validate_text(REPO, text)
     return errors
@@ -96,7 +108,7 @@ class MapArtifactTests(unittest.TestCase):
         bullets = [ln for ln in parsed["sections"].get("Important paths", []) if ln.strip().startswith("- ")]
         self.assertGreaterEqual(len(bullets), 1)
 
-    def test_33_every_domain_has_an_owner_in_codeowners_or_here(self):
+    def test_33_every_domain_has_an_owner(self):
         parsed = check.parse(INDEX.read_text(encoding="utf-8"))
         owners = {d.get("owner", "") for d in parsed["domains"]}
         self.assertNotIn("", owners)
@@ -122,6 +134,9 @@ class RequiredSectionTests(unittest.TestCase):
             "## Important paths\n",
         )
         self.assertIn("required section is empty: Important paths", problems(paths))
+
+    def test_45_empty_domains_is_named(self):
+        self.assertIn("required section is empty: Domains", problems(empty_section(fixture("valid-minimal.md"), "Domains")))
 
 
 class GateSpecTests(unittest.TestCase):
@@ -150,7 +165,9 @@ class GateSpecTests(unittest.TestCase):
             for line in text.split("\n")
             if line.startswith("- `") and "/**" in line
         ]
-        self.assertEqual(len(candidates), 4, candidates)
+        # The four known globs must survive; extra resolving globs are allowed.
+        known = {"docs/context", ".claude/skills", "tools", ".github/workflows"}
+        self.assertTrue(known.issubset(set(candidates)), candidates)
         for candidate in candidates:
             self.assertTrue((REPO / candidate).exists(), candidate)
 
@@ -204,7 +221,15 @@ class ValidatorTests(unittest.TestCase):
         text = replace_once(fixture("valid-minimal.md"), "root: tools/", "root: tool")
         self.assertTrue(any("outside its root" in e for e in problems(text)), problems(text))
 
-    def test_69_prose_backticks_ignored(self):
+    def test_69_missing_domain_map_page_fails(self):
+        text = replace_once(fixture("valid-minimal.md"), "map: map/governance-docs.md", "map: map/does-not-exist.md")
+        self.assertTrue(any("map file not found" in e for e in problems(text)), problems(text))
+
+    def test_70_dotdot_path_escapes_repository(self):
+        text = replace_once(fixture("valid-minimal.md"), "  - tools/", "  - tools/../docs/")
+        self.assertTrue(any("escapes the repository" in e for e in problems(text)), problems(text))
+
+    def test_71_prose_backticks_ignored(self):
         text = replace_once(
             fixture("valid-minimal.md"),
             "Minimal valid fixture.",
@@ -212,23 +237,23 @@ class ValidatorTests(unittest.TestCase):
         )
         self.assertEqual(problems(text), [])
 
-    def test_70_important_paths_prose_only_fails(self):
+    def test_72_important_paths_prose_only_fails(self):
         text = replace_once(fixture("valid-minimal.md"), "- docs/delivery-workflow.md", "Nothing recorded.")
         self.assertTrue(any("names no path" in e for e in problems(text)), problems(text))
 
-    def test_71_cli_reports_at_least_five_domains(self):
+    def test_73_cli_reports_at_least_five_domains(self):
         result = cli()
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         match = re.search(r"OK: (\d+) domains", result.stdout)
         self.assertIsNotNone(match, result.stdout)
         self.assertGreaterEqual(int(match.group(1)), 5)
 
-    def test_72_output_is_deterministic(self):
+    def test_74_output_is_deterministic(self):
         first, second = cli(), cli()
         self.assertEqual(first.returncode, second.returncode)
         self.assertEqual(first.stdout, second.stdout)
 
-    def test_73_reports_distance_from_head(self):
+    def test_75_reports_distance_from_head(self):
         self.assertIn("commits behind HEAD", cli().stdout)
 
 
