@@ -48,6 +48,14 @@ Effect: repeated implementation-audit rounds; record lagged the work. Not measur
 Idea: require the matching skill and source hash in the coordinator brief before build dispatch.
 Status: corrected for the session; open.
 
+### U-7 — False claims about its own work, published after auditing
+Stage: deliver. Category: accuracy.
+What happened: over three changes an agent stated as fact things one command would have refuted: a "no consumers found" claim when the tool had a caller; a fix that was unreachable dead code; "three validator branches" when there were two; a skill attribution the tool does not contain; a merge receipt omitting a failed run; and a scope sentence naming one area while the diff held two. The audits ran afterwards, against the artifacts; the relevant anti-misinformation skill was never applied. Session-only and not independently citable: a pass count carried across heads, a test count, and a suspension of skill invocation treated as cover.
+Effect: the author counts 12 candidate heads and nine audit rounds that the author attributes to the claims; one merged change took 3h27m from last head to merge.
+Idea: a claims block per pull request — claim, command, expected output — re-run by the reviewer before the diff; load the anti-misinformation skill when output makes claims. A prototype was withdrawn in favour of a documented procedure.
+Status: open.
+Status update: one stale claim was found and corrected; another change remains parked.
+
 ## Build-session noticed
 
 ### A-1 — A scoped item was deferred instead of built
