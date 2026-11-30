@@ -56,7 +56,12 @@ class PreflightCheckTests(unittest.TestCase):
             fixture_mode=True,
             supported_auth_methods=("provider-event-author",),
         )
-        self.assertEqual(set(statuses(results).values()), {"PASS"})
+        observed = statuses(results)
+        self.assertEqual(observed.get("PF-08"), "BLOCKED", "synthetic reuse record cannot be dependency-verified")
+        self.assertTrue(
+            all(value == "PASS" for key, value in observed.items() if key != "PF-08"),
+            observed,
+        )
 
     def test_pf07_input_hash_mismatch_is_refused(self) -> None:
         real_run = checks._run

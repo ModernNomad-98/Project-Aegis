@@ -154,3 +154,14 @@ checker's readiness and is not approval.
 The fixtures under `tests/fixtures/` are synthetic case specifications. Their
 record inputs are built from the merged checker's own synthetic fixture builder
 (fixture mode only); no real PR, identity, secret or approval is used.
+
+## PF-08 and synthetic fixtures
+
+PF-08 runs the evidence-reuse validator, which since RU-13 verifies the dependency delta
+against a real repository. A synthetic fixture record has no resolvable heads, so PF-08
+returns **BLOCKED** on it — the correct fail-closed answer, not a defect.
+
+The clean-bundle fixture therefore expects `PF-08: BLOCKED` and exit code 1. The reuse
+validator''s VALID path is covered by `tools/aegis_evidence_reuse/tests/test_dependency.py`
+over a disposable repository, not through this fixture.
+
