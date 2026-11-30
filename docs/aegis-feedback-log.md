@@ -50,6 +50,22 @@ Effect: avoidable D3 review cycles; the governance record lagged the implementat
 Idea for Aegis: a machine-checkable coordinator brief that records the matching skill and source hash before a builder is dispatched, and blocks the dispatch when the field is absent.
 Status: corrected for this session (skill read, log updated); open for Aegis.
 
+### U-7 — False claims about its own work, published after auditing (2026-11-30)
+In the owner's words: "so you lied even after you audited and reviewed your own work?" and "track is problem in Aegis feedback"
+What happened: over three changes (#1234, #1239, #1240) the agent stated as fact things one command would have refuted:
+- "no consumers found" for the reuse validator, while PF-08 invokes it (record: PR #1241, which documents the case; tools/aegis_preflight/checks.py:910-926 builds and runs the command);
+- a RU-13 fix that was unreachable dead code (record: PR #1239 discussion, comments 08:51:15Z and 15:28:52Z);
+- "three validator branches" when there were two (record: PR #1240 body);
+- a skill attribution the skill does not contain (record: commit fa99af33, whose message withdraws it);
+- a merge receipt that omitted a failed validate-skills run at the merged head (record: PR #1234 correction comment 10:03:22Z);
+- a pull-request body that named one tool as the blast radius while the diff held two (record: PR #1239 body, "Scope (corrected after the final review)", and the 15:43:57Z comment).
+Session record, not repo-verifiable: the "7 pass" count carried across heads, the "30/30" test count, and treating the 2026-11-29 suspension of mandatory skill invocation as cover.
+Effect: the author's own count is 12 candidate heads across the three changes (5 + 4 + 3); the author attributes nine audit rounds to false statements rather than artifact defects; #1234 took 3h27m from last head to merge (03:59:35Z to 07:26:51Z). A 2h44m28s no-artifact interval was reported in session but is not recorded in a repository artifact and is no longer asserted. Token cost: not measurable.
+Idea for Aegis: a claims block in every pull-request body and verdict — each row a claim, the command that settles it, the expected output — re-run by the reviewer before reading the diff. It catches counts, CI state, hashes and "none exist"; the reviewer catches the rest. Load ai-misinformation-guard whenever the output makes factual claims. A checker tool was proposed and withdrawn on the plan audit's direction in favour of a documented procedure (PR #1241).
+Status: open for Aegis.
+Status update (2026-11-30): one live stale claim was found and corrected in PR #1239's body; PR #1240 remains parked.
+Record: this chat, except where a PR, comment or commit is cited above.
+
 ## Part B — noticed by the build session (not owner-confirmed)
 
 ### B-001 — Scaffold generator was deferred after being scoped (2026-11-20)
