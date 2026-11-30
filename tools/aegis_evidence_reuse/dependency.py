@@ -52,10 +52,13 @@ def _object_type(repo_root: Path, sha: str) -> str:
 
 
 def _is_ancestor(repo_root: Path, ancestor: str, descendant: str) -> bool:
-    proc = subprocess.run(
-        ["git", "-C", str(repo_root), "merge-base", "--is-ancestor", ancestor, descendant],
-        capture_output=True, timeout=TIMEOUT_SECONDS, env=_env(),
-    )
+    try:
+        proc = subprocess.run(
+            ["git", "-C", str(repo_root), "merge-base", "--is-ancestor", ancestor, descendant],
+            capture_output=True, timeout=TIMEOUT_SECONDS, env=_env(),
+        )
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        raise GitError(str(exc)) from exc
     return proc.returncode == 0
 
 
@@ -74,13 +77,16 @@ def _delta(repo_root: Path, source: str, target: str) -> typing.List[typing.Tupl
     return entries
 
 
-def _repo_name(repo_root: Path) -> typing.Optional[str]:
+def _repo_identity(repo_root: Path) -> typing.Optional[typing.Tuple[str, str]]:
     try:
         url = _text(repo_root, "remote", "get-url", "origin")
     except GitError:
         return None
-    name = url.rstrip("/").split("/")[-1]
-    return name[:-4] if name.endswith(".git") else name
+    parts = url.rstrip("/").replace(":", "/").split("/")
+    if len(parts) < 2:
+        return None
+    name = parts[-1][:-4] if parts[-1].endswith(".git") else parts[-1]
+    return parts[-2], name
 
 
 def verify(
@@ -168,6 +174,9 @@ def verify(
         digest = hashlib.sha256(canonical.encode("utf-8")).hexdigest()
         if full_diff.get("name_only_sha256") != digest:
             fail("RU-13_DIFF_DIGEST", "name_only_sha256 does not match the canonical delta digest")
+        diff_ref = str(full_diff.get("name_only_ref") or "")
+        if diff_ref and diff_ref not in by_id:
+            fail("RU-13_DIFF_REF", "full_diff.name_only_ref does not resolve: " + diff_ref)
         # D7 delta-class compatibility
         if record.get("delta_class") == "DOCS_TEXT_ONLY":
             code_paths = [path for _s, path in delta if not path.lower().endswith(DOC_SUFFIXES)]
@@ -175,11 +184,15 @@ def verify(
                 fail("RU-13_CLASS_MISMATCH", "DOCS_TEXT_ONLY but the delta contains non-documentation paths: " + str(code_paths[:3]))
         # D9 repository identity
         expected = (record.get("subject") or {}).get("repo") or {}
-        name = _repo_name(repo_root)
-        if not name:
+        identity = _repo_identity(repo_root)
+        if not identity:
             fail("RU-13_REPO_MISMATCH", "no origin remote; repository identity cannot be verified")
-        elif name.lower() != str(expected.get("name") or "").lower():
-            fail("RU-13_REPO_MISMATCH", "record names repository " + str(expected.get("name")) + " but the root is " + name)
+        else:
+            expected_owner = str(expected.get("owner") or "")
+            expected_name = str(expected.get("name") or "")
+            if identity[1].lower() != expected_name.lower() or identity[0].lower() != expected_owner.lower():
+                fail("RU-13_REPO_MISMATCH",
+                     "record names " + expected_owner + "/" + expected_name + " but the root is " + identity[0] + "/" + identity[1])
     except GitError as exc:
         fail("RU-13_GIT_FAILURE", "git verification failed: " + str(exc))
 

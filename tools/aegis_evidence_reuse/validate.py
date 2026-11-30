@@ -352,6 +352,8 @@ def validate_record(
                 effective = "INVALID"
         else:
             checks["RU-13"] = _check("RU-13", "PASS", "dependency delta verified")
+    elif shape_issues:
+        checks["RU-13"] = _check("RU-13", "UNRUN", "record shape invalid; dependency verification not run", applicable=False)
     else:
         checks["RU-13"] = _check("RU-13", "PASS", "not applicable: the decision is %s" % effective, applicable=False)
 

@@ -110,6 +110,7 @@ class DependencyTests(unittest.TestCase):
         record["affected_inputs"] = sorted([p for _s, p in pairs] + list(extra_inputs))
         record["full_diff"]["file_count"] = len(pairs) if count is None else count
         record["full_diff"]["name_only_sha256"] = real_digest if digest is None else digest
+        record["full_diff"]["name_only_ref"] = "EV-1"
         record["subject"]["repo"] = {"owner": "TestOrg", "name": "example-repo"}
         evidence = [
             {"evidence_id": "EV-1", "sha256": "1" * 64, "head": self.repo.source, "kind": "docs-review"},
@@ -189,6 +190,43 @@ class DependencyTests(unittest.TestCase):
         record["subject"]["repo"]["name"] = "other-repo"
         record["provenance"]["declared_payload_sha256"] = schema.payload_digest(record)
         record["provenance"]["declared_payload_bytes"] = schema.payload_bytes(record)
+        self.assertIn("RU-13_REPO_MISMATCH", self.codes(self.run_case(record, evidence)))
+
+
+
+    def test_11_base_not_ancestor(self):
+        target = self.repo.commit({"docs/a.md": "two\n"})
+        record, evidence = self.build(target)
+        record["source"]["source_base"] = target
+        self.assertIn("RU-13_BASE_UNRESOLVED", self.codes(self.run_case(record, evidence)))
+
+    def test_12_rename_counts_two(self):
+        git(self.repo.root, "mv", "README.md", "renamed.md")
+        git(self.repo.root, "commit", "-m", "rename")
+        target = git(self.repo.root, "rev-parse", "HEAD")
+        record, evidence = self.build(target)
+        pairs, _digest = canonical_digest(self.repo.root, self.repo.source, target)
+        self.assertEqual(len(pairs), 2, pairs)
+        self.assertEqual(record["full_diff"]["file_count"], 2)
+        result = self.run_case(record, evidence)
+        self.assertEqual(result["effective_decision"], "VALID", result["violations"])
+
+    def test_13_non_ascii_path(self):
+        target = self.repo.commit({"docs/\u00fcn\u00efcode.md": "x\n"})
+        record, evidence = self.build(target)
+        result = self.run_case(record, evidence)
+        self.assertEqual(result["effective_decision"], "VALID", result["violations"])
+
+    def test_14_name_only_ref_unresolved(self):
+        target = self.repo.commit({"docs/a.md": "two\n"})
+        record, evidence = self.build(target)
+        record["full_diff"]["name_only_ref"] = "does/not/exist"
+        self.assertIn("RU-13_DIFF_REF", self.codes(self.run_case(record, evidence)))
+
+    def test_15_owner_mismatch(self):
+        target = self.repo.commit({"docs/a.md": "two\n"})
+        record, evidence = self.build(target)
+        record["subject"]["repo"]["owner"] = "SomeoneElse"
         self.assertIn("RU-13_REPO_MISMATCH", self.codes(self.run_case(record, evidence)))
 
 
