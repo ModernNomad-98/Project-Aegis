@@ -135,7 +135,7 @@ class RequiredSectionTests(unittest.TestCase):
         )
         self.assertIn("required section is empty: Important paths", problems(paths))
 
-    def test_45_empty_domains_is_named(self):
+    def test_44_empty_domains_is_named(self):
         self.assertIn("required section is empty: Domains", problems(empty_section(fixture("valid-minimal.md"), "Domains")))
 
 
@@ -225,7 +225,7 @@ class ValidatorTests(unittest.TestCase):
         text = replace_once(fixture("valid-minimal.md"), "map: map/governance-docs.md", "map: map/does-not-exist.md")
         self.assertTrue(any("map file not found" in e for e in problems(text)), problems(text))
 
-    def test_70_dotdot_path_escapes_repository(self):
+    def test_70_dotdot_path_is_rejected(self):
         text = replace_once(fixture("valid-minimal.md"), "  - tools/", "  - tools/../docs/")
         self.assertTrue(any("escapes the repository" in e for e in problems(text)), problems(text))
 

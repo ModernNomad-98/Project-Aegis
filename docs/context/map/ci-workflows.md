@@ -8,7 +8,7 @@ Five workflow files. Describing them by name, not by assumed role:
 
 | Workflow | Declared name | What is verifiable from the file |
 | --- | --- | --- |
-| `validate-skills.yml` | `validate-skills` | Contains the required `validate-skills` and `gate-guard` jobs. The `validate-skills` job runs the repository validator, the script self-tests, and the BER suite; other tool suites run in advisory, path-filtered jobs on pull requests. No workflow job runs `tools/context_map/tests` |
+| `validate-skills.yml` | `validate-skills` | Contains the required `validate-skills` and `gate-guard` jobs. The `validate-skills` job runs the repository validator, the BER suite, and six of the eleven `scripts/tests/` self-tests; eleven further tool suites run in advisory, path-filtered jobs on pull requests. Eight of the twenty `tools/*/tests` suites, including `tools/context_map/tests`, are run by no workflow |
 | `aegis-verdict-gate.yml` | `aegis-verdict-gate` | Its header describes one protected, default-branch-executed workflow that publishes exactly one head-bound commit status |
 | `deepseek-code-review.yml` | `DeepSeek Code Review` | Automated review provider |
 | `eval-run.yml` | `eval-run` | Behavioral-eval runner, dispatch workflow |
@@ -20,7 +20,7 @@ Five workflow files. Describing them by name, not by assumed role:
 
 ## Depends on
 
-`scripts/validate-skills.py`, the `scripts/tests/` self-tests, and `requirements-ci.txt` (which includes `requirements.txt`). Advisory tool-suite jobs live in the same workflow but are not dependencies.
+`scripts/validate-skills.py`, the six `scripts/tests/` self-tests the gate runs, and `requirements-ci.txt` (which includes `requirements.txt`). Advisory tool-suite jobs live in the same workflow but are not dependencies.
 
 ## Known unknowns
 

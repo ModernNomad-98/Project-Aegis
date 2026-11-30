@@ -143,8 +143,8 @@ def validate_text(repo: Path, text: str) -> tuple[list[str], str]:
             errors.append("entry_point does not exist at scanned commit: " + entry)
         mapfile = domain.get("map", "")
         if mapfile and not (repo / "docs" / "context" / mapfile).is_file():
-            # The map pages are part of the change under review, so they cannot
-            # exist at the scanned commit; they are checked in the working tree.
+            # A map page may be added by the change under review and therefore may
+            # not exist at the scanned commit; map pages are checked in the working tree.
             errors.append("domain '" + name + "' map file not found: " + mapfile)
 
     important = [
