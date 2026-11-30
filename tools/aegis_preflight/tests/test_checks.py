@@ -297,6 +297,7 @@ class Pf08ReuseCompositionTests(unittest.TestCase):
             result = checks.check_pf08(self.context(bundle))
         self.assertEqual("FAIL", result["status"])
         self.assertEqual("PF08_VALIDATOR_ERROR", result["reason_code"])
+        self.assertIn("output schema is invalid", result["message"])
 
 
     def test_pf08_exit_zero_not_valid_fails(self) -> None:
