@@ -12,7 +12,7 @@ import argparse
 import re
 import subprocess
 import sys
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 
 REQUIRED_SECTIONS = ("Purpose", "Domains", "Important paths", "Known unknowns")
 DOMAIN_FIELDS = ("owner", "root", "entry_point", "paths", "map")
@@ -90,8 +90,11 @@ def validate_text(repo: Path, text: str) -> tuple[list[str], str]:
         errors.append("header is missing 'scanned-commit'")
     elif not HEX40.match(sha):
         errors.append("'scanned-commit' is not a 40-character lowercase hex SHA: " + sha)
-    if not header.get("date"):
+    date = header.get("date", "")
+    if not date:
         errors.append("header is missing 'date'")
+    elif not re.match(r"^\d{4}-\d{2}-\d{2}$", date):
+        errors.append("'date' is not YYYY-MM-DD: " + date)
 
     for name in REQUIRED_SECTIONS:
         body = [ln for ln in sections.get(name, []) if ln.strip()]
@@ -123,8 +126,14 @@ def validate_text(repo: Path, text: str) -> tuple[list[str], str]:
             elif not domain.get(field):
                 errors.append("domain '" + name + "' is missing '" + field + "'")
         root = domain.get("root", "")
+        root_parts = PurePosixPath(root.rstrip("/")).parts if root else ()
+        if root and sha and HEX40.match(sha) and not exists_at(repo, sha, root.rstrip("/")):
+            errors.append("domain '" + name + "' root does not exist at scanned commit: " + root)
         for path in domain.get("paths", []):
-            if root and not path.startswith(root):
+            parts = PurePosixPath(path.rstrip("/")).parts
+            if ".." in parts:
+                errors.append("domain '" + name + "' path escapes the repository: " + path)
+            elif root_parts and parts[: len(root_parts)] != root_parts:
                 errors.append("domain '" + name + "' path is outside its root: " + path)
             if sha and HEX40.match(sha) and not exists_at(repo, sha, path.rstrip("/")):
                 errors.append("path does not exist at scanned commit: " + path)
@@ -133,13 +142,18 @@ def validate_text(repo: Path, text: str) -> tuple[list[str], str]:
             errors.append("entry_point does not exist at scanned commit: " + entry)
         mapfile = domain.get("map", "")
         if mapfile and not (repo / "docs" / "context" / mapfile).is_file():
+            # The map pages are part of the change under review, so they cannot
+            # exist at the scanned commit; they are checked in the working tree.
             errors.append("domain '" + name + "' map file not found: " + mapfile)
 
-    for line in sections.get("Important paths", []):
-        stripped = line.strip()
-        if not stripped.startswith("- "):
-            continue
-        path = stripped[2:].strip()
+    important = [
+        ln.strip()[2:].strip()
+        for ln in sections.get("Important paths", [])
+        if ln.strip().startswith("- ")
+    ]
+    if not important:
+        errors.append("'Important paths' names no path")
+    for path in important:
         if sha and HEX40.match(sha) and not exists_at(repo, sha, path.rstrip("/")):
             errors.append("important path does not exist at scanned commit: " + path)
 

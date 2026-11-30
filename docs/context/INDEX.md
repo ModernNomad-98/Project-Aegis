@@ -9,6 +9,10 @@ the source roots and the entry point without rediscovering the tree. It is a
 navigational index, not an authority: the source files, the approval register and
 the delivery workflow govern where they disagree with this page.
 
+**Owner** in this map means the accountable steward for a domain's changes. It is
+not a substitute for code ownership: `.github/CODEOWNERS` records that once for the
+whole repository and this map does not duplicate it.
+
 Scope of this first map: the repository's engineering surfaces. It does not yet
 describe the skill catalog item by item; that catalogue is
 `docs/skills-catalog.md` and `tools/skills-manifest.json`, and this map points at

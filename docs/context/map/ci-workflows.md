@@ -4,8 +4,15 @@
 
 ## What it owns
 
-The two check surfaces: `validate-skills.yml` (the merge gate) and
-`deepseek-code-review.yml` (automated review).
+Five workflow files. Describing them by name, not by assumed role:
+
+| Workflow | Declared name | What is verifiable from the file |
+| --- | --- | --- |
+| `validate-skills.yml` | `validate-skills` | Runs the repository validator and each tool's test suite; the merge gate |
+| `aegis-verdict-gate.yml` | `aegis-verdict-gate` | Its header describes one protected, default-branch-executed workflow that publishes exactly one head-bound commit status |
+| `deepseek-code-review.yml` | `DeepSeek Code Review` | Automated review provider |
+| `eval-run.yml` | `eval-run` | Behavioral-eval runner, dispatch workflow |
+| `eval-smoke.yml` | `eval-smoke` | Behavioral-eval smoke workflow |
 
 ## Entry point
 
@@ -17,5 +24,6 @@ The two check surfaces: `validate-skills.yml` (the merge gate) and
 
 ## Known unknowns
 
-Which jobs are registered as required checks in branch protection: not observable
-from a local checkout.
+Which of the five jobs are registered as required checks in branch protection: not
+observable from a local checkout. The table above describes declared names and file
+contents, not enforced status.
