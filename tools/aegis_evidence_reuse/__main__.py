@@ -102,7 +102,9 @@ def _self_test() -> int:
         change_id=42,
         evidence_records=[evidence],
         requirement_ids={"MG1"},
+        verifier=lambda *_: [],
     )
+    report["dependency_verification"] = "skipped in self-test (structural rules only)"
     report["validation_ok"] = result["valid"] is True and result["effective_decision"] == "VALID"
     report["ok"] = bool(report["ok"] and report["validation_ok"])
     print(_dump(report))
@@ -140,6 +142,7 @@ def main(argv: typing.Optional[typing.Sequence[str]] = None) -> int:
             change_id=args.change_id,
             evidence_records=evidence_records,
             requirement_ids=requirements,
+            repo_root=Path(args.repo_root).resolve(),
         )
     except Exception:  # noqa: BLE001 - internal failures must never exit 0
         print("internal error", file=sys.stderr)

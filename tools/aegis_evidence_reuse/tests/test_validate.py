@@ -2,11 +2,13 @@
 
 from __future__ import annotations
 
+import contextlib
 import copy
 import json
+import shutil
 import subprocess
 import sys
-import tempfile
+import uuid
 import unittest
 from pathlib import Path
 
@@ -17,6 +19,20 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import _fixtures as fixtures  # noqa: E402
 from tools.aegis_evidence_reuse import schema, validate  # noqa: E402
+
+TMP_ROOT = Path(__file__).resolve().parent / "_test_tmp"
+
+
+@contextlib.contextmanager
+def workspace_tempdir():
+    """Workspace-rooted temporary directory: the harness denies system-temp cleanup."""
+    TMP_ROOT.mkdir(parents=True, exist_ok=True)
+    path = TMP_ROOT / ("t" + uuid.uuid4().hex[:10])
+    path.mkdir()
+    try:
+        yield str(path)
+    finally:
+        shutil.rmtree(path, ignore_errors=True)
 
 
 class ReuseValidationTests(unittest.TestCase):
@@ -34,6 +50,7 @@ class ReuseValidationTests(unittest.TestCase):
             change_id=42,
             evidence_records=case["evidence"],
             requirement_ids={"MG1"},
+            verifier=lambda *_: [],
         )
 
     def assert_rule(self, result: dict, rule_id: str) -> None:
@@ -184,18 +201,23 @@ class ReuseCliTests(unittest.TestCase):
         evidence_path.write_text(json.dumps(case["evidence"], indent=2), encoding="utf-8")
         return case, record_path, evidence_path
 
-    def test_cli_valid_exit_0(self) -> None:
-        with tempfile.TemporaryDirectory() as temporary:
+    def test_cli_unverifiable_record_exits_1(self) -> None:
+        # Breaking change: a record whose heads do not resolve cannot be VALID.
+        # The synthetic fixture heads are unresolvable, so the CLI must fail closed.
+        with workspace_tempdir() as temporary:
             case, record_path, evidence_path = self.write_case(Path(temporary), "valid-docs-only")
             completed = self.run_cli(
                 ["validate", "--record", str(record_path), "--target-head", case["target_head"],
                  "--evidence", str(evidence_path), "--json"]
             )
-        self.assertEqual(completed.returncode, 0, completed.stderr)
-        self.assertTrue(json.loads(completed.stdout)["valid"])
+        self.assertEqual(completed.returncode, 1, completed.stderr)
+        result = json.loads(completed.stdout)
+        self.assertFalse(result["valid"])
+        codes = {item["code"] for item in result["violations"]}
+        self.assertIn("RU-13_HEADS_UNRESOLVED", codes)
 
     def test_cli_stale_exit_1(self) -> None:
-        with tempfile.TemporaryDirectory() as temporary:
+        with workspace_tempdir() as temporary:
             case, record_path, evidence_path = self.write_case(Path(temporary), "stale-target-invalid")
             completed = self.run_cli(
                 ["validate", "--record", str(record_path), "--target-head", case["target_head"],
@@ -205,7 +227,7 @@ class ReuseCliTests(unittest.TestCase):
         self.assertEqual(json.loads(completed.stdout)["effective_decision"], "STALE")
 
     def test_cli_malformed_record_exit_2(self) -> None:
-        with tempfile.TemporaryDirectory() as temporary:
+        with workspace_tempdir() as temporary:
             path = Path(temporary) / "record.json"
             path.write_text("{not json", encoding="utf-8")
             completed = self.run_cli(["validate", "--record", str(path), "--target-head", "d" * 40])
@@ -218,7 +240,7 @@ class ReuseCliTests(unittest.TestCase):
         self.assertTrue(json.loads(completed.stdout)["ok"])
 
     def test_cli_stdin_evidence(self) -> None:
-        with tempfile.TemporaryDirectory() as temporary:
+        with workspace_tempdir() as temporary:
             case = fixtures.load_case("valid-docs-only")
             record = fixtures.build_record(case)
             path = Path(temporary) / "record.json"
@@ -228,8 +250,10 @@ class ReuseCliTests(unittest.TestCase):
                  "--evidence", "-", "--json"],
                 stdin=json.dumps(case["evidence"]),
             )
-        self.assertEqual(completed.returncode, 0, completed.stderr)
-        self.assertTrue(json.loads(completed.stdout)["valid"])
+        self.assertEqual(completed.returncode, 1, completed.stderr)
+        document = json.loads(completed.stdout)
+        self.assertFalse(document["valid"])
+        self.assertTrue(any(item["rule_id"] == "RU-13" for item in document["violations"]))
 
 
 if __name__ == "__main__":

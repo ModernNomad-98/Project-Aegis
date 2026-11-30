@@ -68,6 +68,8 @@ def validate_record(
     change_id: typing.Optional[typing.Union[str, int]] = None,
     evidence_records: typing.Sequence[typing.Mapping[str, object]] = (),
     requirement_ids: typing.Optional[typing.Iterable[str]] = None,
+    repo_root: typing.Optional[typing.Any] = None,
+    verifier: typing.Optional[typing.Callable[..., typing.Sequence[typing.Mapping[str, str]]]] = None,
 ) -> typing.Dict[str, object]:
     """Validate one reuse record and return a deterministic result mapping."""
 
@@ -329,6 +331,30 @@ def validate_record(
         effective = "INVALID"
     else:
         effective = "VALID"
+
+    # RU-13: dependency verification. Fail closed; there is no opt-out.
+    # It runs even when an earlier rule already failed, so the dependency findings are
+    # visible rather than masked by the first failure.
+    if not shape_issues and record:
+        if verifier is not None:
+            findings = verifier(repo_root, record, evidence_records)
+        elif repo_root is None:
+            findings = [{"code": "RU-13_NO_REPO", "message": "no repository supplied"}]
+        else:
+            from . import dependency
+
+            findings = dependency.verify(repo_root, record, evidence_records)
+        if findings:
+            for item in findings:
+                _fail(violations, "RU-13", str(item.get("code")), str(item.get("message")))
+            checks["RU-13"] = _check("RU-13", "FAIL", "; ".join(str(item.get("code")) for item in findings))
+            if effective == "VALID":
+                effective = "INVALID"
+        else:
+            checks["RU-13"] = _check("RU-13", "PASS", "dependency delta verified")
+    else:
+        checks["RU-13"] = _check("RU-13", "PASS", "not applicable: the decision is %s" % effective, applicable=False)
+
     return _result(
         record,
         violations,
@@ -346,7 +372,7 @@ def _result(
     schema_valid: bool,
 ) -> typing.Dict[str, object]:
     record_mapping = record if isinstance(record, dict) else {}
-    ordered_checks = [dict(checks[rule_id]) for rule_id in RULE_IDS if rule_id in checks]
+    ordered_checks = [dict(checks[rule_id]) for rule_id in (*RULE_IDS, "RU-13") if rule_id in checks]
     return {
         "schema_version": schema.VALIDATION_SCHEMA_VERSION,
         "record_id": str(record_mapping.get("reuse_id") or ""),
