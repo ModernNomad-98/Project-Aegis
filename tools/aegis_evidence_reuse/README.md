@@ -168,9 +168,11 @@ RU-13 checks, each fail-closed:
 | `affected_inputs` equals the delta (`--no-renames -z`, `core.quotePath=false`) | `RU-13_DELTA_MISMATCH` |
 | `full_diff.file_count` equals the delta size | `RU-13_COUNT_MISMATCH` |
 | `full_diff.name_only_sha256` equals the canonical delta digest | `RU-13_DIFF_DIGEST` |
+| `full_diff.name_only_ref` resolves in the evidence set | `RU-13_DIFF_REF` |
 | `DOCS_TEXT_ONLY` deltas contain only `.md`/`.txt`/`.rst`/`.adoc` | `RU-13_CLASS_MISMATCH` |
 | each `evidence_ref` resolves and is bound to the target head | `RU-13_EVIDENCE_UNBOUND` |
-| `subject.repo` matches the `origin` remote | `RU-13_REPO_MISMATCH` |
+| `subject.repo` matches the `origin` remote owner and name | `RU-13_REPO_MISMATCH` |
+| git failures and timeouts are reported, never exit 3 | `RU-13_GIT_FAILURE` |
 
 **Breaking change:** records whose heads do not resolve in `--repo-root` are now INVALID.
 The previous contract accepted them; it also accepted a fabricated record, which is why the
@@ -182,5 +184,8 @@ change is intentional.
   would satisfy a `REQUIRED_CI` check. Known residual; a test asserts it.
 - **Submodules, gitlinks, generated files**: not detected.
 - **Behavioural equivalence**: static delta verification is not a proof of behaviour.
+- **The `DOCSTRING_COMMENT_TEXT_ONLY_CODE` class and its AST digest are self-declared.** A
+  record that claims this class with a forged `ast_equality_sha256` and a real behaviour
+  change can still be VALID; only `DOCS_TEXT_ONLY` is verified against the delta's paths.
 - **Rename detection**: deliberately disabled (`--no-renames`); a rename is D+A and counts 2.
 

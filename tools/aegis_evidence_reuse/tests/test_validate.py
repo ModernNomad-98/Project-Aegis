@@ -53,6 +53,19 @@ class ReuseValidationTests(unittest.TestCase):
             verifier=lambda *_: [],
         )
 
+    def test_shape_failure_reports_ru13_unrun(self) -> None:
+        record = fixtures.build_record(fixtures.load_case("valid-docs-only"))
+        record["delta_class"] = "NOT_A_CLASS"
+        result = validate.validate_record(
+            record,
+            target_head="d" * 40,
+            change_id=42,
+            evidence_records=[],
+            requirement_ids={"MG1"},
+        )
+        checks = {item["rule_id"]: item["status"] for item in result["checks"]}
+        self.assertEqual(checks.get("RU-13"), "UNRUN", checks)
+
     def assert_rule(self, result: dict, rule_id: str) -> None:
         rules = {item["rule_id"] for item in result["violations"]}
         self.assertIn(rule_id, rules, result["violations"])

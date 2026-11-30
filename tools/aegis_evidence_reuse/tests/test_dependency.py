@@ -56,20 +56,6 @@ class Repo:
     def tree(self, head: str) -> str:
         return git(self.root, "rev-parse", head + "^{tree}")
 
-    def delta(self, a: str, b: str):
-        raw = subprocess.run(
-            ["git", "-C", str(self.root), "-c", "core.quotePath=false", "diff",
-             "--no-renames", "-z", "--name-status", a, b],
-            capture_output=True,
-        ).stdout.split(b"\x00")
-        out = []
-        i = 0
-        while i + 1 < len(out):
-            if out[i]:
-                out.append((out[i].decode(), out[i + 1].decode()))
-            i += 2
-        return [(s, p) for s, p in out if isinstance(s, str) and isinstance(p, str) and "\t" not in s][-len([1]) :] or []
-
     def close(self) -> None:
         shutil.rmtree(self.root, ignore_errors=True)
 
@@ -222,6 +208,17 @@ class DependencyTests(unittest.TestCase):
         record, evidence = self.build(target)
         record["full_diff"]["name_only_ref"] = "does/not/exist"
         self.assertIn("RU-13_DIFF_REF", self.codes(self.run_case(record, evidence)))
+
+    def test_16_mode_only_change(self):
+        git(self.repo.root, "update-index", "--chmod=+x", "README.md")
+        git(self.repo.root, "commit", "-m", "mode")
+        target = git(self.repo.root, "rev-parse", "HEAD")
+        pairs, _digest = canonical_digest(self.repo.root, self.repo.source, target)
+        if not pairs:
+            self.skipTest("this filesystem does not record file-mode changes")
+        record, evidence = self.build(target)
+        result = self.run_case(record, evidence)
+        self.assertEqual(result["effective_decision"], "VALID", result["violations"])
 
     def test_15_owner_mismatch(self):
         target = self.repo.commit({"docs/a.md": "two\n"})

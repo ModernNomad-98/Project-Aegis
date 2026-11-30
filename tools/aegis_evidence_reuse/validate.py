@@ -83,6 +83,7 @@ def validate_record(
         checks["RU-01"] = _check("RU-01", "FAIL", "the record is not a JSON object")
         for rule_id in RULE_IDS[1:]:
             checks[rule_id] = _check(rule_id, "UNRUN", "not evaluated: the record is not an object")
+        checks["RU-13"] = _check("RU-13", "UNRUN", "not evaluated: the record is not an object", applicable=False)
         return _result(document, violations, checks, "INVALID", False)
 
     record = document
@@ -94,6 +95,7 @@ def validate_record(
         )
         for rule_id in RULE_IDS[1:]:
             checks[rule_id] = _check(rule_id, "UNRUN", "not evaluated: the closed schema failed")
+        checks["RU-13"] = _check("RU-13", "UNRUN", "not evaluated: the closed schema failed", applicable=False)
         return _result(record, violations, checks, "INVALID", False)
 
     checks["RU-01"] = _check("RU-01", "PASS", "closed aegis.evidence-reuse/1 schema")
@@ -333,9 +335,10 @@ def validate_record(
         effective = "VALID"
 
     # RU-13: dependency verification. Fail closed; there is no opt-out.
-    # It runs even when an earlier rule already failed, so the dependency findings are
-    # visible rather than masked by the first failure.
-    if not shape_issues and record:
+    # It runs even when an earlier semantic rule failed (RU-02..RU-12), so dependency
+    # findings are not masked by the first failure. Records that fail the closed schema
+    # return above, where RU-13 is reported UNRUN.
+    if record:
         if verifier is not None:
             findings = verifier(repo_root, record, evidence_records)
         elif repo_root is None:
@@ -352,8 +355,6 @@ def validate_record(
                 effective = "INVALID"
         else:
             checks["RU-13"] = _check("RU-13", "PASS", "dependency delta verified")
-    elif shape_issues:
-        checks["RU-13"] = _check("RU-13", "UNRUN", "record shape invalid; dependency verification not run", applicable=False)
     else:
         checks["RU-13"] = _check("RU-13", "PASS", "not applicable: the decision is %s" % effective, applicable=False)
 
