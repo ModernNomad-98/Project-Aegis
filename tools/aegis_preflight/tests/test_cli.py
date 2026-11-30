@@ -61,8 +61,14 @@ class PreflightCliTests(unittest.TestCase):
                     self.assertEqual(statuses.get(check_id), expected, "%s: %s" % (name, statuses))
                 self.assertEqual(output["exit_code"], case["expected"]["exit_code"])
                 if name == "clean-bundle":
-                    self.assertEqual(set(statuses.values()), {"PASS"})
-                    self.assertEqual(output["totals"], {"pass": 10, "fail": 0, "blocked": 0, "unrun": 0})
+                    # PF-08 is BLOCKED by design: a synthetic reuse record's heads do not
+                    # resolve, and dependency verification is mandatory and fail-closed.
+                    self.assertEqual(statuses.get("PF-08"), "BLOCKED")
+                    self.assertEqual(
+                        {key: value for key, value in statuses.items() if key != "PF-08"},
+                        {key: "PASS" for key in statuses if key != "PF-08"},
+                    )
+                    self.assertEqual(output["totals"], {"pass": 9, "fail": 0, "blocked": 1, "unrun": 0})
 
     def test_determinism_same_bundle(self) -> None:
         case = fixtures.load_case("clean-bundle")
@@ -81,7 +87,10 @@ class PreflightCliTests(unittest.TestCase):
             ]
             first = run_cli(arguments)
             second = run_cli(arguments)
-        self.assertEqual(first.returncode, 0, first.stderr)
+        # PF-08 BLOCKED on a synthetic reuse record makes the clean bundle exit 1;
+        # determinism is what this test asserts.
+        self.assertEqual(first.returncode, 1, first.stderr)
+        self.assertEqual(first.returncode, second.returncode)
         self.assertEqual(first.stdout, second.stdout)
 
     def test_production_mode_never_reports_ready(self) -> None:

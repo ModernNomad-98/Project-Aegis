@@ -68,6 +68,8 @@ def validate_record(
     change_id: typing.Optional[typing.Union[str, int]] = None,
     evidence_records: typing.Sequence[typing.Mapping[str, object]] = (),
     requirement_ids: typing.Optional[typing.Iterable[str]] = None,
+    repo_root: typing.Optional[typing.Any] = None,
+    verifier: typing.Optional[typing.Callable[..., typing.Sequence[typing.Mapping[str, str]]]] = None,
 ) -> typing.Dict[str, object]:
     """Validate one reuse record and return a deterministic result mapping."""
 
@@ -81,6 +83,7 @@ def validate_record(
         checks["RU-01"] = _check("RU-01", "FAIL", "the record is not a JSON object")
         for rule_id in RULE_IDS[1:]:
             checks[rule_id] = _check(rule_id, "UNRUN", "not evaluated: the record is not an object")
+        checks["RU-13"] = _check("RU-13", "UNRUN", "not evaluated: the record is not an object", applicable=False)
         return _result(document, violations, checks, "INVALID", False)
 
     record = document
@@ -92,6 +95,7 @@ def validate_record(
         )
         for rule_id in RULE_IDS[1:]:
             checks[rule_id] = _check(rule_id, "UNRUN", "not evaluated: the closed schema failed")
+        checks["RU-13"] = _check("RU-13", "UNRUN", "not evaluated: the closed schema failed", applicable=False)
         return _result(record, violations, checks, "INVALID", False)
 
     checks["RU-01"] = _check("RU-01", "PASS", "closed aegis.evidence-reuse/1 schema")
@@ -329,6 +333,31 @@ def validate_record(
         effective = "INVALID"
     else:
         effective = "VALID"
+
+    # RU-13: dependency verification. Fail closed; there is no opt-out.
+    # It runs even when an earlier semantic rule failed (RU-02..RU-12), so dependency
+    # findings are not masked by the first failure. Records that fail the closed schema
+    # return above, where RU-13 is reported UNRUN.
+    if record:
+        if verifier is not None:
+            findings = verifier(repo_root, record, evidence_records)
+        elif repo_root is None:
+            findings = [{"code": "RU-13_NO_REPO", "message": "no repository supplied"}]
+        else:
+            from . import dependency
+
+            findings = dependency.verify(repo_root, record, evidence_records)
+        if findings:
+            for item in findings:
+                _fail(violations, "RU-13", str(item.get("code")), str(item.get("message")))
+            checks["RU-13"] = _check("RU-13", "FAIL", "; ".join(str(item.get("code")) for item in findings))
+            if effective == "VALID":
+                effective = "INVALID"
+        else:
+            checks["RU-13"] = _check("RU-13", "PASS", "dependency delta verified")
+    else:
+        checks["RU-13"] = _check("RU-13", "PASS", "not applicable: the decision is %s" % effective, applicable=False)
+
     return _result(
         record,
         violations,
@@ -346,7 +375,7 @@ def _result(
     schema_valid: bool,
 ) -> typing.Dict[str, object]:
     record_mapping = record if isinstance(record, dict) else {}
-    ordered_checks = [dict(checks[rule_id]) for rule_id in RULE_IDS if rule_id in checks]
+    ordered_checks = [dict(checks[rule_id]) for rule_id in (*RULE_IDS, "RU-13") if rule_id in checks]
     return {
         "schema_version": schema.VALIDATION_SCHEMA_VERSION,
         "record_id": str(record_mapping.get("reuse_id") or ""),

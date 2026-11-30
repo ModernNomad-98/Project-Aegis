@@ -151,3 +151,41 @@ The fixtures under `tests/fixtures/` are synthetic: no real PR, identity,
 secret or approval. One negative case cites the PR #1014-style
 `182d5221`-class stale target as a synthetic scenario only; it is not a real
 reuse decision.
+
+## Dependency verification (RU-13) — default and not optional
+
+Since this revision, a record can be **VALID only if the repository verifies the change it
+claims**. There is no flag that restores the previous behaviour.
+
+RU-13 checks, each fail-closed:
+
+| Check | Failure code |
+| --- | --- |
+| `source_head`/`target_head` resolve and are commits | `RU-13_HEADS_UNRESOLVED`, `RU-13_OBJECT_TYPE` |
+| `source_head` is an ancestor of `target_head` and differs | `RU-13_ANCESTRY` |
+| both trees equal `rev-parse <head>^{tree}` | `RU-13_TREE_MISMATCH` |
+| both bases resolve and are ancestors of their heads | `RU-13_BASE_UNRESOLVED` |
+| `affected_inputs` equals the delta (`--no-renames -z`, `core.quotePath=false`) | `RU-13_DELTA_MISMATCH` |
+| `full_diff.file_count` equals the delta size | `RU-13_COUNT_MISMATCH` |
+| `full_diff.name_only_sha256` equals the canonical delta digest | `RU-13_DIFF_DIGEST` |
+| `full_diff.name_only_ref` resolves in the evidence set | `RU-13_DIFF_REF` |
+| `DOCS_TEXT_ONLY` deltas contain only `.md`/`.txt`/`.rst`/`.adoc` | `RU-13_CLASS_MISMATCH` |
+| each `evidence_ref` resolves and is bound to the target head | `RU-13_EVIDENCE_UNBOUND` |
+| `subject.repo` matches the `origin` remote owner and name | `RU-13_REPO_MISMATCH` |
+| git failures and timeouts are reported, never exit 3 | `RU-13_GIT_FAILURE` |
+
+**Breaking change:** records whose heads do not resolve in `--repo-root` are now INVALID.
+The previous contract accepted them; it also accepted a fabricated record, which is why the
+change is intentional.
+
+### NOT CHECKED
+
+- **Evidence kind compatibility**: a `docs-review` evidence record bound to the target head
+  would satisfy a `REQUIRED_CI` check. Known residual; a test asserts it.
+- **Submodules, gitlinks, generated files**: not detected.
+- **Behavioural equivalence**: static delta verification is not a proof of behaviour.
+- **The `DOCSTRING_COMMENT_TEXT_ONLY_CODE` class and its AST digest are self-declared.** A
+  record that claims this class with a forged `ast_equality_sha256` and a real behaviour
+  change can still be VALID; only `DOCS_TEXT_ONLY` is verified against the delta's paths.
+- **Rename detection**: deliberately disabled (`--no-renames`); a rename is D+A and counts 2.
+

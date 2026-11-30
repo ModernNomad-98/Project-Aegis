@@ -1,10 +1,10 @@
 {
   "case_id": "clean-bundle",
-  "notes": "A fully synthetic clean preflight bundle composed over the merged checker's valid fixture; run with --fixture-mode. All ten checks pass and exit 0 means mechanical checks passed only.",
+  "notes": "A fully synthetic clean preflight bundle composed over the merged checker's valid fixture; run with --fixture-mode. All checks pass except PF-08, which is BLOCKED because the synthetic reuse record's heads do not resolve in any repository. Dependency verification is mandatory and fail-closed, so a synthetic bundle cannot produce a VALID reuse decision; this is expected, not a defect. The reuse validator's own VALID path is covered by tools/aegis_evidence_reuse/tests/test_dependency.py.",
   "checker_case": "valid-verdict",
   "mutations": [],
   "expected": {
-    "exit_code": 0,
+    "exit_code": 1,
     "statuses": {
       "PF-01": "PASS",
       "PF-02": "PASS",
@@ -13,7 +13,7 @@
       "PF-05": "PASS",
       "PF-06": "PASS",
       "PF-07": "PASS",
-      "PF-08": "PASS",
+      "PF-08": "BLOCKED",
       "PF-09": "PASS",
       "PF-10": "PASS"
     }
