@@ -167,5 +167,11 @@ over a disposable repository, not through this fixture.
 
 PF-08's own decision logic - both PASS paths, the exit-1 BLOCKED path, the target-unavailable
 BLOCKED path, the schema FAIL path and the exit-0-not-VALID FAIL path - is unit-tested in `tests/test_checks.py` with the subprocess runner stubbed, so it needs no real
-validator and no temporary directory. That covers how PF-08 reads a validator result, not whether
-the validator passes a real record; the integration gap stays open.
+validator and no temporary directory. That covers how PF-08 reads a validator result.
+
+The composition itself - real subprocess, real validator, a throwaway repository with real
+commits and a real record - is covered by `tests/test_pf08_integration.py`: a correctly bound
+record passes, and the same record with one affected path that disagrees with the repository
+delta blocks with `RU-13_DELTA_MISMATCH`. That test supplies `code_root` explicitly; the CLI
+never does, so the CLI/`--repo-root` path still does not select the repository PF-08 validates,
+and that remains open.
