@@ -10,6 +10,7 @@ Recognised source forms:
   issuecomment-<digits>  must exist in --comments-file (JSON keyed by the numeric id)
   at <7-40 hex>          resolved with: git rev-parse --verify <token>^{commit}
   SD-[A-G]               a stage reference; named, not resolved
+  sha256:<64 hex>        a retained capture digest; present, content not checked
 
 Output words are "resolved (comment found)", "commit exists", and "named (unverified)".
 The tool never prints "verified": only the Stage F reviewer judges whether a source
@@ -29,6 +30,7 @@ from pathlib import Path
 AT_TOKEN = re.compile(r"\bat\s+([0-9a-fA-F]{7,40})\b")
 ISSUE_COMMENT = re.compile(r"issuecomment-(\d+)")
 STAGE_REF = re.compile(r"\bSD-[A-G]\b")
+DIGEST = re.compile(r"\bsha256:[0-9a-fA-F]{64}\b")
 
 
 def load_checker(repo: Path):
@@ -119,6 +121,8 @@ def inspect(body: str, repo: Path, comments: dict) -> list:
                 )
             continue
         if STAGE_REF.search(source):
+            continue
+        if DIGEST.search(source):
             continue
         findings.append(
             "no recognised source form at body line " + str(line_number) + ": " + source

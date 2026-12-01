@@ -85,6 +85,11 @@ class BodyReadinessTests(unittest.TestCase):
         findings = check.inspect(body, REPO, {})
         self.assertTrue(any("no recognised source form" in f for f in findings), findings)
 
+    def test_retained_capture_digest_passes(self):
+        code, out = run_cli("capture-digest.md")
+        self.assertEqual(0, code, out)
+        self.assertIn("BODY READINESS: OK", out)
+
     def test_named_stage_reference_passes(self):
         body = ("<!-- bound-field: skills -->\n\n| Skill | Stage / agent | How applied | Result / evidence |\n"
                 "| --- | --- | --- | --- |\n| skill-1 | S | a | ok |\n\n"

@@ -24,6 +24,7 @@ Exit 0 prints BODY READINESS: OK. Exit 1 lists findings, each naming the 1-based
 | issuecomment-<digits> | must exist in the comments file (JSON keyed by the numeric id) |
 | at <7-40 hex> | resolved with git rev-parse --verify <token>^{commit}; trees and blobs fail |
 | SD-[A-G] | a stage reference; named, not resolved |
+| sha256:<64 hex> | a retained capture digest; present, content not checked |
 
 Output words are "commit exists", "resolved (comment found)" and "named (unverified)". The
 tool never prints "verified": only the Stage F reviewer judges whether a source supports the
