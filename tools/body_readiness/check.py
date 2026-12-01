@@ -45,15 +45,83 @@ CAPTURE = re.compile(r"\bsha256:[0-9a-fA-F]{64}\s+locator\s+\S+")
 _MISSING = object()
 
 
-def _path_is_within(child: Path, parent: Path) -> bool:
-    """True when child resolves inside parent. Case-normalized on Windows and
-    not a string-prefix test, so a sibling such as 'repo-other' does not match."""
+class CheckError(Exception):
+    """A controlled body-readiness failure: main() prints it and returns 2."""
+
+
+class TrustBoundaryError(CheckError):
+    """A path used by the trust boundary could not be resolved."""
+
+
+MAX_AT_TOKENS = 8
+
+REQUIRED_CHECKER_API = (
+    "ROW_SOURCE_RE",
+    "OWED_NOTE_RE",
+    "SKILLS_MARKER",
+    "END_MARKER",
+    "SECURITY_MARKER",
+    "WITNESS_MARKER",
+    "_split_markdown_lines",
+    "_strip_fenced_code",
+    "_strip_indented_code",
+    "_field_pairs_ok",
+    "_strip_field_comments",
+    "_tables",
+    "_row_source_fields",
+)
+
+
+def _resolve_trust_path(path, label: str) -> Path:
+    """Resolve a trust-boundary path. Any failure is a controlled refusal (fail
+    closed), including Path.resolve()'s RuntimeError on symlink loops."""
     try:
-        child_norm = Path(os.path.normcase(str(Path(child).resolve())))
-        parent_norm = Path(os.path.normcase(str(Path(parent).resolve())))
+        return Path(path).resolve(strict=False)
+    except (OSError, RuntimeError):
+        raise TrustBoundaryError(
+            "cannot resolve " + label + " path: " + str(path)
+        ) from None
+
+
+def _stat_identity(path: Path):
+    """(device, inode) for an existing path, None when it does not exist, and a
+    controlled refusal for any other stat failure (permissions, I/O)."""
+    try:
+        result = os.stat(path)
+    except FileNotFoundError:
+        return None
     except OSError:
-        return False
-    return child_norm == parent_norm or child_norm.is_relative_to(parent_norm)
+        raise TrustBoundaryError(
+            "cannot inspect path: " + str(path)
+        ) from None
+    return (result.st_dev, result.st_ino)
+
+
+def _same_path(left: Path, right: Path) -> bool:
+    """Filesystem identity (device+inode), not string equality, with a lexical
+    fallback only when a path does not exist yet. Case-varied paths to the same
+    directory compare equal on a case-insensitive filesystem."""
+    left_id = _stat_identity(left)
+    right_id = _stat_identity(right)
+    if left_id is not None and right_id is not None:
+        return left_id == right_id
+    return Path(left) == Path(right)
+
+
+def _path_is_within(child: Path, parent: Path) -> bool:
+    """True when child is parent or under it, by filesystem identity over every
+    ancestor. Not a string-prefix test: a sibling prefix and a case-varied path
+    to the same directory do not fool it."""
+    child = _resolve_trust_path(child, "checker")
+    parent = _resolve_trust_path(parent, "repository")
+    current = child
+    while True:
+        if _same_path(current, parent):
+            return True
+        parent_dir = current.parent
+        if parent_dir == current:
+            return False
+        current = parent_dir
 
 
 def load_checker(path: Path):
@@ -178,7 +246,7 @@ def _attached_payload_indices(checker, payload: list) -> list:
         if checker.ROW_SOURCE_RE.match(line.strip())
     ]
     if len(cleaned_records) != len(raw_records):
-        raise SystemExit(
+        raise CheckError(
             "cannot map Row source records back to body lines: "
             + str(len(cleaned_records))
             + " record(s) after comment stripping for "
@@ -187,7 +255,7 @@ def _attached_payload_indices(checker, payload: list) -> list:
         )
     for cleaned_index, raw_index in zip(cleaned_records, raw_records):
         if cleaned[cleaned_index] != payload[raw_index]:
-            raise SystemExit(
+            raise CheckError(
                 "cannot map Row source records back to body lines"
             )
     attached_cleaned = set()
@@ -218,10 +286,24 @@ def _run_git(args: list) -> subprocess.CompletedProcess:
 
 
 def commit_exists(repo: Path, token: str) -> bool:
-    result = _run_git(
-        ["git", "-C", str(repo), "rev-parse", "--verify", token + "^{commit}"]
-    )
+    try:
+        result = _run_git(
+            ["git", "-C", str(repo), "rev-parse", "--verify",
+             token + "^{commit}"]
+        )
+    except (OSError, subprocess.SubprocessError):
+        return False
     return result.returncode == 0
+
+
+def validate_checker(checker) -> None:
+    """Refuse a checker module that does not expose the private API this tool
+    reuses, with a controlled error instead of an AttributeError traceback."""
+    missing = [name for name in REQUIRED_CHECKER_API if not hasattr(checker, name)]
+    if missing:
+        raise CheckError(
+            "checker is missing required API: " + ", ".join(missing)
+        )
 
 
 def _comment_supplied(comments: dict, comment_id: str) -> bool:
@@ -234,37 +316,44 @@ def _source_findings(
     source = (source or "").strip()
     if not source:
         return ["source= missing at body line " + str(line_number)]
-    resolved = False
     failures = []
+    # Cheapest forms first: no subprocess and no git dependency. Return on the
+    # first form that resolves, so an at token is evaluated only when needed.
     comment_ids = [match.group(1) for match in ISSUE_COMMENT.finditer(source)]
     if comment_ids:
         if any(_comment_supplied(comments, comment_id) for comment_id in comment_ids):
-            resolved = True
-        else:
-            labels = ["issuecomment-" + comment_id for comment_id in comment_ids]
-            verb = " is" if len(labels) == 1 else " are"
-            failures.append(", ".join(labels) + verb + " not supplied")
-    for match in AT_TOKEN.finditer(source):
-        token = match.group(1)
-        if commit_exists(repo, token):
-            resolved = True
-        else:
-            failures.append("at " + token + " is not a commit")
+            return []
+        labels = ["issuecomment-" + comment_id for comment_id in comment_ids]
+        verb = " is" if len(labels) == 1 else " are"
+        failures.append(", ".join(labels) + verb + " not supplied")
     if STAGE_REF.search(source):
-        resolved = True
-    if CAPTURE.search(source):
-        resolved = True
-    if resolved:
         return []
-    if failures:
+    if CAPTURE.search(source):
+        return []
+    at_tokens = list(
+        dict.fromkeys(match.group(1) for match in AT_TOKEN.finditer(source))
+    )
+    if len(at_tokens) > MAX_AT_TOKENS:
         return [
-            "; ".join(failures) + " at body line " + str(line_number)
+            "too many distinct at tokens at body line "
+            + str(line_number)
+            + ": "
+            + str(len(at_tokens))
+            + " (maximum "
+            + str(MAX_AT_TOKENS)
+            + ")"
         ]
+    for token in at_tokens:
+        if commit_exists(repo, token):
+            return []
+        failures.append("at " + token + " is not a commit")
+    if failures:
+        return ["; ".join(failures) + " at body line " + str(line_number)]
     return [
         "no recognised source form at body line "
         + str(line_number)
         + ": "
-        + source
+        + repr(source)
     ]
 
 
@@ -364,11 +453,17 @@ def main(argv=None) -> int:
         print(str(exc), file=sys.stderr)
         return 2
 
-    repo = Path(args.repo).resolve()
-    checker_path = (
-        Path(args.checker).resolve() if args.checker else DEFAULT_CHECKER.resolve()
-    )
-    if _path_is_within(checker_path, repo) and repo != TOOL_ROOT:
+    try:
+        repo = _resolve_trust_path(args.repo, "--repo")
+        checker_path = _resolve_trust_path(
+            args.checker if args.checker else DEFAULT_CHECKER, "checker"
+        )
+        inside_repo = _path_is_within(checker_path, repo)
+        repo_is_tool_root = _same_path(repo, TOOL_ROOT)
+    except TrustBoundaryError as exc:
+        print(str(exc), file=sys.stderr)
+        return 2
+    if inside_repo and not repo_is_tool_root:
         print(
             "refusing to load checker code from --repo: "
             + str(checker_path)
@@ -378,11 +473,22 @@ def main(argv=None) -> int:
         return 2
     try:
         checker = load_checker(checker_path)
+        validate_checker(checker)
     except SystemExit as exc:
         print(str(exc), file=sys.stderr)
         return 2
+    except CheckError as exc:
+        print(str(exc), file=sys.stderr)
+        return 2
 
-    findings = inspect(body, repo, comments, checker)
+    try:
+        findings = inspect(body, repo, comments, checker)
+    except CheckError as exc:
+        print(str(exc), file=sys.stderr)
+        return 2
+    except Exception as exc:
+        print("body readiness error: " + str(exc), file=sys.stderr)
+        return 2
     if findings:
         for finding in findings:
             print(finding)

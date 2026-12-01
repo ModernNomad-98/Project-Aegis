@@ -5,7 +5,8 @@ Two questions only, asked before the Stage F brief is sent:
 1. Is every Row source record attached to a real skills table? A record the
    repository checker would silently ignore is reported with its 1-based body line.
 2. Does every source= value contain a recognised, retrievable form? A value the
-   reviewer cannot retrieve is reported and quoted.
+   reviewer cannot retrieve is reported with Python `repr()` quoting, so quotes,
+   backslashes and control/ANSI characters are escaped.
 
 The skills bound field is a **precondition**, not an assumption. A body with no
 whole-line `<!-- bound-field: skills -->` marker, or with no terminating
@@ -41,8 +42,11 @@ The trust root is the checkout that contains `check.py`: its `scripts/ci` checke
 the module this tool executes. `--repo` is candidate data, never a code source. Passing
 `--checker` is an explicit trust decision: the named file must be trusted as executable
 Python. A checker path inside a different `--repo` is refused with exit 2, so a
-candidate repository cannot supply the code that judges it. Copy the checker to a trusted
-location instead. A compromised trusted checkout defeats any loader; this is a trust
+candidate repository cannot supply the code that judges it. If either the checker or the
+repository path cannot be resolved, the tool refuses with exit 2 instead of assuming the
+checker is outside; the comparison uses filesystem identity, not a string prefix, so a
+case-varied path on a case-insensitive filesystem is still the same candidate. Copy the
+checker to a trusted location instead. A compromised trusted checkout defeats any loader; this is a trust
 boundary, not a sandbox.
 
 ## Recognised source forms
@@ -56,7 +60,11 @@ boundary, not a sandbox.
 
 A source passes when any recognised form resolves. For issuecomment, **any** supplied id
 resolves the record: a source naming two ids passes when one of them is in the comments
-file. If none is supplied, one finding names all the missing ids.
+file. If none is supplied, one finding names all the missing ids. The cheap forms are
+checked first, so a resolved `SD-` reference or capture never runs git. At tokens are
+deduplicated and capped at 8 distinct tokens per record; a record naming more is a
+finding, and a missing git executable makes its at tokens unresolvable rather than a
+traceback.
 
 ## The skills bound field
 
@@ -64,8 +72,10 @@ file. If none is supplied, one finding names all the missing ids.
 - Start marker without a valid end marker: `skills bound field not terminated`.
 - An empty but valid field (markers adjacent) passes: the repository checker owns the
   "field is empty" and coverage rules, and this tool does not duplicate them.
-- Only in-field tables attach records. Blank lines and the skills-field A/B owed-note line
-  are tolerated between a table and its records; any other non-record content stops the
+- Only in-field tables attach records. Field HTML comments are stripped before attachment
+  (in multiline state, mirroring the checker), so an unrelated single- or multi-line comment
+  does not break the association. Blank lines and the skills-field A/B owed-note line are
+  also tolerated between a table and its records; any other non-record content stops the
   association. A table with no data rows attaches nothing.
 - A record outside the field is reported as outside; its source= form is still checked.
 

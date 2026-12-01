@@ -6,7 +6,9 @@ retained capture. All git calls go through git_at(repo, ...), which records the 
 argument, and test_no_project_repo_git_calls proves the project checkout is never used.
 """
 
+import contextlib
 import importlib.util
+import io
 import json
 import os
 import shutil
@@ -393,6 +395,122 @@ class BodyReadinessTests(unittest.TestCase):
         self.assertIn("checker not found", result.stderr)
         self.assertNotIn("Traceback", result.stderr)
 
+    def test_unresolvable_trust_path_refuses_checker(self):
+        repo = self.temp_root("br-trust-")
+        original = check._resolve_trust_path
+
+        def boom(path, label):
+            raise check.TrustBoundaryError(
+                "cannot resolve " + label + " path: " + str(path)
+            )
+
+        check._resolve_trust_path = boom
+        err = io.StringIO()
+        try:
+            with contextlib.redirect_stderr(err):
+                code = check.main([
+                    "--body", str(FIXTURES / "row42.md"),
+                    "--repo", str(repo),
+                ])
+        finally:
+            check._resolve_trust_path = original
+        self.assertEqual(2, code)
+        self.assertIn("cannot resolve", err.getvalue())
+        self.assertNotIn("Traceback", err.getvalue())
+
+    def test_symlink_loop_resolution_is_refused(self):
+        root = self.temp_root("br-loop-")
+        loop_a = root / "a"
+        loop_b = root / "b"
+        try:
+            os.symlink(str(loop_b), str(loop_a))
+            os.symlink(str(loop_a), str(loop_b))
+        except (OSError, NotImplementedError):
+            self.skipTest("symlink creation unavailable")
+        err = io.StringIO()
+        with contextlib.redirect_stderr(err):
+            code = check.main([
+                "--body", str(FIXTURES / "row42.md"),
+                "--repo", str(loop_a / "nested"),
+            ])
+        self.assertEqual(2, code)
+        self.assertIn("cannot resolve", err.getvalue())
+        self.assertNotIn("Traceback", err.getvalue())
+
+    def test_path_is_within_uses_identity_not_prefix(self):
+        root = self.temp_root("br-prefix-")
+        inside = root / "repo"
+        sibling = root / "repo-other"
+        inside.mkdir()
+        sibling.mkdir()
+        (inside / "checker.py").write_text("VALUE = 1\n", encoding="utf-8")
+        (sibling / "checker.py").write_text("VALUE = 1\n", encoding="utf-8")
+        self.assertTrue(check._path_is_within(inside / "checker.py", inside))
+        self.assertFalse(check._path_is_within(inside / "checker.py", sibling))
+        self.assertFalse(
+            check._path_is_within(sibling / "checker.py", inside)
+        )
+
+    def test_case_varied_checker_inside_repo_is_refused(self):
+        repo = self.temp_root("BrCase-")
+        target = repo / "scripts" / "ci" / "check_pr_body_skills.py"
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text("VALUE = 1\n", encoding="utf-8")
+        variant = repo.with_name(repo.name.swapcase())
+        if not variant.exists():
+            self.skipTest("filesystem is case-sensitive")
+        variant_checker = variant / "scripts" / "ci" / "check_pr_body_skills.py"
+        result = self.run_cli(
+            "row42.md",
+            repo=variant,
+            comments=False,
+            extra=["--checker", str(variant_checker)],
+        )
+        self.assertEqual(2, result.returncode)
+        self.assertIn(
+            "refusing to load checker code from --repo", result.stderr
+        )
+
+    def test_mapping_failure_is_controlled_exit_2(self):
+        root = self.temp_root("br-mapping-")
+        body = "\n".join([
+            "<!-- bound-field: skills -->",
+            "",
+            TABLE_HEADER,
+            TABLE_DELIMITER,
+            TABLE_ROW,
+            "",
+            "<!-- wrapper",
+            record("SD-C"),
+            "-->",
+            "<!-- bound-field: end -->",
+        ]) + "\n"
+        body_path = root / "body.md"
+        body_path.write_text(body, encoding="utf-8")
+        out, err = io.StringIO(), io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            code = check.main(["--body", str(body_path), "--repo", str(root)])
+        self.assertEqual(2, code)
+        self.assertIn("cannot map Row source records", err.getvalue())
+        self.assertNotIn("Traceback", err.getvalue())
+        self.assertNotIn("BODY READINESS: FAIL", out.getvalue())
+
+    def test_checker_missing_private_api_is_controlled_exit_2(self):
+        root = self.temp_root("br-api-")
+        checker_dir = self.temp_root("br-api-checker-")
+        checker_path = checker_dir / "partial_checker.py"
+        checker_path.write_text("VALUE = 1\n", encoding="utf-8")
+        out, err = io.StringIO(), io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            code = check.main([
+                "--body", str(FIXTURES / "row42.md"),
+                "--repo", str(root),
+                "--checker", str(checker_path),
+            ])
+        self.assertEqual(2, code)
+        self.assertIn("checker is missing required API", err.getvalue())
+        self.assertNotIn("Traceback", err.getvalue())
+
     # AC7 -- loader registers/restores sys.modules and preserves bytecode flag.
     def test_loader_registers_module_for_dataclass(self):
         root = self.temp_root("br-dataclass-")
@@ -473,6 +591,95 @@ class BodyReadinessTests(unittest.TestCase):
                 self.assertEqual(
                     [], self.findings(body_with_record(source), comments=comments)
                 )
+
+    def test_cheap_forms_skip_git(self):
+        calls = []
+        original = check._run_git
+
+        def spy(args):
+            calls.append(list(args))
+            raise AssertionError("git must not run when a cheap form resolves")
+
+        check._run_git = spy
+        try:
+            for source in (
+                "SD-C at " + "0" * 40,
+                "sha256:" + "a" * 64 + " locator x at " + "0" * 40,
+            ):
+                with self.subTest(source=source):
+                    self.assertEqual([], self.findings(body_with_record(source)))
+            self.assertEqual(
+                [],
+                self.findings(
+                    body_with_record("issuecomment-123 at " + "0" * 40),
+                    comments={"123": {}},
+                ),
+            )
+        finally:
+            check._run_git = original
+        self.assertEqual([], calls)
+
+    def test_at_tokens_are_deduplicated(self):
+        calls = []
+        original = check._run_git
+
+        def spy(args):
+            calls.append(list(args))
+            return subprocess.CompletedProcess(args, 1, "", "")
+
+        token = "0" * 40
+        check._run_git = spy
+        try:
+            found = self.findings(
+                body_with_record("at " + token + " and at " + token)
+            )
+        finally:
+            check._run_git = original
+        self.assertEqual(1, len(calls))
+        self.assertTrue(
+            any("at " + token + " is not a commit" in f for f in found), found
+        )
+
+    def test_at_token_cap_reports_excess(self):
+        calls = []
+        original = check._run_git
+
+        def spy(args):
+            calls.append(list(args))
+            return subprocess.CompletedProcess(args, 1, "", "")
+
+        tokens = [format(index, "040x") for index in range(9)]
+        source = " ".join("at " + token for token in tokens)
+        check._run_git = spy
+        try:
+            found = self.findings(body_with_record(source))
+        finally:
+            check._run_git = original
+        self.assertEqual([], calls)
+        self.assertTrue(
+            any(
+                "too many distinct at tokens at body line" in f
+                and "9 (maximum 8)" in f
+                for f in found
+            ),
+            found,
+        )
+
+    def test_missing_git_binary_is_a_plain_finding(self):
+        original = check._run_git
+
+        def missing(args):
+            raise FileNotFoundError("git")
+
+        token = "0" * 40
+        check._run_git = missing
+        try:
+            found = self.findings(body_with_record("at " + token))
+        finally:
+            check._run_git = original
+        self.assertTrue(
+            any("at " + token + " is not a commit" in f for f in found), found
+        )
 
     # AC9 -- stripped-line parsing and indentation.
     def test_indented_record_is_attached_and_parsed(self):
@@ -560,6 +767,8 @@ class BodyReadinessTests(unittest.TestCase):
         self.assertIn("not wired into ci", readme.lower())
         self.assertIn("trust root", readme.lower())
         self.assertIn("issuecomment-", readme)
+        self.assertIn("stripped before attachment", readme)
+        self.assertIn("repr()", readme)
 
     # Compatibility controls (owner requirement: no rule on row=).
     def test_collapsed_body_reports_two_detached_and_one_source(self):
@@ -631,6 +840,19 @@ class BodyReadinessTests(unittest.TestCase):
         self.assertTrue(
             any("no recognised source form" in f for f in found), found
         )
+
+    def test_source_is_repr_quoted_and_escaped(self):
+        source = "\x1b[31mALERT\x1b[0m"
+        root = self.temp_root("br-repr-")
+        body_path = root / "body.md"
+        body_path.write_text(body_with_record(source), encoding="utf-8")
+        result = run_cli_command(
+            ["--body", str(body_path), "--repo", str(root)]
+        )
+        self.assertEqual(1, result.returncode)
+        self.assertIn(repr(source), result.stdout)
+        self.assertNotIn("\x1b", result.stdout)
+        self.assertIn("\\x1b", result.stdout)
 
 
 if __name__ == "__main__":
