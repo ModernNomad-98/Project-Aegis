@@ -29,6 +29,7 @@ import importlib.util
 import json
 import os
 import re
+import secrets
 import subprocess
 import sys
 from pathlib import Path
@@ -55,6 +56,16 @@ class TrustBoundaryError(CheckError):
 
 MAX_AT_TOKENS = 8
 
+GIT_ENV_OVERRIDES = (
+    "GIT_DIR",
+    "GIT_WORK_TREE",
+    "GIT_OBJECT_DIRECTORY",
+    "GIT_ALTERNATE_OBJECT_DIRECTORIES",
+    "GIT_INDEX_FILE",
+    "GIT_CEILING_DIRECTORIES",
+)
+GIT_TIMEOUT_SECONDS = 10
+
 REQUIRED_CHECKER_API = (
     "ROW_SOURCE_RE",
     "OWED_NOTE_RE",
@@ -65,6 +76,7 @@ REQUIRED_CHECKER_API = (
     "_split_markdown_lines",
     "_strip_fenced_code",
     "_strip_indented_code",
+    "_strip_html_comments",
     "_field_pairs_ok",
     "_strip_field_comments",
     "_tables",
@@ -171,17 +183,60 @@ def _preprocess(checker, body: str) -> list:
     return lines
 
 
-def _field_bounds(checker, lines: list) -> tuple:
-    """(valid, start, end) using the checker's first-valid-pair rule.
+def _checker_view(checker, lines: list) -> tuple:
+    """One checker-visible view of the body with a raw-line mapping.
 
-    valid mirrors checker._field_pairs_ok(lines)[SKILLS_MARKER]; start and end
-    are the first whole-line skills marker and the matching whole-line end
-    marker (no other field's start marker between them).
+    Bound-field sentinel lines and Row source records are protected with
+    per-line nonces BEFORE HTML comments are stripped in multiline state, so a
+    real marker or record survives while a record-looking line inside a larger
+    comment is removed exactly as the checker removes it. Returns
+    (visible_lines, raw_indices): raw_indices[i] is the index in lines for a
+    protected line, else None.
+    """
+    nonce = "view" + secrets.token_hex(8)
+    protected = {}
+    prepared = []
+    for index, line in enumerate(lines):
+        stripped = line.strip()
+        if stripped in (
+            checker.SKILLS_MARKER,
+            checker.SECURITY_MARKER,
+            checker.WITNESS_MARKER,
+            checker.END_MARKER,
+        ) or checker.ROW_SOURCE_RE.match(stripped):
+            token = "@@" + nonce + "@@" + str(index) + "@@"
+            protected[token] = index
+            prepared.append(token)
+        else:
+            prepared.append(line)
+    cleaned = checker._strip_html_comments("\n".join(prepared)).split("\n")
+    visible = []
+    raw_indices = []
+    for line in cleaned:
+        token = line.strip()
+        if token in protected:
+            raw_index = protected[token]
+            visible.append(lines[raw_index])
+            raw_indices.append(raw_index)
+        else:
+            visible.append(line)
+            raw_indices.append(None)
+    return visible, raw_indices
+
+
+def _field_bounds(checker, lines: list, visible: list) -> tuple:
+    """(valid, start, end) on the checker-visible view.
+
+    valid is the checker's own pairing result on the raw preprocessed lines.
+    start/end are the first whole-line skills marker and the matching end marker
+    in that view (no other field's start between them). If the checker says the
+    pair is valid but the view cannot locate it, raise CheckError: the tool must
+    not silently report every record as outside.
     """
     pairs = checker._field_pairs_ok(lines)
     valid = bool(pairs.get(checker.SKILLS_MARKER))
     markers = {}
-    for index, line in enumerate(lines):
+    for index, line in enumerate(visible):
         stripped = line.strip()
         if stripped in (
             checker.SKILLS_MARKER,
@@ -191,11 +246,13 @@ def _field_bounds(checker, lines: list) -> tuple:
         ):
             markers.setdefault(stripped, []).append(index)
     starts = markers.get(checker.SKILLS_MARKER, [])
-    if not starts:
-        return False, None, None
-    start = starts[0]
+    start = starts[0] if starts else None
     if not valid:
         return False, start, None
+    if start is None:
+        raise CheckError(
+            "skills bound field is valid but its opening marker is missing"
+        )
     other_starts = markers.get(checker.SECURITY_MARKER, []) + markers.get(
         checker.WITNESS_MARKER, []
     )
@@ -205,7 +262,9 @@ def _field_bounds(checker, lines: list) -> tuple:
         if any(start < index < end for index in other_starts):
             continue
         return True, start, end
-    return False, start, None
+    raise CheckError(
+        "skills bound field is valid but its end marker is missing"
+    )
 
 
 def _field_findings(checker, valid: bool, start) -> list:
@@ -225,56 +284,49 @@ def _field_findings(checker, valid: bool, start) -> list:
     ]
 
 
-def _attached_payload_indices(checker, payload: list) -> list:
-    """Indices into the RAW payload of the records the checker attaches.
-
-    Attachment is computed with the checker's own _strip_field_comments, _tables
-    and consecutive-run rule (blank lines and OWED_NOTE_RE tolerated; any other
-    non-record stops the run). A table with no data rows attaches nothing. The
-    attached records are matched back to the raw payload in order; if the two
-    record counts disagree the tool stops rather than report a wrong line.
-    """
-    cleaned = checker._strip_field_comments(list(payload))
-    cleaned_records = [
-        index
-        for index, line in enumerate(cleaned)
-        if checker.ROW_SOURCE_RE.match(line.strip())
-    ]
-    raw_records = [
-        index
-        for index, line in enumerate(payload)
-        if checker.ROW_SOURCE_RE.match(line.strip())
-    ]
-    if len(cleaned_records) != len(raw_records):
-        raise CheckError(
-            "cannot map Row source records back to body lines: "
-            + str(len(cleaned_records))
-            + " record(s) after comment stripping for "
-            + str(len(raw_records))
-            + " body record(s)"
-        )
-    for cleaned_index, raw_index in zip(cleaned_records, raw_records):
-        if cleaned[cleaned_index] != payload[raw_index]:
-            raise CheckError(
-                "cannot map Row source records back to body lines"
-            )
-    attached_cleaned = set()
-    for rows, _start, end in checker._tables(cleaned):
+def _attached_visible_indices(checker, payload: list) -> set:
+    """Visible indices of the records the checker's consecutive-run rule
+    attaches. payload is already the checker-visible field slice, so HTML
+    comments are stripped and only real records remain."""
+    attached = set()
+    for rows, _start, end in checker._tables(payload):
         if not rows:
             continue
         index = end
-        while index < len(cleaned):
-            stripped = cleaned[index].strip()
+        while index < len(payload):
+            stripped = payload[index].strip()
             if not stripped or checker.OWED_NOTE_RE.match(stripped):
                 index += 1
                 continue
             if checker.ROW_SOURCE_RE.match(stripped):
-                attached_cleaned.add(index)
+                attached.add(index)
                 index += 1
                 continue
             break
-    mapping = dict(zip(cleaned_records, raw_records))
-    return [mapping[index] for index in sorted(attached_cleaned)]
+    return attached
+
+
+def _attached_payload_indices(checker, payload: list) -> list:
+    """Indices into the RAW payload of the records the checker attaches. Uses
+    the same comment-stripped view as inspect(); a record-looking line inside a
+    larger HTML comment is not a record and cannot attach."""
+    visible, raw_indices = _checker_view(checker, payload)
+    return [
+        raw_indices[index]
+        for index in sorted(_attached_visible_indices(checker, visible))
+    ]
+
+
+def _git_environment() -> dict:
+    """The process environment minus git repository overrides, with terminal
+    prompts disabled, so git -C <repo> resolves only against the candidate."""
+    env = {
+        key: value
+        for key, value in os.environ.items()
+        if key not in GIT_ENV_OVERRIDES
+    }
+    env["GIT_TERMINAL_PROMPT"] = "0"
+    return env
 
 
 def _run_git(args: list) -> subprocess.CompletedProcess:
@@ -282,7 +334,13 @@ def _run_git(args: list) -> subprocess.CompletedProcess:
     test seam for it: args is the complete argv, including the -C <repo> pair,
     so a test can record every invocation and prove the candidate --repo, never
     the project checkout, supplies the object-resolution root."""
-    return subprocess.run(args, capture_output=True, text=True)
+    return subprocess.run(
+        args,
+        capture_output=True,
+        text=True,
+        env=_git_environment(),
+        timeout=GIT_TIMEOUT_SECONDS,
+    )
 
 
 def commit_exists(repo: Path, token: str) -> bool:
@@ -359,34 +417,41 @@ def _source_findings(
 
 def inspect(body: str, repo: Path, comments: dict, checker) -> list:
     """Return the findings for body. The already-loaded checker decides the line
-    pipeline, field validity, table shape, record parser and attachment run."""
+    pipeline, field validity, table shape, record parser and attachment run; a
+    single comment-stripped view keeps markers, records and attachment
+    consistent."""
     lines = _preprocess(checker, body)
-    valid, start, end = _field_bounds(checker, lines)
-    findings = _field_findings(checker, valid, start)
+    visible, raw_indices = _checker_view(checker, lines)
+    valid, start, end = _field_bounds(checker, lines, visible)
+    raw_start = raw_indices[start] if start is not None else None
+    findings = _field_findings(checker, valid, raw_start)
 
     attached_body = set()
     if valid and start is not None and end is not None:
-        payload = lines[start + 1:end]
-        for payload_index in _attached_payload_indices(checker, payload):
-            attached_body.add(start + 1 + payload_index)
+        payload = visible[start + 1:end]
+        for visible_index in _attached_visible_indices(checker, payload):
+            attached_body.add(raw_indices[start + 1 + visible_index])
 
-    for index, line in enumerate(lines):
+    for visible_index, line in enumerate(visible):
         stripped = line.strip()
         if not checker.ROW_SOURCE_RE.match(stripped):
             continue
-        number = index + 1
+        raw_index = raw_indices[visible_index]
+        if raw_index is None:
+            continue
+        number = raw_index + 1
         inside = (
             valid
             and start is not None
             and end is not None
-            and start < index < end
+            and start < visible_index < end
         )
         if not inside:
             findings.append(
                 "Row source record outside the skills bound field at body line "
                 + str(number)
             )
-        elif index not in attached_body:
+        elif raw_index not in attached_body:
             findings.append(
                 "detached Row source record at body line " + str(number)
             )
@@ -409,7 +474,7 @@ def _read_body(path: str) -> str:
 def _read_comments(path: str) -> dict:
     try:
         comments = json.loads(Path(path).read_text(encoding="utf-8"))
-    except (OSError, ValueError) as exc:
+    except (OSError, ValueError, RecursionError) as exc:
         raise SystemExit(
             "cannot read comments file: " + str(path) + ": " + str(exc)
         ) from None

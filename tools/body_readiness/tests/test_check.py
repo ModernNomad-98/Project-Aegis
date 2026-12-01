@@ -35,11 +35,52 @@ TABLE_DELIMITER = "| --- | --- | --- | --- |"
 TABLE_ROW = "| skill-1 | Stage | applied | ok |"
 
 
+_FIXTURE_GIT_HOME = None
+_FIXTURE_HOOKS_DIR = None
+
+
+def fixture_git_home():
+    """A temp HOME, empty global config and empty hooks dir for fixture git."""
+    global _FIXTURE_GIT_HOME, _FIXTURE_HOOKS_DIR
+    if _FIXTURE_GIT_HOME is None:
+        home = make_temp_root("br-githome-")
+        config = home / "gitconfig"
+        config.write_text("", encoding="utf-8")
+        hooks = home / "hooks"
+        hooks.mkdir()
+        _FIXTURE_GIT_HOME = (home, config, hooks)
+        _FIXTURE_HOOKS_DIR = hooks
+    return _FIXTURE_GIT_HOME
+
+
+def fixture_git_env():
+    """The current environment with global/system config overridden, so a
+    hostile host config (sha256 object format, hooks) cannot reach fixtures."""
+    home, config, _hooks = fixture_git_home()
+    env = dict(os.environ)
+    env.update({
+        "GIT_CONFIG_NOSYSTEM": "1",
+        "GIT_CONFIG_GLOBAL": str(config),
+        "HOME": str(home),
+        "USERPROFILE": str(home),
+        "GIT_TERMINAL_PROMPT": "0",
+    })
+    return env
+
+
 def git_at(repo, *args):
     """Run git against repo and record the repo argument (AC1 audit trail)."""
     GIT_CALLS.append((str(repo), args))
-    command = ["git", "-C", str(repo), *args]
-    result = subprocess.run(command, capture_output=True, text=True)
+    _home, _config, hooks = fixture_git_home()
+    command = [
+        "git", "-C", str(repo),
+        "-c", "init.defaultObjectFormat=sha1",
+        "-c", "core.hooksPath=" + str(hooks).replace("\\", "/"),
+        *args,
+    ]
+    result = subprocess.run(
+        command, capture_output=True, text=True, env=fixture_git_env()
+    )
     if result.returncode != 0:
         raise RuntimeError(
             "git failed: " + " ".join(command) + "\n" + result.stderr
@@ -203,7 +244,8 @@ class BodyReadinessTests(unittest.TestCase):
             GIT_CALLS,
         )
         source = Path(__file__).read_text(encoding="utf-8")
-        self.assertEqual(1, source.count("[" + '"git",'))
+        needle = '"' + "git" + '",'
+        self.assertEqual(1, source.count(needle))
 
     # AC2 -- any supplied issuecomment id resolves.
     def test_any_issuecomment_id_resolves_when_first_missing(self):
@@ -471,9 +513,9 @@ class BodyReadinessTests(unittest.TestCase):
             "refusing to load checker code from --repo", result.stderr
         )
 
-    def test_mapping_failure_is_controlled_exit_2(self):
-        root = self.temp_root("br-mapping-")
-        body = "\n".join([
+    def test_record_inside_multiline_comment_is_ignored(self):
+        root = self.temp_root("br-comment-")
+        inside_field = "\n".join([
             "<!-- bound-field: skills -->",
             "",
             TABLE_HEADER,
@@ -485,15 +527,100 @@ class BodyReadinessTests(unittest.TestCase):
             "-->",
             "<!-- bound-field: end -->",
         ]) + "\n"
+        self.assertEqual([], self.findings(inside_field, repo=root))
+        outside_field = "\n".join([
+            "<!-- wrapper",
+            record("free text source"),
+            "-->",
+            "",
+            "<!-- bound-field: skills -->",
+            "",
+            TABLE_HEADER,
+            TABLE_DELIMITER,
+            TABLE_ROW,
+            "<!-- bound-field: end -->",
+        ]) + "\n"
+        self.assertEqual([], self.findings(outside_field, repo=root))
+
+    def test_inspect_error_is_controlled_exit_2(self):
+        root = self.temp_root("br-inspect-")
         body_path = root / "body.md"
-        body_path.write_text(body, encoding="utf-8")
+        body_path.write_text(
+            (FIXTURES / "row42.md").read_text(encoding="utf-8"),
+            encoding="utf-8",
+        )
+        original = check.inspect
+
+        def boom(*args, **kwargs):
+            raise check.CheckError("simulated inspector failure")
+
+        check.inspect = boom
         out, err = io.StringIO(), io.StringIO()
-        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
-            code = check.main(["--body", str(body_path), "--repo", str(root)])
+        try:
+            with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+                code = check.main(["--body", str(body_path), "--repo", str(root)])
+        finally:
+            check.inspect = original
         self.assertEqual(2, code)
-        self.assertIn("cannot map Row source records", err.getvalue())
+        self.assertIn("simulated inspector failure", err.getvalue())
         self.assertNotIn("Traceback", err.getvalue())
         self.assertNotIn("BODY READINESS: FAIL", out.getvalue())
+
+    def test_valid_field_without_end_is_controlled(self):
+        lines = [
+            "<!-- bound-field: skills -->",
+            "",
+            TABLE_HEADER,
+            TABLE_DELIMITER,
+            TABLE_ROW,
+        ]
+        visible, _raw = check._checker_view(self.checker, lines)
+        original = self.checker._field_pairs_ok
+        self.checker._field_pairs_ok = lambda _lines: {
+            self.checker.SKILLS_MARKER: True
+        }
+        try:
+            with self.assertRaises(check.CheckError) as raised:
+                check._field_bounds(self.checker, lines, visible)
+        finally:
+            self.checker._field_pairs_ok = original
+        self.assertIn("end marker is missing", str(raised.exception))
+
+    def test_duplicate_skills_markers_use_first_pair(self):
+        body = "\n".join([
+            "<!-- bound-field: skills -->",
+            "",
+            TABLE_HEADER,
+            TABLE_DELIMITER,
+            TABLE_ROW,
+            "",
+            record("SD-C"),
+            "<!-- bound-field: end -->",
+            "<!-- bound-field: skills -->",
+            "<!-- bound-field: end -->",
+        ]) + "\n"
+        self.assertEqual([], self.findings(body))
+
+    def test_interleaved_field_markers_fail_closed(self):
+        body = "\n".join([
+            "<!-- bound-field: skills -->",
+            "",
+            TABLE_HEADER,
+            TABLE_DELIMITER,
+            TABLE_ROW,
+            "",
+            record("SD-C"),
+            "<!-- bound-field: security -->",
+            "<!-- bound-field: end -->",
+            "<!-- bound-field: end -->",
+        ]) + "\n"
+        found = self.findings(body)
+        self.assertTrue(
+            any("skills bound field not terminated" in f for f in found), found
+        )
+        self.assertTrue(
+            any("outside the skills bound field" in f for f in found), found
+        )
 
     def test_checker_missing_private_api_is_controlled_exit_2(self):
         root = self.temp_root("br-api-")
@@ -681,6 +808,85 @@ class BodyReadinessTests(unittest.TestCase):
             any("at " + token + " is not a commit" in f for f in found), found
         )
 
+    def test_git_environment_strips_repository_overrides(self):
+        saved = {name: os.environ.get(name) for name in check.GIT_ENV_OVERRIDES}
+        for name in check.GIT_ENV_OVERRIDES:
+            os.environ[name] = "decoy"
+        try:
+            env = check._git_environment()
+        finally:
+            for name, value in saved.items():
+                if value is None:
+                    os.environ.pop(name, None)
+                else:
+                    os.environ[name] = value
+        for name in check.GIT_ENV_OVERRIDES:
+            self.assertNotIn(name, env)
+        self.assertEqual("0", env["GIT_TERMINAL_PROMPT"])
+
+    def test_decoy_git_dir_does_not_resolve(self):
+        candidate, _candidate_head = self.make_fixture_repo()
+        decoy, _first = self.make_fixture_repo()
+        (decoy / "decoy.txt").write_text("decoy\n", encoding="utf-8")
+        git_at(decoy, "add", "-A")
+        git_at(
+            decoy,
+            "-c", "user.name=Fixture",
+            "-c", "user.email=fixture@example.invalid",
+            "-c", "commit.gpgsign=false",
+            "commit", "-q", "-m", "decoy",
+        )
+        decoy_head = git_at(decoy, "rev-parse", "HEAD").strip()
+        saved = os.environ.get("GIT_DIR")
+        os.environ["GIT_DIR"] = str(decoy / ".git")
+        try:
+            found = self.findings(
+                body_with_record("at " + decoy_head), candidate
+            )
+        finally:
+            if saved is None:
+                os.environ.pop("GIT_DIR", None)
+            else:
+                os.environ["GIT_DIR"] = saved
+        self.assertTrue(
+            any("at " + decoy_head + " is not a commit" in f for f in found),
+            found,
+        )
+
+    def test_git_timeout_is_a_plain_finding(self):
+        original = check._run_git
+
+        def timeout(args):
+            raise subprocess.TimeoutExpired(cmd=args, timeout=1)
+
+        token = "0" * 40
+        check._run_git = timeout
+        try:
+            found = self.findings(body_with_record("at " + token))
+        finally:
+            check._run_git = original
+        self.assertTrue(
+            any("at " + token + " is not a commit" in f for f in found), found
+        )
+
+    def test_cap_applies_only_when_at_tokens_are_evaluated(self):
+        calls = []
+        original = check._run_git
+
+        def spy(args):
+            calls.append(list(args))
+            raise AssertionError("git must not run when SD-C resolves")
+
+        tokens = [format(index, "040x") for index in range(9)]
+        source = "SD-C " + " ".join("at " + token for token in tokens)
+        check._run_git = spy
+        try:
+            found = self.findings(body_with_record(source))
+        finally:
+            check._run_git = original
+        self.assertEqual([], found)
+        self.assertEqual([], calls)
+
     # AC9 -- stripped-line parsing and indentation.
     def test_indented_record_is_attached_and_parsed(self):
         body = (FIXTURES / "indented-record.md").read_text(encoding="utf-8")
@@ -769,6 +975,11 @@ class BodyReadinessTests(unittest.TestCase):
         self.assertIn("issuecomment-", readme)
         self.assertIn("stripped before attachment", readme)
         self.assertIn("repr()", readme)
+        flat = " ".join(readme.split())
+        self.assertIn("accepted design risk", flat.lower())
+        self.assertIn("when at tokens are evaluated", flat)
+        self.assertIn("exit 2 is the controlled error path", flat.lower())
+        self.assertIn("too deeply nested", flat.lower())
 
     # Compatibility controls (owner requirement: no rule on row=).
     def test_collapsed_body_reports_two_detached_and_one_source(self):
@@ -853,6 +1064,53 @@ class BodyReadinessTests(unittest.TestCase):
         self.assertIn(repr(source), result.stdout)
         self.assertNotIn("\x1b", result.stdout)
         self.assertIn("\\x1b", result.stdout)
+
+    def test_recursion_error_in_comments_json_is_controlled(self):
+        root = self.temp_root("br-json-")
+        nested = root / "nested.json"
+        nested.write_text("[" * 60000 + "]" * 60000, encoding="utf-8")
+        out, err = io.StringIO(), io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            code = check.main([
+                "--body", str(FIXTURES / "row42.md"),
+                "--repo", str(root),
+                "--comments-file", str(nested),
+            ])
+        self.assertEqual(2, code)
+        self.assertIn("cannot read comments file", err.getvalue())
+        self.assertNotIn("Traceback", err.getvalue())
+
+    def test_fixture_repo_ignores_hostile_global_git_config(self):
+        hostile = self.temp_root("br-hostile-")
+        hooks = hostile / "hooks"
+        hooks.mkdir()
+        marker = hostile / "hook-ran.txt"
+        hook = hooks / "post-commit"
+        hook.write_text(
+            '#!/bin/sh\necho ran > "' + str(marker).replace("\\", "/") + '"\n',
+            encoding="utf-8",
+        )
+        try:
+            os.chmod(hook, 0o755)
+        except OSError:
+            pass
+        config = hostile / "gitconfig"
+        config.write_text(
+            "[init]\n\tdefaultObjectFormat = sha256\n[core]\n\thooksPath = "
+            + str(hooks).replace("\\", "/") + "\n",
+            encoding="utf-8",
+        )
+        old = os.environ.get("GIT_CONFIG_GLOBAL")
+        os.environ["GIT_CONFIG_GLOBAL"] = str(config)
+        try:
+            _repo, head = self.make_fixture_repo()
+        finally:
+            if old is None:
+                os.environ.pop("GIT_CONFIG_GLOBAL", None)
+            else:
+                os.environ["GIT_CONFIG_GLOBAL"] = old
+        self.assertRegex(head, r"^[0-9a-f]{40}$")
+        self.assertFalse(marker.exists())
 
 
 if __name__ == "__main__":

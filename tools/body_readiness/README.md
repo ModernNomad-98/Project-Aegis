@@ -33,8 +33,12 @@ this tool must not reinterpret them.
   commit of PR #1246).
 
 Exit 0 prints `BODY READINESS: OK`. Exit 1 lists findings, each naming the 1-based body
-line, then `BODY READINESS: FAIL (n finding(s))`. Usage errors and an unreadable or
-unloadable checker exit 2 with a plain error.
+line, then `BODY READINESS: FAIL (n finding(s))`. Exit 2 is the controlled error path,
+with one plain error line and no traceback: usage errors; an unreadable body or comments
+file; comments JSON that is not an object or is too deeply nested; a checker that is
+missing, unloadable, or missing the required API; a trust-boundary path that cannot be
+resolved; a valid skills field whose markers cannot be located; and any unexpected
+checker failure.
 
 ## Trust boundary
 
@@ -62,9 +66,11 @@ A source passes when any recognised form resolves. For issuecomment, **any** sup
 resolves the record: a source naming two ids passes when one of them is in the comments
 file. If none is supplied, one finding names all the missing ids. The cheap forms are
 checked first, so a resolved `SD-` reference or capture never runs git. At tokens are
-deduplicated and capped at 8 distinct tokens per record; a record naming more is a
-finding, and a missing git executable makes its at tokens unresolvable rather than a
-traceback.
+deduplicated and capped at 8 distinct tokens **when at tokens are evaluated** (after the
+cheap-form early returns); a record that reaches that point with more than 8 is a
+finding. Git runs with repository-override variables (such as `GIT_DIR`) stripped,
+`GIT_TERMINAL_PROMPT=0`, and a 10-second timeout; a missing git executable or a timeout
+makes its at tokens unresolvable rather than a traceback.
 
 ## The skills bound field
 
@@ -101,6 +107,12 @@ stage runs it and cites its own output.
 - No content judgement: the tool checks that a source exists, not that it supports its row.
 - No network access and no pull-request fetch; supply a comments file.
 - No CI wiring.
+- Accepted design risk (P3): the tool reuses the repository checker's private helpers
+  (`_field_pairs_ok`, `_strip_field_comments`, `_strip_html_comments`, `_tables`,
+  marker constants). `validate_checker()` checks only that they exist, not their
+  signatures or semantics, so a checker refactor can change attachment; the
+  checker-contract test is the drift alarm. Changing `scripts/ci/check_pr_body_skills.py`
+  is out of scope, and the checker is loaded from a trusted checkout.
 
 ## The handoff
 
