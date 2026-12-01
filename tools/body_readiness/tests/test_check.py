@@ -98,5 +98,31 @@ class BodyReadinessTests(unittest.TestCase):
         self.assertEqual([], check.inspect(body, REPO, {}))
 
 
+    def test_capture_requires_a_locator_and_full_digest(self):
+        digest = "b" * 64
+        for source in ("sha256:" + digest, "sha256:" + digest[1:], "sha256:" + digest + "0",
+                       "sha256:" + ("z" * 64) + " locator x"):
+            body = ("<!-- bound-field: skills -->\n\n| Skill | Stage / agent | How applied | Result / evidence |\n"
+                    "| --- | --- | --- | --- |\n| skill-1 | S | a | ok |\n\n"
+                    "<!-- Row source: agent=a; stage=S; round=1; row=1; target=unknown; source=" + source
+                    + "; binding=b -->\n<!-- bound-field: end -->\n")
+            findings = check.inspect(body, REPO, {})
+            self.assertTrue(any("no recognised source form" in f for f in findings), source)
+
+    def test_any_recognised_form_resolves(self):
+        digest = "c" * 64
+        body = ("<!-- bound-field: skills -->\n\n| Skill | Stage / agent | How applied | Result / evidence |\n"
+                "| --- | --- | --- | --- |\n| skill-1 | S | a | ok |\n\n"
+                "<!-- Row source: agent=a; stage=S; round=1; row=1; target=unknown; "
+                "source=at deadbeef sha256:" + digest + " locator x; binding=b -->\n<!-- bound-field: end -->\n")
+        self.assertEqual([], check.inspect(body, REPO, {}))
+
+    def test_duplicate_text_reports_the_real_record_line(self):
+        code, out = run_cli("duplicate-text.md")
+        self.assertEqual(1, code)
+        self.assertIn("at body line 13", out)
+        self.assertNotIn("at body line 8", out)
+
+
 if __name__ == "__main__":
     unittest.main()

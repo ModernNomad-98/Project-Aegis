@@ -3,18 +3,18 @@
 Narrow by design: this tool never applies a rule to the row= token. It answers two
 questions only -- is every Row source record attached to a table, and does every
 source= value contain a recognised, retrievable form. Coverage counting and ordinal
-rules are deliberately absent; the repository's checker owns those and its semantics
+rules are deliberately absent; the repository checker owns those and its semantics
 (row= names source rows) must not be reinterpreted here.
 
 Recognised source forms:
-  issuecomment-<digits>  must exist in --comments-file (JSON keyed by the numeric id)
-  at <7-40 hex>          resolved with: git rev-parse --verify <token>^{commit}
-  SD-[A-G]               a stage reference; named, not resolved
-  sha256:<64 hex>        a retained capture digest; present, content not checked
+  issuecomment-<digits>       must exist in --comments-file (JSON keyed by the numeric id)
+  at <7-40 hex>               resolved with: git rev-parse --verify <token>^{commit}
+  SD-[A-G]                    a stage reference; named, not resolved
+  sha256:<64 hex> locator ... a retained capture: digest and locator together
 
-Output words are "resolved (comment found)", "commit exists", and "named (unverified)".
-The tool never prints "verified": only the Stage F reviewer judges whether a source
-supports the claim it is attached to.
+A source passes when any recognised form resolves. The tool prints findings and a
+summary only; it never prints "verified": only the Stage F reviewer judges whether a
+source supports the claim it is attached to.
 """
 
 from __future__ import annotations
@@ -30,16 +30,21 @@ from pathlib import Path
 AT_TOKEN = re.compile(r"\bat\s+([0-9a-fA-F]{7,40})\b")
 ISSUE_COMMENT = re.compile(r"issuecomment-(\d+)")
 STAGE_REF = re.compile(r"\bSD-[A-G]\b")
-DIGEST = re.compile(r"\bsha256:[0-9a-fA-F]{64}\b")
+CAPTURE = re.compile(r"\bsha256:[0-9a-fA-F]{64}\s+locator\s+\S+")
 
 
 def load_checker(repo: Path):
     path = repo / "scripts" / "ci" / "check_pr_body_skills.py"
     if not path.is_file():
         raise SystemExit("checker not found: " + str(path))
-    spec = importlib.util.spec_from_file_location("aegis_body_checker", path)
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
+    previous = sys.dont_write_bytecode
+    sys.dont_write_bytecode = True
+    try:
+        spec = importlib.util.spec_from_file_location("aegis_body_checker", path)
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+    finally:
+        sys.dont_write_bytecode = previous
     return module
 
 
@@ -47,17 +52,21 @@ def skills_field(checker, text: str):
     lines = checker._split_markdown_lines(text)
     lines = checker._strip_fenced_code(lines)
     lines = checker._strip_indented_code(lines)
-    return checker._strip_field_comments(
-        checker._field_slice(lines, checker.SKILLS_MARKER, checker.END_MARKER)
-    )
-
-
-def body_line(record_line: str, raw_lines) -> int:
-    target = record_line.strip()
-    for number, line in enumerate(raw_lines, start=1):
-        if line.strip() == target:
-            return number
-    return 0
+    start = None
+    for index, line in enumerate(lines):
+        if line.strip() == checker.SKILLS_MARKER:
+            start = index
+            break
+    if start is None:
+        return [], None
+    end = None
+    for index in range(start + 1, len(lines)):
+        if lines[index].strip() == checker.END_MARKER:
+            end = index
+            break
+    if end is None:
+        return [], None
+    return checker._strip_field_comments(lines[start + 1:end]), start
 
 
 def commit_exists(repo: Path, token: str) -> bool:
@@ -71,9 +80,12 @@ def commit_exists(repo: Path, token: str) -> bool:
 
 def inspect(body: str, repo: Path, comments: dict) -> list:
     checker = load_checker(repo)
-    raw_lines = body.split("\n")
-    field = skills_field(checker, body)
+    field, start = skills_field(checker, body)
     findings = []
+
+    def line_number(field_index: int) -> int:
+        # field[i] is line start+1+i in the preprocessed body (0-based); +1 for 1-based.
+        return (start + 2 + field_index) if start is not None else 0
 
     consumed = set()
     for _rows, _start, end in checker._tables(field):
@@ -93,40 +105,38 @@ def inspect(body: str, repo: Path, comments: dict) -> list:
         stripped = line.strip()
         if not checker.ROW_SOURCE_RE.match(stripped):
             continue
-        line_number = body_line(line, raw_lines)
+        number = line_number(index)
         if index not in consumed:
-            findings.append(
-                "detached Row source record at body line " + str(line_number)
-            )
+            findings.append("detached Row source record at body line " + str(number))
         fields, _row = checker._row_source_fields(line)
         source = (fields.get("source") or "").strip()
         if not source:
-            findings.append("source= missing at body line " + str(line_number))
+            findings.append("source= missing at body line " + str(number))
             continue
+        resolved = False
+        failure = ""
         comment = ISSUE_COMMENT.search(source)
         if comment:
             comment_id = comment.group(1)
-            if comment_id not in comments and ("issuecomment-" + comment_id) not in comments:
-                findings.append(
-                    "issuecomment-" + comment_id + " is not supplied at body line "
-                    + str(line_number)
-                )
-            continue
-        at = AT_TOKEN.search(source)
-        if at:
-            if not commit_exists(repo, at.group(1)):
-                findings.append(
-                    "at " + at.group(1) + " is not a commit at body line "
-                    + str(line_number)
-                )
-            continue
+            if comment_id in comments or ("issuecomment-" + comment_id) in comments:
+                resolved = True
+            else:
+                failure = "issuecomment-" + comment_id + " is not supplied"
+        for at in AT_TOKEN.finditer(source):
+            if commit_exists(repo, at.group(1)):
+                resolved = True
+            elif not failure:
+                failure = "at " + at.group(1) + " is not a commit"
         if STAGE_REF.search(source):
+            resolved = True
+        if CAPTURE.search(source):
+            resolved = True
+        if resolved:
             continue
-        if DIGEST.search(source):
-            continue
-        findings.append(
-            "no recognised source form at body line " + str(line_number) + ": " + source
-        )
+        if failure:
+            findings.append(failure + " at body line " + str(number))
+        else:
+            findings.append("no recognised source form at body line " + str(number) + ": " + source)
     return findings
 
 
@@ -134,7 +144,6 @@ def main(argv=None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--body", required=True)
     parser.add_argument("--repo", default=".")
-    parser.add_argument("--head", default="")
     parser.add_argument("--comments-file", default="")
     args = parser.parse_args(argv)
 
