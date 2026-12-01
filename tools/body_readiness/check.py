@@ -183,27 +183,47 @@ def _preprocess(checker, body: str) -> list:
     return lines
 
 
+def _comment_start_states(lines: list) -> list:
+    """True for each line that starts inside an HTML comment (multiline state)."""
+    states = []
+    in_comment = False
+    for line in lines:
+        states.append(in_comment)
+        index = 0
+        while index < len(line):
+            if not in_comment:
+                start = line.find("<!--", index)
+                if start == -1:
+                    break
+                in_comment = True
+                index = start + 4
+            else:
+                end = line.find("-->", index)
+                if end == -1:
+                    break
+                in_comment = False
+                index = end + 3
+    return states
+
+
 def _checker_view(checker, lines: list) -> tuple:
     """One checker-visible view of the body with a raw-line mapping.
 
-    Bound-field sentinel lines and Row source records are protected with
-    per-line nonces BEFORE HTML comments are stripped in multiline state, so a
-    real marker or record survives while a record-looking line inside a larger
-    comment is removed exactly as the checker removes it. Returns
-    (visible_lines, raw_indices): raw_indices[i] is the index in lines for a
-    protected line, else None.
+    A Row source record is protected with a per-line nonce only when its line
+    STARTS outside another HTML comment. A record-looking line inside a larger
+    comment is part of that comment: protecting it would remove the "-->" that
+    closes the outer comment and change the checker's boundaries. Markers are
+    not protected here; field bounds are read from the raw lines, as the
+    checker reads them. Returns (visible_lines, raw_indices): raw_indices[i] is
+    the index in lines for a protected record line, else None.
     """
+    starts_inside = _comment_start_states(lines)
     nonce = "view" + secrets.token_hex(8)
     protected = {}
     prepared = []
     for index, line in enumerate(lines):
         stripped = line.strip()
-        if stripped in (
-            checker.SKILLS_MARKER,
-            checker.SECURITY_MARKER,
-            checker.WITNESS_MARKER,
-            checker.END_MARKER,
-        ) or checker.ROW_SOURCE_RE.match(stripped):
+        if not starts_inside[index] and checker.ROW_SOURCE_RE.match(stripped):
             token = "@@" + nonce + "@@" + str(index) + "@@"
             protected[token] = index
             prepared.append(token)
@@ -224,19 +244,20 @@ def _checker_view(checker, lines: list) -> tuple:
     return visible, raw_indices
 
 
-def _field_bounds(checker, lines: list, visible: list) -> tuple:
-    """(valid, start, end) on the checker-visible view.
+def _field_bounds(checker, lines: list) -> tuple:
+    """(valid, start, end) on the raw preprocessed lines, as the checker reads
+    them.
 
-    valid is the checker's own pairing result on the raw preprocessed lines.
-    start/end are the first whole-line skills marker and the matching end marker
-    in that view (no other field's start between them). If the checker says the
-    pair is valid but the view cannot locate it, raise CheckError: the tool must
-    not silently report every record as outside.
+    valid is checker._field_pairs_ok(lines)[SKILLS_MARKER]; start/end are the
+    first whole-line skills marker and the matching end marker (no other field's
+    start marker between them). If the checker says the pair is valid but it
+    cannot be located, raise CheckError instead of reporting every record as
+    outside.
     """
     pairs = checker._field_pairs_ok(lines)
     valid = bool(pairs.get(checker.SKILLS_MARKER))
     markers = {}
-    for index, line in enumerate(visible):
+    for index, line in enumerate(lines):
         stripped = line.strip()
         if stripped in (
             checker.SKILLS_MARKER,
@@ -354,6 +375,34 @@ def commit_exists(repo: Path, token: str) -> bool:
     return result.returncode == 0
 
 
+def _enclosing_repo_root(repo: Path) -> Path:
+    """The root of the repository git -C repo belongs to, or repo itself when
+    git reports it is not a repository. Used only for the trust comparison, so
+    --repo naming a subdirectory cannot hide a checker elsewhere in the same
+    candidate repository."""
+    try:
+        result = _run_git(
+            ["git", "-C", str(repo), "rev-parse", "--show-toplevel"]
+        )
+        if result.returncode == 0 and result.stdout.strip():
+            return Path(result.stdout.strip()).resolve()
+        result = _run_git(
+            ["git", "-C", str(repo), "rev-parse", "--git-common-dir"]
+        )
+        if result.returncode == 0 and result.stdout.strip():
+            common = Path(result.stdout.strip())
+            if not common.is_absolute():
+                common = (repo / common).resolve()
+            if common.name == ".git":
+                return common.parent
+            return common
+    except (OSError, subprocess.SubprocessError):
+        raise TrustBoundaryError(
+            "cannot determine the repository root for --repo: " + str(repo)
+        ) from None
+    return repo
+
+
 def validate_checker(checker) -> None:
     """Refuse a checker module that does not expose the private API this tool
     reuses, with a controlled error instead of an AttributeError traceback."""
@@ -416,22 +465,20 @@ def _source_findings(
 
 
 def inspect(body: str, repo: Path, comments: dict, checker) -> list:
-    """Return the findings for body. The already-loaded checker decides the line
-    pipeline, field validity, table shape, record parser and attachment run; a
-    single comment-stripped view keeps markers, records and attachment
-    consistent."""
+    """Return the findings for body. The checker owns field pairing on the raw
+    lines; one comment-stripped view with a raw-line mapping supplies the real
+    Row source records and their attachment."""
     lines = _preprocess(checker, body)
-    visible, raw_indices = _checker_view(checker, lines)
-    valid, start, end = _field_bounds(checker, lines, visible)
-    raw_start = raw_indices[start] if start is not None else None
-    findings = _field_findings(checker, valid, raw_start)
+    valid, start, end = _field_bounds(checker, lines)
+    findings = _field_findings(checker, valid, start)
 
     attached_body = set()
     if valid and start is not None and end is not None:
-        payload = visible[start + 1:end]
-        for visible_index in _attached_visible_indices(checker, payload):
-            attached_body.add(raw_indices[start + 1 + visible_index])
+        payload = lines[start + 1:end]
+        for payload_index in _attached_payload_indices(checker, payload):
+            attached_body.add(start + 1 + payload_index)
 
+    visible, raw_indices = _checker_view(checker, lines)
     for visible_index, line in enumerate(visible):
         stripped = line.strip()
         if not checker.ROW_SOURCE_RE.match(stripped):
@@ -444,7 +491,7 @@ def inspect(body: str, repo: Path, comments: dict, checker) -> list:
             valid
             and start is not None
             and end is not None
-            and start < visible_index < end
+            and start < raw_index < end
         )
         if not inside:
             findings.append(
@@ -523,8 +570,11 @@ def main(argv=None) -> int:
         checker_path = _resolve_trust_path(
             args.checker if args.checker else DEFAULT_CHECKER, "checker"
         )
-        inside_repo = _path_is_within(checker_path, repo)
-        repo_is_tool_root = _same_path(repo, TOOL_ROOT)
+        trust_repo = _enclosing_repo_root(repo)
+        inside_repo = _path_is_within(checker_path, trust_repo)
+        repo_is_tool_root = (
+            _same_path(trust_repo, TOOL_ROOT) or _same_path(repo, TOOL_ROOT)
+        )
     except TrustBoundaryError as exc:
         print(str(exc), file=sys.stderr)
         return 2

@@ -424,6 +424,37 @@ class BodyReadinessTests(unittest.TestCase):
         self.assertIn("refusing to load checker code from --repo", result.stderr)
         self.assertFalse(marker.exists())
 
+    def test_repo_subdirectory_checker_is_refused(self):
+        repo, _head = self.make_fixture_repo()
+        target = repo / "scripts" / "ci" / "check_pr_body_skills.py"
+        target.parent.mkdir(parents=True, exist_ok=True)
+        marker = repo / "marker.txt"
+        target.write_text(
+            "from pathlib import Path\n"
+            "Path(" + repr(str(marker)) + ").write_text('executed', encoding='utf-8')\n"
+            "raise SystemExit('must not load')\n",
+            encoding="utf-8",
+        )
+        subdir = repo / "sub"
+        subdir.mkdir()
+        result = self.run_cli(
+            "row42.md",
+            repo=subdir,
+            comments=False,
+            extra=["--checker", str(target)],
+        )
+        self.assertEqual(2, result.returncode)
+        self.assertIn(
+            "refusing to load checker code from --repo", result.stderr
+        )
+        self.assertFalse(marker.exists())
+
+    def test_tool_root_subdirectory_is_allowed(self):
+        result = run_cli_command([
+            "--body", str(FIXTURES / "row42.md"), "--repo", str(TOOL_DIR)
+        ])
+        self.assertEqual(0, result.returncode, result.stderr)
+
     def test_missing_checker_fails_cleanly(self):
         root = self.temp_root("br-missing-")
         trusted_elsewhere = self.temp_root("br-missing-checker-")
@@ -574,14 +605,13 @@ class BodyReadinessTests(unittest.TestCase):
             TABLE_DELIMITER,
             TABLE_ROW,
         ]
-        visible, _raw = check._checker_view(self.checker, lines)
         original = self.checker._field_pairs_ok
         self.checker._field_pairs_ok = lambda _lines: {
             self.checker.SKILLS_MARKER: True
         }
         try:
             with self.assertRaises(check.CheckError) as raised:
-                check._field_bounds(self.checker, lines, visible)
+                check._field_bounds(self.checker, lines)
         finally:
             self.checker._field_pairs_ok = original
         self.assertIn("end marker is missing", str(raised.exception))
@@ -621,6 +651,27 @@ class BodyReadinessTests(unittest.TestCase):
         self.assertTrue(
             any("outside the skills bound field" in f for f in found), found
         )
+
+    def test_outer_comment_closing_on_record_does_not_swallow_field(self):
+        body = "\n".join([
+            "<!-- outer comment",
+            record("SD-C"),
+            "",
+            "<!-- bound-field: skills -->",
+            "",
+            TABLE_HEADER,
+            TABLE_DELIMITER,
+            TABLE_ROW,
+            "",
+            record("SD-C"),
+            "<!-- bound-field: end -->",
+            "<!-- bound-field: security -->",
+            "<!-- bound-field: end -->",
+            "<!-- bound-field: witness -->",
+            "<!-- bound-field: end -->",
+        ]) + "\n"
+        self.assertEqual([], self.checker.check(body, None))
+        self.assertEqual([], self.findings(body))
 
     def test_checker_missing_private_api_is_controlled_exit_2(self):
         root = self.temp_root("br-api-")

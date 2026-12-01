@@ -45,8 +45,10 @@ checker failure.
 The trust root is the checkout that contains `check.py`: its `scripts/ci` checker is
 the module this tool executes. `--repo` is candidate data, never a code source. Passing
 `--checker` is an explicit trust decision: the named file must be trusted as executable
-Python. A checker path inside a different `--repo` is refused with exit 2, so a
-candidate repository cannot supply the code that judges it. If either the checker or the
+Python. A checker path inside the repository that `--repo` belongs to is refused
+with exit 2 (the enclosing root is resolved with `git -C <repo> rev-parse --show-toplevel`),
+so a candidate repository cannot supply the code that judges it, even when `--repo`
+names a subdirectory. If either the checker or the
 repository path cannot be resolved, the tool refuses with exit 2 instead of assuming the
 checker is outside; the comparison uses filesystem identity, not a string prefix, so a
 case-varied path on a case-insensitive filesystem is still the same candidate. Copy the
