@@ -209,11 +209,17 @@ def _attached_payload_indices(checker, payload: list) -> list:
     return [mapping[index] for index in sorted(attached_cleaned)]
 
 
+def _run_git(args: list) -> subprocess.CompletedProcess:
+    """Run one git command. This is the tool's only subprocess call and the
+    test seam for it: args is the complete argv, including the -C <repo> pair,
+    so a test can record every invocation and prove the candidate --repo, never
+    the project checkout, supplies the object-resolution root."""
+    return subprocess.run(args, capture_output=True, text=True)
+
+
 def commit_exists(repo: Path, token: str) -> bool:
-    result = subprocess.run(
-        ["git", "-C", str(repo), "rev-parse", "--verify", token + "^{commit}"],
-        capture_output=True,
-        text=True,
+    result = _run_git(
+        ["git", "-C", str(repo), "rev-parse", "--verify", token + "^{commit}"]
     )
     return result.returncode == 0
 

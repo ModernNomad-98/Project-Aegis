@@ -172,6 +172,30 @@ class BodyReadinessTests(unittest.TestCase):
         self.assertEqual([], self.findings(body_with_record(source), repo))
 
     def test_no_project_repo_git_calls(self):
+        repo, head = self.make_fixture_repo()
+        calls = []
+        original = check._run_git
+
+        def spy(args):
+            calls.append(list(args))
+            return original(args)
+
+        check._run_git = spy
+        try:
+            found = self.findings(body_with_record("at " + head), repo)
+        finally:
+            check._run_git = original
+
+        # Mutation E: forcing commit_exists to TOOL_ROOT must fail here, on the
+        # runner seam's recorded repo argument, before any at-resolution result.
+        self.assertTrue(calls, "commit_exists did not use the git runner seam")
+        for args in calls:
+            self.assertIn("-C", args)
+            target = Path(args[args.index("-C") + 1]).resolve()
+            self.assertNotEqual(check.TOOL_ROOT, target)
+            self.assertNotEqual(REPO_ROOT, target)
+            self.assertEqual(Path(repo).resolve(), target)
+        self.assertEqual([], found)
         self.assertTrue(
             all(Path(repo).resolve() != REPO_ROOT for repo, _args in GIT_CALLS),
             GIT_CALLS,
