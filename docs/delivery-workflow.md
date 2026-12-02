@@ -1065,38 +1065,48 @@ protocol](#authoring-and-publishing-skills-rows).
 **What is checked.** Four items, against the head and body named in the record:
 
 1. **Attachment.** Every `Row source` record sits with the table whose rows it
-   describes, inside the skills bound field, with no data row, prose or other
-   comment between that table's last data row and its records — the placement
-   [the skills-row protocol](#authoring-and-publishing-skills-rows) requires, read
-   here for placement and not for content. This is the item the structural
-   checker is blind to: it counts data rows only up to the first line that is not
-   one, so a record placed inside a table ends that table at the record, the rows
-   after it are never counted, and every fragment then passes on its own.
-2. **Source form.** Every `source=` value is one of **exactly four forms**:
-   `issuecomment-<digits>`; `at <7-40 hex>`; `SD-[A-G]`; or `sha256+locator`, meaning a
-   `sha256:` digest together with the locator of the exact bytes it digests. **Any
-   other shape is a defect even when it names a real artifact** — a sentence, a
-   role, a date, or a bare file path is not a locator. The structural checker
-   tests only that this field is non-empty.
+   describes, inside the skills bound field: no data row, prose or other comment
+   between that table's last data row and its records, **and no data row after a
+   record in that field** — the placement [the skills-row
+   protocol](#authoring-and-publishing-skills-rows) requires, read here for
+   placement and not for content. This is the item the structural checker is
+   blind to twice over: it counts data rows only up to the first line that is not
+   one, so a record placed inside a table ends that table at the record; the rows
+   after it are never counted as data rows and never appear in the count the
+   record must cover, so a mid-table record strands its later rows invisibly and
+   every fragment passes on its own.
+2. **Source form.** Every `source=` value **carries at least one of four
+   locator forms**: `issuecomment-<digits>`; `at <7-40 hex>`; `SD-[A-G]`; or
+   `sha256+locator`, meaning a `sha256:` digest together with the locator of the
+   exact bytes it digests. A value may carry more than one — a path at a commit,
+   or two comment ids plus a commit — and each carried form is read as a locator.
+   **A value carrying none of the four is a defect even when it names a real
+   artifact** — a sentence, a role, a date, or a bare file path is not a locator.
+   The structural checker tests only that this field is non-empty.
 3. **Stage coverage.** The stages that have run are covered twice: by a row in
    the four-column table and by a row in the owner rule's "Aegis skills applied"
    section. `SD-F` owns the first requirement and the owner rule owns the second;
    this item confirms both early and adds neither. The final review's own row is
    **not** counted here — [the skills-row
    protocol](#authoring-and-publishing-skills-rows) makes it that review's later
-   insertion — and a stage that ran with no skill in either place is named in the
-   record as having run without one, which is a valid answer and not a defect.
+   insertion — and a stage that ran with no skill in either place is **explained
+   in the body's owner-rule section**, which `AGENTS.md` requires and a comment
+   cannot replace, **and named in the record**; the record confirms that
+   explanation rather than substituting for it, and a named no-skill stage is a
+   valid answer, not a defect.
 4. **Head and body notes.** The record names the 40-character head it read, and
    identifies the body it read: its byte count and the `sha256` of the body text
    exactly as the API returns it, **with the command that produced the digest
-   quoted beside it** — a published figure names its method. **A body edit voids
-   the record**, exactly as it voids a final-review verdict: this is the
-   invalidation principle of [the bound fields](#the-bound-fields) applied to this
-   record, and the record is re-read and re-recorded before the brief. **The one
-   edit it does not cover is the insertion the protocol itself requires** — the
-   final review's own row and its `Row source` record, added after this record and
-   before the verdict — and the record names that insertion as its sole exception;
-   the final review checks that insertion itself.
+   quoted beside it** — a published figure names its method. **A body edit or a
+   head move voids the record**, exactly as either voids a final-review verdict:
+   this is the invalidation principle of [the bound fields](#the-bound-fields),
+   and of [exact-head invalidation](#exact-head-invalidation), applied to this
+   record, and the record is re-read and re-recorded before the brief. **The
+   insertions it does not cover are the ones the protocol itself requires** — the
+   final review's own four-column row, its `Row source` record, and its row in
+   the owner rule's "Aegis skills applied" section, added after this record and
+   before the verdict — and the record names those insertions as its sole
+   exception; the final review checks them itself.
 
 **The record, and what it is not.** It is a short pull request **issue comment** —
 deliberately not a body section, so it moves no head, sits outside all three
@@ -1108,9 +1118,9 @@ PRE-FINAL-REVIEW BODY RECORD
 Head: <40-character head>
 Body: <bytes> bytes; sha256 <64 hex>; command: <the command that produced it>
 Rows: <n> data rows, <n> Row source records, all attached inside the skills bound field
-Sources: <n> source= values, each in one of the four forms item 2 lists (a comment id, an at-commit, a stage reference, or a sha256 digest with its locator)
-Stages: <the stages that ran before this record>, each with both rows or a named no-skill answer; the final review's own row is owed later by the protocol
-Void: any later edit voids this record, except that insertion; re-read and re-record before the brief.
+Sources: <n> source= values, each carrying at least one of the four locator forms item 2 lists (a comment id, an at-commit, a stage reference, or a sha256 digest with its locator)
+Stages: <the stages that ran before this record>, each with both rows or a no-skill answer explained in the owner-rule section and named here; the final review's own rows are owed later by the protocol
+Void: any later edit or head move voids this record, except those insertions; re-read and re-record before the brief.
 Not checked: whether any source exists, is retrievable or supports its row; that is the final review's judgement.
 Written by: <the model that produced the record, and its route>.
 ```
