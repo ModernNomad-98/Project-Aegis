@@ -1066,34 +1066,36 @@ protocol](#authoring-and-publishing-skills-rows).
 
 1. **Attachment.** Every `Row source` record sits with the table whose rows it
    describes, inside the skills bound field: no data row, prose or other comment
-   between that table's last data row and its records, **and no data row after a
-   record in that field** — the placement [the skills-row
-   protocol](#authoring-and-publishing-skills-rows) requires, read here for
-   placement and not for content. This is the item the structural checker is
-   blind to twice over: it counts data rows only up to the first line that is not
-   one, so a record placed inside a table ends that table at the record; the rows
-   after it are never counted as data rows and never appear in the count the
-   record must cover, so a mid-table record strands its later rows invisibly and
-   every fragment passes on its own.
-2. **Source form.** Every `source=` value **carries at least one of four
-   locator forms**: `issuecomment-<digits>`; `at <7-40 hex>`; `SD-[A-G]`; or
-   `sha256+locator`, meaning a `sha256:` digest together with the locator of the
-   exact bytes it digests. A value may carry more than one — a path at a commit,
-   or two comment ids plus a commit — and each carried form is read as a locator.
-   **A value carrying none of the four is a defect even when it names a real
-   artifact** — a sentence, a role, a date, or a bare file path is not a locator.
-   The structural checker tests only that this field is non-empty.
+   between that table's last data row and its records, and **no data row after a
+   record** — except the rows of a later table that begins, after the record,
+   with a valid skills-table header (the four-column header immediately followed
+   by its delimiter row). That is the placement [the skills-row
+   protocol](#authoring-and-publishing-skills-rows) requires, read for placement
+   and not for content.
+2. **Source form.** Every `source=` value **carries a retrievable locator** in
+   the sense of [the skills-row protocol](#authoring-and-publishing-skills-rows)
+   (L961–968): an immutable artifact or commit revision **with a locator**, or a
+   retained exact capture **with a digest and locator**. `binding=` carries that
+   protocol's alternative (L991): **an immutable source revision, or the digest
+   of the retained exact author record** — a digest being the `sha256` of the
+   exact four-column author row (UTF-8, no trailing newline), **never of the
+   publisher-added `Row source` record** (L994). A bare `at <7-40 hex>` or
+   `SD-A` is a target or stage reference, not a locator; a path without a
+   commit reference, a comment id alone, or a value with no locator is **a defect
+   even when it names a real artifact**. This is not a verification claim: whether
+   a source exists or supports its row is the final review's judgement.
 3. **Stage coverage.** The stages that have run are covered twice: by a row in
    the four-column table and by a row in the owner rule's "Aegis skills applied"
    section. `SD-F` owns the first requirement and the owner rule owns the second;
-   this item confirms both early and adds neither. The final review's own row is
-   **not** counted here — [the skills-row
-   protocol](#authoring-and-publishing-skills-rows) makes it that review's later
-   insertion — and a stage that ran with no skill in either place is **explained
-   in the body's owner-rule section**, which `AGENTS.md` requires and a comment
-   cannot replace, **and named in the record**; the record confirms that
-   explanation rather than substituting for it, and a named no-skill stage is a
-   valid answer, not a defect.
+   this item confirms both early and adds neither, and the final review's own
+   rows are **not** counted here — [the skills-row
+   protocol](#authoring-and-publishing-skills-rows) makes them that review's
+   later insertion. **A stage that ran without a skill carries an explicit
+   no-skill entry in both sections** — a four-column row stating that no matching
+   skill exists and a five-column row explaining the assessment — which
+   `AGENTS.md` requires and a comment cannot replace (L378–379), **and named in
+   the record**; the record confirms that explanation rather than substituting
+   for it, and a named no-skill stage is a valid answer, not a defect.
 4. **Head and body notes.** The record names the 40-character head it read, and
    identifies the body it read: its byte count and the `sha256` of the body text
    exactly as the API returns it, **with the command that produced the digest
@@ -1118,8 +1120,8 @@ PRE-FINAL-REVIEW BODY RECORD
 Head: <40-character head>
 Body: <bytes> bytes; sha256 <64 hex>; command: <the command that produced it>
 Rows: <n> data rows, <n> Row source records, all attached inside the skills bound field
-Sources: <n> source= values, each carrying at least one of the four locator forms item 2 lists (a comment id, an at-commit, a stage reference, or a sha256 digest with its locator)
-Stages: <the stages that ran before this record>, each with both rows or a no-skill answer explained in the owner-rule section and named here; the final review's own rows are owed later by the protocol
+Sources: <n> source= values, each carrying a retrievable locator (an artifact or commit revision with its locator, or a retained capture with its digest and locator); each binding carries an immutable revision or the sha256 of its exact four-column author row
+Stages: <the stages that ran before this record>, each with both rows, or with an explicit no-skill entry in both sections named here; the final review's own rows are owed later by the protocol
 Void: any later edit or head move voids this record, except those insertions; re-read and re-record before the brief.
 Not checked: whether any source exists, is retrievable or supports its row; that is the final review's judgement.
 Written by: <the model that produced the record, and its route>.
