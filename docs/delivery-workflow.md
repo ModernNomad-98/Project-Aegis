@@ -23,7 +23,7 @@ governs and the summary is corrected forward; the summary is a pointer plus the
 invariant, never an independent source.
 
 One exception: the review economy rule is stated once, in `AGENTS.md`, and that
-copy is authoritative for it; each pointer to it on this page restates none of
+copy is authoritative for it; no pointer to it on this page restates any part of
 it. Where a stricter rule on this page applies, it governs, as the rule says.
 
 ## The seven stages
@@ -1208,7 +1208,7 @@ says so.
 | [**the agreement check**](#the-agreement-check-procedural) — derivation | **Nothing** — and none can be added in this change's scope, because `scripts/` is out of it. |
 | The honesty of the "Aegis skills used" table | **Nothing.** |
 | Proportionality | **Nothing.** |
-| The review economy rule — stated once, in [`AGENTS.md`](../AGENTS.md) under "Review economy rule"; this row points to it and restates none of it | **Nothing** — meaning no machine check: no check verifies that the rule was followed. It is a documented rule, as `AGENTS.md` itself says. |
+| The review economy rule — stated once, in [`AGENTS.md`](../AGENTS.md) under "Review economy rule"; this row points to it and restates none of it | **Nothing** — meaning no automated check verifies that the rule was followed; compliance remains a human-review concern. It is a documented rule, as `AGENTS.md` itself says. |
 | The `AGENTS.md` binding summary drifting from this page | **Nothing** — no test compares them, and no check can be added inside a change of this kind. This is the acknowledged cost of keeping a summary in the startup file at all, and the reason this page must state that it supersedes the summary. |
 | The rule-preservation inventory being honest | **Nothing** — it is carried in the PR body and checked by a human reviewer. |
 | [The pre-final-review body record](#the-pre-final-review-body-record) — its four items, and the record itself | **Nothing.** The structural body checker grades structure only — it counts table rows, does not grade content, and performs no cross-file verification — and the record is a posted comment that no runner reads. |
