@@ -1033,6 +1033,96 @@ its normal skill usage in the merge receipt. A required pre-merge skills-field
 edit returns through fresh F; later corrections belong in receipts and do not
 retroactively change the body that F accepted.
 
+### The pre-final-review body record
+
+**One manual check of the pull request body, recorded before the final review's
+brief is written.** Its subject is the class of defect that keeps arriving at the
+final review and being found there: a `Row source` record separated from its table, a
+`source=` value that is free text, a stage that ran with no row, and head or body
+notes that describe an earlier body. The repository's structural checker cannot
+find them, and **nothing else reaches the body at all** (see [what is
+machine-enforced and what is
+procedural](#what-is-machine-enforced-and-what-is-procedural)); so this check is
+**manual and textual**, and it reads the body's raw Markdown rather than its
+rendered page.
+
+**It is a check of FORM, never of truth.** Whether a named source exists, is
+retrievable, or supports the row it is attached to is the **final review's**
+judgement. A recognised source form is not a claim that the source is real, and
+the record says so in its own words: a false claim of verification is worse than
+the defect it would cover.
+
+**Who, and when.** The **recorder** — by default the coordinator, in Role A the
+agent that writes each stage's brief and holds no stage of the change itself —
+performs it after `SD-E`'s affirmative disposition and **before the final
+review's brief is written**, and that brief points at the record. **The brief is
+not written until the record exists**, and a record naming an earlier body is
+re-made rather than carried forward. The recorder edits no body: a defect it
+finds goes to the pull request's holder, who routes a row or record repair to
+that row's author under [the skills-row
+protocol](#authoring-and-publishing-skills-rows).
+
+**What is checked.** Four items, against the head and body named in the record:
+
+1. **Attachment.** Every `Row source` record sits with the table whose rows it
+   describes, inside the skills bound field, with no data row, prose or other
+   comment between that table's last data row and its records — the placement
+   [the skills-row protocol](#authoring-and-publishing-skills-rows) requires, read
+   here for placement and not for content. This is the item the structural
+   checker is blind to: it counts data rows only up to the first line that is not
+   one, so a record placed inside a table ends that table at the record, the rows
+   after it are never counted, and every fragment then passes on its own.
+2. **Source form.** Every `source=` value is one of **exactly four forms**:
+   `issuecomment-<digits>`; `at <7-40 hex>`; `SD-[A-G]`; or `sha256+locator`, meaning a
+   `sha256:` digest together with the locator of the exact bytes it digests. **Any
+   other shape is a defect even when it names a real artifact** — a sentence, a
+   role, a date, or a bare file path is not a locator. The structural checker
+   tests only that this field is non-empty.
+3. **Stage coverage.** The stages that have run are covered twice: by a row in
+   the four-column table and by a row in the owner rule's "Aegis skills applied"
+   section. `SD-F` owns the first requirement and the owner rule owns the second;
+   this item confirms both early and adds neither. The final review's own row is
+   **not** counted here — [the skills-row
+   protocol](#authoring-and-publishing-skills-rows) makes it that review's later
+   insertion — and a stage that ran with no skill in either place is named in the
+   record as having run without one, which is a valid answer and not a defect.
+4. **Head and body notes.** The record names the 40-character head it read, and
+   identifies the body it read: its byte count and the `sha256` of the body text
+   exactly as the API returns it, **with the command that produced the digest
+   quoted beside it** — a published figure names its method. **A body edit voids
+   the record**, exactly as it voids a final-review verdict: this is the
+   invalidation principle of [the bound fields](#the-bound-fields) applied to this
+   record, and the record is re-read and re-recorded before the brief. **The one
+   edit it does not cover is the insertion the protocol itself requires** — the
+   final review's own row and its `Row source` record, added after this record and
+   before the verdict — and the record names that insertion as its sole exception;
+   the final review checks that insertion itself.
+
+**The record, and what it is not.** It is a short pull request **issue comment** —
+deliberately not a body section, so it moves no head, sits outside all three
+bound fields, and voids no verdict — in this shape, every line filled or saying
+why not:
+
+```text
+PRE-FINAL-REVIEW BODY RECORD
+Head: <40-character head>
+Body: <bytes> bytes; sha256 <64 hex>; command: <the command that produced it>
+Rows: <n> data rows, <n> Row source records, all attached inside the skills bound field
+Sources: <n> source= values, each in one of the four forms item 2 lists (a comment id, an at-commit, a stage reference, or a sha256 digest with its locator)
+Stages: <the stages that ran before this record>, each with both rows or a named no-skill answer; the final review's own row is owed later by the protocol
+Void: any later edit voids this record, except that insertion; re-read and re-record before the brief.
+Not checked: whether any source exists, is retrievable or supports its row; that is the final review's judgement.
+Written by: <the model that produced the record, and its route>.
+```
+
+**A record, not a gate and not a verdict.** It satisfies no stage, accepts
+nothing, and confers no review, publication or merge authority; `SD-F`'s own
+conditions are unchanged by it, and a final review that reads one still checks
+the body itself. Its effect is that a body defect is found by the recorder
+before the brief instead of by the final review after it, and that a missing
+record is **named**: where there is no record to point at, the final review says
+so in its `Not inspected` line rather than passing over the gap.
+
 ## Honesty: unavailable tests and insufficient authority
 
 Two rules, both inherited from `AGENTS.md`'s **"Report the gap, never fill it."**
@@ -1109,6 +1199,7 @@ says so.
 | The review economy rule — stated once, in [`AGENTS.md`](../AGENTS.md) under "Review economy rule"; this row points to it and restates none of it | **Nothing** — meaning no machine check: no check verifies that the rule was followed. It is a documented rule, as `AGENTS.md` itself says. |
 | The `AGENTS.md` binding summary drifting from this page | **Nothing** — no test compares them, and no check can be added inside a change of this kind. This is the acknowledged cost of keeping a summary in the startup file at all, and the reason this page must state that it supersedes the summary. |
 | The rule-preservation inventory being honest | **Nothing** — it is carried in the PR body and checked by a human reviewer. |
+| [The pre-final-review body record](#the-pre-final-review-body-record) — its four items, and the record itself | **Nothing.** The structural body checker grades structure only — it counts table rows, does not grade content, and performs no cross-file verification — and the record is a posted comment that no runner reads. |
 
 The rule is still worth having: a documented control that agents actually follow
 is worth more than an undocumented one that nobody can check. But nobody should
@@ -1400,6 +1491,7 @@ restated**.
 | A verdict was posted but is wrong | Correct it forward with a **re-audit** — the non-affirmative case of [the chain rule](#the-seven-stages). Never rely on it silently, and never edit a posted verdict in place to look right. |
 | **Fewer distinct agents are available than the stages this change will run** (including the single-agent case) | **Halt and escalate.** See below. |
 | A test could not be run | Report it `UNRUN` — see `SD-E` in [the stage dispositions](#stage-dispositions). |
+| A body reaches the final review with a detached `Row source` record, a free-form `source=`, an uncovered stage, or head and body notes naming an earlier body | **The recorder checks the body before the brief** — [the pre-final-review body record](#the-pre-final-review-body-record). The repository's structural checker does not find this class, and no other check reaches the body. |
 | Authority for an action is missing | Route it to [the honesty rules](#honesty-unavailable-tests-and-insufficient-authority) — which is where the naming requirement is stated. |
 | Two instruction sources conflict | Route to `source-of-truth-reconciler`. |
 | The security impact is unclear | Route to `human-approval-boundary`. |
