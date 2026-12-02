@@ -75,7 +75,7 @@ J1 is the beginner's first end-to-end slice, delivered locally:
 6. implementation of that plan through `ai-sdlc-operating-model`'s inner
    lifecycle and the enforcers its stage map names, including
    `agent-startup-context-gate`. No shipped skill owns general implementation
-   (`docs/delivery-workflow.md:100` records that absence), so your host agent
+   (`docs/delivery-workflow.md:104` records that absence), so your host agent
    implements and this package does not pretend a skill does;
 7. independent review (`code-reviewer`);
 8. positive and negative functional tests (cases from `test-plan-designer`,
@@ -181,9 +181,9 @@ outside J1 is excluded (section 4). This revision additionally carries the owner
 | `architecture-designer` | Stage 3 owner (`SKILL.md:239`); J1 design/refinement. |
 | `tech-spec-writer` | Stage 5 first owner (`SKILL.md:249`); the plan J1 audits is written from it. |
 | `phased-work-handoff-designer` | Stage 5 owner (`SKILL.md:249`); the `docs/project-state.md` decision log composes its decision-ID register (`project-state-template.md:25-28`). |
-| `plan-of-record-author` | Owns the Stage A plan-of-record (`docs/delivery-workflow.md:98, 106-108`) that J1 step 5 independently audits. |
-| `plan-audit-reviewer` | Owns the Stage B plan-level ACCEPT/REVISE audit bound to the captured revision (`docs/delivery-workflow.md:99`). |
-| `code-reviewer` | The review lens for Stage D/F (`docs/delivery-workflow.md:101, 103`) and the independent review of J1 step 7. |
+| `plan-of-record-author` | Owns the Stage A plan-of-record (`docs/delivery-workflow.md:36, 102, 110-112`) that J1 step 5 independently audits. |
+| `plan-audit-reviewer` | Owns the Stage B plan-level ACCEPT/REVISE audit bound to the captured revision (`docs/delivery-workflow.md:37, 103`). |
+| `code-reviewer` | The review lens for Stage D/F (`docs/delivery-workflow.md:39, 41, 105, 107`) and the independent review of J1 step 7. |
 | `test-plan-designer` | Stage 7 owner (`SKILL.md:260-261`); J1 step 8's positive/negative cases. |
 | `release-readiness-reviewer` | Stage 9 gate (`SKILL.md:278`) and the evidence table J1 step 9 needs for a local delivery; its own contract requires an artifact per blocking dimension or a MISSING entry (`SKILL.md:12-21, 105-110`). |
 | `screenshot-evidence-planner` | J1 step 11, **policy half only**. J1 has no UI slice, so step 11 invokes the planner to produce the policy handoff (checkpoints, deterministic naming, pre-storage masking, retention) and nothing is captured; the handoff is recorded as AC-30's policy answer in the evidence record. It captures nothing by contract (`SKILL.md:16`; its Use-When 27-28 hands capture to a manual-only owner). |

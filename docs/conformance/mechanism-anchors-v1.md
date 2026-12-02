@@ -38,16 +38,16 @@ text without re-deriving the search, and can see exactly what was read and where
 | `AEGIS-REQ-SKILL-06` | `scripts/validate-skills.py` | evals checks in the per-skill check | lines 966-984 | `evals/evals.json` required and parses; `evals/trigger-evals.json` must parse when present |
 | `AEGIS-REQ-MECH-01` | `scripts/validate-skills.py` | symbol `main` | line 3736 | entry point that runs the rule inventory and returns the exit code |
 | `AEGIS-REQ-MECH-02` | `scripts/audit-skill-contracts.py` | docstring section `WHAT THIS IS NOT`; symbol `main` | lines 21, 2135 | the audit states what it is not; `main` is the read-only report entry point |
-| `SD-A`..`SD-G`, `MG1`..`MG5` | `docs/delivery-workflow.md` | heading `Before merging: Stage G entry conditions` | line 309 | the sole normative rendering of the merge-gate conditions |
-| `MG1` | `docs/delivery-workflow.md` | bullet `MG1` - checks | line 358 | normative `MG1` text (checks green at the exact head) |
-| `MG3` | `docs/delivery-workflow.md` | bullet `MG3` - automated review | line 371 | normative `MG3` text (automated review result at the exact head) |
-| `MG1`, `MG3` | `docs/delivery-workflow.md` | heading `What remains procedural` and the `MG1`/`MG3` rows of its table | lines 826, 834, 836 | records that **nothing** enforces these conditions; no check aggregates a head's results or reads the review |
+| `SD-A`..`SD-G`, `MG1`..`MG5` | `docs/delivery-workflow.md` | heading `Before merging: Stage G entry conditions` | line 313 | the sole normative rendering of the merge-gate conditions |
+| `MG1` | `docs/delivery-workflow.md` | bullet `MG1` - checks | line 362 | normative `MG1` text (checks green at the exact head) |
+| `MG3` | `docs/delivery-workflow.md` | bullet `MG3` - automated review | line 375 | normative `MG3` text (automated review result at the exact head) |
+| `MG1`, `MG3` | `docs/delivery-workflow.md` | heading `What remains procedural` and the `MG1`/`MG3` rows of its table | lines 1193, 1201, 1203 | records that **nothing** enforces these conditions; no check aggregates a head's results or reads the review |
 
 ## Reading notes for the merge-gate rows
 
 - `MG1` and `MG3` are catalogued as `machine-check`, and the catalog's own mechanism `limits` say no
-  machine check enforces the full merge gate. The normative table at `docs/delivery-workflow.md:834`
-  and `docs/delivery-workflow.md:836` then records that **nothing** enforces `MG1` or `MG3`. The
+  machine check enforces the full merge gate. The normative table at `docs/delivery-workflow.md:1201`
+  and `docs/delivery-workflow.md:1203` then records that **nothing** enforces `MG1` or `MG3`. The
   evidence binding therefore lists `MG1` and `MG3` as `UNRUN` in this local lane: no pull-request
   head exists here, so a check result or review for that head cannot exist either. The checker lists
   them in its `unrun` array and never counts them as present evidence.
