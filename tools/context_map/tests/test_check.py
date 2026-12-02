@@ -171,6 +171,12 @@ class GateSpecTests(unittest.TestCase):
         for candidate in candidates:
             self.assertTrue((REPO / candidate).exists(), candidate)
 
+    def test_55_gate_fields_match_skill_template(self):
+        skill = REPO / ".claude" / "skills" / "context-co-update-ci-gate" / "SKILL.md"
+        block = skill.read_text(encoding="utf-8").split("CONTEXT CO-UPDATE GATE DESIGN", 1)[1].split("```", 1)[0]
+        names = [line.split(":", 1)[0].strip() for line in block.split("\n") if ":" in line]
+        self.assertEqual(names, EXPECTED_GATE_FIELDS)
+
 
 class ValidatorTests(unittest.TestCase):
     def test_60_valid_fixture_passes(self):
