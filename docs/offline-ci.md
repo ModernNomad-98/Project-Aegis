@@ -63,8 +63,8 @@ protection is unchanged.
 | `validate-skills` on Ubuntu | CI recorder/guard regressions, validator, audit and link-checker self-tests, skill validation, BER self-check and full suite, PowerShell Core Scenario A acceptance, pull-request-only Developer Certificate of Origin (DCO) check, the Markdown link checker over the repository's own tracked pages (the corpus step, with its 600-path floor), and the pull-request body bound-field check (`Run PR-body bound-field checker self-tests` plus `pr-body-skills-check`) | Existing required check | 15 minutes |
 | `windows-offline-checks` on Windows | Recorder regressions, validator, audit and link-checker self-tests, skill validation, BER self-check and full suite, sequential PowerShell Desktop 5.1 and Core acceptance | Additional visible coverage; not registered as required | 20 minutes |
 | `gate-guard` on Ubuntu | Detect changes to the merge gate and its enforcement surfaces | Existing required check; PR only | 5 minutes |
-| `tools-tests-linux` on Ubuntu | Host-bridge Node callback tests, setup routing-contract suite, delivery-control suite | Isolated from the gates; not registered as required | 15 minutes |
-| `tools-tests-windows` on Windows | The same three suites, plus a read-only ownership diagnostic (token user, default owner, elevation, temp-root owners) recorded before the delivery-control suite | Isolated from the gates; not registered as required | 20 minutes |
+| `tools-tests-linux` on Ubuntu | Host-bridge Node callback tests, setup routing-contract suite, delivery-control suite, readability-acceptance suite, usage-contract suite, skill-reachability suite, skill-preservation suite, plan-preservation suite and context-map suite | Isolated from the gates; not registered as required | 15 minutes |
+| `tools-tests-windows` on Windows | The same nine suite groups, plus a read-only ownership diagnostic (token user, default owner, elevation, temp-root owners) recorded before the delivery-control suite | Isolated from the gates; not registered as required | 20 minutes |
 | `local-tool-tests` on Ubuntu | The seven local-tool self-test suites — manifest ancestry (13 tests), evidence pack (16), scaffold (19), run-record (72), adopt (61), guard (93) and Claude adapter (104) — 378 in total. The first three run directly with `python -P -B`; the four Aegis tool suites run `python -m unittest discover` and need `python` on `PATH` and the runner's `git` binary, not a Git work tree | Advisory: path-filtered to a change under `scripts/` or `tools/`; a `.github`-only pull request cannot run it, so the post-merge push run is the binding proof; not registered as required | 10 minutes |
 
 **Update (2026-10-15):** the two `tools-tests-*` rows above now additionally run the readability-acceptance suite (`tools/readability_acceptance/tests`), matching the workflow's `readability-tests` record-check step.
@@ -124,9 +124,11 @@ host-bridge Node tests, `tools/aegis_setup/tests` and
 make a failing gate pass. A separate job shares no runner, environment file,
 `PATH` or checkout with the gates, so this code cannot reach them.
 The readability-acceptance suite (`tools/readability_acceptance/tests`) also runs in those two jobs (added 2026-10-15).
+The usage-contract suite (`tools/aegis_usage/tests`) also runs in those two jobs.
 The issue-#1145 suites (`tools/skill_reachability/tests`,
 `tools/skill_preservation/tests` and `tools/plan_preservation/tests`) also run
 in those two jobs (added 2026-11-20).
+The context-map suite (`tools/context_map/tests`) also runs in those two jobs (added 2026-12-03).
 The local-tool self-test suites (`scripts/tests/test_manifest_ancestry.py`,
 `scripts/tests/test_generate_evidence_pack.py` and
 `scripts/tests/test_scaffold_skill.py`) run in the separate
