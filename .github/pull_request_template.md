@@ -128,6 +128,7 @@ is not a rendering of the rule. `SD-F` cannot ACCEPT without it.
 | 6 | The `AGENTS.md` summary | | |
 | 7 | The PR body | | |
 | 8 | The stage table's exit-disposition column | | |
+| 9 | The `gate-path, triage and verdict-consumption` block | | |
 
 <!-- bound-field: end -->
 
