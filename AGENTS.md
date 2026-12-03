@@ -228,15 +228,15 @@ and candidate govern.
    such as a pull request description, voids only the verdicts the
    repository's rules bind to that text and restarts no review of the tracked
    files. Draft such text once, review it once and send it once. The one
-   change that sequence allows is this: grammar and wording remarks on it are
-   fixed together in one edit, once, and that edit voids verdicts exactly as
-   the first sentence says; a wording remark that remains goes to the backlog
-   and the change proceeds to its next stage. A statement that is false is not
-   a wording remark. An edit the process itself requires, such as adding a
-   reviewer's own record, is not counted. A wording remark found at the final
-   review is fixed only in an edit the process requires before the verdict is
-   posted; no wording edit is made after the verdict. Proceeding is not
-   merging: every merge condition still applies. A further round needs a
+   wording change that sequence allows is this: grammar and wording remarks on
+   it are fixed together in one edit, once, and that edit voids verdicts
+   exactly as the first sentence says; a wording remark that remains goes to
+   the backlog and the change proceeds to its next stage. A statement that is
+   false is not a wording remark. An edit the process itself requires, such as
+   adding a reviewer's own record, is not counted. A wording remark found at
+   the final review is fixed only in an edit the process requires before the
+   verdict is posted; no wording edit is made after the verdict. Proceeding is
+   not merging: every merge condition still applies. A further round needs a
    blocking finding.
 5. **One local review before publishing, and it is advice.** A local review
    before publishing is a review by a separate agent that is not one of the
@@ -294,8 +294,8 @@ and candidate govern.
    In the Project Aegis source library (Role A) the owner's record for the
    round limit and the candidate limit is the operating-mode policy in
    `docs/approvals/OPERATING-MODE-2026-11-18.md`, while it is in force; this
-   rule does not restate it, and it names no owner record for the time limit.
-   Reaching a limit never accepts, merges, skips or lowers anything.
+   rule does not restate it, and this rule names no owner record for the time
+   limit. Reaching a limit never accepts, merges, skips or lowers anything.
 8. **Show the cost.** For each round, a stage records its measured start and
    finish time, the round's number within that stage and the candidate the
    round covered, in the record the stage already produces. The final report
