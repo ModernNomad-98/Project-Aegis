@@ -26,7 +26,7 @@ is not cited as current evidence.
 | Page | [consumer-starter-package.md](../../consumer-starter-package.md), blob `cc4e5ba399311422acf3d05280422727b159ad39`, **147,728 B**, sha256 `47a6b7e46dd1c16138dd8e05c6f6b09a370b60b91bf8a4b301144520993c8484` |
 | P2 gate block | **6,493 B**, sha256 `fd01fce7806c74e92f0fdf877c1cb58ed7704e8f24a316cccbce91b1dd7398ea` |
 | Section 7.1 harness block | **27,748 B**, sha256 `907dc8637d91a22d3569914570436bda12fdd2562fc509a3a60093fc3ebe272f` (block index 1) |
-| Section 7.2 exit-code table | prose table; the codes observed here are 20, 22, 24, 25, 31 and 23 (the record guard's 23/24/25 semantics are quoted in the cases below) |
+| Section 7.2 exit-code table | prose table; the codes observed in this run are 0, 20, 24 and 31 (completed cases) and 1 (interrupted runs); the record-guard exit-code meanings are documented with the record-guard behaviours in this table |
 | Section 7.3 transition block | **2,074 B**, sha256 `9d4ae8e80da43f5d003faf83931b7d6e3786dff633c58a7ef78f2ecfc668679d` |
 | Record-guard behaviours at this head | exit 23 for a reparse point at or above the record path (including P9's re-check of the record leaf); exit 24 for an existing record without `-AllowExistingRecord`, a non-regular file under the switch, a record overlapping a package output, and a record file that appears after the preflight; exit 25 for a record that cannot be written atomically, with the unique same-directory temp removed best-effort; the temp name is `<record>.<guid>.tmp` and the final move is `[IO.File]::Move(temp, path, false)` |
 | Package pin | `ffb040c7a363648856475280646bbd142dfabe4e`, tree `88a5aee4ad928a49c2fb945032585843ec652da7` |
