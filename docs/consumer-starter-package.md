@@ -523,6 +523,8 @@ Once installation is verified (CP6), the shared first useful task is a small **S
 
 **Safety preconditions (required).** Use a **disposable or empty product repository**, or a **dedicated branch** in your product repository created for this exercise (for example `git switch -c cx-ft1-exercise`). Before writing anything, check that `docs/requirements.md` and `docs/project-state.md` do **not** already exist in the folder you are using. If either file exists, **stop** — do not overwrite a real project file. This keeps the exercise away from real project records.
 
+**53-file pin and separate sessions (required).** Before S7, confirm the installation is the 53-file pin: the install record shows `rows=53`, `serialized_bytes=6713` and aggregate `889d032d…`, and CP6's five P8 lines matched. The November 14 42-row receipt is not evidence for this pin. Keep a private baseline inventory of the product folder outside the target. Run S7 and S8 in two genuinely separate sessions; S8 is read-only. Record CP7 and CP8 separately as OBSERVED, DEVIATED or UNRUN; they confer no J1 acceptance, readiness or human-usability credit.
+
 **What Stage 1 is.** Stage 1 is requirements discovery only — the project-orchestrator's Understand-the-need stage, after Stage 0 startup and role recognition. The task stops after the Stage 1 summary: it does not start Stage 2 (product definition) and produces no code, tests, UI, spec, plan, commit or push.
 
 - **Scenario:** "Maple Street Tool Share", a fictional neighbourhood tool-lending group that records loans in a paper notebook; a fictional volunteer coordinator answers. Every answer is a FICTIONAL EXERCISE INPUT, declared as such in the output — not a real person, not a real quote, no personal data.
@@ -547,7 +549,7 @@ do not start Stage 2.
 - **Cleanup.** If you used a disposable repository, delete that folder. If you used a dedicated branch, switch back to your main branch and delete the exercise branch; the two files are untracked in that branch, so confirm with `git status` and remove only the two files you created. Do not run a repository-wide clean.
 - **Exclusions and limits:** no J1 completion, acceptance, consumer readiness, support or delivery claim follows from this task. Execution is **UNRUN** at this head — this page describes it; it is not evidence that anyone ran it, and human usability remains UNRUN.
 
-**Acceptance-ID mapping (existing J1 IDs only — engineering/structural mapping, not a J1 claim).** The P1 routes record maps this task and the steps above to existing J1 acceptance IDs: AC-03 (installation — the fresh install into the product repository; the current 53-file form was verified on Windows in the retained PR #1147 run: exit 0, 53 installed files, 20/20 manifest pins, 33/33 source pins, 53 receipt rows, aggregate 889d032df9956736b79b0fb52ef245361c31de1eb3d61d5ed14b2e3681b3d0a2; that is engineering installation evidence only — formal J1 acceptance remains open, and CP7, CP8 and human usability remain UNRUN), AC-08 (closure and payload/version pins — the P8 pin lines), AC-10 (the consumer install record and its aggregate — the P9 line and `docs/consumer-install-record.md`), AC-11 (consumer-role recognition — the S1 role probe and the S7 start), AC-35 (startup gate on the installed set — an engineering check; P5 runs it), and AC-16 (requirements-stage structure only — its human-input leg is UNRUN because these inputs are fictional). This mapping is engineering/structural only: no acceptance ID is claimed as passed and J1 completion is not claimed. The installation execution is evidenced by the retained Windows run cited above; the first-task (CP7), fresh-chat (CP8) and human-usability executions remain UNRUN at this head. Source: the P1 record `CONSUMER-EXPERIENCE-P1-ROUTES-AND-FIRST-TASK-2026-11-13.md` (65,025 B / `b9d67561…`); no new acceptance IDs are introduced (CX-FT1 is a task label, not an acceptance ID).
+**Acceptance-ID mapping (existing J1 IDs only — engineering/structural mapping, not a J1 claim).** The P1 routes record maps this task and the steps above to existing J1 acceptance IDs: AC-03 (installation — the fresh install into the product repository; the current 53-file form was verified on Windows in the retained PR #1147 run (comment 7000898609, 2026-11-19): exit 0; installed=53; P8 manifest pins 20/20; source pins 33/33; P9 rows=53; aggregate SHA-256 889d032df9956736b79b0fb52ef245361c31de1eb3d61d5ed14b2e3681b3d0a2; the exact command and flags are recorded in that receipt; that is engineering installation evidence only — formal J1 acceptance remains open, and CP7, CP8 and human usability remain UNRUN), AC-08 (closure and payload/version pins — the P8 pin lines), AC-10 (the consumer install record and its aggregate — the P9 line and `docs/consumer-install-record.md`), AC-11 (consumer-role recognition — the S1 role probe and the S7 start), AC-35 (startup gate on the installed set — an engineering check; P5 runs it), and AC-16 (requirements-stage structure only — its human-input leg is UNRUN because these inputs are fictional). This mapping is engineering/structural only: no acceptance ID is claimed as passed and J1 completion is not claimed. The installation execution is evidenced by the retained Windows run cited above; the first-task (CP7), fresh-chat (CP8) and human-usability executions remain UNRUN at this head. Source: the P1 record `CONSUMER-EXPERIENCE-P1-ROUTES-AND-FIRST-TASK-2026-11-13.md` (65,025 B / `b9d67561…`); no new acceptance IDs are introduced (CX-FT1 is a task label, not an acceptance ID).
 
 **Guided-walkthrough limits.** This section adds no command, no installer verb and no capability. It does not make macOS or Linux validated, does not claim the host agent auto-discovers repository skills, and does not replace section 7 as the normative procedure. If the two ever disagree, section 7 governs and the disagreement is a documentation defect.
 
@@ -580,8 +582,9 @@ trusting PATH: test `C:\Program Files\Git\bin\sh.exe`, then
 `(Get-Command git).Source` (Git's `cmd\git.exe` sits beside a `bin` and a `usr\bin`
 that both carry `sh.exe`). Confirm the resolved path with `& <path> -c 'echo ok'`
 and stop if it does not print `ok`; a bare `sh` or `bash` is not a substitute.
-These values go into the install record; a run on a different build is a different
-environment, not a repeat.
+These version and shell values go into the install record (the host-agent observation
+stays in your own run notes); a run on a different build is a different environment,
+not a repeat.
 
 ```powershell
 $PSVersionTable.PSVersion.ToString()
@@ -616,6 +619,7 @@ $count = @($landmarks | Where-Object { $_ }).Count
 Write-Host "P1: $count of 4 Aegis source landmarks found."
 if ($count -eq 4) {
   Write-Host 'P1: source library or fork -> STOP (exit 40); write nothing.'
+  exit 40
 } elseif ($count -ge 1) {
   Write-Host 'P1: ambiguous (1-3 landmarks) -> ask exactly one role/location question; write nothing.'
 } else {
