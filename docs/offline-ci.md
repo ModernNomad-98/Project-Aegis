@@ -99,6 +99,10 @@ pull request that changes only `.github/` and documentation does not run it at
 its final head: no pre-merge result exists for those steps, and the post-merge
 push run on `main` is the binding proof that they execute.
 
+**Update (2026-12-03):** the two `tools-tests-*` rows above now additionally run
+the context-map suite (`tools/context_map/tests`, 29 tests), matching the
+workflow's `context-map` record-check step (issue #1238).
+
 The two verification jobs run independently, without cross-platform fail-fast,
 automatic retries, quarantine or `continue-on-error`. A delivery closeout waits
 for each verification job that runs on the head. Record a skipped job as

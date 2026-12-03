@@ -8,7 +8,7 @@ Five workflow files. Describing them by name, not by assumed role:
 
 | Workflow | Declared name | What is verifiable from the file |
 | --- | --- | --- |
-| `validate-skills.yml` | `validate-skills` | Contains the jobs the workflow header declares required (`validate-skills`, `gate-guard`). The `validate-skills` job runs the repository validator, the BER suite, and six of the eleven `scripts/tests/` self-tests (three run in `local-tool-tests`, two in no workflow); eleven further tool suites run in advisory, path-filtered jobs on pull requests. Eight of the twenty `tools/*/tests` suites, including `tools/context_map/tests`, are run by no workflow |
+| `validate-skills.yml` | `validate-skills` | Contains the jobs the workflow header declares required (`validate-skills`, `gate-guard`). The `validate-skills` job runs the repository validator, the BER suite, and six of the eleven `scripts/tests/` self-tests (three run in `local-tool-tests`, two in no workflow); twelve further tool suites run in advisory, path-filtered jobs on pull requests. Seven of the twenty `tools/*/tests` suites are run by no workflow |
 | `aegis-verdict-gate.yml` | `aegis-verdict-gate` | Its header describes one protected, default-branch-executed workflow that publishes exactly one head-bound commit status |
 | `deepseek-code-review.yml` | `DeepSeek Code Review` | Automated review provider |
 | `eval-run.yml` | `eval-run` | Behavioral-eval runner, dispatch workflow |

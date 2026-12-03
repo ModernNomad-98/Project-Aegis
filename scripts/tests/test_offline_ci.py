@@ -511,6 +511,11 @@ class GateJobIsolationTests(_GateIsolationMixin, unittest.TestCase):
     TOOLS_LABELS["tools-tests-windows"].append("skill-reachability")
     TOOLS_LABELS["tools-tests-windows"].append("skill-preservation")
     TOOLS_LABELS["tools-tests-windows"].append("plan-preservation")
+    # Issue #1238: the context-map suite wired into the tools jobs after the
+    # plan-preservation step, in workflow step order. Insert-only, like the
+    # #1145 appends above: the expected-label dict keeps its original bytes.
+    TOOLS_LABELS["tools-tests-linux"].append("context-map")
+    TOOLS_LABELS["tools-tests-windows"].append("context-map")
 
     @classmethod
     def setUpClass(cls):

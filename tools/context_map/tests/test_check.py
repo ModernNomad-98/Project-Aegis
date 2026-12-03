@@ -214,7 +214,10 @@ class ValidatorTests(unittest.TestCase):
 
     def test_67_non_ancestor_commit_fails(self):
         made = subprocess.run(
-            ["git", "-C", str(REPO), "commit-tree", "HEAD^{tree}", "-m", "context-map fixture"],
+            ["git", "-C", str(REPO),
+             "-c", "user.name=context-map-test",
+             "-c", "user.email=context-map-test@example.invalid",
+             "commit-tree", "HEAD^{tree}", "-m", "context-map fixture"],
             capture_output=True, text=True,
         )
         if made.returncode != 0:
