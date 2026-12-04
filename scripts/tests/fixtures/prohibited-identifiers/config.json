@@ -1,0 +1,36 @@
+{
+  "schema": "aegis.prohibited-identifiers/1",
+  "entries": [
+    {
+      "id": "consumer-product",
+      "kind": "literal",
+      "values": [
+        "SYNTHETIC-PRODUCT-OMEGA",
+        "SYNTHETIC-PRODUCT-ZETA"
+      ]
+    },
+    {
+      "id": "consumer-pr",
+      "kind": "number",
+      "values": [
+        "99999"
+      ]
+    },
+    {
+      "id": "personal-name",
+      "kind": "name",
+      "values": [
+        "Synthetic Person Alpha"
+      ]
+    },
+    {
+      "id": "private-contact",
+      "kind": "literal",
+      "values": [
+        "SYNTHETIC.PERSON@example.invalid",
+        "SYNTHETIC-PRIVATE-PATH",
+        "SYNTHETIC-ACCOUNT-12345"
+      ]
+    }
+  ]
+}

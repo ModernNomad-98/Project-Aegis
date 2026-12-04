@@ -1,0 +1,7 @@
+Add SYNTHETIC-PRODUCT-OMEGA synthetic preview
+
+This deliberately dirty synthetic commit references #99999 and the
+reviewer Synthetic Person Alpha. It must never be mistaken for a clean
+fixture.
+
+Signed-off-by: Synthetic Person Alpha <SYNTHETIC.PERSON@example.invalid>

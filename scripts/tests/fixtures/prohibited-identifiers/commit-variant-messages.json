@@ -1,0 +1,8 @@
+{
+  "description": "Synthetic NFKC, case and zero-width variants of a configured product literal.",
+  "messages": [
+    "SYNTHETIC-PRODUCT-OMEGＡ synthetic fullwidth variant",
+    "SYNTHETIC-PrOdUcT-oMeGa synthetic case variant",
+    "SYNTHETIC-PRO\u200bDUCT-OMEGA synthetic zero-width variant"
+  ]
+}

@@ -1,0 +1,8 @@
+{
+  "title": "Add the synthetic prohibited-identifier fixtures",
+  "body": "This pull request adds only synthetic fixtures. Questions: maintainer@example.invalid.",
+  "headRefName": "tests/synthetic-prohibited-identifier-fixtures",
+  "author": {
+    "login": "synthetic-maintainer"
+  }
+}

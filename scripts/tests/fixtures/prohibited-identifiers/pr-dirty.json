@@ -1,0 +1,8 @@
+{
+  "title": "SYNTHETIC-PRODUCT-OMEGA synthetic preview",
+  "body": "Synthetic Person Alpha can be reached at SYNTHETIC.PERSON@example.invalid.",
+  "headRefName": "feature/pull/99999-synthetic-preview",
+  "author": {
+    "login": "SYNTHETIC-ACCOUNT-12345"
+  }
+}
