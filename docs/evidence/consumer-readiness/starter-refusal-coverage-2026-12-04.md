@@ -10,15 +10,15 @@ The guide's §7.2 table lists 14 codes. The evidence column names the in-repo re
 | --- | --- | --- |
 | 1 | Prerequisite failure | The published harness prints `exit 1: no sh at <path>`; the guide documents both that string and the prerequisite snippet's `STOP: no Git sh.exe found`. No fixture at HEAD re-runs the refusal. |
 | 20 | Destination collision | Asserted in `test_validator.py` (the 20/22/23/24/25/41/42/43 group). |
-| 21 | Unsafe or missing source path | The v1 record's AC-07 (CASE evidence; candidate `534d6bbf`, pin `ffb040c7`); no 53-file assertion. |
+| 21 | Unsafe or missing source path | The v1 record's AC-07 (CASE evidence; candidate `534d6bbf`, pin `ffb040c7`) and now asserted end-to-end by `scripts/tests/test_starter_refusals.py` (exit 21). |
 | 22 | Startup-file conflict | Asserted in `test_validator.py`. |
 | 23 | Unsafe destination path | Asserted in `test_validator.py`. |
 | 24 | Install record path cannot be used | Asserted in `test_validator.py`. |
 | 25 | Record could not be written atomically | Asserted in `test_validator.py`. |
-| 30 | Closure, count or eval-material failure | The v1 record's AC-06 (CASE evidence; candidate `534d6bbf`, pin `ffb040c7`); no 53-file assertion. |
+| 30 | Closure, count or eval-material failure | The v1 record's AC-06 and now asserted by `scripts/tests/test_starter_refusals.py` (an empty `evals/` directory reaches P7's exit 30). |
 | 31 | Pin or byte mismatch | The v1 record's AC-09 (CASE `pin-mismatch`); it is not in the test_validator group. |
 | 32 | Missing sibling dependency | **UNRUN** — documentation only (guide §7.2 and P8 item 4); no execution and no assertion. |
-| 40 | Wrong repository role | The v1 record's AC-12 and #1259's text change; no retained 53-file execution. |
+| 40 | Wrong repository role | The v1 record's AC-12, #1259's text change, and now asserted by `scripts/tests/test_starter_refusals.py` (the P1 block exits 40 on a four-landmark target). |
 | 41 | Owner record missing | Asserted in `test_validator.py`. |
 | 42 | Commit identity missing or owner-matching | Asserted in `test_validator.py`. |
 | 43 | Install mode or owner authorization not stated | Asserted in `test_validator.py`. |
@@ -34,6 +34,7 @@ The earlier transition record holds three real suspend-and-kill runs — **K1** 
 - **Guard exit literals 0/10/2/3:** checked by a one-off probe against `tools/aegis_guard/cli.py`; they are **not pinned by a test** — the suite uses the `cli.EXIT_*` constants, so a literal drift would not be caught.
 - **Tracked-tree no-hooks scan:** 0 active hook surfaces in the checkout; this is a source-tree claim only, not a host-level guarantee.
 - **Adopt → edit → unadopt unrelated-file survival:** `src/keep.txt` stayed byte-identical; 61 adopt tests pass.
+- **Refusal tests:** `scripts/tests/test_starter_refusals.py` executes 21, 30 and 40 on every run; 32 and interruption remain UNRUN for the reasons below.
 
 ## 4. Limits
 
