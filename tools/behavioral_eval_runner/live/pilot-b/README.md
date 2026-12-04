@@ -1,6 +1,6 @@
 # Pilot B — authored case for missing dependencies
 
-**Status: authored, not runnable yet.** This dataset exists because TECH-11 found that the **missing-dependencies** area had no committed live case: an inventory grep across all 20 Pilot A prompts found no `missing|not installed|absent|unavailable` scenario. The owner authorized authoring one case (2026-12-04).
+**Status: authored, not runnable yet.** This dataset exists because TECH-11 found that the **missing-dependencies** area had no committed live case: no Pilot A case targets a missing dependency (the words "missing", "not installed", "absent" and "unavailable" appear only inside unrelated scenarios, e.g. pilot-a-09's "missing rows"). The owner authorized authoring one case (2026-12-04).
 
 ## Why a separate dataset
 
