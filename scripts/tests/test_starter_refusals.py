@@ -1,0 +1,359 @@
+#!/usr/bin/env python3
+"""Executable starter-refusal tests: exit 40, exit 21 and exit 30.
+
+WHY THIS EXISTS
+    Three refusals in the published starter procedure had no executable test:
+    P1 refuses a target that carries all four source-package landmarks (exit
+    40), P5 refuses a pinned source that is missing a packaged reference (exit
+    21), and P7 refuses an installed skill directory that holds eval material
+    such as an empty evals/ directory (exit 30). The procedure is published
+    prose, so a later edit could disarm any of the three without a test
+    noticing. This module re-proves all three by running the published blocks
+    as the guide says to run them.
+
+HOW IT RUNS
+    It reuses the extraction, pinned-source and child-pwsh helpers in
+    scripts/tests/test_validator.py, loaded by path because python -P leaves
+    this script's directory off sys.path (a plain sibling import would look for
+    a module named test_validator only on the remaining sys.path). Every
+    published block is written to a temporary .ps1 file and run as a child pwsh
+    process through subprocess, never dot-sourced. The P1 block runs with cwd
+    set to the target, because it probes its four landmarks through relative
+    paths. The section 7.1 harness runs the P2 gate from an explicit -ModeGate
+    path, with Git isolated by the helper's environment, against fixtures built
+    in the system temporary directory. The pinned source is a detached worktree
+    of commit 191dbcd / tree 675dd8, removed in a finally block.
+
+        test_source_library_exits_40          P1 :611-628   -> exit 40
+        test_missing_source_reference_exits_21 7.1 harness  -> exit 21
+        test_empty_evals_directory_exits_30   7.1 harness   -> exit 30
+
+    Each test asserts the exit code, that the output names the code, and the
+    observable state of the fixture after the refusal.
+
+UNRUN
+    Exit 32 and interruption are UNRUN from this module, for these reasons.
+
+    32: its Stop-Step exists in the published harness at
+    docs/consumer-starter-package.md:1458, but it is unreachable: the aggregate
+    gate at :1419-1421 and the pins at :1428-1445 fail first for every fixture
+    (missing file -> 30 at :1376, extra file -> 30 at :1386, modified byte ->
+    31 at :1421).
+
+    interruption: the real K1 (kill at the 40/41 boundary, rerun 0), K1b (the
+    same kill, then a divergent partial; rerun 31) and K2 (kill during the P9
+    record write; no record, rerun 0) runs are external suspend-then-kill runs
+    on the earlier 39->41 transition, recorded at
+    docs/evidence/consumer-readiness/local-starter-transition-current-head-v1.md:104-106;
+    this module has no abort-after-row-N executor, so it cannot drive them.
+
+RUN
+    python -P scripts/tests/test_starter_refusals.py
+    python -P scripts/tests/test_starter_refusals.py -v
+    python -P scripts/tests/test_starter_refusals.py <TestCase.test_name>
+
+    The starter procedure is Windows PowerShell 7 specific, as the guide says.
+    A test whose host tool is absent prints SKIP with the reason and is
+    recorded as skipped, never as a pass.
+"""
+from __future__ import annotations
+
+import hashlib
+import importlib.util
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+TESTS_DIR = Path(__file__).resolve().parent
+REPO_ROOT = TESTS_DIR.parent.parent
+STARTER_DOC = REPO_ROOT / "docs" / "consumer-starter-package.md"
+VALIDATOR_TESTS = TESTS_DIR / "test_validator.py"
+
+P1_HEADING = "### P1 "
+P2_HEADING = "### P2 "
+HARNESS_HEADING = "### 7.1 "
+# One of the 20 installed skill directories in the 53-file package; P7 scans
+# every one of them for eval material.
+EVALS_SKILL = "project-orchestrator"
+# P5 refuses this reference when the pinned source no longer carries it.
+MISSING_REFERENCE = (
+    ".claude/skills/scoped-approval-register/references/register-format.md")
+OWNER_AUTHORIZATION = "I will make my own commits."
+
+
+def _load_by_path(path: Path, module_name: str):
+    """Load a file as a module; the starter helpers are not importable names."""
+    spec = importlib.util.spec_from_file_location(module_name, path)
+    if spec is None or spec.loader is None:
+        raise SystemExit(f"cannot load {path}")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+# Do not leave __pycache__ beside the helper scripts. Running the helper as a
+# module is the only way to reuse it under -P, and this suite is often run
+# against a clean worktree.
+sys.dont_write_bytecode = True
+helper = _load_by_path(VALIDATOR_TESTS, "aegis_test_validator")
+
+
+def _skip(reason: str) -> None:
+    """Print the reason, then raise unittest's skip signal (never a pass)."""
+    print(f"SKIP: {reason}", file=sys.stderr)
+    raise unittest.SkipTest(reason)
+
+
+def _files(root: Path) -> list[str]:
+    """Return sorted path|kind|sha256 entries for every entry under root.
+
+    A name-only list would let an in-place rewrite of a landmark pass as
+    "nothing written"; the digest pins content as well as presence.
+    """
+    entries = []
+    for item in root.rglob("*"):
+        rel = item.relative_to(root).as_posix()
+        if item.is_dir():
+            entries.append(rel + "|dir|-")
+        elif item.is_file():
+            digest = hashlib.sha256(item.read_bytes()).hexdigest()
+            entries.append(rel + "|file|" + digest)
+        else:
+            entries.append(rel + "|other|-")
+    return sorted(entries)
+
+
+def _remove_pinned_worktree(source: Path) -> None:
+    """Remove the pinned worktree even when its index was left modified."""
+    for args in (("worktree", "remove", "--force", str(source)),
+                 ("worktree", "prune")):
+        subprocess.run(
+            ["git", "-C", str(REPO_ROOT)] + list(args),
+            capture_output=True, text=True, encoding="utf-8",
+            errors="replace",
+        )
+
+
+class TestStarterRefusals(unittest.TestCase):
+    """Run the published starter blocks and assert the refusal they must reach."""
+
+    @classmethod
+    def setUpClass(cls):
+        if not STARTER_DOC.is_file():
+            raise AssertionError(
+                f"the starter package page is missing: {STARTER_DOC}")
+        cls.page = STARTER_DOC.read_text(encoding="utf-8")
+
+    def _pwsh(self) -> str:
+        pwsh = helper._install_mode_pwsh()
+        if pwsh is None:
+            _skip("pwsh 7 is not available to run the published blocks")
+        return pwsh
+
+    def _harness_host(self) -> tuple[str, str]:
+        pwsh = self._pwsh()
+        if shutil.which("git") is None:
+            _skip("git is required to build the pinned source and the git target")
+        sh = helper._install_mode_sh()
+        if sh is None:
+            _skip("a POSIX sh is required by the published harness")
+        return pwsh, sh
+
+    def _published_harness(self, tmp: Path) -> tuple[Path, Path]:
+        """Write the published P2 gate and 7.1 harness as child-process scripts."""
+        gate_text = helper._starter_fenced_block(self.page, P2_HEADING)
+        harness_text = helper._starter_fenced_block(self.page, HARNESS_HEADING, 1)
+        self.assertIn("param(", gate_text, "the P2 section is not a runnable block")
+        self.assertIn("Stop-Gate", gate_text, "the P2 block does not publish the gate")
+        self.assertIn("$package = @(", harness_text,
+                      "the 7.1 block does not publish the harness package list")
+        self.assertIn("Stop-Step", harness_text,
+                      "the 7.1 block does not publish the harness refusals")
+        gate = tmp / "install-mode.ps1"
+        gate.write_text(gate_text + "\n", encoding="utf-8", newline="\n")
+        harness = tmp / "install-starter.ps1"
+        harness.write_text(harness_text + "\n", encoding="utf-8", newline="\n")
+        return gate, harness
+
+    def _pinned_source(self, tmp: Path) -> Path:
+        """Materialise the pinned commit as a detached worktree, or skip."""
+        source, added = helper._starter_pinned_source(tmp)
+        if added.returncode != 0:
+            _remove_pinned_worktree(source)
+            _skip(
+                "the pinned commit %s is not in this clone's history: %s"
+                % (helper.STARTER_PIN_COMMIT,
+                   (added.stderr or added.stdout).strip()[:200]))
+        return source
+
+    def _assert_pin(self, source: Path, env) -> None:
+        head = helper._install_mode_git(
+            source, "rev-parse", "HEAD", env=env).stdout.strip()
+        tree = helper._install_mode_git(
+            source, "rev-parse", "HEAD^{tree}", env=env).stdout.strip()
+        self.assertEqual(helper.STARTER_PIN_COMMIT, head,
+                         "the fixture worktree is not at the pinned commit")
+        self.assertEqual(helper.STARTER_PIN_TREE, tree,
+                         "the fixture worktree is not at the pinned tree")
+
+    def _run_harness(self, pwsh: str, sh: str, env, harness: Path, gate: Path,
+                     source: Path, target: Path, record: Path):
+        """Run the published harness as a child pwsh with an explicit gate."""
+        return subprocess.run(
+            [pwsh, "-NoProfile", "-File", str(harness),
+             "-Src", str(source), "-Tgt", str(target), "-ModeGate", str(gate),
+             "-Sh", sh, "-Mode", "human-only",
+             "-OwnerAuthorization", OWNER_AUTHORIZATION,
+             "-RecordPath", str(record)],
+            env=env, capture_output=True, text=True,
+            encoding="utf-8", errors="replace", timeout=600,
+        )
+
+    def test_source_library_exits_40(self):
+        """P1 :611-628: all four source landmarks -> exit 40 and no write."""
+        pwsh = self._pwsh()
+        block = helper._starter_fenced_block(self.page, P1_HEADING)
+        self.assertIn("exit 40", block, "the published P1 block does not exit 40")
+        with tempfile.TemporaryDirectory() as td:
+            tmp = Path(td)
+            target = tmp / "target"
+            (target / "docs").mkdir(parents=True)
+            (target / "scripts").mkdir(parents=True)
+            (target / "artifacts" / "audits").mkdir(parents=True)
+            (target / "README.md").write_text(
+                "# Project Aegis\n\nfixture\n", encoding="utf-8", newline="\n")
+            (target / "docs" / "skills-catalog.md").write_text(
+                "fixture\n", encoding="utf-8", newline="\n")
+            (target / "scripts" / "validate-skills.py").write_text(
+                "# fixture\n", encoding="utf-8", newline="\n")
+            (target / "artifacts" / "audits" /
+             "skill-contract-audit-baseline.json").write_text(
+                "{}\n", encoding="utf-8", newline="\n")
+            before = _files(target)
+            self.assertEqual(4, len([e for e in before if "|file|" in e]),
+                             f"the fixture must start with four files: {before}")
+
+            script = tmp / "p1.ps1"
+            script.write_text(block + "\n", encoding="utf-8", newline="\n")
+            proc = subprocess.run(
+                [pwsh, "-NoProfile", "-File", str(script)],
+                cwd=str(target), capture_output=True, text=True,
+                encoding="utf-8", errors="replace", timeout=120,
+            )
+            output = proc.stdout + proc.stderr
+            self.assertEqual(
+                40, proc.returncode,
+                f"P1 did not exit 40\nstdout: {proc.stdout}\nstderr: {proc.stderr}")
+            self.assertIn("exit 40", output,
+                          f"P1 did not name exit 40 in its output: {output!r}")
+            after = _files(target)
+            self.assertEqual(4, len([e for e in before if "|file|" in e]),
+                             f"the target fixture is not four files: {before}")
+            self.assertEqual(before, after,
+                             f"P1 changed the target: {before} -> {after}")
+
+    def test_missing_source_reference_exits_21(self):
+        """7.1 harness: a deleted, assume-unchanged reference -> exit 21."""
+        pwsh, sh = self._harness_host()
+        with tempfile.TemporaryDirectory() as td:
+            tmp = Path(td)
+            env = helper._install_mode_env(tmp)
+            gate, harness = self._published_harness(tmp)
+            source = self._pinned_source(tmp)
+            try:
+                self._assert_pin(source, env)
+                reference = source / MISSING_REFERENCE
+                self.assertTrue(
+                    reference.is_file(),
+                    f"the pinned source does not carry {MISSING_REFERENCE}")
+                reference.unlink()
+                hidden = helper._install_mode_git(
+                    source, "update-index", "--assume-unchanged", "--",
+                    MISSING_REFERENCE, env=env)
+                self.assertEqual(
+                    0, hidden.returncode,
+                    "git update-index --assume-unchanged failed: "
+                    + hidden.stderr)
+                status = helper._install_mode_git(
+                    source, "status", "--porcelain", env=env)
+                self.assertEqual(
+                    "", status.stdout.strip(),
+                    "the fixture must hide the deletion from git status, "
+                    "but status reported: " + status.stdout)
+
+                target = helper._install_mode_repo(
+                    tmp / "target", env,
+                    owner=helper.STARTER_SOLO, ident=helper.STARTER_SOLO)
+                record = target / "docs" / "consumer-install-record.md"
+                proc = self._run_harness(
+                    pwsh, sh, env, harness, gate, source, target, record)
+                self.assertEqual(
+                    21, proc.returncode,
+                    "the missing reference was not refused at 21\n"
+                    f"stdout: {proc.stdout}\nstderr: {proc.stderr}")
+                self.assertIn("exit 21", proc.stderr,
+                              f"stderr does not name exit 21: {proc.stderr!r}")
+                self.assertIn("missing source file", proc.stderr,
+                              f"stderr does not name the missing source file: "
+                              f"{proc.stderr!r}")
+                self.assertIn("register-format.md", proc.stderr,
+                              f"stderr does not name the deleted reference: "
+                              f"{proc.stderr!r}")
+                self.assertFalse(record.exists(),
+                                 "the harness wrote a record after a P5 refusal")
+                self.assertEqual(
+                    [], helper._install_mode_files(target),
+                    "the harness wrote into the target after a P5 refusal")
+            finally:
+                _remove_pinned_worktree(source)
+
+    def test_empty_evals_directory_exits_30(self):
+        """P7 :1364-1368: an empty evals/ directory in a skill dir -> exit 30."""
+        pwsh, sh = self._harness_host()
+        with tempfile.TemporaryDirectory() as td:
+            tmp = Path(td)
+            env = helper._install_mode_env(tmp)
+            gate, harness = self._published_harness(tmp)
+            source = self._pinned_source(tmp)
+            try:
+                self._assert_pin(source, env)
+                target = helper._install_mode_repo(
+                    tmp / "target", env,
+                    owner=helper.STARTER_SOLO, ident=helper.STARTER_SOLO)
+                evals_dir = (
+                    target / ".claude" / "skills" / EVALS_SKILL / "evals")
+                evals_dir.mkdir(parents=True)
+                self.assertEqual(
+                    [], list(evals_dir.iterdir()),
+                    "the fixture evals directory must be empty: P5 enumerates "
+                    "files only, so an empty directory passes it")
+
+                record = target / "docs" / "consumer-install-record.md"
+                proc = self._run_harness(
+                    pwsh, sh, env, harness, gate, source, target, record)
+                self.assertEqual(
+                    30, proc.returncode,
+                    "the empty evals directory was not refused at 30\n"
+                    f"stdout: {proc.stdout}\nstderr: {proc.stderr}")
+                self.assertIn("exit 30", proc.stderr,
+                              f"stderr does not name exit 30: {proc.stderr!r}")
+                self.assertIn("eval material present", proc.stderr,
+                              f"stderr is not P7's eval refusal: {proc.stderr!r}")
+                named = os.path.join(
+                    ".claude", "skills", EVALS_SKILL, "evals")
+                self.assertIn(
+                    os.path.normcase(named), os.path.normcase(proc.stderr),
+                    f"stderr does not name the evals directory {named}: "
+                    f"{proc.stderr!r}")
+                self.assertFalse(record.exists(),
+                                 "the harness wrote a record after a P7 refusal")
+            finally:
+                _remove_pinned_worktree(source)
+
+
+if __name__ == "__main__":
+    unittest.main(verbosity=2)
