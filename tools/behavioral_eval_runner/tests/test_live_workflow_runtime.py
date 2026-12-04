@@ -2701,7 +2701,7 @@ class SmokeProofCompatibilityTests(unittest.TestCase):
         # AC-07 drift guard: the registry current identity is the sha256 of the
         # committed smoke template and the mapped cap is its actual value; the
         # retained legacy proofs record exactly the registered legacy identity.
-        # The owner renewed the gate template on 2026-11-10 for the authorized
+        # The owner renewed the gate template on 2026-12-04 for the authorized
         # single-case smoke, so the legacy proofs' gate identity is their frozen
         # pre-renewal value and the renewed template is asserted from its record
         # fields and by its own whole-file byte hash (not by that legacy value).
@@ -2723,18 +2723,18 @@ class SmokeProofCompatibilityTests(unittest.TestCase):
         # Whole-file drift guard for the renewed template: the renewed gate is
         # pinned by its own byte hash (and size), so spend, dataset, case-count
         # or model-pin drift cannot pass unnoticed.
-        self.assertEqual(len(gate_bytes), 1_552)
+        self.assertEqual(len(gate_bytes), 1476)
         self.assertEqual(
             hashlib.sha256(gate_bytes).hexdigest(),
-            "9ddca51fa71873e40f711d6edc1be574c9217772451ed9e9018bd6df79d83fa8",
+            "2e86662757003cbead3418559846b745e56a0bf5918239bfd1d8898915fff3f2",
         )
         gate_record = json.loads(gate_bytes)
-        # Renewed owner gate: effective 2026-11-10T05:10:00Z, expiring
-        # 2026-11-11T12:00:00Z, bound to the renewal record.
-        self.assertEqual(gate_record["created_at"], "2026-11-10T05:10:00Z")
-        self.assertEqual(gate_record["expires_at"], "2026-11-11T12:00:00Z")
+        # Renewed owner gate: effective 2026-12-04T17:20:00Z, expiring
+        # 2026-12-11T12:00:00Z, bound to the renewal record.
+        self.assertEqual(gate_record["created_at"], "2026-12-04T17:20:00Z")
+        self.assertEqual(gate_record["expires_at"], "2026-12-11T12:00:00Z")
         self.assertIn(
-            "OWNER-LIVE-SMOKE-GATE-RENEWAL-2026-11-10.md",
+            "OWNER-LIVE-SMOKE-GATE-RENEWAL-2026-12-04.md",
             gate_record["owner_decision_ref"],
         )
         legacy_gate_sha = (

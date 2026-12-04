@@ -53,9 +53,9 @@ The recorded gate_template_sha256 in both fixtures
 (3975add5b2e1f8f9bb2a8774f5c1b756e27f981d5c69afafd2ac65726ea8fb16) is the
 **frozen pre-renewal** gate identity these retained proofs bind. It is not the
 identity of the current committed gate template
-(tools/behavioral_eval_runner/live/gates/pilot-a-apr161.json): the owner renewed
-that template on 2026-11-10, and the renewed file (1,552 B, sha256
-9ddca51fa71873e40f711d6edc1be574c9217772451ed9e9018bd6df79d83fa8) is pinned in
+(tools/behavioral_eval_runner/live/gates/pilot-a-apr161.json): the template was renewed
+on 2026-12-04, and the renewed file (1,476 B, sha256
+2e86662757003cbead3418559846b745e56a0bf5918239bfd1d8898915fff3f2) is pinned in
 tests/test_live_workflow_runtime.py both by its record fields and by its own
 whole-file byte hash. The fixtures' gate identity is therefore frozen history -
 it is not a claim that the current template is unchanged - and it is not part of
