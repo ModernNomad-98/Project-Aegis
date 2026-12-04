@@ -7,7 +7,7 @@
 | Host | Presence | What was run | Result |
 | --- | --- | --- | --- |
 | **Native Windows** | Windows NT 10.0.26200; PowerShell 7.6.6; Git 2.55.0.windows.5; Git `sh.exe` present at `C:\Program Files\Git\bin\sh.exe`; Python 3.14.7 | The three refusal tests (`40`, `21`, `30`), `validate-skills`, the Markdown link corpus, and every change this night in isolated git worktrees | **QUALIFIED for the starter journey on this host** |
-| **WSL2** | `Ubuntu-24.04` **Stopped**; `docker-desktop` running | Nothing | **UNRUN** — a stopped distro is not an exercised host |
+| **WSL2** | `Ubuntu-24.04` present (stopped); when started: Linux 6.18.33.2-microsoft-standard-WSL2, Python 3.12.3, git and sh present, **pwsh absent**; `docker-desktop` running | A capability probe only (`uname`, `command -v`) | **UNRUN** — the starter harness is PowerShell and `pwsh` is not installed in the distro |
 | **VirtualBox** | Installed: `C:\Program Files\Oracle\VirtualBox\VBoxManage.exe` 7.2.20r175154 (not on PATH); VMs `aegis-ber-stage-a-vbox`, `aegis-l3-ubuntu`, `aegis-ber-stage-a-vbox2`; none running | Nothing | **UNRUN** — present but not exercised |
 | **Other assistants / hosts** | Not identified | Nothing | **UNRUN** |
 
