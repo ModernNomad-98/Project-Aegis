@@ -2,10 +2,10 @@
   "schema": "aegis.evidence-binding/1",
   "catalog": {
     "path": "docs/conformance/requirements.v1.json",
-    "bytes": 32041,
-    "sha256": "ebf225ae55c5853d2cf568bca4a49dc082650dfc84e32b44947fcf6d04327167"
+    "bytes": 32101,
+    "sha256": "7e7dad8881ea3c25de736c4007b1379506141574ec2a64873222a20223ad2a49"
   },
-  "source_revision": "f69c6e9219335d1979b8ec9658cc86e0a7a5583a",
+  "source_revision": "5158a973b22c6185e27dd4dbc8bb3db3b2a436da",
   "records": [
     {
       "evidence_id": "L4-E-01",
@@ -21,8 +21,8 @@
       ],
       "classification": "EXECUTED",
       "stdout_path": "evidence/validate-skills.stdout.txt",
-      "stdout_bytes": 867,
-      "stdout_sha256": "0cbcf0e40199daee7a1f09478ba699cc6ce3af117c5527480ff0e35d3ce063d0"
+      "stdout_bytes": 842,
+      "stdout_sha256": "9dee03ca3bd9ace9af4074b3f96d530a62d9496aa873c6f1e9e32982c1b3a3e2"
     },
     {
       "evidence_id": "L4-E-02",
@@ -31,8 +31,8 @@
       ],
       "classification": "EXECUTED",
       "stdout_path": "evidence/audit-skill-contracts.stdout.txt",
-      "stdout_bytes": 1145,
-      "stdout_sha256": "9e90eb10981d0647a9e7441b3836d2b15da44c52db6bd01354bf68f79e58becf"
+      "stdout_bytes": 1152,
+      "stdout_sha256": "520255c1abcbad7b2bdde9fc7fbe008bd034788da45d05396b2935829c8f1293"
     },
     {
       "evidence_id": "L4-U-01",

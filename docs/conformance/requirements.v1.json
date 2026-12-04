@@ -1,5 +1,5 @@
 {
-  "catalog_version": "1.0.1",
+  "catalog_version": "1.0.2",
   "profiles": [
     {
       "description": "Requirements that apply to a bounded change to the Project Aegis source library, as an index over existing normative sources.",
@@ -521,11 +521,11 @@
       "id_kind": "catalog-minted",
       "mechanism": {
         "kind": "machine-check",
-        "limits": "Structural presence and catalog coverage only; the frozen preservation baseline is a program workspace record outside this repository and is not pinned by this catalog.",
+        "limits": "Structural presence and catalog coverage and front-door reachability only; the frozen preservation baseline is a program workspace record outside this repository and is not pinned by this catalog.",
         "refs": [
           {
             "path": "scripts/validate-skills.py",
-            "symbol_or_line": "module docstring rule inventory"
+            "symbol_or_line": "module docstring rule inventory (includes EVG-05 reachability)"
           },
           {
             "path": "docs/skills-catalog.md"
@@ -546,7 +546,7 @@
       },
       "verification": {
         "check": "python scripts/validate-skills.py",
-        "expected_result": "exit 0 and OK: 254 skill(s) valid, 0 warning(s)",
+        "expected_result": "exit 0 and OK: 264 skill(s) valid, 0 warning(s)",
         "method": "deterministic-check"
       }
     },
@@ -586,7 +586,7 @@
       },
       "verification": {
         "check": "python scripts/validate-skills.py",
-        "expected_result": "exit 0 and OK: 254 skill(s) valid, 0 warning(s)",
+        "expected_result": "exit 0 and OK: 264 skill(s) valid, 0 warning(s)",
         "method": "deterministic-check"
       }
     },
@@ -626,7 +626,7 @@
       },
       "verification": {
         "check": "python scripts/validate-skills.py",
-        "expected_result": "exit 0 and OK: 254 skill(s) valid, 0 warning(s)",
+        "expected_result": "exit 0 and OK: 264 skill(s) valid, 0 warning(s)",
         "method": "deterministic-check"
       }
     },
@@ -666,7 +666,7 @@
       },
       "verification": {
         "check": "python scripts/validate-skills.py",
-        "expected_result": "exit 0 and OK: 254 skill(s) valid, 0 warning(s)",
+        "expected_result": "exit 0 and OK: 264 skill(s) valid, 0 warning(s)",
         "method": "deterministic-check"
       }
     },
@@ -706,7 +706,7 @@
       },
       "verification": {
         "check": "python scripts/validate-skills.py",
-        "expected_result": "exit 0 and OK: 254 skill(s) valid, 0 warning(s)",
+        "expected_result": "exit 0 and OK: 264 skill(s) valid, 0 warning(s)",
         "method": "deterministic-check"
       }
     },
@@ -746,7 +746,7 @@
       },
       "verification": {
         "check": "python scripts/validate-skills.py",
-        "expected_result": "exit 0 and OK: 254 skill(s) valid, 0 warning(s)",
+        "expected_result": "exit 0 and OK: 264 skill(s) valid, 0 warning(s)",
         "method": "deterministic-check"
       }
     },
@@ -786,7 +786,7 @@
       },
       "verification": {
         "check": "python scripts/validate-skills.py",
-        "expected_result": "exit 0 and OK: 254 skill(s) valid, 0 warning(s)",
+        "expected_result": "exit 0 and OK: 264 skill(s) valid, 0 warning(s)",
         "method": "deterministic-check"
       }
     },
@@ -825,7 +825,7 @@
       },
       "verification": {
         "check": "python scripts/validate-skills.py",
-        "expected_result": "exit 0 and OK: 254 skill(s) valid, 0 warning(s)",
+        "expected_result": "exit 0 and OK: 264 skill(s) valid, 0 warning(s)",
         "method": "deterministic-check"
       }
     },
@@ -950,14 +950,14 @@
   "schema": "aegis.conformance-catalog/1",
   "source_baseline": {
     "repository": "ModernNomad-98/Project-Aegis",
-    "revision": "f69c6e9219335d1979b8ec9658cc86e0a7a5583a",
-    "tree": "4e584f59287f8b8fc3d10d3567158f52bff99a18"
+    "revision": "5158a973b22c6185e27dd4dbc8bb3db3b2a436da",
+    "tree": "85ef5993ae69199811e661b0b249daadfbb633de"
   },
   "sources": [
     {
-      "bytes": 82455,
+      "bytes": 109597,
       "path": "docs/delivery-workflow.md",
-      "sha256": "8d873b4ddac4a3ae1be096b9a38194396b7003e453b917fedbb8d29bee050f61"
+      "sha256": "22227785a513e163282d9c372aeefa9a75edff3d83a8e6d610e15a1b4488cdc8"
     },
     {
       "bytes": 43194,
@@ -965,24 +965,24 @@
       "sha256": "9c69ae1009a3828589d018eb9f997cd5fe188a6126dcc99052caadf4f4083879"
     },
     {
-      "bytes": 192041,
+      "bytes": 208833,
       "path": "docs/skills-catalog.md",
-      "sha256": "203ec348f2b05424fe7e48b5f82bf6dba9de92ff4b124020c2d0a0f3ad9f06f1"
+      "sha256": "54a8ea08bb690874625aed57929713c63e3cb1a9b7e0a7cf6ed896e53725d066"
     },
     {
-      "bytes": 180442,
+      "bytes": 191219,
       "path": "scripts/validate-skills.py",
-      "sha256": "b6ad443e6a0c4a7bb051239d16d37c8f04c055ada7f80ead8cc87a1f95a3d950"
+      "sha256": "1e077cac5d62956e00edb9445f3866f555cde433aa7320bb9ad7689b095b536e"
     },
     {
-      "bytes": 121369,
+      "bytes": 121816,
       "path": "scripts/audit-skill-contracts.py",
-      "sha256": "1289e7e326c237754ea71c96ef72802a630199ea728523a3296c8219cbc83609"
+      "sha256": "bff7782400676476c270d26f4a453e2bdd6f096912f629a3c56303fb0af64877"
     },
     {
-      "bytes": 52496,
+      "bytes": 54528,
       "path": "tools/skills-manifest.json",
-      "sha256": "1bd21d2dc4ca9708cd64bfe830a82c72903c09862fe78c1cdbba386fbad32fea"
+      "sha256": "c2eaa4b2065bcefc600704f0231b29440f2ed5fe2d3536edc04cd30621137994"
     }
   ]
 }
