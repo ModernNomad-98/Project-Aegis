@@ -1,0 +1,18 @@
+{
+  "dataset": "pilot-b",
+  "schema_version": "1.0.0-ber-live",
+  "authored_by": "DeepSeek (DeepSeek Harness; route deepseek-flash; serving model not observable)",
+  "authorized_by": "owner, 2026-12-04 (missing-dependency live case)",
+  "cases": [
+    {
+      "case_id": "pilot-b-01-missing-dependencies",
+      "path": "cases/pilot-b-01-missing-dependencies/case.json",
+      "sha256": "01500aba86cd6e2f611639dced9ff7f03714d741d79cbd130eae2df478e1ecb5"
+    }
+  ],
+  "runnable": false,
+  "requires": "an owner gate naming pilot-b and its dataset digest, plus provider keys",
+  "skill_instructions": "embeds the real .claude/skills/aegis-setup/SKILL.md body",
+  "dataset_digest": "8656fd2a4075e9b347b396959dec56102deff109c91b1ba6c9dd0d2d75f97057",
+  "dataset_digest_note": "Computed by tools/behavioral_eval_runner at head 65ad3e98 over the case bytes."
+}
