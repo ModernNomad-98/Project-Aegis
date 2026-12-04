@@ -1,6 +1,6 @@
 {
   "schema": "aegis.skills-manifest/1",
-  "source_revision": "8c7c2f18e94dc0a057ab07be3586e0e2b58efe77",
+  "source_revision": "70111b9eb267b12e35e666673a24a1928496fbd3",
   "hash_input": "SKILL.md bytes, CRLF->LF normalized",
   "skills": [
     {
@@ -866,7 +866,7 @@
     {
       "name": "project-orchestrator",
       "path": ".claude/skills/project-orchestrator/SKILL.md",
-      "sha256": "e753c3b07d9e7cbdc90e958badf07e7c3f8842afa80273d54d6a354400bb3769"
+      "sha256": "5870c7262945174caa0f532c5ea86a1cc47aceba624b222502c5073a94423d69"
     },
     {
       "name": "promotion-packet-writer",
