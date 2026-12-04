@@ -45,3 +45,4 @@ fresh-session behavioral acceptance.
 | `paths-tree/` | guided-path + README link resolution, in a miniature repo layout |
 | `claude-bridge/` | startup bridge imports and instruction integrity |
 | `contract-audit/repo/` | advisory contract-audit detectors and exception fixtures |
+| `prohibited-identifiers/` | CP-09 checker: synthetic prohibited identifiers and near-miss controls |

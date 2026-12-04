@@ -1,0 +1,6 @@
+Add a synthetic documentation note
+
+This clean synthetic fixture contains no configured prohibited identifier.
+It exists only to prove the checker's passing path.
+
+Signed-off-by: Synthetic Clean Author <clean.author@example.invalid>
