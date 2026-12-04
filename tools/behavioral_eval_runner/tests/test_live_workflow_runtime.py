@@ -211,7 +211,7 @@ GATE_EXPIRED_HEAD = "bb8e4849a7679a80fbe571cff4ef9252e5d8c96c"
 UNREGISTERED_PREDECESSOR_RUN_ID = "42765936890"
 UNREGISTERED_PREDECESSOR_HEAD = "035bab42d5dc27c666a93856adbb5382c87c5468"
 #: Live transport-halt smoke dispatch (2026-11-10T06:36:05Z, head 41d3b27a).
-#: Unlike the five documented-$0 entries, this run reached the live step and
+#: Unlike the six documented-$0 entries, this run reached the live step and
 #: spent real money before it halted: the live-run summary records exit 3,
 #: status HALTED, dispatched_calls 1, spent_cents 21 and halt_reason_code
 #: TRANSPORT_ERROR (the judge call was not reached). Only the
@@ -229,6 +229,10 @@ TRANSPORT_HALT_SPENT_CENTS = 21
 #: measured live spend, so it must NOT be in ZERO_SPEND_SMOKE_RUN_IDS.
 TRANSPORT_HALT_RETRY_RUN_ID = "42815400201"
 TRANSPORT_HALT_RETRY_HEAD = "51c33fdcfbce357eeff9a8a7a1752f70fac1c522"
+ALLOWANCE_UNKNOWN_RUN_ID = "42855141731"
+ALLOWANCE_UNKNOWN_HEAD = "7f86ebb5b36fa946ae5ae12b9482738101bcbd0f"
+ADMISSION_REFUSED_2026_12_04_RUN_ID = "47443650337"
+ADMISSION_REFUSED_2026_12_04_HEAD = "ab1a76e6b0dca38b2ff3e0538013cf56ad89f32a"
 TRANSPORT_HALT_RETRY_SPENT_CENTS = 21
 #: Registered preflight-only eval-run: no provider call, zero spend, and no
 #: resume manifest because no case ran (artifact preflight-only.json).
@@ -2576,6 +2580,8 @@ class SmokeProofCompatibilityTests(unittest.TestCase):
                 UNREGISTERED_PREDECESSOR_RUN_ID,
                 TRANSPORT_HALT_RUN_ID,
                 TRANSPORT_HALT_RETRY_RUN_ID,
+                ALLOWANCE_UNKNOWN_RUN_ID,
+                ADMISSION_REFUSED_2026_12_04_RUN_ID,
             },
         )
         failed = SMOKE_RUNS_WITHOUT_PROOF[FAILED_NO_PROOF_RUN_ID]
@@ -2645,6 +2651,19 @@ class SmokeProofCompatibilityTests(unittest.TestCase):
         self.assertIn("TRANSPORT_ERROR", str(transport_halt_retry["basis"]))
         self.assertIn("spent_cents 21", str(transport_halt_retry["basis"]))
         self.assertIn("dispatched_calls 1", str(transport_halt_retry["basis"]))
+        # The 2026-12-04 registrations: one measured 9c halt and one provable $0.
+        allowance_unknown = SMOKE_RUNS_WITHOUT_PROOF[ALLOWANCE_UNKNOWN_RUN_ID]
+        self.assertEqual(allowance_unknown["spent_cents"], 9)
+        self.assertEqual(allowance_unknown["expected_attempt"], 1)
+        self.assertEqual(allowance_unknown["head_sha"], ALLOWANCE_UNKNOWN_HEAD)
+        self.assertEqual(allowance_unknown["expected_conclusion"], "failure")
+        self.assertIn("spent_cents: 9", str(allowance_unknown["basis"]))
+        admission_refused = SMOKE_RUNS_WITHOUT_PROOF[ADMISSION_REFUSED_2026_12_04_RUN_ID]
+        self.assertEqual(admission_refused["spent_cents"], 0)
+        self.assertEqual(admission_refused["head_sha"], ADMISSION_REFUSED_2026_12_04_HEAD)
+        self.assertEqual(admission_refused["expected_conclusion"], "failure")
+        self.assertEqual(admission_refused["expected_attempt"], 1)
+        self.assertIn("before any credential mapping or provider call", str(admission_refused["basis"]))
         self.assertEqual(
             {run_id for run_id, entry in SMOKE_RUNS_WITHOUT_PROOF.items()
              if entry["spent_cents"] != 0},
@@ -2652,22 +2671,23 @@ class SmokeProofCompatibilityTests(unittest.TestCase):
                 FAILED_NO_PROOF_RUN_ID,
                 TRANSPORT_HALT_RUN_ID,
                 TRANSPORT_HALT_RETRY_RUN_ID,
+                ALLOWANCE_UNKNOWN_RUN_ID,
             },
         )
         # F6: registry-derived totals, so the docs/AC numbers cannot drift from
-        # the registry silently: 18c preserved floor + 42c measured halts = 60c
-        # identified smoke spend; next admission exposure 222 + 60 + 200 + 200 =
-        # 682c, remaining 12,000 - 682 = 11,318c.
+        # the registry silently: 18c preserved floor + 51c measured halts = 69c
+        # identified smoke spend; next admission exposure 222 + 69 + 200 + 200 =
+        # 691c, remaining 12,000 - 691 = 11,309c.
         measured_halt_cents = sum(
             entry["spent_cents"]
             for run_id, entry in SMOKE_RUNS_WITHOUT_PROOF.items()
             if entry["spent_cents"] != 0 and run_id != FAILED_NO_PROOF_RUN_ID
         )
-        self.assertEqual(measured_halt_cents, 42)
-        self.assertEqual(PRESERVED_HISTORICAL_SMOKE_CENTS + measured_halt_cents, 60)
-        self.assertEqual(PRESERVED_HISTORICAL_LEDGER_CENTS + 60 + 200 + 200, 682)
+        self.assertEqual(measured_halt_cents, 51)
+        self.assertEqual(PRESERVED_HISTORICAL_SMOKE_CENTS + measured_halt_cents, 69)
+        self.assertEqual(PRESERVED_HISTORICAL_LEDGER_CENTS + 69 + 200 + 200, 691)
         self.assertEqual(
-            12_000 - (PRESERVED_HISTORICAL_LEDGER_CENTS + 60 + 200 + 200), 11_318,
+            12_000 - (PRESERVED_HISTORICAL_LEDGER_CENTS + 69 + 200 + 200), 11_309,
         )
         self.assertEqual(
             set(workflow_runtime.ZERO_SPEND_SMOKE_RUN_IDS),
@@ -2677,6 +2697,7 @@ class SmokeProofCompatibilityTests(unittest.TestCase):
                 POST_FIX_REFUSED_RUN_ID,
                 GATE_EXPIRED_RUN_ID,
                 UNREGISTERED_PREDECESSOR_RUN_ID,
+                ADMISSION_REFUSED_2026_12_04_RUN_ID,
             },
         )
         # The 21c halt run must never be pinned as a documented-$0 run.
