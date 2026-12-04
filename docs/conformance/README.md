@@ -106,11 +106,11 @@ adds the binding), and `records` list the evidence per requirement.
 **Field referents - compare against the file, not the footer.** In the binding,
 `stdout_path` names the captured payload **file**, and `stdout_bytes` /
 `stdout_sha256` are that whole file's byte count and raw SHA-256, header, body
-and footer included (for the checked-in records: 867 /
-`0cbcf0e40199daee...` and 1,145 / `9e90eb10981d0647...`). The payload file's
+and footer included (for the checked-in records: 842 /
+`9dee03ca3bd9ace9...` and 1,152 / `520255c1abcbad7b...`). The payload file's
 own footer repeats the captured child-process stdout block's size and digest
 under the same `stdout_bytes` / `stdout_sha256` names (89 /
-`660f560ee944524e...` and 354 / `6d7261a82f7df0fd...`); those footer figures
+`70bd7b76534a5752...` and 386 / `f8bffba699fb5bbf...`); those footer figures
 are **not** what the binding's fields carry, and the checker never compares
 them. Read the binding fields as payload-file bytes and payload-file SHA-256,
 not as captured-stdout figures. The names are kept because
@@ -139,9 +139,9 @@ bytes and identity, not meaning (see the checker README's limits).
 
 Each payload carries a capture header naming its command, base revision and capture state, plus a
 footer repeating the captured stdout's byte count and SHA-256 and recording the exit code. The audit
-capture names the base revision and reports `dirty: true` because it was taken with this change's
-files still uncommitted; its finding counts and corpus hash are stable across the identical skill
-corpus, while its revision/dirty line necessarily differs at a later head.
+capture names the base revision and reports `dirty: false` because it was taken at a clean base
+revision; its finding counts and corpus hash are stable across the identical skill corpus, while
+its revision/dirty line necessarily differs at a later head.
 
 ## Using the checker
 
