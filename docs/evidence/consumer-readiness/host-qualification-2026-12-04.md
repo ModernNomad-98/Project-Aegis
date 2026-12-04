@@ -1,13 +1,13 @@
 # Host and enforcement qualification — 2026-12-04
 
-**Status:** partial. Native Windows is qualified for the starter journey; WSL2, VirtualBox and other assistants are **UNRUN**. This record separates them so no result is generalised across hosts.
+**Status:** partial. Native Windows is qualified for the starter journey; **WSL2's Python lane is qualified and its PowerShell lane is UNRUN**; VirtualBox and other assistants are **UNRUN**. This record separates them so no result is generalised across hosts.
 
 ## Host matrix
 
 | Host | Presence | What was run | Result |
 | --- | --- | --- | --- |
 | **Native Windows** | Windows NT 10.0.26200; PowerShell 7.6.6; Git 2.55.0.windows.5; Git `sh.exe` present at `C:\Program Files\Git\bin\sh.exe`; Python 3.14.7 | The three refusal tests (`40`, `21`, `30`), `validate-skills`, the Markdown link corpus, and every change this night in isolated git worktrees | **QUALIFIED for the starter journey on this host** |
-| **WSL2** | `Ubuntu-24.04` present (stopped); when started: Linux 6.18.33.2-microsoft-standard-WSL2, Python 3.12.3, git and sh present, **pwsh absent**; `docker-desktop` running | A capability probe only (`uname`, `command -v`) | **UNRUN** — the starter harness is PowerShell and `pwsh` is not installed in the distro |
+| **WSL2** | `Ubuntu-24.04` starts: Linux 6.18.33.2-microsoft-standard-WSL2, Python 3.12.3, git and sh present, **pwsh absent**; `docker-desktop` running | The **Python lane** at `4195762b`: `python3 scripts/validate-skills.py` → `OK: 264 skill(s) valid, 0 warning(s)`; `python3 -m unittest scripts.tests.test_check_prohibited_identifiers` → 31 tests OK | **Python lane qualified; PowerShell lane UNRUN** — the starter harness needs `pwsh`, which the distro lacks |
 | **VirtualBox** | Installed: `C:\Program Files\Oracle\VirtualBox\VBoxManage.exe` 7.2.20r175154 (not on PATH); VMs `aegis-ber-stage-a-vbox`, `aegis-l3-ubuntu`, `aegis-ber-stage-a-vbox2`; none running | Nothing | **UNRUN** — present but not exercised |
 | **Other assistants / hosts** | Not identified | Nothing | **UNRUN** |
 
