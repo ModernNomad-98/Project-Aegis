@@ -94,6 +94,8 @@ with `project-orchestrator`. `aegis-setup` is MANUAL-ONLY and is **not** install
 | [Offline setup routing advice](tools/aegis_setup/README.md) | Offline package that validates a small agent-and-skill offer and a proposed selection for the optional conversational setup path. | Synthetic facts only: it has no host hook, provider, network client, credential, write or dispatch function. |
 | [Documentation readability acceptance index](tools/readability_acceptance/README.md) | Maintainer instrument that maps each reader page to the revision at which it was last accepted full-page. | It decides nothing, accepts no page and replaces no independent review; since the index-repair switch it prints the official pending count at the pinned ref. |
 
+The consumer companions are documented separately: [Aegis Adopt](docs/aegis-adopt/README.md) (record a local Aegis checkout in an existing repository), [Aegis Run Record](docs/aegis-run/README.md) (record one run and export a hashed, verifiable pair) and [Aegis Guard](docs/aegis-enforcement/README.md) (the local policy check and its deliberately narrow host status).
+
 For the engineering principles, read
 [Zero Trust AI Engineering Discipline](docs/ZERO_TRUST_AI_ENGINEERING_DISCIPLINE.md).
 For current work and decisions, use the [documentation index](docs/README.md)
