@@ -15,7 +15,7 @@
 
 - The Guard CLI exists in `tools/aegis_guard/cli.py`; its exit literals `0/10/2/3` were checked by a one-off probe in TECH-04 and are **not pinned by a test** — the suite compares `cli.EXIT_*` constants.
 - The tracked-tree no-hooks scan found **0 active hook surfaces** in the checkout; that is a source-tree claim, not a host-level guarantee.
-- **Containment:** every repository change this night was made in a separate git worktree, removed afterwards; no VM or guest run was performed (the owner declined one).
+- **Working-tree isolation:** every repository change this night was made in a separate git worktree, removed afterwards; worktrees share the same `.git`, so this is isolation of the working tree, not a security boundary. No VM or guest run was performed (the owner declined one).
 
 ## Limits
 

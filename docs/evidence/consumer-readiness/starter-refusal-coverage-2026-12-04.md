@@ -34,7 +34,7 @@ The earlier transition record holds three real suspend-and-kill runs — **K1** 
 - **Guard exit literals 0/10/2/3:** checked by a one-off probe against `tools/aegis_guard/cli.py`; they are **not pinned by a test** — the suite uses the `cli.EXIT_*` constants, so a literal drift would not be caught.
 - **Tracked-tree no-hooks scan:** 0 active hook surfaces in the checkout; this is a source-tree claim only, not a host-level guarantee.
 - **Adopt → edit → unadopt unrelated-file survival:** `src/keep.txt` stayed byte-identical; 61 adopt tests pass.
-- **Refusal tests:** `scripts/tests/test_starter_refusals.py` executes 21, 30 and 40 on every run; 32 and interruption remain UNRUN for the reasons below.
+- **Refusal tests:** `scripts/tests/test_starter_refusals.py` executes 21, 30 and 40 wherever pwsh 7, git, sh and the pinned commit are available; it prints SKIP otherwise. 32 and interruption remain UNRUN for the reasons above.
 
 ## 4. Limits
 
