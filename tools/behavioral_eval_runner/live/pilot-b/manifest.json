@@ -14,5 +14,5 @@
   "requires": "an owner gate naming pilot-b and its dataset digest, plus provider keys",
   "skill_instructions": "embeds the real .claude/skills/aegis-setup/SKILL.md body",
   "dataset_digest": "8656fd2a4075e9b347b396959dec56102deff109c91b1ba6c9dd0d2d75f97057",
-  "dataset_digest_note": "Computed by tools/behavioral_eval_runner at head 65ad3e98 over the case bytes."
+  "dataset_digest_note": "Computed by tools/behavioral_eval_runner at the case commit a357809c (merged as c0a35966) over the case bytes."
 }
