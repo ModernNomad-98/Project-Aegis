@@ -14,6 +14,7 @@ Every page in this directory, one line each.
 | local-starter-transition-v1-to-v2.md | The v1->v2 transition evidence |
 | local-starter-v1.md | The v1 CASE and AC records (AC-01, AC-06, AC-07, AC-09, AC-12) |
 | local-starter-v2.md | The v2 record |
+| host-qualification-2026-12-04.md | Host matrix: native Windows qualified; WSL2, VirtualBox, other hosts UNRUN |
 | starter-refusal-coverage-2026-12-04.md | What backs each refusal code; UNRUN marked |
 | valleyforge-cp8-cp9-2026-12-03.md | The consumer project's CP8/CP9 evidence |
 
