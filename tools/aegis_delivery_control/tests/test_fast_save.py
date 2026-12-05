@@ -145,6 +145,18 @@ def _operation(
     }
 
 
+def _reseal_checkpoint(document: dict) -> dict:
+    """Recompute the integrity digest after a fixture edits a document."""
+    sealed = json.loads(json.dumps(document))
+    body = {key: value for key, value in sealed.items() if key != "integrity"}
+    sealed["integrity"]["content_sha256"] = hashlib.sha256(
+        json.dumps(
+            body, sort_keys=True, separators=(",", ":"), ensure_ascii=True
+        ).encode("utf-8")
+    ).hexdigest()
+    return sealed
+
+
 def _dotted(node: ast.AST) -> str:
     if isinstance(node, ast.Name):
         return node.id
@@ -208,16 +220,22 @@ class FastSaveTests(unittest.TestCase):
     def _temp_leftovers(self, target: Path) -> list:
         return sorted(target.parent.glob(target.name + ".fast-save-*.tmp"))
 
-    def test_at01_clean_idle_saves_and_reports_stopped(self) -> None:
+    def test_at01_clean_idle_save_reports_unknown_without_stop_evidence(self) -> None:
         result = self._save()
         self.assertEqual(result.checkpoint_status, "SAVED")
         self.assertEqual(result.reason_code, "SAVED")
         self.assertEqual(result.one_line_resume, _state_document()["one_line_resume"])
         document = self._read_saved()
-        self.assertEqual(document["execution_status"], "STOPPED")
+        # An empty operation list is not stop evidence: the vacuous triple
+        # reports UNKNOWN with a reason, never STOPPED (TECH-07).
+        self.assertEqual(document["execution_status"], "UNKNOWN")
         self.assertEqual(document["execution_status_source"], "reported-by-operator")
         self.assertEqual(document["operations"], [])
-        self.assertEqual(document["reported_state_conflicts"], [])
+        self.assertEqual(len(document["reported_state_conflicts"]), 1)
+        self.assertIn(
+            "no operation reported a stopped process",
+            document["reported_state_conflicts"][0],
+        )
         self.assertEqual(document["checkpoint_status"], "SAVED")
         self.assertEqual(document["safe_stopped_operations"], [])
         self.assertEqual(
@@ -418,6 +436,54 @@ class FastSaveTests(unittest.TestCase):
         self.assertEqual(previous["checkpoint_sequence"], 1)
         self.assertIsNone(previous["previous_valid_checkpoint"])
 
+    def test_corrupt_predecessor_is_recorded_when_replaced(self) -> None:
+        """AC1/AC2: a digest-corrupt predecessor is replaced AND recorded."""
+        first = self._save()
+        self.assertEqual(first.checkpoint_status, "SAVED")
+        self.assertEqual(set(first.document), set(fast_save.REQUIRED_CHECKPOINT_KEYS))
+        original = self.checkpoint_path.read_bytes()
+        needle = b'"example-project"'
+        self.assertIn(needle, original)
+        corrupted = original.replace(needle, b'"exampme-project"', 1)
+        self.assertEqual(len(corrupted), len(original))
+        self.assertEqual(
+            sum(left != right for left, right in zip(original, corrupted)),
+            1,
+            "the fixture must corrupt exactly one raw byte",
+        )
+        self.checkpoint_path.write_bytes(corrupted)
+        declared = json.loads(corrupted.decode("utf-8"))["integrity"]["content_sha256"]
+        expected_sha256 = hashlib.sha256(corrupted).hexdigest()
+        self.assertNotEqual(expected_sha256, declared)
+        recovered = self._save()
+        self.assertEqual(recovered.checkpoint_status, "SAVED")  # AC2: still exit 0
+        written = self._read_saved()
+        self.assertEqual(
+            set(written),
+            set(fast_save.REQUIRED_CHECKPOINT_KEYS) | {"invalid_predecessor"},
+        )
+        self.assertEqual(len(written), 49)
+        self.assertIsNone(written["previous_valid_checkpoint"])
+        self.assertEqual(written["checkpoint_sequence"], 1)
+        invalid = written["invalid_predecessor"]
+        self.assertEqual(invalid["sha256"], expected_sha256)
+        self.assertNotEqual(invalid["sha256"], declared)
+        self.assertEqual(invalid["bytes"], len(corrupted))
+        self.assertEqual(invalid["checkpoint_sequence"], 1)
+        self.assertEqual(invalid["reason"], "digest-mismatch")
+        # The 49-key document is itself a valid predecessor: the next normal save
+        # is 48 keys again and references it as the last VALID checkpoint.
+        successor = self._save()
+        self.assertEqual(successor.checkpoint_status, "SAVED")
+        latest = self._read_saved()
+        self.assertEqual(set(latest), set(fast_save.REQUIRED_CHECKPOINT_KEYS))
+        self.assertEqual(latest["checkpoint_sequence"], 2)
+        self.assertEqual(latest["previous_valid_checkpoint"]["checkpoint_sequence"], 1)
+        self.assertEqual(
+            latest["previous_valid_checkpoint"]["content_sha256"],
+            written["integrity"]["content_sha256"],
+        )
+
     def test_at11_failed_persistence_preserves_the_previous_checkpoint(self) -> None:
         self.assertEqual(self._save().checkpoint_status, "SAVED")
         before = self._sha256(self.checkpoint_path)
@@ -500,7 +566,7 @@ class FastSaveTests(unittest.TestCase):
         self.assertEqual(document["one_line_resume"], resume)
         self.assertNotIn("\n", document["one_line_resume"])
         self.assertEqual(document["next_safe_action"], "open the PR")
-        self.assertEqual(document["execution_status"], "STOPPED")
+        self.assertEqual(document["execution_status"], "UNKNOWN")
         self.assertEqual(set(document), set(fast_save.REQUIRED_CHECKPOINT_KEYS))
         script = (
             "import json, sys;"
@@ -517,7 +583,7 @@ class FastSaveTests(unittest.TestCase):
         fresh = json.loads(completed.stdout)
         self.assertEqual(fresh["one_line_resume"], resume)
         self.assertEqual(fresh["next_safe_action"], "open the PR")
-        self.assertEqual(fresh["execution_status"], "STOPPED")
+        self.assertEqual(fresh["execution_status"], "UNKNOWN")
 
     def test_path_guard_refuses_unrelated_directory_and_symlink(self) -> None:
         unrelated = self.root / "unrelated.txt"
@@ -629,6 +695,20 @@ class FastSaveTests(unittest.TestCase):
         self.assertEqual(
             [entry["operation_id"] for entry in written["safe_stopped_operations"]], []
         )
+        # P5/AT-09 precedence: an UNKNOWN operation keeps UNKNOWN even beside a
+        # STOPPED one; it is never promoted to ACTIVE or folded into STOPPED.
+        mixed = _state_document(
+            operations=[
+                _operation("op-unknown", "UNKNOWN", True, "APR-100"),
+                _operation("op-stopped", "STOPPED", True, "APR-100"),
+            ]
+        )
+        self.assertEqual(self._save(mixed).checkpoint_status, "SAVED")
+        written = self._read_saved()
+        self.assertEqual(written["execution_status"], "UNKNOWN")
+        self.assertNotEqual(written["execution_status"], "ACTIVE")
+        self.assertNotEqual(written["execution_status"], "STOPPED")
+        self.assertTrue(written["reported_state_conflicts"])
         incomplete = _state_document(
             operations=[_operation("op-unknown", "UNKNOWN", True, "APR-100")],
             pause_reported_complete=False,
@@ -646,6 +726,106 @@ class FastSaveTests(unittest.TestCase):
             any("pause is reported complete" in item
                 for item in written["reported_state_conflicts"])
         )
+
+    def test_vacuous_triple_is_unknown_not_stopped(self) -> None:
+        """TECH-07: a complete pause with no operation report is not STOPPED."""
+        # The vacuous triple: pause complete, dispatch says stopped, and the
+        # operations list is empty. Nothing reported a stop, so the status is
+        # UNKNOWN with a reason - never STOPPED.
+        result = self._save()
+        self.assertEqual(result.checkpoint_status, "SAVED")
+        written = self._read_saved()
+        self.assertEqual(written["operations"], [])
+        self.assertEqual(written["dispatch_state_reported"], "stopped")
+        self.assertEqual(written["execution_status"], "UNKNOWN")
+        conflict = written["reported_state_conflicts"]
+        self.assertEqual(len(conflict), 1)
+        self.assertIn("no operation reported a stopped process", conflict[0])
+        self.assertIn("UNKNOWN, not STOPPED", conflict[0])
+
+    def test_execution_status_matrix_rows_exactly(self) -> None:
+        """AC4: the plan's six rows, first matching row wins."""
+
+        def save_with(
+            operations: list, *, pause: bool = True,
+            dispatch: str = "stopped", name: str = "matrix.json",
+        ) -> dict:
+            checkpoint = self.root / name
+            result = self._save(
+                _state_document(
+                    operations=operations,
+                    pause_reported_complete=pause,
+                    pause_incomplete_reason=(
+                        "" if pause else "the pause did not complete"
+                    ),
+                    dispatch_state_reported=dispatch,
+                ),
+                checkpoint=checkpoint,
+            )
+            self.assertEqual(result.checkpoint_status, "SAVED")
+            return fast_save.read_checkpoint_bounded(checkpoint)
+
+        stopped = [_operation("op-1", "STOPPED", True, "APR-100")]
+        # Row 1 wins over every later row, including an all-STOPPED list whose
+        # dispatch says not stopped.
+        row1 = save_with(stopped, pause=False, dispatch="not stopped", name="row1.json")
+        self.assertEqual(row1["execution_status"], "PAUSE INCOMPLETE")
+        self.assertEqual(row1["reported_state_conflicts"], [])
+        # Row 2: non-empty all STOPPED with dispatch stopped or unknown.
+        for dispatch in ("stopped", "unknown"):
+            row2 = save_with(
+                stopped, dispatch=dispatch,
+                name="row2-" + dispatch.replace(" ", "-") + ".json",
+            )
+            self.assertEqual(row2["execution_status"], "STOPPED")
+            self.assertEqual(row2["reported_state_conflicts"], [])
+        # Row 3: all STOPPED but dispatch says not stopped: STOPPED plus exactly
+        # one recorded contradiction, never a denied stop.
+        row3 = save_with(stopped, dispatch="not stopped", name="row3.json")
+        self.assertEqual(row3["execution_status"], "STOPPED")
+        self.assertEqual(len(row3["reported_state_conflicts"]), 1)
+        self.assertIn("not stopped", row3["reported_state_conflicts"][0])
+        # Row 4: any UNKNOWN operation keeps UNKNOWN, even beside STOPPED.
+        for operations, name in (
+            ([_operation("op-u", "UNKNOWN", True, "APR-100")], "row4a.json"),
+            (
+                [
+                    _operation("op-u", "UNKNOWN", True, "APR-100"),
+                    _operation("op-s", "STOPPED", True, "APR-100"),
+                ],
+                "row4b.json",
+            ),
+        ):
+            row4 = save_with(operations, name=name)
+            self.assertEqual(row4["execution_status"], "UNKNOWN")
+            self.assertNotIn(row4["execution_status"], ("ACTIVE", "STOPPED"))
+        # Row 5: non-empty, no UNKNOWN, not all STOPPED -> ACTIVE, for a lone
+        # ACTIVE and for an ACTIVE/STOPPED mix.
+        for operations, name in (
+            ([_operation("op-a", "ACTIVE", False, "")], "row5a.json"),
+            (
+                [
+                    _operation("op-a", "ACTIVE", False, ""),
+                    _operation("op-s", "STOPPED", True, "APR-100"),
+                ],
+                "row5b.json",
+            ),
+        ):
+            row5 = save_with(operations, name=name)
+            self.assertEqual(row5["execution_status"], "ACTIVE")
+        # Row 6: empty operations -> UNKNOWN plus exactly one conflict, for every
+        # dispatch value; dispatch is not itself stop evidence.
+        for dispatch in ("stopped", "not stopped", "unknown"):
+            row6 = save_with(
+                [], dispatch=dispatch,
+                name="row6-" + dispatch.replace(" ", "-") + ".json",
+            )
+            self.assertEqual(row6["execution_status"], "UNKNOWN")
+            self.assertEqual(len(row6["reported_state_conflicts"]), 1)
+            self.assertIn(
+                "no operation reported a stopped process",
+                row6["reported_state_conflicts"][0],
+            )
 
     def test_secret_guard_refuses_credential_keys_and_token_shaped_values(self) -> None:
         credential_key = _state_document()
@@ -686,7 +866,7 @@ class FastSaveTests(unittest.TestCase):
         self.assertEqual(exit_code, 0)
         line = json.loads(stdout.getvalue().strip())
         self.assertEqual(line["checkpoint_status"], "SAVED")
-        self.assertEqual(line["execution_status"], "STOPPED")
+        self.assertEqual(line["execution_status"], "UNKNOWN")
         self.assertEqual(line["execution_status_source"], "reported-by-operator")
         self.assertEqual(line["durable_location"], str(self.checkpoint_path.absolute()))
         self.assertEqual(
@@ -778,7 +958,8 @@ class FastSaveTests(unittest.TestCase):
         for key in scaffold:
             self.assertIn(key, document, "the checkpoint is missing " + key)
         self.assertEqual(document["checkpoint_format"], fast_save.CHECKPOINT_FORMAT)
-        self.assertEqual(document["checkpoint_version"], 1)
+        self.assertEqual(document["checkpoint_version"], 2)
+        self.assertEqual(fast_save.CHECKPOINT_VERSION, 2)
         self.assertEqual(document["checkpoint_sequence"], 1)
         self.assertEqual(document["invocation_phrase"], "fast save")
         self.assertIn("not an authorization", document["invocation_phrase_note"])
@@ -809,6 +990,69 @@ class FastSaveTests(unittest.TestCase):
             successor["previous_valid_checkpoint"]["content_sha256"],
             document["integrity"]["content_sha256"],
         )
+
+    def test_reader_accepts_v1_v2_and_only_the_optional_key(self) -> None:
+        """AC3: v1-48, v2-48 and v2-49 read; 50 keys and a wrong extra fail."""
+        self.assertEqual(self._save().checkpoint_status, "SAVED")
+        normal = fast_save.read_checkpoint_bounded(self.checkpoint_path)
+        self.assertEqual(set(normal), set(fast_save.REQUIRED_CHECKPOINT_KEYS))
+        self.assertEqual(len(normal), 48)
+        self.assertNotIn("invalid_predecessor", normal)
+        self.assertEqual(normal["checkpoint_version"], 2)
+
+        def write(name: str, document: dict) -> Path:
+            path = self.root / name
+            path.write_text(
+                json.dumps(document, indent=2, ensure_ascii=True), encoding="utf-8"
+            )
+            return path
+
+        # A version 1 document written at the base carries the same closed
+        # 48-key schema; only the version constant differs, so re-sealing this
+        # copy reconstructs what the base wrote, and it must read unchanged.
+        v1 = _reseal_checkpoint({**normal, "checkpoint_version": 1})
+        self.assertEqual(fast_save.read_checkpoint_bounded(write("v1.json", v1)), v1)
+
+        # A v2 48-key normal save was read above. A v2 49-key document is
+        # accepted only when its one extra key is invalid_predecessor.
+        v2_49 = _reseal_checkpoint({
+            **normal,
+            "invalid_predecessor": {
+                "sha256": "0" * 64,
+                "bytes": 123,
+                "checkpoint_sequence": 1,
+                "reason": "digest-mismatch",
+            },
+        })
+        self.assertEqual(
+            fast_save.read_checkpoint_bounded(write("v2-49.json", v2_49)), v2_49
+        )
+
+        # 49 keys whose extra key is NOT invalid_predecessor: rejected.
+        wrong_extra = _reseal_checkpoint({**normal, "unexpected_extra": True})
+        self.assertEqual(len(wrong_extra), 49)
+        with self.assertRaises(fast_save.FastSaveRefused) as refused:
+            fast_save.read_checkpoint_bounded(
+                write("v2-wrong-extra.json", wrong_extra)
+            )
+        self.assertEqual(refused.exception.reason_code, "READBACK_FAILED")
+        self.assertIn("unexpected_extra", refused.exception.reason)
+
+        # 50 keys: rejected, so the closed-key guarantee is not weakened.
+        fifty = _reseal_checkpoint({
+            **normal,
+            "invalid_predecessor": {
+                "sha256": "0" * 64,
+                "bytes": 1,
+                "reason": "digest-mismatch",
+            },
+            "unexpected_extra": True,
+        })
+        self.assertEqual(len(fifty), 50)
+        with self.assertRaises(fast_save.FastSaveRefused) as refused:
+            fast_save.read_checkpoint_bounded(write("v2-50.json", fifty))
+        self.assertEqual(refused.exception.reason_code, "READBACK_FAILED")
+        self.assertIn("unexpected_extra", refused.exception.reason)
 
     def test_d1_embedded_token_in_objective_refuses_and_keeps_the_previous_checkpoint(
         self,
