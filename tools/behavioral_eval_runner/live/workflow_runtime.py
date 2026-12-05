@@ -327,6 +327,18 @@ SMOKE_RUNS_WITHOUT_PROOF: Mapping[str, Mapping[str, Any]] = {
             "failure-path artifacts retained (run summary / ledger / evidence bundle / redacted stderr)"
         ),
     },
+    "47495864621": {
+        "spent_cents": 0,
+        "expected_conclusion": "failure",
+        "expected_attempt": 1,
+        "head_sha": "66299577f15641712c65f389e7c28ba36b9e7aa9",
+        "basis": (
+            "eval-smoke 2026-12-05T07:48Z, head 66299577..., attempt 1; REFUSED at "
+            "the shared-allowance admission preflight before any credential mapping "
+            "or provider call (observed: ended trial run 47484320899 has no resume "
+            "manifest, UNKNOWN not zero); zero artifacts; $0 spend by step order"
+        ),
+    },
     "47461830266": {
         "spent_cents": 0,
         "expected_conclusion": "failure",
@@ -366,6 +378,7 @@ ZERO_SPEND_SMOKE_RUN_IDS = frozenset(
         "42765936890",
         "47443650337",
         "47461830266",
+        "47495864621",
     }
 )
 
@@ -479,7 +492,18 @@ TRIAL_RUNS_WITHOUT_MANIFEST: Mapping[str, Mapping[str, Any]] = {
             "manifest (dispatch_sha 877d6a27...)"
         ),
     },
-    "47374202089": {
+    "47484320899": {
+        "spent_cents": 0,
+        "expected_conclusion": "failure",
+        "expected_attempt": 1,
+        "head_sha": "b10e1cff22427a47900c08b16bbc94e4944c8445",
+        "basis": (
+            "eval-run 2026-12-05T05:31Z, head b10e1cff..., attempt 1; refused at "
+            "'Require a passing single-case live smoke at this exact head' before "
+            "any trial case ran; no provider call; zero artifacts; $0 spend"
+        ),
+    },
+   "47374202089": {
         "spent_cents": 0,
         "expected_conclusion": "failure",
         "expected_attempt": 1,
