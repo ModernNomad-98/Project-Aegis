@@ -585,6 +585,61 @@ TRIAL_RUNS_WITHOUT_MANIFEST: Mapping[str, Mapping[str, Any]] = {
             "ber-dispatch-context-job-1 artifact was published ($0 by step order)"
         ),
     },
+    "47557483057": {
+        "spent_cents": 0,
+        "expected_conclusion": "failure",
+        "head_sha": "7ca4b16a17a6bde6e634401a8bd99d827fe6e0b7",
+        "expected_attempt": 1,
+        "basis": (
+            "eval-run 2026-12-05T19:04Z, head 7ca4b16a..., attempt 1; refused at "
+            "step 9 ('Restore every prior dispatch's resume state') before any "
+            "provider key; zero artifacts except dispatch context "
+            "(ber-dispatch-context-job-1, 2,989 B); no resume manifest; $0"
+        ),
+    },
+}
+
+#: Explicit, fail-closed registry of identified LEGACY resume manifests whose
+#: writer predates the smoke_spend field (ber-resume-manifest/1.1.0), so the
+#: manifest itself cannot prove the smoke spend of its own dispatch. Only the
+#: exact run ids below are eligible, and only when the parsed manifest's schema
+#: and the run entry's recorded conclusion, full head SHA and run_attempt all
+#: match the frozen values; any mismatch fails closed. The recorded smoke spend
+#: is exactly 0 because the three 6c smoke records of these dispatches are
+#: already counted in the preserved 18c smoke floor (SMOKE_RUNS_WITHOUT_PROOF
+#: 41167546138 and SMOKE_RUNS_WITH_EXPIRED_PROOF 41179846875, 41213566873);
+#: 0 here is an accounted floor, not an absence. A missing or non-zero
+#: smoke_spend_cents refuses. No writer is changed and no artifact byte is
+#: rewritten.
+RESUME_MANIFESTS_WITHOUT_SMOKE: Mapping[str, Mapping[str, Any]] = {
+    "41145221349": {
+        "schema": LEGACY_RESUME_MANIFEST_SCHEMA,
+        "expected_conclusion": "failure",
+        "head_sha": "877d6a27a36923cbdeff88a324640ec8cd8a7783",
+        "expected_attempt": 1,
+        "smoke_spend_cents": 0,
+        "basis": (
+            "1.1.0 writer predates the smoke_spend field; ledger-only totals 8c "
+            "(41213647310: 222c). Smoke spend for these dispatches is the three "
+            "6c records already counted in the 18c preserved floor "
+            "(41167546138, 41179846875, 41213566873: one no-proof, two "
+            "expired-proof); 0 here is accounted, not silent "
+            "(docs/behavioral-eval-runner-schema-compatibility.md:66)"
+        ),
+    },
+    "41213647310": {
+        "schema": LEGACY_RESUME_MANIFEST_SCHEMA,
+        "expected_conclusion": "failure",
+        "head_sha": "1bfdf4a96966a97059270e383b6d0b90e1d88fa0",
+        "expected_attempt": 1,
+        "smoke_spend_cents": 0,
+        "basis": (
+            "1.1.0 writer predates the smoke_spend field; ledger-only totals 222c "
+            "(41145221349: 8c). Smoke spend for this dispatch is the three 6c "
+            "records in the 18c preserved floor, including the same-head smoke "
+            "41213566873 (expired-proof, 6c); 0 here is accounted, not silent"
+        ),
+    },
 }
 
 
@@ -1139,6 +1194,68 @@ def _registered_manifestless_trial_spend(run: Mapping[str, Any]) -> int | None:
     spent = strict_cents(registered.get("spent_cents"), "registered preflight-only trial spend")
     if spent != 0:
         raise ValueError(label + " records non-zero spend and cannot be skipped")
+    return 0
+
+
+def registered_resume_manifest_smoke_spend(
+    manifest: Mapping[str, Any], run: Mapping[str, Any],
+    expected_run_id: Any = None,
+) -> int | None:
+    """Registered smoke spend for an identified legacy resume manifest, else None.
+
+    Only the exact run ids committed in RESUME_MANIFESTS_WITHOUT_SMOKE are
+    eligible, and only when the parsed resume manifest's schema and the run
+    entry's recorded conclusion, full head SHA and run_attempt all match the
+    frozen values; any mismatch fails closed with a ValueError naming the field
+    rather than booking the recorded zero. The paid-attempt identity includes
+    run_attempt (a GitHub re-run keeps run id/head and increments the attempt),
+    so a missing or invalid run attempt also fails closed and is never guessed
+    or defaulted. A recorded smoke_spend_cents other than exactly 0 is a
+    registry inconsistency and refuses.
+
+    The zero is the accounted smoke floor, not an absence: the three 6c smoke
+    records of these dispatches are re-collected on every dispatch by
+    collect_smoke_proof_spends and counted in the preserved 18c floor
+    independently of the resuming manifests. A caller that receives None must
+    keep its existing refusal (no silent zero).
+    """
+    run_id = str(run.get("id"))
+    if expected_run_id is not None and str(expected_run_id) != run_id:
+        # Callers that iterate run ids pass the id they are holding: a stale or
+        # unrelated record must never be booked against this manifest.
+        raise ValueError(
+            "resume manifest for run " + str(expected_run_id)
+            + " was handed the record of run " + run_id
+        )
+    registered = RESUME_MANIFESTS_WITHOUT_SMOKE.get(run_id)
+    if registered is None:
+        return None
+    label = "registered legacy resume manifest " + run_id
+    if manifest.get("schema") != registered.get("schema"):
+        raise ValueError(label + " does not match its recorded schema")
+    if run.get("conclusion") != registered.get("expected_conclusion"):
+        raise ValueError(label + " does not match its recorded conclusion")
+    expected_attempt = registered.get("expected_attempt")
+    if (
+        isinstance(expected_attempt, bool)
+        or not isinstance(expected_attempt, int)
+        or expected_attempt <= 0
+    ):
+        raise ValueError(label + " has no recorded attempt evidence")
+    attempt = run.get("run_attempt")
+    if isinstance(attempt, bool) or not isinstance(attempt, int) or attempt <= 0:
+        raise ValueError(label + " has no readable attempt evidence")
+    if attempt != expected_attempt:
+        raise ValueError(label + " does not match its recorded attempt")
+    head = _require_hex(run, "head_sha", HEX40, "run entry")
+    if head != registered.get("head_sha"):
+        raise ValueError(label + " does not match its recorded head")
+    spent = strict_cents(
+        registered.get("smoke_spend_cents"),
+        "registered resume-manifest smoke spend",
+    )
+    if spent != 0:
+        raise ValueError(label + " records non-zero smoke spend and cannot be booked")
     return 0
 
 

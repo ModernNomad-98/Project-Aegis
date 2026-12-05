@@ -1066,6 +1066,7 @@ jobs:
           from tools.behavioral_eval_runner.live.workflow_runtime import (  # noqa: E402
               collect_latest_allowance_state,
               collect_smoke_proof_spends,
+              registered_resume_manifest_smoke_spend,
           )
           from tools.behavioral_eval_runner.live.cumulative import (  # noqa: E402
               add_smoke_spend,
@@ -1189,6 +1190,7 @@ jobs:
           without_artifact = []
           prior_smoke_spends = {}
           prior_smoke_manifests = []
+          registered_smoke_manifests = []
           legacy_smoke_manifests = []
           # Full listing, paginated: the previous fixed 30-run window silently forgot
           # the spend of anything older. A listing this step cannot read completely is
@@ -1231,6 +1233,11 @@ jobs:
               )
           ordered_runs = []
           seen_run_ids = set()
+          # Step 9 iterates run IDS, so each id must resolve to ITS OWN listing
+          # record. Keeping the loop variable of the listing loop would pass a
+          # stale run (the last one listed) to the resume-manifest registry and
+          # could book a zero for a manifest the registry does not name.
+          runs_by_id = {}
           for run in prior_runs:
               if not isinstance(run, dict):
                   refuse("a prior-run listing entry was not a JSON object")
@@ -1243,10 +1250,16 @@ jobs:
                   continue
               seen_run_ids.add(run_id)
               ordered_runs.append(str(run_id))
+              runs_by_id[str(run_id)] = run
 
           # Process oldest to newest so a newer completion/attempt record
           # overwrites an older one; the listing itself is newest-first.
           for run_id in reversed(ordered_runs):
+              run = runs_by_id.get(run_id)
+              if run is None:
+                  refuse(
+                      "the prior-run listing has no record for run " + run_id
+                  )
               target = RESTORE_DIR / run_id
               shutil.rmtree(target, ignore_errors=True)
               # Distinguish "this run published no resume artifact" from "the artifact
@@ -1377,8 +1390,25 @@ jobs:
               prior_smoke = prior.get("smoke_spend")
               if prior_smoke is None:
                   # F-A-4: an older resume manifest without smoke accounting
-                  # must not be silently counted as zero smoke spend.
-                  legacy_smoke_manifests.append(run_id)
+                  # must not be silently counted as zero smoke spend. Only a
+                  # registered 1.1.0 manifest whose schema, conclusion, head and
+                  # attempt all match resolves to the accounted 0; the id is
+                  # recorded so the smoke history shows why. Anything else
+                  # (unregistered or mismatched) keeps today's refusal.
+                  try:
+                      registered_smoke = registered_resume_manifest_smoke_spend(
+                          prior, run, run_id
+                      )
+                  except ValueError as exc:
+                      refuse(
+                          "run " + run_id + " resume manifest is not restorable: "
+                          + str(exc)
+                      )
+                  if registered_smoke is None:
+                      legacy_smoke_manifests.append(run_id)
+                  else:
+                      prior_smoke = {}
+                      registered_smoke_manifests.append(run_id)
               try:
                   prior_smoke_records = validate_smoke_spend(prior_smoke)
               except ValueError as exc:
@@ -1658,6 +1688,7 @@ jobs:
               "schema": "ber-smoke-spend/1.0.0",
               "current_gate_run_id": normalize_smoke_run_id(current_smoke.get("smoke_run_id")),
               "prior_manifest_records": dict(prior_smoke_spends),
+              "registered_without_smoke": registered_smoke_manifests,
               "legacy_manifests_without_smoke": legacy_smoke_manifests,
               "standalone_smoke_runs_counted": sorted(smoke_records),
           }

@@ -103,6 +103,21 @@ provider call with `ValueError: unsupported trial manifest schema:
   `41213647310`, totals 222c, and `41145221349`, totals 8c) keep their
   original bytes, paths and recorded schema; the reader consumes them in
   place and produces no conversion artifact.
+- **Registered 1.1.0 manifests without `smoke_spend`.** Eval-runs
+  `41145221349` (head `877d6a27…`) and `41213647310` (head `1bfdf4a9…`),
+  both conclusion `failure`, attempt 1, published manifests that predate the
+  `smoke_spend` field. The exact-match `RESUME_MANIFESTS_WITHOUT_SMOKE`
+  registry records each run id, schema `ber-resume-manifest/1.1.0`, the frozen
+  head and attempt, and `smoke_spend_cents` 0 with its basis. The 0 is the
+  accounted smoke floor, not an absence: the three 6c smoke records of these
+  dispatches (`41167546138`, `41179846875`, `41213566873`) are re-collected
+  every dispatch and counted in the preserved 18c floor independently of the
+  resuming manifests. `registered_resume_manifest_smoke_spend(manifest, run)`
+  returns the 0 only when the schema, conclusion, full head and attempt all
+  match; an unregistered id returns `None` and keeps the unchanged `RESUME
+  REFUSED: prior resume manifest(s) without smoke-spend records: …` refusal,
+  and any mismatch raises `ValueError` rather than booking a zero. No producer
+  or writer changes and no manifest bytes are rewritten.
 - **Legacy total reconciliation.** Because the legacy manifests are sequential
   cumulative totals, the newest legacy manifest (by run `created_at`,
   tie-break run id) is authoritative and must record at least every older
@@ -130,6 +145,11 @@ provider call with `ValueError: unsupported trial manifest schema:
   (2026-12-04T19:17Z, failed at the planned-calls assertion) and
   `47374467150` (2026-12-04T19:18Z, preflight `REFUSED` with `network_calls 0`
   and `sdk_calls 0`), both at head `ecfbba92…`, attempt 1, $0, zero artifacts.
+  The ninth id, `47557483057` (2026-12-05T19:04Z, head `7ca4b16a…`, attempt 1,
+  `failure`), refused at step 9 (`Restore every prior dispatch's resume
+  state`) before any provider key and published only
+  `ber-dispatch-context-job-1`; the registry's exact set is therefore nine ids,
+  and the test asserts that set.
   For the two 2026-12 preflight runs only
   `ber-dispatch-context-job-1` was published; both map no provider key and make
   no provider call, so both are $0 by step order. **Known systemic gap, scoped to the two 2026-12 runs:** their
