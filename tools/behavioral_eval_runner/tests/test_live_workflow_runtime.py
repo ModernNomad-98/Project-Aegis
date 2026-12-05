@@ -51,6 +51,7 @@ from tools.behavioral_eval_runner.live.workflow_runtime import (
     PRESERVED_HISTORICAL_LEDGER_CENTS,
     PRESERVED_HISTORICAL_SMOKE_CENTS,
     REGISTERED_RESUME_MANIFEST_SCHEMAS,
+    RESUME_MANIFESTS_WITHOUT_SMOKE,
     RESUME_MANIFEST_SCHEMA,
     SMOKE_PROOF_CONFIG_PINS,
     SMOKE_RUNS_WITHOUT_PROOF,
@@ -62,6 +63,7 @@ from tools.behavioral_eval_runner.live.workflow_runtime import (
     collect_smoke_proof_spends,
     list_run_artifacts,
     list_workflow_runs,
+    registered_resume_manifest_smoke_spend,
 )
 from tools.behavioral_eval_runner.live import workflow_runtime
 from tools.behavioral_eval_runner.live.cumulative import admit_paid_call, smoke_spend_total
@@ -244,6 +246,8 @@ SMOKE_BLOCKED_ON_TRIAL_RUN_ID = "47495864621"
 TRIAL_BLOCKED_PILOT_A_RESUME_RUN_ID = "47503109900"
 TRIAL_BLOCKED_PILOT_A_RESUME_HEAD = "0fe3802580360ce6e76e1e557e1fd35a3359259c"
 TRIAL_BLOCKED_PILOT_A_2_RUN_ID = "47547171735"
+TRIAL_REFUSED_STEP9_RUN_ID = "47557483057"
+TRIAL_REFUSED_STEP9_HEAD = "7ca4b16a17a6bde6e634401a8bd99d827fe6e0b7"
 TRIAL_BLOCKED_PILOT_A_2_HEAD = "213c588755aa47ff3d042519e062b21397c6abf7"
 SMOKE_BLOCKED_ON_TRIAL_2_RUN_ID = "47547266904"
 TRIAL_REFUSED_2026_12_04B_RUN_ID = "47374467150"
@@ -1149,7 +1153,7 @@ class AllowanceHistoryTests(unittest.TestCase):
         )
         self.assertEqual(
             set(TRIAL_RUNS_WITHOUT_MANIFEST),
-            {PREFLIGHT_ONLY_RUN_ID, PREFLIGHT_ONLY_2026_12_04_RUN_ID, PREFLIGHT_ONLY_2026_12_05_RUN_ID, TRIAL_REFUSED_2026_12_04_RUN_ID, TRIAL_REFUSED_2026_12_04B_RUN_ID, TRIAL_BLOCKED_PILOT_A_RUN_ID, TRIAL_BLOCKED_PILOT_A_RESUME_RUN_ID, TRIAL_BLOCKED_PILOT_A_2_RUN_ID},
+            {PREFLIGHT_ONLY_RUN_ID, PREFLIGHT_ONLY_2026_12_04_RUN_ID, PREFLIGHT_ONLY_2026_12_05_RUN_ID, TRIAL_REFUSED_2026_12_04_RUN_ID, TRIAL_REFUSED_2026_12_04B_RUN_ID, TRIAL_BLOCKED_PILOT_A_RUN_ID, TRIAL_BLOCKED_PILOT_A_RESUME_RUN_ID, TRIAL_BLOCKED_PILOT_A_2_RUN_ID, TRIAL_REFUSED_STEP9_RUN_ID},
         )
         registered = TRIAL_RUNS_WITHOUT_MANIFEST[PREFLIGHT_ONLY_RUN_ID]
         self.assertEqual(registered["spent_cents"], 0)
@@ -1186,6 +1190,13 @@ class AllowanceHistoryTests(unittest.TestCase):
             self.assertEqual(entry["expected_attempt"], 1)
             self.assertEqual(entry["head_sha"], head)
             self.assertIn("$0", str(entry["basis"]))
+        step9 = TRIAL_RUNS_WITHOUT_MANIFEST[TRIAL_REFUSED_STEP9_RUN_ID]
+        self.assertEqual(step9["spent_cents"], 0)
+        self.assertEqual(step9["expected_conclusion"], "failure")
+        self.assertEqual(step9["expected_attempt"], 1)
+        self.assertEqual(step9["head_sha"], TRIAL_REFUSED_STEP9_HEAD)
+        self.assertIn("step 9", str(step9["basis"]))
+        self.assertIn("$0", str(step9["basis"]))
 
     def _trial_history_fake(self, entries):
         """Build a fake trial history from explicit manifest records."""
@@ -4375,3 +4386,153 @@ class S3SerializedBudgetProofTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class LegacyResumeManifestRegistryTests(unittest.TestCase):
+    """RESUME_MANIFESTS_WITHOUT_SMOKE and the step-9 helper (AC2, AC4, AC6)."""
+
+    @staticmethod
+    def _manifest(run_id):
+        path = (
+            REPO_ROOT
+            / "tools/behavioral_eval_runner/tests/fixtures/live/legacy-resume-manifest"
+            / ("ber-resume-manifest-run-" + run_id + ".json")
+        )
+        return json.loads(path.read_text(encoding="utf-8"))
+
+    @staticmethod
+    def _run(run_id, head, conclusion="failure", attempt=1):
+        return {
+            "id": run_id,
+            "run_attempt": attempt,
+            "status": "completed",
+            "conclusion": conclusion,
+            "head_sha": head,
+        }
+
+    def test_registered_legacy_manifests_book_the_accounted_zero(self):
+        for run_id, head in (
+            ("41145221349", "877d6a27a36923cbdeff88a324640ec8cd8a7783"),
+            ("41213647310", "1bfdf4a96966a97059270e383b6d0b90e1d88fa0"),
+        ):
+            manifest = self._manifest(run_id)
+            self.assertEqual(manifest["schema"], LEGACY_RESUME_MANIFEST_SCHEMA)
+            self.assertNotIn("smoke_spend", manifest)
+            self.assertEqual(
+                registered_resume_manifest_smoke_spend(
+                    manifest, self._run(run_id, head),
+                ),
+                0,
+            )
+            self.assertIn(
+                "accounted", str(RESUME_MANIFESTS_WITHOUT_SMOKE[run_id]["basis"]),
+            )
+
+    def test_unregistered_manifest_returns_none_and_keeps_the_refusal(self):
+        self.assertIsNone(
+            registered_resume_manifest_smoke_spend(
+                self._manifest("41145221349"),
+                self._run("999999", "877d6a27a36923cbdeff88a324640ec8cd8a7783"),
+            )
+        )
+
+    def test_mismatched_schema_head_attempt_or_conclusion_raises(self):
+        manifest = self._manifest("41145221349")
+        head = "877d6a27a36923cbdeff88a324640ec8cd8a7783"
+        cases = (
+            (dict(manifest, schema="ber-resume-manifest/1.2.0"),
+             self._run("41145221349", head)),
+            (manifest, self._run("41145221349", "0" * 40)),
+            (manifest, self._run("41145221349", head, conclusion="success")),
+            (manifest, self._run("41145221349", head, attempt=2)),
+            (manifest, self._run("41145221349", head, attempt=True)),
+        )
+        for bad_manifest, bad_run in cases:
+            with self.assertRaises(ValueError):
+                registered_resume_manifest_smoke_spend(bad_manifest, bad_run)
+
+    def test_registry_is_an_exact_match_committed_constant(self):
+        self.assertEqual(
+            {
+                run_id: (
+                    entry["schema"],
+                    entry["head_sha"],
+                    entry["expected_attempt"],
+                    entry["smoke_spend_cents"],
+                )
+                for run_id, entry in RESUME_MANIFESTS_WITHOUT_SMOKE.items()
+            },
+            {
+                "41145221349": (
+                    LEGACY_RESUME_MANIFEST_SCHEMA,
+                    "877d6a27a36923cbdeff88a324640ec8cd8a7783",
+                    1,
+                    0,
+                ),
+                "41213647310": (
+                    LEGACY_RESUME_MANIFEST_SCHEMA,
+                    "1bfdf4a96966a97059270e383b6d0b90e1d88fa0",
+                    1,
+                    0,
+                ),
+            },
+        )
+
+    def test_step9_wiring_records_registered_and_legacy_manifests(self):
+        text = (REPO_ROOT / ".github/workflows/eval-run.yml").read_text(
+            encoding="utf-8",
+        )
+        for needle in (
+            "registered_resume_manifest_smoke_spend",
+            "registered_smoke_manifests = []",
+            '"registered_without_smoke": registered_smoke_manifests',
+            "legacy_smoke_manifests.append(run_id)",
+            "prior resume manifest(s) without smoke-spend records",
+        ):
+            self.assertIn(needle, text)
+        # AC6 fixture: the two registered manifests resolve to 0; one
+        # unregistered 1.1.0 manifest stays None, so only that id is appended to
+        # legacy_smoke_manifests and named by the unchanged refusal.
+        registered, legacy = 0, []
+        for run_id, head in (
+            ("41145221349", "877d6a27a36923cbdeff88a324640ec8cd8a7783"),
+            ("41213647310", "1bfdf4a96966a97059270e383b6d0b90e1d88fa0"),
+            ("47484320899", "b10e1cff22427a47900c08b16bbc94e4944c8445"),
+        ):
+            manifest = self._manifest(
+                "41145221349" if run_id == "47484320899" else run_id,
+            )
+            resolved = registered_resume_manifest_smoke_spend(
+                manifest, self._run(run_id, head),
+            )
+            if resolved is None:
+                legacy.append(run_id)
+            else:
+                registered += 1
+        self.assertEqual(registered, 2)
+        self.assertEqual(legacy, ["47484320899"])
+
+    def test_collector_skips_the_registered_step9_run_and_refuses_without_it(self):
+        head = "7ca4b16a17a6bde6e634401a8bd99d827fe6e0b7"
+        fake = FakeGH(
+            {
+                "smoke": [page([])],
+                "trial": [page([run(47557483057, conclusion="failure", head_sha=head)])],
+            },
+            {"47557483057": []},
+            {},
+        )
+        with tempfile.TemporaryDirectory() as tmp:
+            trial = collect_latest_trial_spend(
+                gh=fake, repository="o/r", work_dir=Path(tmp),
+            )
+            self.assertIsInstance(trial, dict)
+        with mock.patch.dict(
+            workflow_runtime.TRIAL_RUNS_WITHOUT_MANIFEST, {}, clear=True,
+        ):
+            with tempfile.TemporaryDirectory() as tmp:
+                with self.assertRaises(ValueError) as caught:
+                    collect_latest_trial_spend(
+                        gh=fake, repository="o/r", work_dir=Path(tmp),
+                    )
+                self.assertIn("UNKNOWN, not zero", str(caught.exception))
