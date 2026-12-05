@@ -21,6 +21,6 @@
 
 - Native Windows qualification covers the starter journey's refusals and the skill/validator checks, **not** a full J1 journey (stages 2–12 remain UNRUN).
 - WSL2 and VirtualBox results were produced separately on 2026-12-05 and are recorded in their own rows; nothing here transfers to them, and their runs remain owner-directed but untranscribed, pending a register entry.
-- The `sh` present is Git's; a host without Git's `sh` exercises the code-1 path, which has no fixture.
+- The `sh` present is Git's; a host without Git's `sh` exercises the code-1 path, which `test_missing_sh_exits_1` now covers; interruption still has no fixture.
 
 Written by: DeepSeek (DeepSeek Harness; configured route `deepseek-flash`; serving model not observable).
