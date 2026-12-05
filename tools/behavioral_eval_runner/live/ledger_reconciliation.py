@@ -474,3 +474,42 @@ def reconcile_ledger(
         "deleted_entries": 0,
     }
 
+
+def covered_ledger_names(
+    views: Mapping[str, Mapping[str, Any]],
+) -> frozenset[str]:
+    """Run-scoped ledger names the summary has already accepted, fail closed.
+
+    The mapping is keyed by the RUN-SCOPED ledger name produced by the summary
+    loop, never by the record's own ledger_name field (which is un-prefixed and
+    would never match an attempt's ledger_name). Each value must be a Mapping
+    with an integer unreconciled_after == 0; anything else raises. A malformed
+    view is refused rather than defaulted to covered: a missing or boolean count
+    is not evidence of zero.
+    """
+    if not isinstance(views, Mapping):
+        _refuse(
+            "covered ledger views must be a mapping",
+            reason_code="RECONCILIATION_COVERAGE_INVALID",
+        )
+    covered: set[str] = set()
+    for name, view in views.items():
+        if not isinstance(name, str) or not name:
+            _refuse(
+                "covered ledger names must be non-empty strings",
+                reason_code="RECONCILIATION_COVERAGE_INVALID",
+            )
+        if not isinstance(view, Mapping):
+            _refuse(
+                "covered ledger view for " + name + " is not a mapping",
+                reason_code="RECONCILIATION_COVERAGE_INVALID",
+            )
+        after = view.get("unreconciled_after")
+        if isinstance(after, bool) or not isinstance(after, int) or after != 0:
+            _refuse(
+                "covered ledger view for " + name
+                + " has no proven zero unreconciled_after",
+                reason_code="RECONCILIATION_COVERAGE_INVALID",
+            )
+        covered.add(name)
+    return frozenset(covered)

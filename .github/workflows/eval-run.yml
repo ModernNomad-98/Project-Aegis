@@ -4461,6 +4461,7 @@ jobs:
           )
           from tools.behavioral_eval_runner.live.ledger_reconciliation import (  # noqa: E402
               LedgerReconciliationRefusedError,
+              covered_ledger_names,
               load_records,
               reconcile_ledger,
           )
@@ -4834,6 +4835,7 @@ jobs:
           unreconciled_total = 0
           reconciled_total = 0
           reconciled_ledgers = []
+          reconciled_views = {}
           ledger_call_count = 0
           for name, payload in sorted(ledgers.items()):
               unreconciled = integer(payload.get("unreconciled_count"))
@@ -4876,9 +4878,22 @@ jobs:
                               reconciled_ledgers.append(
                                   {"ledger_name": name, **view}
                               )
+                              # The published entry keeps the record's
+                              # un-prefixed ledger_name through **view, so the
+                              # run-scoped identity the per-attempt check needs
+                              # is carried here, outside the evidence object.
+                              reconciled_views[name] = view
               calls = integer(payload.get("call_count"))
               if calls is not None:
                   ledger_call_count += calls
+
+          try:
+              covered_ledgers = covered_ledger_names(reconciled_views)
+          except LedgerReconciliationRefusedError as exc:
+              covered_ledgers = frozenset()
+              ledger_failures.append(
+                  "the accepted reconciliation set is invalid: " + exc.reason_code
+              )
 
           evidence_bundles = []
           for item in per_case:
@@ -5208,7 +5223,10 @@ jobs:
                                   f"{case_id}: a completed attempt has no ledger"
                               )
                           continue
-                      if integer(payload.get("unreconciled_count")) != 0:
+                      if (
+                          name not in covered_ledgers
+                          and integer(payload.get("unreconciled_count")) != 0
+                      ):
                           verification_failures.append(
                               f"{case_id}: a completed attempt has unreconciled "
                               "cost entries"

@@ -70,3 +70,18 @@ synthetic PENDING and ATTESTED records; it proves the decision function and the
 spend preservation, not that the owner actually acted and not the real provider
 usage. The committed record's attestation is an owner action; the
 record does not make the exact usage of the truncated call known.
+
+
+## A covered ledger is accepted once, never re-flagged per attempt
+
+The summary's accounting loop reads each stored ledger, looks up a committed
+record by the ledger's exact sha256 and calls `reconcile_ledger`. A ledger that
+resolves is counted in `reconciled_total`, published in the summary's
+`reconciliation` entries, and now also recorded in a parallel mapping keyed by
+the loop's RUN-SCOPED ledger name (`<run id>-<ledger name>`); the per-attempt
+verification consulting `covered_ledger_names` accepts those ledgers and does
+not flag them again. The published entries keep the record's own un-prefixed
+`ledger_name` through `**view` — only the internal accepted set is run-scoped,
+and that is why the mapping, not the entry field, is the identity the guard
+reads. An uncovered ledger, and a record that binds different bytes, still fail
+both the run-wide total and the per-attempt check.

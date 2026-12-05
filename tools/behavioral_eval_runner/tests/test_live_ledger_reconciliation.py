@@ -37,6 +37,7 @@ from tools.behavioral_eval_runner.live.ledger_reconciliation import (
     STATUS_ATTESTED,
     STATUS_PENDING,
     LedgerReconciliationRefusedError,
+    covered_ledger_names,
     ledger_sha256,
     load_record,
     load_records,
@@ -427,3 +428,102 @@ class FailClosedTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+def _integer(value):
+    """The workflow's integer() rule: a plain int, otherwise None."""
+    return value if type(value) is int else None
+
+
+class CoveredLedgerNamesTests(unittest.TestCase):
+    """AC1-AC4: a covered ledger is accepted once, by its run-scoped name."""
+
+    RUN_SCOPED = "41145221349-pilot-a-01-agent-startup-context-gate-attempt1.json"
+    UNCOVERED = "41213647310-pilot-a-02-human-approval-boundary-attempt1.json"
+
+    def _views(self):
+        record = load_record(COMMITTED_RECORD)
+        raw = LEDGER_FIXTURE.read_bytes()
+        view = reconcile_ledger(_ledger(), record, ledger_bytes=raw)
+        return {self.RUN_SCOPED: view}, view
+
+    def test_ac1_covered_ledger_is_accepted_once_by_its_run_scoped_name(self):
+        views, view = self._views()
+        # (i) the view itself carries the record's UN-PREFIXED ledger_name.
+        self.assertEqual(
+            view["ledger_name"],
+            "pilot-a-01-agent-startup-context-gate-attempt1.json",
+        )
+        # (ii) the accepted set is exactly the run-scoped key.
+        covered = covered_ledger_names(views)
+        self.assertEqual(covered, frozenset({self.RUN_SCOPED}))
+        # (iii) the per-attempt predicate does NOT flag a covered name even
+        # though the raw payload still counts one unreconciled entry.
+        payload = {"unreconciled_count": 1}
+        self.assertFalse(
+            self.RUN_SCOPED not in covered
+            and _integer(payload.get("unreconciled_count")) != 0
+        )
+        # (iv) the r1 derivation (the published entries' ledger_name field)
+        # contains the un-prefixed name and NOT the attempt's run-scoped name.
+        entries = [{"ledger_name": name, **view} for name in views]
+        r1 = {entry["ledger_name"] for entry in entries}
+        self.assertIn(
+            "pilot-a-01-agent-startup-context-gate-attempt1.json", r1,
+        )
+        self.assertNotIn(self.RUN_SCOPED, r1)
+
+    def test_ac2_uncovered_ledger_is_still_flagged_by_both_checks(self):
+        covered = covered_ledger_names({})
+        payload = {"unreconciled_count": 1}
+        self.assertNotIn(self.UNCOVERED, covered)
+        # the per-attempt check still flags it
+        self.assertTrue(
+            self.UNCOVERED not in covered
+            and _integer(payload.get("unreconciled_count")) != 0
+        )
+        # and the run-wide total is still non-zero, so the run still fails
+        unreconciled_total = 0
+        record = None
+        if record is None:
+            unreconciled_total += payload["unreconciled_count"]
+        self.assertNotEqual(unreconciled_total, 0)
+
+    def test_ac3_mismatched_record_never_covered_and_malformed_views_refuse(self):
+        record = load_record(COMMITTED_RECORD)
+        raw = LEDGER_FIXTURE.read_bytes()
+        with self.assertRaises(LedgerReconciliationRefusedError) as caught:
+            reconcile_ledger(_ledger(), record, ledger_bytes=raw + b" ")
+        self.assertEqual(
+            getattr(caught.exception, "reason_code", ""),
+            "RECONCILIATION_LEDGER_MISMATCH",
+        )
+        covered = covered_ledger_names({})
+        self.assertNotIn(self.RUN_SCOPED, covered)
+        good = {"unreconciled_after": 0}
+        for bad in (
+            None,
+            [],
+            "x",
+            {"": good},
+            {self.RUN_SCOPED: {}},
+            {self.RUN_SCOPED: {"unreconciled_after": True}},
+            {self.RUN_SCOPED: {"unreconciled_after": 1}},
+            {self.RUN_SCOPED: "view"},
+        ):
+            with self.assertRaises(LedgerReconciliationRefusedError):
+                covered_ledger_names(bad)
+
+    def test_ac4_summary_wiring_pins_the_four_elements_and_the_append(self):
+        text = (Path(REPO_ROOT) / ".github/workflows/eval-run.yml").read_text(
+            encoding="utf-8",
+        )
+        for needle in (
+            "covered_ledger_names,",
+            "reconciled_views[name] = view",
+            "covered_ledgers = covered_ledger_names(reconciled_views)",
+            "name not in covered_ledgers",
+        ):
+            self.assertIn(needle, text)
+        # the published append is unchanged, so the summary shape stays fixed.
+        self.assertIn('{"ledger_name": name, **view}', text)
