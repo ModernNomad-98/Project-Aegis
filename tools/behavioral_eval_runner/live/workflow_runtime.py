@@ -181,7 +181,7 @@ SMOKE_PROOF_CONFIG_PINS: Mapping[str, int] = {
 #:   measured live spend, and it is deliberately NOT in
 #:   ZERO_SPEND_SMOKE_RUN_IDS.
 #:
-#: The six documented-$0 runs (42134872074, 42744285101, 42753652159,
+#: The seven documented-$0 runs (42134872074, 42744285101, 42753652159,
 #: 42759036516, 42765936890 and 47443650337) are pinned zero by
 #: ZERO_SPEND_SMOKE_RUN_IDS: a
 #: non-zero committed value for one of them is a registry inconsistency and
@@ -314,6 +314,19 @@ SMOKE_RUNS_WITHOUT_PROOF: Mapping[str, Mapping[str, Any]] = {
             "live eval-smoke 2026-11-10T16:30:05Z, head 7f86ebb5..., attempt 1; the live step ran and halted and published no smoke proof, and its failure-path artifacts are no longer retained; the retained job log measures the spend: at 16:30:48Z it printed live-run smoke exit code 3 then {dispatched_calls: 1, halt_reason_code: TRANSPORT_ERROR, spent_cents: 9, status: HALTED}. Booked at that measured 9c (run metadata + live-step log)"
         ),
     },
+    "47461830266": {
+        "spent_cents": 0,
+        "expected_conclusion": "failure",
+        "expected_attempt": 1,
+        "head_sha": "adafa2cfdc124a3e1388aa781adeef750731857b",
+        "basis": (
+            "eval-smoke 2026-12-05T01:30:58Z, head adafa2cf..., attempt 1; "
+            "REFUSED at the shared-allowance admission preflight before any "
+            "credential mapping or provider call (observed: ended trial run "
+            "47461754542 has no resume manifest, UNKNOWN not zero); zero "
+            "artifacts; $0 spend by step order (run metadata + failure log)"
+        ),
+    },
     "47443650337": {
         "spent_cents": 0,
         "expected_conclusion": "failure",
@@ -339,6 +352,7 @@ ZERO_SPEND_SMOKE_RUN_IDS = frozenset(
         "42759036516",
         "42765936890",
         "47443650337",
+        "47461830266",
     }
 )
 
@@ -428,6 +442,12 @@ SMOKE_RUNS_WITH_EXPIRED_PROOF: Mapping[str, Mapping[str, Any]] = {
 #: nothing to the cumulative total; an unregistered artifactless trial run stays
 #: UNKNOWN-not-zero and keeps admission blocked.
 #:
+#: 47443297402 and 47461754542: the 2026-12-04 and 2026-12-05 preflight-only
+#:   eval-runs. They map no provider key and make no provider call, produce no
+#:   resume manifest (no case ran), and publish only
+#:   ber-dispatch-context-job-1, so their $0 is established by step order rather
+#:   than by the preflight-only.json marker the 2026-11-05 run had.
+#:
 #: 41145124808: 2026-11-05 preflight-only eval-run. Artifact
 #:   eval-run-structured-41145124808-1 member preflight-only.json records
 #:   preflight_only=true, cost_incurred_cents=0, provider_call_made=false,
@@ -444,6 +464,52 @@ TRIAL_RUNS_WITHOUT_MANIFEST: Mapping[str, Mapping[str, Any]] = {
             "preflight-only eval-run: artifact preflight-only.json records "
             "cost_incurred_cents=0 and provider_call_made=false; no resume "
             "manifest (dispatch_sha 877d6a27...)"
+        ),
+    },
+    "47374202089": {
+        "spent_cents": 0,
+        "expected_conclusion": "failure",
+        "expected_attempt": 1,
+        "head_sha": "ecfbba92b7a5fcafe80638dc55f43b9b2f7903d8",
+        "basis": (
+            "eval-run 2026-12-04T19:17:19Z, head ecfbba92..., attempt 1; failed "
+            "at the planned-calls assertion before any credential mapping or "
+            "provider call; zero artifacts; $0 spend (run metadata + log)"
+        ),
+    },
+    "47374467150": {
+        "spent_cents": 0,
+        "expected_conclusion": "failure",
+        "expected_attempt": 1,
+        "head_sha": "ecfbba92b7a5fcafe80638dc55f43b9b2f7903d8",
+        "basis": (
+            "eval-run 2026-12-04T19:18:56Z, head ecfbba92..., attempt 1; live "
+            "preflight REFUSED with the owner gate expired; network_calls 0 and "
+            "sdk_calls 0; zero artifacts; $0 spend (run metadata + log)"
+        ),
+    },
+    "47443297402": {
+        "spent_cents": 0,
+        "expected_conclusion": "success",
+        "head_sha": "ab1a76e6b0dca38b2ff3e0538013cf56ad89f32a",
+        "expected_attempt": 1,
+        "basis": (
+            "preflight-only eval-run 2026-12-04T23:02Z, head ab1a76e6...; the "
+            "preflight maps no provider key and makes no provider call, and no "
+            "case runs, so no resume manifest exists; only the "
+            "ber-dispatch-context-job-1 artifact was published ($0 by step order)"
+        ),
+    },
+    "47461754542": {
+        "spent_cents": 0,
+        "expected_conclusion": "success",
+        "head_sha": "adafa2cfdc124a3e1388aa781adeef750731857b",
+        "expected_attempt": 1,
+        "basis": (
+            "preflight-only eval-run 2026-12-05T01:30Z, head adafa2cf...; the "
+            "preflight maps no provider key and makes no provider call, and no "
+            "case runs, so no resume manifest exists; only the "
+            "ber-dispatch-context-job-1 artifact was published ($0 by step order)"
         ),
     },
 }
