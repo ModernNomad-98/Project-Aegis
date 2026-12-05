@@ -232,12 +232,21 @@ TRANSPORT_HALT_RETRY_HEAD = "51c33fdcfbce357eeff9a8a7a1752f70fac1c522"
 ALLOWANCE_UNKNOWN_RUN_ID = "42855141731"
 ALLOWANCE_UNKNOWN_HEAD = "7f86ebb5b36fa946ae5ae12b9482738101bcbd0f"
 ADMISSION_REFUSED_2026_12_04_RUN_ID = "47443650337"
+ADMISSION_REFUSED_2026_12_05_RUN_ID = "47461830266"
+ADMISSION_REFUSED_2026_12_05_HEAD = "adafa2cfdc124a3e1388aa781adeef750731857b"
+TRIAL_REFUSED_2026_12_04_RUN_ID = "47374202089"
+TRIAL_REFUSED_2026_12_04B_RUN_ID = "47374467150"
+TRIAL_REFUSED_2026_12_04_HEAD = "ecfbba92b7a5fcafe80638dc55f43b9b2f7903d8"
 ADMISSION_REFUSED_2026_12_04_HEAD = "ab1a76e6b0dca38b2ff3e0538013cf56ad89f32a"
 TRANSPORT_HALT_RETRY_SPENT_CENTS = 21
 #: Registered preflight-only eval-run: no provider call, zero spend, and no
 #: resume manifest because no case ran (artifact preflight-only.json).
 PREFLIGHT_ONLY_RUN_ID = "41145124808"
 PREFLIGHT_ONLY_HEAD = "877d6a27a36923cbdeff88a324640ec8cd8a7783"
+PREFLIGHT_ONLY_2026_12_05_RUN_ID = "47461754542"
+PREFLIGHT_ONLY_2026_12_05_HEAD = "adafa2cfdc124a3e1388aa781adeef750731857b"
+PREFLIGHT_ONLY_2026_12_04_RUN_ID = "47443297402"
+PREFLIGHT_ONLY_2026_12_04_HEAD = "ab1a76e6b0dca38b2ff3e0538013cf56ad89f32a"
 #: The two inspected legacy 1.1.0 manifests, older first.
 LEGACY_TRIAL_RUN_OLD = "41145221349"
 LEGACY_TRIAL_RUN_NEW = "41213647310"
@@ -1127,12 +1136,34 @@ class AllowanceHistoryTests(unittest.TestCase):
             REGISTERED_RESUME_MANIFEST_SCHEMAS,
             (RESUME_MANIFEST_SCHEMA, LEGACY_RESUME_MANIFEST_SCHEMA),
         )
-        self.assertEqual(set(TRIAL_RUNS_WITHOUT_MANIFEST), {PREFLIGHT_ONLY_RUN_ID})
+        self.assertEqual(
+            set(TRIAL_RUNS_WITHOUT_MANIFEST),
+            {PREFLIGHT_ONLY_RUN_ID, PREFLIGHT_ONLY_2026_12_04_RUN_ID, PREFLIGHT_ONLY_2026_12_05_RUN_ID, TRIAL_REFUSED_2026_12_04_RUN_ID, TRIAL_REFUSED_2026_12_04B_RUN_ID},
+        )
         registered = TRIAL_RUNS_WITHOUT_MANIFEST[PREFLIGHT_ONLY_RUN_ID]
         self.assertEqual(registered["spent_cents"], 0)
         self.assertEqual(registered["expected_conclusion"], "success")
         self.assertEqual(registered["head_sha"], PREFLIGHT_ONLY_HEAD)
         self.assertEqual(registered["expected_attempt"], 1)
+        second = TRIAL_RUNS_WITHOUT_MANIFEST[PREFLIGHT_ONLY_2026_12_05_RUN_ID]
+        self.assertEqual(second["spent_cents"], 0)
+        self.assertEqual(second["expected_conclusion"], "success")
+        self.assertEqual(second["head_sha"], PREFLIGHT_ONLY_2026_12_05_HEAD)
+        self.assertEqual(second["expected_attempt"], 1)
+        self.assertIn("makes no provider call", str(second["basis"]))
+        first = TRIAL_RUNS_WITHOUT_MANIFEST[PREFLIGHT_ONLY_2026_12_04_RUN_ID]
+        self.assertEqual(first["spent_cents"], 0)
+        self.assertEqual(first["expected_conclusion"], "success")
+        self.assertEqual(first["head_sha"], PREFLIGHT_ONLY_2026_12_04_HEAD)
+        self.assertEqual(first["expected_attempt"], 1)
+        self.assertIn("makes no provider call", str(first["basis"]))
+        for rid, head in ((TRIAL_REFUSED_2026_12_04_RUN_ID, TRIAL_REFUSED_2026_12_04_HEAD), (TRIAL_REFUSED_2026_12_04B_RUN_ID, TRIAL_REFUSED_2026_12_04_HEAD)):
+            entry = TRIAL_RUNS_WITHOUT_MANIFEST[rid]
+            self.assertEqual(entry["spent_cents"], 0)
+            self.assertEqual(entry["expected_conclusion"], "failure")
+            self.assertEqual(entry["expected_attempt"], 1)
+            self.assertEqual(entry["head_sha"], head)
+            self.assertIn("$0 spend", str(entry["basis"]))
 
     def _trial_history_fake(self, entries):
         """Build a fake trial history from explicit manifest records."""
@@ -2582,6 +2613,7 @@ class SmokeProofCompatibilityTests(unittest.TestCase):
                 TRANSPORT_HALT_RETRY_RUN_ID,
                 ALLOWANCE_UNKNOWN_RUN_ID,
                 ADMISSION_REFUSED_2026_12_04_RUN_ID,
+                ADMISSION_REFUSED_2026_12_05_RUN_ID,
             },
         )
         failed = SMOKE_RUNS_WITHOUT_PROOF[FAILED_NO_PROOF_RUN_ID]
@@ -2664,6 +2696,12 @@ class SmokeProofCompatibilityTests(unittest.TestCase):
         self.assertEqual(admission_refused["expected_conclusion"], "failure")
         self.assertEqual(admission_refused["expected_attempt"], 1)
         self.assertIn("before any credential mapping or provider call", str(admission_refused["basis"]))
+        admission_refused_1205 = SMOKE_RUNS_WITHOUT_PROOF[ADMISSION_REFUSED_2026_12_05_RUN_ID]
+        self.assertEqual(admission_refused_1205["spent_cents"], 0)
+        self.assertEqual(admission_refused_1205["expected_conclusion"], "failure")
+        self.assertEqual(admission_refused_1205["expected_attempt"], 1)
+        self.assertEqual(admission_refused_1205["head_sha"], ADMISSION_REFUSED_2026_12_05_HEAD)
+        self.assertIn("shared-allowance admission preflight", str(admission_refused_1205["basis"]))
         self.assertEqual(
             {run_id for run_id, entry in SMOKE_RUNS_WITHOUT_PROOF.items()
              if entry["spent_cents"] != 0},
@@ -2698,6 +2736,7 @@ class SmokeProofCompatibilityTests(unittest.TestCase):
                 GATE_EXPIRED_RUN_ID,
                 UNREGISTERED_PREDECESSOR_RUN_ID,
                 ADMISSION_REFUSED_2026_12_04_RUN_ID,
+                ADMISSION_REFUSED_2026_12_05_RUN_ID,
             },
         )
         # The 21c halt run must never be pinned as a documented-$0 run.
