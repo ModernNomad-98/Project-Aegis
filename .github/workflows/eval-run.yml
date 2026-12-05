@@ -1233,6 +1233,11 @@ jobs:
               )
           ordered_runs = []
           seen_run_ids = set()
+          # Step 9 iterates run IDS, so each id must resolve to ITS OWN listing
+          # record. Keeping the loop variable of the listing loop would pass a
+          # stale run (the last one listed) to the resume-manifest registry and
+          # could book a zero for a manifest the registry does not name.
+          runs_by_id = {}
           for run in prior_runs:
               if not isinstance(run, dict):
                   refuse("a prior-run listing entry was not a JSON object")
@@ -1245,10 +1250,16 @@ jobs:
                   continue
               seen_run_ids.add(run_id)
               ordered_runs.append(str(run_id))
+              runs_by_id[str(run_id)] = run
 
           # Process oldest to newest so a newer completion/attempt record
           # overwrites an older one; the listing itself is newest-first.
           for run_id in reversed(ordered_runs):
+              run = runs_by_id.get(run_id)
+              if run is None:
+                  refuse(
+                      "the prior-run listing has no record for run " + run_id
+                  )
               target = RESTORE_DIR / run_id
               shutil.rmtree(target, ignore_errors=True)
               # Distinguish "this run published no resume artifact" from "the artifact
@@ -1386,7 +1397,7 @@ jobs:
                   # (unregistered or mismatched) keeps today's refusal.
                   try:
                       registered_smoke = registered_resume_manifest_smoke_spend(
-                          prior, run
+                          prior, run, run_id
                       )
                   except ValueError as exc:
                       refuse(

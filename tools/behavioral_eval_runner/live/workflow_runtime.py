@@ -1199,6 +1199,7 @@ def _registered_manifestless_trial_spend(run: Mapping[str, Any]) -> int | None:
 
 def registered_resume_manifest_smoke_spend(
     manifest: Mapping[str, Any], run: Mapping[str, Any],
+    expected_run_id: Any = None,
 ) -> int | None:
     """Registered smoke spend for an identified legacy resume manifest, else None.
 
@@ -1219,6 +1220,13 @@ def registered_resume_manifest_smoke_spend(
     keep its existing refusal (no silent zero).
     """
     run_id = str(run.get("id"))
+    if expected_run_id is not None and str(expected_run_id) != run_id:
+        # Callers that iterate run ids pass the id they are holding: a stale or
+        # unrelated record must never be booked against this manifest.
+        raise ValueError(
+            "resume manifest for run " + str(expected_run_id)
+            + " was handed the record of run " + run_id
+        )
     registered = RESUME_MANIFESTS_WITHOUT_SMOKE.get(run_id)
     if registered is None:
         return None

@@ -4512,6 +4512,103 @@ class LegacyResumeManifestRegistryTests(unittest.TestCase):
         self.assertEqual(registered, 2)
         self.assertEqual(legacy, ["47484320899"])
 
+    def test_step9_mapping_resolves_each_manifest_by_its_own_run_id(self):
+        # The fixed step-9 loop iterates run IDS and looks the record up by that
+        # id; it must never reuse the listing loop last run object. The text
+        # assertions pin this mirror to eval-run.yml, and the behavioural cases
+        # below cover both listing orders plus the no-cross-booking rule.
+        text = (REPO_ROOT / ".github/workflows/eval-run.yml").read_text(
+            encoding="utf-8",
+        )
+        for needle in (
+            "runs_by_id = {}",
+            "runs_by_id[str(run_id)] = run",
+            "run = runs_by_id.get(run_id)",
+            "the prior-run listing has no record for run",
+        ):
+            self.assertIn(needle, text)
+        self.assertLess(
+            text.index("run = runs_by_id.get(run_id)"),
+            text.index("registered_resume_manifest_smoke_spend("),
+        )
+        head_a = "877d6a27a36923cbdeff88a324640ec8cd8a7783"
+        head_b = "1bfdf4a96966a97059270e383b6d0b90e1d88fa0"
+        unregistered_id = "47484320899"
+        unregistered = dict(self._manifest("41145221349"))
+        manifests = {
+            "41145221349": self._manifest("41145221349"),
+            "41213647310": self._manifest("41213647310"),
+            unregistered_id: unregistered,
+        }
+        runs = {
+            "41145221349": self._run("41145221349", head_a),
+            "41213647310": self._run("41213647310", head_b),
+            unregistered_id: self._run(
+                unregistered_id, "b10e1cff22427a47900c08b16bbc94e4944c8445",
+            ),
+        }
+
+        def resolve_listing(listing):
+            runs_by_id = {}
+            ordered = []
+            for entry in listing:
+                run_id = str(entry["id"])
+                runs_by_id[run_id] = entry
+                ordered.append(run_id)
+            resolved, legacy = {}, []
+            for run_id in reversed(ordered):
+                run = runs_by_id[run_id]
+                manifest = manifests[run_id]
+                if manifest.get("smoke_spend") is not None:
+                    continue
+                value = registered_resume_manifest_smoke_spend(
+                    manifest, run, run_id,
+                )
+                if value is None:
+                    legacy.append(run_id)
+                else:
+                    resolved[run_id] = value
+            return resolved, legacy
+
+        # (a) registered manifest, then a later unregistered run in the listing
+        # (newest-first): the unregistered run is still refused, the registered
+        # manifest resolves to its accounted 0.
+        resolved, legacy = resolve_listing(
+            [runs["41145221349"], runs[unregistered_id]],
+        )
+        self.assertEqual(resolved, {"41145221349": 0})
+        self.assertEqual(legacy, [unregistered_id])
+        # (b) the other order: the registered manifest still resolves and the
+        # unregistered one is still refused.
+        resolved, legacy = resolve_listing(
+            [runs[unregistered_id], runs["41213647310"]],
+        )
+        self.assertEqual(resolved, {"41213647310": 0})
+        self.assertEqual(legacy, [unregistered_id])
+        # (c) no cross-booking: a manifest handed an unrelated run record never
+        # books a zero (None, so the caller keeps the refusal), and the
+        # registered zero is only ever booked for its own id.
+        with self.assertRaises(ValueError):
+            registered_resume_manifest_smoke_spend(
+                manifests["41145221349"], runs[unregistered_id],
+                "41145221349",
+            )
+        with self.assertRaises(ValueError):
+            registered_resume_manifest_smoke_spend(
+                manifests[unregistered_id], runs["41213647310"],
+                unregistered_id,
+            )
+        for run_id, value in (("41145221349", 0), (unregistered_id, None)):
+            self.assertEqual(
+                value,
+                registered_resume_manifest_smoke_spend(
+                    manifests[run_id], runs[run_id], run_id,
+                ),
+            )
+        for run_id, value in resolved.items():
+            self.assertEqual(value, 0)
+            self.assertNotEqual(run_id, unregistered_id)
+
     def test_collector_skips_the_registered_step9_run_and_refuses_without_it(self):
         head = "7ca4b16a17a6bde6e634401a8bd99d827fe6e0b7"
         fake = FakeGH(
