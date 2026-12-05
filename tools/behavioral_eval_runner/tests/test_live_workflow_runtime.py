@@ -233,6 +233,8 @@ ALLOWANCE_UNKNOWN_RUN_ID = "42855141731"
 ALLOWANCE_UNKNOWN_HEAD = "7f86ebb5b36fa946ae5ae12b9482738101bcbd0f"
 ADMISSION_REFUSED_2026_12_04_RUN_ID = "47443650337"
 ADMISSION_REFUSED_2026_12_05_RUN_ID = "47461830266"
+SMOKE_HALT_JUDGE_KEY_RUN_ID = "47476958014"
+SMOKE_HALT_JUDGE_KEY_HEAD = "fc2dde37a625fd66bf0822ae53947f76b533aa01"
 ADMISSION_REFUSED_2026_12_05_HEAD = "adafa2cfdc124a3e1388aa781adeef750731857b"
 TRIAL_REFUSED_2026_12_04_RUN_ID = "47374202089"
 TRIAL_REFUSED_2026_12_04B_RUN_ID = "47374467150"
@@ -2614,6 +2616,7 @@ class SmokeProofCompatibilityTests(unittest.TestCase):
                 ALLOWANCE_UNKNOWN_RUN_ID,
                 ADMISSION_REFUSED_2026_12_04_RUN_ID,
                 ADMISSION_REFUSED_2026_12_05_RUN_ID,
+                SMOKE_HALT_JUDGE_KEY_RUN_ID,
             },
         )
         failed = SMOKE_RUNS_WITHOUT_PROOF[FAILED_NO_PROOF_RUN_ID]
@@ -2702,6 +2705,12 @@ class SmokeProofCompatibilityTests(unittest.TestCase):
         self.assertEqual(admission_refused_1205["expected_attempt"], 1)
         self.assertEqual(admission_refused_1205["head_sha"], ADMISSION_REFUSED_2026_12_05_HEAD)
         self.assertIn("shared-allowance admission preflight", str(admission_refused_1205["basis"]))
+        halt = SMOKE_RUNS_WITHOUT_PROOF[SMOKE_HALT_JUDGE_KEY_RUN_ID]
+        self.assertEqual(halt["spent_cents"], 30)
+        self.assertEqual(halt["expected_conclusion"], "failure")
+        self.assertEqual(halt["expected_attempt"], 1)
+        self.assertEqual(halt["head_sha"], SMOKE_HALT_JUDGE_KEY_HEAD)
+        self.assertIn("expired_secret_key", str(halt["basis"]))
         self.assertEqual(
             {run_id for run_id, entry in SMOKE_RUNS_WITHOUT_PROOF.items()
              if entry["spent_cents"] != 0},
@@ -2710,22 +2719,23 @@ class SmokeProofCompatibilityTests(unittest.TestCase):
                 TRANSPORT_HALT_RUN_ID,
                 TRANSPORT_HALT_RETRY_RUN_ID,
                 ALLOWANCE_UNKNOWN_RUN_ID,
+                SMOKE_HALT_JUDGE_KEY_RUN_ID,
             },
         )
         # F6: registry-derived totals, so the docs/AC numbers cannot drift from
-        # the registry silently: 18c preserved floor + 51c measured halts = 69c
-        # identified smoke spend; next admission exposure 222 + 69 + 200 + 200 =
-        # 691c, remaining 12,000 - 691 = 11,309c.
+        # the registry silently: 18c preserved floor + 81c measured halts = 99c
+        # identified smoke spend; next admission exposure 222 + 99 + 200 + 200 =
+        # 721c, remaining 12,000 - 721 = 11,279c.
         measured_halt_cents = sum(
             entry["spent_cents"]
             for run_id, entry in SMOKE_RUNS_WITHOUT_PROOF.items()
             if entry["spent_cents"] != 0 and run_id != FAILED_NO_PROOF_RUN_ID
         )
-        self.assertEqual(measured_halt_cents, 51)
-        self.assertEqual(PRESERVED_HISTORICAL_SMOKE_CENTS + measured_halt_cents, 69)
-        self.assertEqual(PRESERVED_HISTORICAL_LEDGER_CENTS + 69 + 200 + 200, 691)
+        self.assertEqual(measured_halt_cents, 81)
+        self.assertEqual(PRESERVED_HISTORICAL_SMOKE_CENTS + measured_halt_cents, 99)
+        self.assertEqual(PRESERVED_HISTORICAL_LEDGER_CENTS + 99 + 200 + 200, 721)
         self.assertEqual(
-            12_000 - (PRESERVED_HISTORICAL_LEDGER_CENTS + 69 + 200 + 200), 11_309,
+            12_000 - (PRESERVED_HISTORICAL_LEDGER_CENTS + 99 + 200 + 200), 11_279,
         )
         self.assertEqual(
             set(workflow_runtime.ZERO_SPEND_SMOKE_RUN_IDS),
