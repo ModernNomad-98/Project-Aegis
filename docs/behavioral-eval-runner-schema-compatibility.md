@@ -158,7 +158,7 @@ provider call with `ValueError: unsupported trial manifest schema:
 The shared allowance-history smoke collector (`collect_smoke_proof_spends` in
 `tools/behavioral_eval_runner/live/workflow_runtime.py`) refuses an ended
 eval-smoke run that has no proof artifact as `UNKNOWN, not zero`: a missing
-artifact is not evidence of zero spend. Eleven identified runs are registered in
+artifact is not evidence of zero spend. Twelve identified runs are registered in
 the exact-match `SMOKE_RUNS_WITHOUT_PROOF` map, and only when the proof
 artifact is absent:
 
@@ -175,8 +175,9 @@ artifact is absent:
 | `42855141731` | `7f86ebb5b36fa946ae5ae12b9482738101bcbd0f` | **9c (measured)** | 2026-11-10T16:30:05Z live dispatch that ran and halted: `TRANSPORT_ERROR`, `dispatched_calls 1`, no smoke proof; its failure-path artifacts expired, but the retained **job log** measures `spent_cents 9` at 16:30:48Z |
 | `47443650337` | `ab1a76e6b0dca38b2ff3e0538013cf56ad89f32a` | 0c (pinned) | 2026-12-04T23:04:14Z `eval-smoke` dispatch refused at the shared-allowance admission preflight before any credential mapping or provider call |
 | `47461830266` | `adafa2cfdc124a3e1388aa781adeef750731857b` | 0c (pinned) | 2026-12-05T01:30:58Z `eval-smoke` dispatch refused at the same preflight on the then-unregistered trial run `47461754542`; zero artifacts |
+| `47476958014` | `fc2dde37a625fd66bf0822ae53947f76b533aa01` | **30c (measured: 3c actual + 27c reserved)** | 2026-12-05T04:08Z first live smoke: subject succeeded, judge halted on the judge vendor 401 `expired_secret_key`; no proof; failure artifacts retained |
 
-`41167546138`, `42769599894`, `42815400201` and `42855141731` are the only entries booked above $0. `42855141731`'s 9c is **measured**, even though its artifacts expired: the job log survives and records `dispatched_calls 1`, `halt_reason_code TRANSPORT_ERROR`, `spent_cents 9`, `status HALTED`. It is the third measured halt, not a ceiling booking.
+`41167546138`, `42769599894`, `42815400201`, `42855141731` and `47476958014` are the only entries booked above $0. `42855141731`'s 9c is **measured**, even though its artifacts expired: the job log survives and records `dispatched_calls 1`, `halt_reason_code TRANSPORT_ERROR`, `spent_cents 9`, `status HALTED`. It is the third measured halt, not a ceiling booking.
 `41167546138`'s 6c is the preserved-floor residual (the 18c floor minus the two
 retained 6c proofs), not a measured bill, and only its retained head prefix
 `88fdec73` could be registered because the full SHA was never kept locally.
@@ -185,7 +186,7 @@ paid execution. Its live-run summary records exit 3, status `HALTED`,
 `dispatched_calls 1`, `spent_cents 21` and `halt_reason_code
 TRANSPORT_ERROR`; with only one dispatched call the pinned two-call shape never
 completed, so the judge was not reached and no proof was published. It is the
-first of three registered measured halts, and it is deliberately
+first of four registered measured halts, and it is deliberately
 **not** in `ZERO_SPEND_SMOKE_RUN_IDS`.
 
 The second paid execution, `42815400201` (2026-11-10T12:23:54Z, head
@@ -250,9 +251,10 @@ The exact-match, fail-closed rules are unchanged:
   `47461830266`) are pinned
   to 0c by `ZERO_SPEND_SMOKE_RUN_IDS`: a non-zero committed value is a
   registry inconsistency and refuses instead of booking an unmeasured amount.
-  The paid halt runs `42769599894` and `42815400201` must record exactly 21c
-  and `42855141731` exactly 9c; all three are deliberately **outside** that
-  set, and moving any into the zero-spend set refuses.
+  The paid halt runs `42769599894` and `42815400201` must record exactly 21c,
+  `42855141731` exactly 9c and `47476958014` exactly 30c; all four are
+  deliberately **outside** that set, and moving any into the zero-spend set
+  refuses.
 - **A present artifact always wins.** A present proof artifact always goes
   through the download, provenance and tamper validation path first; the
   registry is reached only when the artifact is absent (or GitHub lists it as
@@ -260,9 +262,9 @@ The exact-match, fail-closed rules are unchanged:
 - **Unregistered stays UNKNOWN.** An unregistered artifactless run stays
   `UNKNOWN`, not zero, and keeps admission blocked. Adding a run is a reviewed
   code change with new exact-match bounds, not a wildcard. The preserved floors
-  stay 18c smoke and 222c ledger. With all eleven registrations and the two
-  retained proofs, the identified smoke history is 69c = 18c identified
-  (6c + 6c proofs + 6c preserved residual) + 21c + 21c + 9c measured halts.
+  stay 18c smoke and 222c ledger. With all twelve registrations and the two
+  retained proofs, the identified smoke history is 99c = 18c identified
+  (6c + 6c proofs + 6c preserved residual) + 21c + 21c + 9c + 30c measured halts.
 - **The loop-breaking requirement is ongoing.** Registering
   `42765936890` breaks *this* loop instance, not the pattern: every dispatch
   that fails before it produces a proof artifact is itself artifactless and must

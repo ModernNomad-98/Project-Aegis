@@ -314,6 +314,19 @@ SMOKE_RUNS_WITHOUT_PROOF: Mapping[str, Mapping[str, Any]] = {
             "live eval-smoke 2026-11-10T16:30:05Z, head 7f86ebb5..., attempt 1; the live step ran and halted and published no smoke proof, and its failure-path artifacts are no longer retained; the retained job log measures the spend: at 16:30:48Z it printed live-run smoke exit code 3 then {dispatched_calls: 1, halt_reason_code: TRANSPORT_ERROR, spent_cents: 9, status: HALTED}. Booked at that measured 9c (run metadata + live-step log)"
         ),
     },
+    "47476958014": {
+        "spent_cents": 30,
+        "expected_conclusion": "failure",
+        "expected_attempt": 1,
+        "head_sha": "fc2dde37a625fd66bf0822ae53947f76b533aa01",
+        "basis": (
+            "live eval-smoke 2026-12-05T04:08Z, head fc2dde37..., attempt 1; the "
+            "subject call succeeded (3c actual, reconciled) "
+            "and the judge call halted on the judge vendor 401 expired_secret_key, so no "
+            "proof was published; ledger spent_cents 30 (3c actual + 27c reserved), "
+            "failure-path artifacts retained (run summary / ledger / evidence bundle / redacted stderr)"
+        ),
+    },
     "47461830266": {
         "spent_cents": 0,
         "expected_conclusion": "failure",
