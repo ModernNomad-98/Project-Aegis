@@ -53,7 +53,7 @@ CASES_DIR = ROOT / "tools/behavioral_eval_runner/live/pilot-a/cases"
 CONFIG_DIR = ROOT / "tools/behavioral_eval_runner/live/config"
 OUTPUT_TOKENS = 16_384
 #: The committed single-case smoke output cap (owner line 2026-11-10).
-SMOKE_OUTPUT_TOKENS = 4_096
+SMOKE_OUTPUT_TOKENS = 16_384
 PRIOR_SPENT_CENTS = 222
 TRIAL_CONSERVATIVE_CENTS = 7_156  # plan §10.3 owner-approved conservative trial bound
 SMOKE_BOUND_CENTS = 174

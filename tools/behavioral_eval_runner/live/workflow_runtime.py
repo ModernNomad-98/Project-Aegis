@@ -76,17 +76,16 @@ PRESERVED_HISTORICAL_SMOKE_CENTS = 18
 #:
 #: Current committed template
 #: (tools/behavioral_eval_runner/live/config/pilot-a-smoke-config.json):
-#: 331 B / 218d3fdf9d82867553892d67b03e199b3f260567631e9480c98e89278150b724
-#: -> 4,096 (owner line 2026-11-10:
-#: "authorize the smoke-config change to max_output_tokens 4096 and one final
-#: bounded attempt"). 16,384 never produced a successful live smoke; both
-#: retained 2026-10-31 proofs used 4,096.
+#: 332 B / c484d8d9eff3f53cfdeaf05f86701351c498bb3a0dae442d5ddae66f7b76877e
+#: -> 16,384, re-adopted by the owner's 2026-12-04 decision so the single-case
+#: smoke exercises the same output budget the full trial requires.
 #:
-#: Retired identity: c484d8d9... (332 B, 16,384) is no longer an accepted proof
-#: identity. It never produced a proof artifact: the two paid 16,384 dispatches
-#: (42769599894, 42815400201) have no proof and are registered as run-level
-#: entries below. Removing an identity only NARROWS acceptance — a proof naming
-#: the retired identity refuses.
+#: Retained identity: 218d3fdf... (331 B, 4,096) produced the first citable live
+#: smoke proof (run 47483981808) and stays accepted, as does the legacy a90ae2ce
+#: identity below. History recorded rather than erased: 16,384 never produced a
+#: successful live smoke before this re-adoption — the two paid 16,384 dispatches
+#: (42769599894, 42815400201) halted pre-judge, one with HTTP 400 — so a proof
+#: that fails at the provider is the expected first check of the re-adoption.
 #:
 #: Legacy 2026-10-31 template identity recorded by both retained historical
 #: proofs (eval-smoke runs 41213566873 / 41179846875, artifacts 13046737982 /
@@ -98,6 +97,7 @@ PRESERVED_HISTORICAL_SMOKE_CENTS = 18
 #: accepted identity), and no regenerated template file is claimed.
 SMOKE_PROOF_CONFIG_PINS: Mapping[str, int] = {
     "218d3fdf9d82867553892d67b03e199b3f260567631e9480c98e89278150b724": 4_096,
+    "c484d8d9eff3f53cfdeaf05f86701351c498bb3a0dae442d5ddae66f7b76877e": 16_384,
     "a90ae2ce140e8dfb4beb60a4caef4782e4fbf07702dc60ab73fa4527d3c4e1d0": 4_096,
 }
 

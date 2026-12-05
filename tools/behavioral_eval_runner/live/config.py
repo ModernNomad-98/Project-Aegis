@@ -45,11 +45,13 @@ DEFAULT_MAX_INPUT_BYTES = 200_000
 #: below this floor BEFORE it resolves a credential or reserves a call. 4096 is
 #: the minimum live value (twice the build-only package default, 2048); the
 #: committed Pilot A full-live and trial configs use 16,384 output tokens per
-#: the owner's 2026-10-31 decision. The single-case smoke config uses the
-#: 4,096 floor per the owner's 2026-11-10 line ("authorize the smoke-config
-#: change to max_output_tokens 4096 and one final bounded attempt"): 16,384
-#: was never a successful live smoke setting, while both retained 2026-10-31
-#: proofs used 4,096.
+#: the owner's 2026-10-31 decision. The single-case smoke config used the 4,096
+#: floor per the owner's 2026-11-10 line ("authorize the smoke-config change to
+#: max_output_tokens 4096 and one final bounded attempt") until the owner's
+#: 2026-12-04 decision re-adopted 16,384 so the smoke can satisfy the eval-run
+#: gate's equality with the trial; 16,384 had never produced a successful live
+#: smoke before that, so the re-adoption is an experiment, and the retained
+#: 2026-10-31 proofs used 4,096.
 MIN_LIVE_MAX_OUTPUT_TOKENS = 4096
 
 #: The single-case live smoke HARD ceiling, in INTEGER CENTS: 200 cents = $2.00
