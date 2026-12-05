@@ -133,7 +133,7 @@ class FakeGH:
                     payload.setdefault("subject_vendor", "anthropic")
                     payload.setdefault("judge_vendor", "openai")
                     payload.setdefault("judge_model", "gpt-6-astra")
-                    payload.setdefault("max_output_tokens", 4096)
+                    payload.setdefault("max_output_tokens", 16384)
                     payload.setdefault("planned_calls", 2)
                     payload.setdefault("dispatched_calls", 2)
                     payload.setdefault("workflow_run_id", str(run_id))
@@ -166,7 +166,8 @@ HEAD_SHA = "a" * 40
 
 #: Config-template identity recorded by the producer for the current committed
 #: smoke config (tools/behavioral_eval_runner/live/config/pilot-a-smoke-config.json).
-CURRENT_SMOKE_CONFIG_SHA256 = "218d3fdf9d82867553892d67b03e199b3f260567631e9480c98e89278150b724"
+CURRENT_SMOKE_CONFIG_SHA256 = "c484d8d9eff3f53cfdeaf05f86701351c498bb3a0dae442d5ddae66f7b76877e"
+RETAINED_FIRST_SMOKE_CONFIG_SHA256 = "218d3fdf9d82867553892d67b03e199b3f260567631e9480c98e89278150b724"
 
 #: Config-template identity recorded in the two identified 2026-10-31 historical
 #: proofs (legacy cap 4,096; see tests/fixtures/live/smoke-proof/README.md).
@@ -309,7 +310,7 @@ def smoke_proof(**overrides):
         "subject_vendor": "anthropic",
         "judge_vendor": "openai",
         "judge_model": "gpt-6-astra",
-        "max_output_tokens": 4096,
+        "max_output_tokens": 16384,
         "planned_calls": 2,
         "dispatched_calls": 2,
         "workflow_run_id": "42",
@@ -1436,7 +1437,7 @@ class AllowanceHistoryTests(unittest.TestCase):
             "subject_vendor": "anthropic",
             "judge_vendor": "openai",
             "judge_model": "gpt-6-astra",
-            "max_output_tokens": 4096,
+            "max_output_tokens": 16384,
             "planned_calls": 2,
             "dispatched_calls": 2,
             "workflow_run_id": "42",
@@ -2530,7 +2531,7 @@ class SmokeProofCompatibilityTests(unittest.TestCase):
             (
                 smoke_proof(
                     config_template_sha256=CURRENT_SMOKE_CONFIG_SHA256,
-                    max_output_tokens=16_384,
+                    max_output_tokens=4_096,
                 ),
                 "pinned value",
             ),
@@ -2598,7 +2599,8 @@ class SmokeProofCompatibilityTests(unittest.TestCase):
         self.assertEqual(
             dict(SMOKE_PROOF_CONFIG_PINS),
             {
-                CURRENT_SMOKE_CONFIG_SHA256: 4_096,
+                CURRENT_SMOKE_CONFIG_SHA256: 16_384,
+                RETAINED_FIRST_SMOKE_CONFIG_SHA256: 4_096,
                 LEGACY_SMOKE_CONFIG_SHA256: 4_096,
             },
         )

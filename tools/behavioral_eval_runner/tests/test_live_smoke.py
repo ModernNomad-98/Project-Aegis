@@ -79,7 +79,7 @@ class CommittedTemplateTests(unittest.TestCase):
         config = LiveConfig.from_dict(template)
         # Owner line 2026-11-10: the smoke output cap is the known-good 4,096
         # (16,384 never produced a successful live smoke).
-        self.assertEqual(config.max_output_tokens, 4096)
+        self.assertEqual(config.max_output_tokens, 16384)
         self.assertEqual(config.spend_ceiling_cents, 200)
         self.assertLessEqual(config.spend_ceiling_cents, SMOKE_CEILING_CENTS)
         self.assertEqual(config.runs_per_case, 1)
@@ -110,7 +110,7 @@ class LiveSettingGuardTests(unittest.TestCase):
 
     def test_dry_run_filename_is_refused_even_when_its_values_are_raised(self):
         # Proves the guard is a SOURCE guard, not only a value check: the copy
-        # carries a valid 4096 output budget but keeps the build-only filename.
+        # carries a valid 16384 output budget but keeps the build-only filename.
         payload = _load_json(helpers.DRY_CONFIG)
         payload["max_output_tokens"] = MIN_LIVE_MAX_OUTPUT_TOKENS
         with tempfile.TemporaryDirectory() as tmp:
@@ -201,7 +201,7 @@ class LiveSettingGuardTests(unittest.TestCase):
             report = preflight(paths, environ={})
             self.assertNotEqual(report["status"], "REFUSED", report.get("blockers"))
             settings = report["live_settings"]
-            self.assertEqual(settings["max_output_tokens"], 4096)
+            self.assertEqual(settings["max_output_tokens"], 16384)
             self.assertEqual(
                 settings["max_output_tokens_floor"], MIN_LIVE_MAX_OUTPUT_TOKENS
             )
