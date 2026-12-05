@@ -239,8 +239,12 @@ SMOKE_HALT_JUDGE_KEY_HEAD = "fc2dde37a625fd66bf0822ae53947f76b533aa01"
 ADMISSION_REFUSED_2026_12_05_HEAD = "adafa2cfdc124a3e1388aa781adeef750731857b"
 TRIAL_REFUSED_2026_12_04_RUN_ID = "47374202089"
 TRIAL_BLOCKED_PILOT_A_RUN_ID = "47484320899"
+TRIAL_BLOCKED_PILOT_A_HEAD = "b10e1cff22427a47900c08b16bbc94e4944c8445"
 SMOKE_BLOCKED_ON_TRIAL_RUN_ID = "47495864621"
+TRIAL_BLOCKED_PILOT_A_RESUME_RUN_ID = "47503109900"
+TRIAL_BLOCKED_PILOT_A_RESUME_HEAD = "0fe3802580360ce6e76e1e557e1fd35a3359259c"
 TRIAL_BLOCKED_PILOT_A_2_RUN_ID = "47547171735"
+TRIAL_BLOCKED_PILOT_A_2_HEAD = "213c588755aa47ff3d042519e062b21397c6abf7"
 SMOKE_BLOCKED_ON_TRIAL_2_RUN_ID = "47547266904"
 TRIAL_REFUSED_2026_12_04B_RUN_ID = "47374467150"
 TRIAL_REFUSED_2026_12_04_HEAD = "ecfbba92b7a5fcafe80638dc55f43b9b2f7903d8"
@@ -1145,7 +1149,7 @@ class AllowanceHistoryTests(unittest.TestCase):
         )
         self.assertEqual(
             set(TRIAL_RUNS_WITHOUT_MANIFEST),
-            {PREFLIGHT_ONLY_RUN_ID, PREFLIGHT_ONLY_2026_12_04_RUN_ID, PREFLIGHT_ONLY_2026_12_05_RUN_ID, TRIAL_REFUSED_2026_12_04_RUN_ID, TRIAL_REFUSED_2026_12_04B_RUN_ID, TRIAL_BLOCKED_PILOT_A_RUN_ID, TRIAL_BLOCKED_PILOT_A_2_RUN_ID},
+            {PREFLIGHT_ONLY_RUN_ID, PREFLIGHT_ONLY_2026_12_04_RUN_ID, PREFLIGHT_ONLY_2026_12_05_RUN_ID, TRIAL_REFUSED_2026_12_04_RUN_ID, TRIAL_REFUSED_2026_12_04B_RUN_ID, TRIAL_BLOCKED_PILOT_A_RUN_ID, TRIAL_BLOCKED_PILOT_A_RESUME_RUN_ID, TRIAL_BLOCKED_PILOT_A_2_RUN_ID},
         )
         registered = TRIAL_RUNS_WITHOUT_MANIFEST[PREFLIGHT_ONLY_RUN_ID]
         self.assertEqual(registered["spent_cents"], 0)
@@ -1171,11 +1175,16 @@ class AllowanceHistoryTests(unittest.TestCase):
             self.assertEqual(entry["expected_attempt"], 1)
             self.assertEqual(entry["head_sha"], head)
             self.assertIn("$0 spend", str(entry["basis"]))
-        for rid in (TRIAL_BLOCKED_PILOT_A_RUN_ID, TRIAL_BLOCKED_PILOT_A_2_RUN_ID):
+        for rid, head in (
+            (TRIAL_BLOCKED_PILOT_A_RUN_ID, TRIAL_BLOCKED_PILOT_A_HEAD),
+            (TRIAL_BLOCKED_PILOT_A_RESUME_RUN_ID, TRIAL_BLOCKED_PILOT_A_RESUME_HEAD),
+            (TRIAL_BLOCKED_PILOT_A_2_RUN_ID, TRIAL_BLOCKED_PILOT_A_2_HEAD),
+        ):
             entry = TRIAL_RUNS_WITHOUT_MANIFEST[rid]
             self.assertEqual(entry["spent_cents"], 0)
             self.assertEqual(entry["expected_conclusion"], "failure")
             self.assertEqual(entry["expected_attempt"], 1)
+            self.assertEqual(entry["head_sha"], head)
             self.assertIn("$0", str(entry["basis"]))
 
     def _trial_history_fake(self, entries):
@@ -2725,6 +2734,14 @@ class SmokeProofCompatibilityTests(unittest.TestCase):
         self.assertEqual(halt["expected_attempt"], 1)
         self.assertEqual(halt["head_sha"], SMOKE_HALT_JUDGE_KEY_HEAD)
         self.assertIn("expired_secret_key", str(halt["basis"]))
+        smoke_blocked_2 = SMOKE_RUNS_WITHOUT_PROOF[SMOKE_BLOCKED_ON_TRIAL_2_RUN_ID]
+        self.assertEqual(smoke_blocked_2["spent_cents"], 0)
+        self.assertEqual(smoke_blocked_2["expected_conclusion"], "failure")
+        self.assertEqual(smoke_blocked_2["expected_attempt"], 1)
+        self.assertEqual(
+            smoke_blocked_2["head_sha"],
+            "213c588755aa47ff3d042519e062b21397c6abf7",
+        )
         self.assertEqual(
             {run_id for run_id, entry in SMOKE_RUNS_WITHOUT_PROOF.items()
              if entry["spent_cents"] != 0},

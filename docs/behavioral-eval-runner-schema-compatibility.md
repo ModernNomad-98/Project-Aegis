@@ -124,8 +124,9 @@ provider call with `ValueError: unsupported trial manifest schema:
   basis is artifact `eval-run-structured-41145124808-1`, member
   `preflight-only.json`, recording `preflight_only=true`,
   `cost_incurred_cents=0`, `provider_call_made=false`, `sdk_calls=0` and
-  `network_calls=0`. Two further failed eval-runs are registered in the same map: `47484320899` and `47547171735`
-  (2026-12-05, refused at the smoke-gate check before any provider call), and `47374202089`
+  `network_calls=0`. Three further failed eval-runs are registered in the same map: `47484320899`, `47503109900` and `47547171735`
+  (2026-12-05, refused before any provider call; `47503109900` at the resume step
+  on the 10c ledger point of run `41213647310`), alongside `47374202089`
   (2026-12-04T19:17Z, failed at the planned-calls assertion) and
   `47374467150` (2026-12-04T19:18Z, preflight `REFUSED` with `network_calls 0`
   and `sdk_calls 0`), both at head `ecfbba92…`, attempt 1, $0, zero artifacts.
@@ -251,7 +252,7 @@ The exact-match, fail-closed rules are unchanged:
   guessed or defaulted, and a mismatch refuses.
 - **Zero spend is pinned.** The nine documented-$0 runs (`42134872074`,
   `42744285101`, `42753652159`, `42759036516`, `42765936890`, `47443650337`,
-  `47461830266`) are pinned
+  `47461830266`, `47495864621` and `47547266904`) are pinned
   to 0c by `ZERO_SPEND_SMOKE_RUN_IDS`: a non-zero committed value is a
   registry inconsistency and refuses instead of booking an unmeasured amount.
   The paid halt runs `42769599894` and `42815400201` must record exactly 21c,

@@ -181,9 +181,9 @@ SMOKE_PROOF_CONFIG_PINS: Mapping[str, int] = {
 #:   measured live spend, and it is deliberately NOT in
 #:   ZERO_SPEND_SMOKE_RUN_IDS.
 #:
-#: The seven documented-$0 runs (42134872074, 42744285101, 42753652159,
-#: 42759036516, 42765936890 and 47443650337) are pinned zero by
-#: ZERO_SPEND_SMOKE_RUN_IDS: a
+#: The nine documented-$0 runs (42134872074, 42744285101, 42753652159,
+#: 42759036516, 42765936890, 47443650337, 47461830266, 47495864621 and
+#: 47547266904) are pinned zero by ZERO_SPEND_SMOKE_RUN_IDS: a
 #: non-zero committed value for one of them is a registry inconsistency and
 #: refuses rather than booking an unmeasured amount. 42769599894, 42815400201
 #: and 42855141731 are the registered non-zero measured entries, and 41167546138
@@ -524,6 +524,19 @@ TRIAL_RUNS_WITHOUT_MANIFEST: Mapping[str, Mapping[str, Any]] = {
             "eval-run 2026-12-05T05:31Z, head b10e1cff..., attempt 1; refused at "
             "'Require a passing single-case live smoke at this exact head' before "
             "any trial case ran; no provider call; zero artifacts; $0 spend"
+        ),
+    },
+    "47503109900": {
+        "spent_cents": 0,
+        "expected_conclusion": "failure",
+        "expected_attempt": 1,
+        "head_sha": "0fe3802580360ce6e76e1e557e1fd35a3359259c",
+        "basis": (
+            "eval-run 2026-12-05T09:13Z, head 0fe38025..., attempt 1; passed the "
+            "single-case smoke gate and was REFUSED at 'Restore every prior "
+            "dispatch's resume state' on the 10c ledger point of run 41213647310; "
+            "no provider call; only ber-dispatch-context-job-1; no resume "
+            "manifest; $0"
         ),
     },
    "47374202089": {
