@@ -27,14 +27,14 @@ The guide's §7.2 table lists 14 codes. The evidence column names the in-repo re
 
 The earlier transition record holds three real suspend-and-kill runs — **K1** (kill at the 40/41 boundary, rerun exits 0), **K1b** (the same kill, then a divergent partial; rerun 31) and **K2** (kill during the P9 record write; no record at the declared path, rerun 0). They ran at head `701ebc7c`, pin `ffb040c7`, on the earlier 39→41 transition. The record is PROPOSED and its §9 says W7 was not performed.
 
-**There is no 53-file interruption test**: the K runs cover the older 39→41 package, not the current 53-file pin.
+**The 53-file interruption cases are now executed** by `scripts/tests/test_starter_interruption.py` (T-I1: kill between row 40 and row 41, rerun exits 0 and completes; T-I2: the same kill plus one rewritten skill file, rerun exits 31; T-I3: kill in the P9 temp→rename window, no record, rerun exits 0). The K runs above remain the older 39→41 history; the new module drives the current 53-file pin through `scripts/tests/starter_interrupt.py` and records each result — or its declared SKIP/UNRUN — in `starter-interruption-2026-12-05.md`.
 
 ## 3. Checks that were run and passed
 
 - **Guard exit literals 0/10/2/3:** checked by a one-off probe against `tools/aegis_guard/cli.py`; they are **not pinned by a test** — the suite uses the `cli.EXIT_*` constants, so a literal drift would not be caught.
 - **Tracked-tree no-hooks scan:** 0 active hook surfaces in the checkout; this is a source-tree claim only, not a host-level guarantee.
 - **Adopt → edit → unadopt unrelated-file survival:** `src/keep.txt` stayed byte-identical; 61 adopt tests pass.
-- **Refusal tests:** `scripts/tests/test_starter_refusals.py` executes 21, 30 and 40 wherever pwsh 7, git, sh and the pinned commit are available; it prints SKIP otherwise. 32 is proved unreachable by corpus closure (static, not executed); interruption remains UNRUN for the reasons above.
+- **Refusal tests:** `scripts/tests/test_starter_refusals.py` executes 21, 30 and 40 wherever pwsh 7, git, sh and the pinned commit are available; it prints SKIP otherwise. 32 is proved unreachable by corpus closure (static, not executed); interruption is executed by `scripts/tests/test_starter_interruption.py` (three cases, manual-only, no CI job runs it), with the run record in `starter-interruption-2026-12-05.md`; a host without pwsh 7, git, sh or the pinned commit prints SKIP with the reason, never a pass.
 
 ## 4. Limits
 
