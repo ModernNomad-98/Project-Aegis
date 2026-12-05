@@ -32,7 +32,9 @@ HOW IT RUNS
     observable state of the fixture after the refusal.
 
 UNRUN
-    Exit 32 and interruption are UNRUN from this module, for these reasons.
+    Interruption is UNRUN from this module, for this reason. Exit 32 is not
+    executed either, but it is **proved unreachable** by corpus closure in
+    TestSiblingClosure below; the paragraph that follows records the proof.
 
     32: its Stop-Step exists in the published harness at
     docs/consumer-starter-package.md:1458, but it is unreachable: the aggregate
@@ -61,6 +63,7 @@ from __future__ import annotations
 import hashlib
 import importlib.util
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -353,6 +356,114 @@ class TestStarterRefusals(unittest.TestCase):
                                  "the harness wrote a record after a P7 refusal")
             finally:
                 _remove_pinned_worktree(source)
+
+
+class TestSiblingClosure(unittest.TestCase):
+    """Prove exit 32 is unreachable while the published corpus is closed.
+
+    Exit 32 fires only when a packaged skill file references a sibling
+    '../<name>/SKILL.md' that the installed target lacks. The pins verify the
+    target byte-for-byte against the pinned source, so if every reference in
+    the source resolves to one of the 20 packaged skills, the target cannot
+    be missing any referenced sibling. This class asserts that closure, the
+    ordering that makes 32 the last gate, and that the check is not vacuous.
+    """
+
+    @classmethod
+    def setUpClass(cls):
+        if not STARTER_DOC.is_file():
+            raise AssertionError(
+                f"the starter package page is missing: {STARTER_DOC}")
+        page = STARTER_DOC.read_text(encoding="utf-8")
+        cls.block = helper._starter_fenced_block(page, HARNESS_HEADING, 1)
+        match = re.search(
+            r"\$package\s*=\s*@\((.*?)\n\s*\)", cls.block, re.S)
+        if match is None:
+            raise AssertionError(
+                "the 7.1 block does not publish the harness package list")
+        cls.package = re.findall(r"'([^']+)'", match.group(1))
+        cls.skill_names = sorted({
+            entry.split('/')[2]
+            for entry in cls.package
+            if entry.startswith(".claude/skills/")
+            and len(entry.split('/')) > 2
+        })
+        cls.skill_files = [
+            entry for entry in cls.package
+            if entry.startswith(".claude/skills/")
+        ]
+        cls.source = None
+        if shutil.which("git") is None:
+            _skip("git is required to materialise the pinned source")
+        cls._tmp = tempfile.mkdtemp(prefix="aegis-code32-")
+        source, added = helper._starter_pinned_source(Path(cls._tmp))
+        if added.returncode != 0:
+            _remove_pinned_worktree(source)
+            _skip(
+                "the pinned commit %s is not in this clone's history: %s"
+                % (helper.STARTER_PIN_COMMIT,
+                   (added.stderr or added.stdout).strip()[:200]))
+        cls.source = source
+
+    @classmethod
+    def tearDownClass(cls):
+        if getattr(cls, "source", None) is not None:
+            _remove_pinned_worktree(cls.source)
+        shutil.rmtree(getattr(cls, "_tmp", ""), ignore_errors=True)
+
+    @staticmethod
+    def _references(text: str) -> list[str]:
+        return re.findall(r"\.\./([a-z0-9-]+)/SKILL\.md", text)
+
+    @staticmethod
+    def _closure_violations(
+            references: dict[str, list[str]], available: set[str],
+    ) -> list[str]:
+        violations = []
+        for rel, targets in sorted(references.items()):
+            for target in targets:
+                if target not in available:
+                    violations.append(f"{rel} references {target}/SKILL.md")
+        return violations
+
+    def test_packages_twenty_skills_over_forty_one_files(self):
+        self.assertEqual(20, len(self.skill_names), self.skill_names)
+        self.assertEqual(41, len(self.skill_files), self.skill_files)
+
+    def test_corpus_is_closed(self):
+        self.assertIsNotNone(self.source)
+        references: dict[str, list[str]] = {}
+        for rel in self.skill_files:
+            path = self.source / rel
+            self.assertTrue(path.is_file(), f"the pinned source lacks {rel}")
+            found = self._references(path.read_text(encoding="utf-8"))
+            if found:
+                references[rel] = found
+        total = sum(len(items) for items in references.values())
+        self.assertGreaterEqual(total, 5, references)
+        self.assertEqual(
+            [], self._closure_violations(references, set(self.skill_names)),
+            "a packaged skill references an uninstalled sibling; exit 32 "
+            "would then be reachable")
+
+    def test_mutation_detects_a_broken_corpus(self):
+        references = {
+            ".claude/skills/project-orchestrator/SKILL.md":
+                ["requirements-gathering-facilitator"],
+        }
+        available = set(self.skill_names) - {"requirements-gathering-facilitator"}
+        violations = self._closure_violations(references, available)
+        self.assertEqual(1, len(violations), violations)
+        self.assertIn("requirements-gathering-facilitator", violations[0])
+
+    def test_exit_32_follows_the_aggregate_and_the_pins(self):
+        marker_32 = self.block.index("Stop-Step 32")
+        marker_aggregate = self.block.index('Stop-Step 31 "aggregate')
+        marker_pins = self.block.index('Stop-Step 31 "pin counts')
+        self.assertGreater(marker_32, marker_aggregate,
+                           "exit 32 precedes the aggregate gate")
+        self.assertGreater(marker_32, marker_pins,
+                           "exit 32 precedes the pin-count check")
 
 
 if __name__ == "__main__":
