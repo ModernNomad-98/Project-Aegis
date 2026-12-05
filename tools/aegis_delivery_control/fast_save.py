@@ -6,7 +6,10 @@ command line, using a temporary file plus flush and os.fsync and an atomic
 replace, and only after a bounded readback of that TEMPORARY file has verified
 its bytes, its integrity digest and its key set. Every FAILED return therefore
 happens before os.replace, and a failed save leaves the previous checkpoint
-byte-for-byte intact (protocol P7 rules 1, 2 and 3).
+byte-for-byte intact (protocol P7 rules 1, 2 and 3). Replacing a recognizable
+predecessor whose integrity digest fails is still allowed, but the replacement
+records that file's raw-byte SHA-256, size and readable sequence under
+invalid_predecessor instead of destroying the fact silently.
 
 The secret guard is position-independent: every string value in the state
 document, prose included, is scanned for the declared token-shaped prefixes at
@@ -50,7 +53,7 @@ import time
 from typing import Any, Mapping
 
 CHECKPOINT_FORMAT = "aegis-fast-save-checkpoint"
-CHECKPOINT_VERSION = 1
+CHECKPOINT_VERSION = 2
 MAX_CHECKPOINT_BYTES = 65536
 IDLE_TARGET_SECONDS = 60
 EXECUTION_STATES = ("STOPPED", "ACTIVE", "UNKNOWN", "PAUSE INCOMPLETE")
@@ -163,6 +166,11 @@ REQUIRED_CHECKPOINT_KEYS = frozenset({
     "authority_references_note", "failures_blockers", "gaps", "gaps_note",
     "integrity",
 })
+# The closed schema is 48 required keys. invalid_predecessor is the ONE optional
+# read key: it appears only on a v2 save that replaced a digest-corrupt
+# predecessor, so a normal save stays 48 keys, a 49-key document is accepted
+# only when its extra key is this one, and a 50-key document is still refused.
+OPTIONAL_CHECKPOINT_KEYS = frozenset({"invalid_predecessor"})
 
 
 class FastSaveRefused(Exception):
@@ -464,17 +472,34 @@ def bind_repository_identity(request: SaveRequest, repository_id: str) -> None:
 
 
 def report_execution_state(request: SaveRequest) -> tuple[str, tuple[str, ...]]:
-    """Derive the REPORTED execution status. Never inferred, never upgraded."""
+    """Derive the REPORTED execution status. Never inferred, never upgraded.
+
+    The operation report is the ONLY stop evidence: stop_reported means the
+    list is non-empty and every operation reports STOPPED, so an empty list is
+    UNKNOWN with a conflict naming the missing report (never STOPPED), and
+    dispatch_state_reported is prior dispatch state (P4), never a stop
+    assertion. Precedence is the plan's matrix, first matching row wins:
+    an incomplete pause wins over everything; any reported UNKNOWN operation
+    keeps UNKNOWN (never promoted to ACTIVE); a non-empty list with no UNKNOWN
+    and not every operation STOPPED is ACTIVE; and an all-STOPPED list is
+    STOPPED even when dispatch says "not stopped", recording the contradiction
+    rather than using it to deny the stop.
+    """
     unknown = [op.operation_id for op in request.operations if op.reported_state == "UNKNOWN"]
     active = [op.operation_id for op in request.operations if op.reported_state == "ACTIVE"]
+    stop_reported = bool(request.operations) and all(
+        operation.reported_state == "STOPPED" for operation in request.operations
+    )
     if not request.pause_reported_complete:
         status = "PAUSE INCOMPLETE"
     elif unknown:
         status = "UNKNOWN"
-    elif active:
-        status = "ACTIVE"
-    else:
+    elif not request.operations:
+        status = "UNKNOWN"
+    elif stop_reported:
         status = "STOPPED"
+    else:
+        status = "ACTIVE"
     conflicts: list[str] = []
     troubled = ", ".join(sorted(active + unknown))
     if request.dispatch_state_reported == "stopped" and (active or unknown):
@@ -488,6 +513,22 @@ def report_execution_state(request: SaveRequest) -> tuple[str, tuple[str, ...]]:
             "the pause is reported complete while operation(s) " + troubled
             + " are reported ACTIVE or UNKNOWN; the contradiction is recorded, "
             "not resolved"
+        )
+    if (
+        request.pause_reported_complete
+        and stop_reported
+        and request.dispatch_state_reported == "not stopped"
+    ):
+        conflicts.append(
+            "dispatch state is reported not stopped while every operation is "
+            "reported STOPPED; the contradiction is recorded, not used to deny "
+            "the stop"
+        )
+    if request.pause_reported_complete and not request.operations:
+        conflicts.append(
+            "the pause is reported complete but no operation reported a stopped "
+            "process; an empty operation list is not stop evidence, so the "
+            "execution status is UNKNOWN, not STOPPED"
         )
     return status, tuple(conflicts)
 
@@ -554,6 +595,7 @@ def build_checkpoint(
     invocation_phrase: str,
     now: datetime | None = None,
     previous: Mapping[str, Any] | None = None,
+    invalid_predecessor: Mapping[str, Any] | None = None,
     measured_seconds: float = 0.0,
     durable_location: str = "",
     measured_what: str = _MEASURED_WHAT_UNSTATED,
@@ -715,6 +757,11 @@ def build_checkpoint(
             "excludes": "this integrity field itself",
         },
     }
+    # Additive and optional on read: present ONLY when this save replaced a
+    # predecessor whose integrity digest failed, so it is never written as null
+    # and a normal save stays at the closed 48-key set.
+    if invalid_predecessor is not None:
+        document["invalid_predecessor"] = dict(invalid_predecessor)
     document["integrity"]["content_sha256"] = _content_digest(document)
     return document
 
@@ -741,6 +788,10 @@ def read_checkpoint_bounded(path: Path) -> dict[str, Any]:
     """Public bounded reader: at most MAX_CHECKPOINT_BYTES, then verify.
 
     Used by the fresh-session fixture and by the write path's pre-replace check.
+    The closed key set is 48 required keys; invalid_predecessor is the only
+    optional read key, so a version 1 48-key document, a version 2 48-key
+    document and a version 2 49-key corrupt-replacement document all read, while
+    a 50-key document or a 49-key document with any other extra key is refused.
     """
     raw = _read_raw_bounded(Path(path))
     try:
@@ -752,7 +803,9 @@ def read_checkpoint_bounded(path: Path) -> dict[str, Any]:
     if not isinstance(document, dict):
         raise FastSaveRefused("READBACK_FAILED", str(path) + " is not a JSON object")
     missing = sorted(REQUIRED_CHECKPOINT_KEYS - set(document))
-    unexpected = sorted(set(document) - REQUIRED_CHECKPOINT_KEYS)
+    unexpected = sorted(
+        set(document) - REQUIRED_CHECKPOINT_KEYS - OPTIONAL_CHECKPOINT_KEYS
+    )
     if missing or unexpected:
         raise FastSaveRefused(
             "READBACK_FAILED",
@@ -781,10 +834,11 @@ def guard_target(path: Path) -> None:
     target before that refusal. An existing target must then be a regular file
     that is recognizable in one clause: it parses as JSON and carries
     checkpoint_format equal to this format. A recognizable predecessor whose
-    integrity digest fails is NOT refused; it is overwritten and recorded as not
-    valid. A file that does not parse as JSON, or whose format tag differs, is
-    refused and never overwritten. The parent directory must already exist; this
-    module never creates one.
+    integrity digest fails is NOT refused; it is overwritten, and capture()
+    records its raw-byte digest, size and readable sequence under
+    invalid_predecessor before the replacement. A file that does not parse as
+    JSON, or whose format tag differs, is refused and never overwritten. The
+    parent directory must already exist; this module never creates one.
 
     Residual check-then-use window (recorded, not closed): the target is
     inspected here and os.replace runs later, with no directory-fd or no-follow
@@ -877,6 +931,47 @@ def _previous_valid_checkpoint(target: Path) -> dict[str, Any] | None:
         "checkpoint_sequence": sequence,
         "content_sha256": digest,
     }
+
+
+def _invalid_predecessor(target: Path) -> dict[str, Any] | None:
+    """Record a recognizable predecessor whose integrity digest fails.
+
+    The SHA-256 is computed over the RAW file bytes that are about to be
+    replaced, never over the digest the corrupt document declared, and the byte
+    count is the raw file length. checkpoint_sequence is included only when the
+    field is readable as an integer; the record is never invented for an absent,
+    unreadable, non-JSON or non-checkpoint target, and no record is returned
+    when the declared digest actually matches the canonical content.
+    """
+    try:
+        raw = _read_raw_bounded(target)
+    except FastSaveRefused:
+        return None
+    try:
+        document = json.loads(raw.decode("utf-8"))
+    except (UnicodeDecodeError, json.JSONDecodeError):
+        return None
+    if not isinstance(document, dict):
+        return None
+    if document.get("checkpoint_format") != CHECKPOINT_FORMAT:
+        return None
+    integrity = document.get("integrity")
+    if not isinstance(integrity, dict):
+        return None
+    declared = integrity.get("content_sha256")
+    if not isinstance(declared, str):
+        return None
+    if declared == _content_digest(document):
+        return None
+    record: dict[str, Any] = {
+        "sha256": hashlib.sha256(raw).hexdigest(),
+        "bytes": len(raw),
+        "reason": "digest-mismatch",
+    }
+    sequence = document.get("checkpoint_sequence")
+    if isinstance(sequence, int) and not isinstance(sequence, bool):
+        record["checkpoint_sequence"] = sequence
+    return record
 
 
 def _discard_temp(temp_path: Path | None) -> str:
@@ -1035,11 +1130,15 @@ def capture(
     try:
         guard_target(target)
         previous = _previous_valid_checkpoint(target)
+        invalid_predecessor = (
+            None if previous is not None else _invalid_predecessor(target)
+        )
         document = build_checkpoint(
             request,
             invocation_phrase=invocation_phrase,
             now=datetime.now(timezone.utc),
             previous=previous,
+            invalid_predecessor=invalid_predecessor,
             measured_seconds=time.monotonic() - started,
             durable_location=_durable_location(target),
             measured_what=measured_what,

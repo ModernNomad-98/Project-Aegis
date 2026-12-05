@@ -673,6 +673,15 @@ excluded). The field list is the protocol's **provisional scaffold** (its gap
 and the durable location is **operator-named at runtime** (gap **G3**), because
 this tool invents no default location and creates no parent directory.
 
+The checkpoint version is **2** and the field list is a **closed 48-key set**.
+`invalid_predecessor` is the one optional read key: a normal save writes 48
+keys, and only a save that replaced a digest-corrupt predecessor writes 49. The
+reader accepts a version 1 48-key checkpoint, a version 2 48-key checkpoint, and
+a version 2 49-key checkpoint carrying `invalid_predecessor`; it still rejects
+a 50-key document and any 49-key document whose extra key is not
+`invalid_predecessor`, so the closed-key guarantee is not weakened. The key is
+additive and is never written as `null`.
+
 The idle measurement names the phases its own number covers. A `fast-save` run
 is timed from the start of the command's branch, so the number includes the state
 load, the strict-schema validation, the repository-identity binding, the path
@@ -707,18 +716,45 @@ Nothing is written when the command refuses, and a refusal returns exit 4:
   atomically replaced (**WRITE_FAILED**, **READBACK_FAILED**, **REPLACE_FAILED**).
 
 A recognizable previous checkpoint whose integrity digest fails is not refused:
-it is overwritten and recorded as not valid. There is no bypass flag.
+it is overwritten, so the recovery path is unchanged (**exit 0**), but the
+replacement now records what it replaced. The new checkpoint carries
+`invalid_predecessor` with the SHA-256 of the **raw replaced bytes** (not the
+digest the corrupt document declared), their `bytes` length,
+`checkpoint_sequence` when that field is readable, and
+`reason: "digest-mismatch"`. `previous_valid_checkpoint` keeps its meaning,
+the last **valid** predecessor, so it is `null` after a corrupt replacement.
+There is no bypass flag.
 
 ### Two statuses, reported and never inferred
 
-The checkpoint status is `SAVED` or `FAILED`, and the execution status is
-`STOPPED`, `ACTIVE`, `UNKNOWN` or `PAUSE INCOMPLETE`. They are independent:
-a saved checkpoint does not imply that execution stopped, and it never implies
-that any process was stopped by this tool. `execution_status_source` is always
-`reported-by-operator`, an operation reported `UNKNOWN` is never upgraded to
-`STOPPED`, and contradictions between the reports are recorded in the
-checkpoint rather than resolved. The tool holds no process handle, starts no
-process, stops nothing, and verifies no authority.
+The checkpoint status is `SAVED` or `FAILED`. The execution status vocabulary
+is `STOPPED`, `ACTIVE`, `UNKNOWN` and `PAUSE INCOMPLETE`; there is no
+conflict state, because contradictions are recorded in
+`reported_state_conflicts`.
+
+The operation report is the stop evidence. `stop_reported` means the
+`operations` list is non-empty **and** every operation is reported
+`STOPPED`; `dispatch_state_reported` is prior dispatch state (P4) and is
+never itself a stop assertion. The first matching row wins:
+
+| Pause complete | Operations | Dispatch | Execution status | Conflict |
+| --- | --- | --- | --- | --- |
+| no | any | any | `PAUSE INCOMPLETE` | existing rule |
+| yes | non-empty, all `STOPPED` | `stopped` / `unknown` | `STOPPED` | none |
+| yes | non-empty, all `STOPPED` | `not stopped` | `STOPPED` | one: dispatch contradicts the stopped operations |
+| yes | any operation `UNKNOWN` | any | `UNKNOWN` | existing rule |
+| yes | non-empty, no `UNKNOWN`, not all `STOPPED` | any | `ACTIVE` | existing rule |
+| yes | empty | any (including `stopped`) | `UNKNOWN` | one: no operation reported a stopped process |
+
+An empty operation list is therefore never `STOPPED`: it reports `UNKNOWN`
+with a reason naming the missing operation report. An all-`STOPPED` list stays
+`STOPPED` even when dispatch says `not stopped`; the contradiction is
+recorded, not used to deny the stop. An operation reported `UNKNOWN` keeps
+`UNKNOWN` and is never upgraded, including when other operations are
+`STOPPED`. A saved checkpoint does not imply that execution stopped, and it
+never implies that any process was stopped by this tool.
+`execution_status_source` is always `reported-by-operator`. The tool holds no
+process handle, starts no process, stops nothing, and verifies no authority.
 
 ### Honest limits
 
