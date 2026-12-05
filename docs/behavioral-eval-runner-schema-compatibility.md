@@ -124,8 +124,9 @@ provider call with `ValueError: unsupported trial manifest schema:
   basis is artifact `eval-run-structured-41145124808-1`, member
   `preflight-only.json`, recording `preflight_only=true`,
   `cost_incurred_cents=0`, `provider_call_made=false`, `sdk_calls=0` and
-  `network_calls=0`. A further failed eval-run is registered in the same map: `47484320899`
-  (2026-12-05, refused at the smoke-gate check before any provider call), and `47374202089`
+  `network_calls=0`. Three further failed eval-runs are registered in the same map: `47484320899`, `47503109900` and `47547171735`
+  (2026-12-05, refused before any provider call; `47503109900` at the resume step
+  on the 10c ledger point of run `41213647310`), alongside `47374202089`
   (2026-12-04T19:17Z, failed at the planned-calls assertion) and
   `47374467150` (2026-12-04T19:18Z, preflight `REFUSED` with `network_calls 0`
   and `sdk_calls 0`), both at head `ecfbba92…`, attempt 1, $0, zero artifacts.
@@ -159,7 +160,7 @@ provider call with `ValueError: unsupported trial manifest schema:
 The shared allowance-history smoke collector (`collect_smoke_proof_spends` in
 `tools/behavioral_eval_runner/live/workflow_runtime.py`) refuses an ended
 eval-smoke run that has no proof artifact as `UNKNOWN, not zero`: a missing
-artifact is not evidence of zero spend. Thirteen identified runs are registered in
+artifact is not evidence of zero spend. Fourteen identified runs are registered in
 the exact-match `SMOKE_RUNS_WITHOUT_PROOF` map, and only when the proof
 artifact is absent:
 
@@ -176,6 +177,7 @@ artifact is absent:
 | `42855141731` | `7f86ebb5b36fa946ae5ae12b9482738101bcbd0f` | **9c (measured)** | 2026-11-10T16:30:05Z live dispatch that ran and halted: `TRANSPORT_ERROR`, `dispatched_calls 1`, no smoke proof; its failure-path artifacts expired, but the retained **job log** measures `spent_cents 9` at 16:30:48Z |
 | `47443650337` | `ab1a76e6b0dca38b2ff3e0538013cf56ad89f32a` | 0c (pinned) | 2026-12-04T23:04:14Z `eval-smoke` dispatch refused at the shared-allowance admission preflight before any credential mapping or provider call |
 | `47461830266` | `adafa2cfdc124a3e1388aa781adeef750731857b` | 0c (pinned) | 2026-12-05T01:30:58Z `eval-smoke` dispatch refused at the same preflight on the then-unregistered trial run `47461754542`; zero artifacts |
+| `47547266904` | `213c588755aa47ff3d042519e062b21397c6abf7` | 0c (pinned) | 2026-12-05T17:20Z `eval-smoke` refused at admission on the then-unregistered trial run `47547171735`; zero artifacts |
 | `47495864621` | `66299577f15641712c65f389e7c28ba36b9e7aa9` | 0c (pinned) | 2026-12-05T07:48Z `eval-smoke` refused at the shared-allowance admission preflight on the then-unregistered trial run `47484320899`; zero artifacts |
 | `47476958014` | `fc2dde37a625fd66bf0822ae53947f76b533aa01` | **30c (measured: 3c actual + 27c reserved)** | 2026-12-05T04:08Z first live smoke: subject succeeded, judge halted on the judge vendor 401 `expired_secret_key`; no proof; failure artifacts retained |
 
@@ -248,9 +250,9 @@ The exact-match, fail-closed rules are unchanged:
   SHA, or the registered head prefix for `41167546138`) and `run_attempt`
   must equal the committed record. A missing or invalid `run_attempt` is never
   guessed or defaulted, and a mismatch refuses.
-- **Zero spend is pinned.** The eight documented-$0 runs (`42134872074`,
+- **Zero spend is pinned.** The nine documented-$0 runs (`42134872074`,
   `42744285101`, `42753652159`, `42759036516`, `42765936890`, `47443650337`,
-  `47461830266`) are pinned
+  `47461830266`, `47495864621` and `47547266904`) are pinned
   to 0c by `ZERO_SPEND_SMOKE_RUN_IDS`: a non-zero committed value is a
   registry inconsistency and refuses instead of booking an unmeasured amount.
   The paid halt runs `42769599894` and `42815400201` must record exactly 21c,
@@ -264,7 +266,7 @@ The exact-match, fail-closed rules are unchanged:
 - **Unregistered stays UNKNOWN.** An unregistered artifactless run stays
   `UNKNOWN`, not zero, and keeps admission blocked. Adding a run is a reviewed
   code change with new exact-match bounds, not a wildcard. The preserved floors
-  stay 18c smoke and 222c ledger. With all thirteen registrations and the two
+  stay 18c smoke and 222c ledger. With all fourteen registrations and the two
   retained proofs, the identified smoke history is 99c = 18c identified
   (6c + 6c proofs + 6c preserved residual) + 21c + 21c + 9c + 30c measured halts.
 - **The loop-breaking requirement is ongoing.** Registering
