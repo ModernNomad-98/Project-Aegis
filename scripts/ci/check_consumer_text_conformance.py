@@ -120,8 +120,22 @@ def check_matrix(lines: list[str], findings: Findings) -> int:
         if re.search(r"\b(met|pass|supported|delivered)\b", positive):
             findings.add(MATRIX, number,
                          f"{identifier} asserts a positive supported/delivered state")
-    if not any("0 qualified cells" in line for line in lines):
-        findings.fail(MATRIX, "the '0 qualified cells' result is missing")
+    result_line = 0
+    result_text = ""
+    for index, line in enumerate(lines):
+        if "Matrix result:" in line:
+            result_line = index + 1
+            result_text = line
+            break
+    match = re.search(r"Matrix result:\s*\**\s*(\d+)\s+qualified cells",
+                      result_text)
+    if match is None:
+        findings.add(MATRIX, result_line,
+                     "the anchored 'Matrix result: N qualified cells' statement is missing")
+    elif int(match.group(1)) != 0:
+        findings.add(MATRIX, result_line,
+                     f"the matrix result states {match.group(1)} qualified cell(s), "
+                     "expected exactly 0")
     return len(rows)
 
 
@@ -133,10 +147,15 @@ def check_presentation(lines: list[str], findings: Findings) -> tuple[int, int]:
     else:
         rows = []
         for index in indexes:
-            match = re.match(r"^\|\s*\*\*([^*]+)\*\*\s*\|", lines[index])
-            if match:
-                rows.append((match.group(1).strip().lower(), index + 1,
-                             _cells(lines[index])))
+            cells = _cells(lines[index])
+            if len(cells) != 5:
+                continue
+            label = _strip_markup(cells[0]).strip().lower()
+            if not label or label == "state":
+                continue
+            if all(set(char) <= {"-", ":", " "} for char in label):
+                continue
+            rows.append((label, index + 1, cells))
         names = [row[0] for row in rows]
         if names != STATES:
             findings.add(PRESENTATION, rows[0][1] if rows else 0,
@@ -204,12 +223,12 @@ def check_claims(lines: list[str], findings: Findings) -> tuple[int, int]:
             continue
         if identifier <= "CL-12":
             bounded += 1
-            for column in range(1, 7):
-                if not _strip_markup(cells[column]):
-                    findings.add(CLAIMS, number,
-                                 f"{identifier} has an empty required cell")
         else:
             meta += 1
+        for column in range(1, 7):
+            if not _strip_markup(cells[column]):
+                findings.add(CLAIMS, number,
+                             f"{identifier} has an empty required cell")
         state = _strip_markup(cells[6])
         expected = {"CL-12": "WITHHELD", "CL-13": "WITHHELD",
                     "CL-14": "PROPOSED"}.get(identifier)

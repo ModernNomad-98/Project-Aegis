@@ -182,6 +182,50 @@ class TestConsumerTextConformance(unittest.TestCase):
             self.assertEqual(1, code, f"the missing exit code 31 was not detected:\n{output}")
             self.assertIn("exit codes are", output)
 
+    # 6. Stage F REVISE gaps (three subtests, one per verified false negative)
+    def test_stage_f_false_negatives_detected(self):
+        """Unbolded seventh state, blanked CL-13 cell, and a non-zero matrix count."""
+        with self.subTest(mutation="unbolded seventh state"):
+            root = self._mutation_root()
+            lines = _read(root, PRESENTATION)
+            for index, line in enumerate(lines):
+                if line.startswith("| **evidence reused**"):
+                    lines.insert(index + 1,
+                                 "| ready | An invented seventh state. | A | B | C |")
+                    break
+            else:
+                self.fail("the evidence-reused state row was not found")
+            _write(root, PRESENTATION, lines)
+            code, output = _run(root)
+            self.assertEqual(1, code, f"the unbolded seventh state was not detected:\n{output}")
+            self.assertIn("state rows are", output)
+        with self.subTest(mutation="blanked CL-13 meta cell"):
+            root = self._mutation_root()
+            lines = _read(root, CLAIMS)
+            for index, line in enumerate(lines):
+                if line.startswith("| CL-13 |"):
+                    parts = line.split("|")
+                    self.assertGreater(len(parts), 6, parts)
+                    parts[5] = " "
+                    lines[index] = "|".join(parts)
+                    break
+            else:
+                self.fail("the CL-13 row was not found")
+            _write(root, CLAIMS, lines)
+            code, output = _run(root)
+            self.assertEqual(1, code, f"the blanked CL-13 cell was not detected:\n{output}")
+            self.assertIn("CL-13 has an empty required cell", output)
+        with self.subTest(mutation="10 qualified cells"):
+            root = self._mutation_root()
+            text = "\n".join(_read(root, MATRIX))
+            self.assertIn("Matrix result: 0 qualified cells", text)
+            _write(root, MATRIX, text.replace(
+                "Matrix result: 0 qualified cells",
+                "Matrix result: 10 qualified cells").splitlines())
+            code, output = _run(root)
+            self.assertEqual(1, code, f"the non-zero matrix count was not detected:\n{output}")
+            self.assertIn("expected exactly 0", output)
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)
