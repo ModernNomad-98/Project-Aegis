@@ -238,6 +238,8 @@ SMOKE_HALT_JUDGE_KEY_RUN_ID = "47476958014"
 SMOKE_HALT_JUDGE_KEY_HEAD = "fc2dde37a625fd66bf0822ae53947f76b533aa01"
 ADMISSION_REFUSED_2026_12_05_HEAD = "adafa2cfdc124a3e1388aa781adeef750731857b"
 TRIAL_REFUSED_2026_12_04_RUN_ID = "47374202089"
+TRIAL_BLOCKED_PILOT_A_RUN_ID = "47484320899"
+SMOKE_BLOCKED_ON_TRIAL_RUN_ID = "47495864621"
 TRIAL_REFUSED_2026_12_04B_RUN_ID = "47374467150"
 TRIAL_REFUSED_2026_12_04_HEAD = "ecfbba92b7a5fcafe80638dc55f43b9b2f7903d8"
 ADMISSION_REFUSED_2026_12_04_HEAD = "ab1a76e6b0dca38b2ff3e0538013cf56ad89f32a"
@@ -1141,7 +1143,7 @@ class AllowanceHistoryTests(unittest.TestCase):
         )
         self.assertEqual(
             set(TRIAL_RUNS_WITHOUT_MANIFEST),
-            {PREFLIGHT_ONLY_RUN_ID, PREFLIGHT_ONLY_2026_12_04_RUN_ID, PREFLIGHT_ONLY_2026_12_05_RUN_ID, TRIAL_REFUSED_2026_12_04_RUN_ID, TRIAL_REFUSED_2026_12_04B_RUN_ID},
+            {PREFLIGHT_ONLY_RUN_ID, PREFLIGHT_ONLY_2026_12_04_RUN_ID, PREFLIGHT_ONLY_2026_12_05_RUN_ID, TRIAL_REFUSED_2026_12_04_RUN_ID, TRIAL_REFUSED_2026_12_04B_RUN_ID, TRIAL_BLOCKED_PILOT_A_RUN_ID},
         )
         registered = TRIAL_RUNS_WITHOUT_MANIFEST[PREFLIGHT_ONLY_RUN_ID]
         self.assertEqual(registered["spent_cents"], 0)
@@ -1167,6 +1169,12 @@ class AllowanceHistoryTests(unittest.TestCase):
             self.assertEqual(entry["expected_attempt"], 1)
             self.assertEqual(entry["head_sha"], head)
             self.assertIn("$0 spend", str(entry["basis"]))
+        for rid in (TRIAL_BLOCKED_PILOT_A_RUN_ID,):
+            entry = TRIAL_RUNS_WITHOUT_MANIFEST[rid]
+            self.assertEqual(entry["spent_cents"], 0)
+            self.assertEqual(entry["expected_conclusion"], "failure")
+            self.assertEqual(entry["expected_attempt"], 1)
+            self.assertIn("$0", str(entry["basis"]))
 
     def _trial_history_fake(self, entries):
         """Build a fake trial history from explicit manifest records."""
@@ -2619,6 +2627,7 @@ class SmokeProofCompatibilityTests(unittest.TestCase):
                 ADMISSION_REFUSED_2026_12_04_RUN_ID,
                 ADMISSION_REFUSED_2026_12_05_RUN_ID,
                 SMOKE_HALT_JUDGE_KEY_RUN_ID,
+                SMOKE_BLOCKED_ON_TRIAL_RUN_ID,
             },
         )
         failed = SMOKE_RUNS_WITHOUT_PROOF[FAILED_NO_PROOF_RUN_ID]
@@ -2749,6 +2758,7 @@ class SmokeProofCompatibilityTests(unittest.TestCase):
                 UNREGISTERED_PREDECESSOR_RUN_ID,
                 ADMISSION_REFUSED_2026_12_04_RUN_ID,
                 ADMISSION_REFUSED_2026_12_05_RUN_ID,
+                SMOKE_BLOCKED_ON_TRIAL_RUN_ID,
             },
         )
         # The 21c halt run must never be pinned as a documented-$0 run.
