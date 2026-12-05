@@ -8,7 +8,7 @@ The guide's §7.2 table lists 14 codes. The evidence column names the in-repo re
 
 | Code | Meaning | Evidence behind it (in-repo) |
 | --- | --- | --- |
-| 1 | Prerequisite failure | The published harness prints `exit 1: no sh at <path>`; the guide documents both that string and the prerequisite snippet's `STOP: no Git sh.exe found`. No fixture at HEAD re-runs the refusal. |
+| 1 | Prerequisite failure | The published harness prints `exit 1: no sh at <path>`; the guide documents both that string and the prerequisite snippet's `STOP: no Git sh.exe found`. `test_missing_sh_exits_1` re-runs it against a nonexistent `-Sh`: exit **1**, stderr names `exit 1`, `no sh at` and the missing path, and **no install record** is written. |
 | 20 | Destination collision | Asserted in `test_validator.py` (the 20/22/23/24/25/41/42/43 group). |
 | 21 | Unsafe or missing source path | The v1 record's AC-07 (CASE evidence; candidate `534d6bbf`, pin `ffb040c7`) and now asserted end-to-end by `scripts/tests/test_starter_refusals.py` (exit 21). |
 | 22 | Startup-file conflict | Asserted in `test_validator.py`. |

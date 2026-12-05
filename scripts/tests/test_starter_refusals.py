@@ -24,6 +24,7 @@ HOW IT RUNS
     in the system temporary directory. The pinned source is a detached worktree
     of commit 191dbcd / tree 675dd8, removed in a finally block.
 
+        test_missing_sh_exits_1               7.1 harness  -> exit 1
         test_source_library_exits_40          P1 :611-628   -> exit 40
         test_missing_source_reference_exits_21 7.1 harness  -> exit 21
         test_empty_evals_directory_exits_30   7.1 harness   -> exit 30
@@ -357,6 +358,45 @@ class TestStarterRefusals(unittest.TestCase):
             finally:
                 _remove_pinned_worktree(source)
 
+
+    def test_missing_sh_exits_1(self):
+        """7.1 harness: a nonexistent -Sh -> exit 1 (prerequisite failure)."""
+        pwsh = self._pwsh()
+        if shutil.which("git") is None:
+            _skip("git is required to build the pinned source and the git target")
+        with tempfile.TemporaryDirectory() as td:
+            tmp = Path(td)
+            env = helper._install_mode_env(tmp)
+            gate, harness = self._published_harness(tmp)
+            source = self._pinned_source(tmp)
+            try:
+                self._assert_pin(source, env)
+                target = helper._install_mode_repo(
+                    tmp / "target", env,
+                    owner=helper.STARTER_SOLO, ident=helper.STARTER_SOLO)
+                record = target / "docs" / "consumer-install-record.md"
+                missing = tmp / "no-sh-here"
+                self.assertFalse(missing.exists())
+                proc = self._run_harness(
+                    pwsh, str(missing), env, harness, gate, source,
+                    target, record)
+                self.assertEqual(
+                    1, proc.returncode,
+                    "the missing sh was not refused at 1\n"
+                    f"stdout: {proc.stdout}\nstderr: {proc.stderr}")
+                self.assertIn("exit 1", proc.stderr,
+                              f"stderr does not name exit 1: {proc.stderr!r}")
+                self.assertIn("no sh at", proc.stderr,
+                              f"stderr is not the prerequisite refusal: {proc.stderr!r}")
+                self.assertIn(
+                    os.path.normcase(str(missing)),
+                    os.path.normcase(proc.stderr),
+                    f"stderr does not name the missing sh {missing}: "
+                    f"{proc.stderr!r}")
+                self.assertFalse(record.exists(),
+                                 "the harness wrote a record after the exit-1 refusal")
+            finally:
+                _remove_pinned_worktree(source)
 
 class TestSiblingClosure(unittest.TestCase):
     """Prove exit 32 is unreachable while the published corpus is closed.
