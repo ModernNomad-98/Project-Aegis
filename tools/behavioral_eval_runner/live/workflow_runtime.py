@@ -181,13 +181,14 @@ SMOKE_PROOF_CONFIG_PINS: Mapping[str, int] = {
 #:   measured live spend, and it is deliberately NOT in
 #:   ZERO_SPEND_SMOKE_RUN_IDS.
 #:
-#: The five documented-$0 runs (42134872074, 42744285101, 42753652159,
-#: 42759036516 and 42765936890) are pinned zero by ZERO_SPEND_SMOKE_RUN_IDS: a
+#: The six documented-$0 runs (42134872074, 42744285101, 42753652159,
+#: 42759036516, 42765936890 and 47443650337) are pinned zero by
+#: ZERO_SPEND_SMOKE_RUN_IDS: a
 #: non-zero committed value for one of them is a registry inconsistency and
-#: refuses rather than booking an unmeasured amount. 42769599894 and
-#: 42815400201 are the registered non-zero measured entries (the
-#: preserved-floor residual is the other entry booked above $0), and both are
-#: intentionally absent from that set.
+#: refuses rather than booking an unmeasured amount. 42769599894, 42815400201
+#: and 42855141731 are the registered non-zero measured entries, and 41167546138
+#: is the preserved-floor residual; all four are intentionally absent from that
+#: set.
 #:
 #: Known residual (recorded, not hidden): this registry is a bounded, reviewed,
 #: exact-match list, not a wildcard. Any FUTURE dispatch that fails before it
@@ -304,6 +305,24 @@ SMOKE_RUNS_WITHOUT_PROOF: Mapping[str, Mapping[str, Any]] = {
             "ledger / evidence artifacts retained)"
         ),
     },
+    "42855141731": {
+        "spent_cents": 9,
+        "expected_conclusion": "failure",
+        "expected_attempt": 1,
+        "head_sha": "7f86ebb5b36fa946ae5ae12b9482738101bcbd0f",
+        "basis": (
+            "live eval-smoke 2026-11-10T16:30:05Z, head 7f86ebb5..., attempt 1; the live step ran and halted and published no smoke proof, and its failure-path artifacts are no longer retained; the retained job log measures the spend: at 16:30:48Z it printed live-run smoke exit code 3 then {dispatched_calls: 1, halt_reason_code: TRANSPORT_ERROR, spent_cents: 9, status: HALTED}. Booked at that measured 9c (run metadata + live-step log)"
+        ),
+    },
+    "47443650337": {
+        "spent_cents": 0,
+        "expected_conclusion": "failure",
+        "expected_attempt": 1,
+        "head_sha": "ab1a76e6b0dca38b2ff3e0538013cf56ad89f32a",
+        "basis": (
+            "eval-smoke 2026-12-04T23:04:14Z, head ab1a76e6..., attempt 1; REFUSED at the shared-allowance admission preflight before any credential mapping or provider call (observed: ended smoke run 42855141731 has no proof artifact, UNKNOWN not zero); zero artifacts; $0 spend by step order (run metadata + failure log)"
+        ),
+    },
 }
 
 #: Registered artifactless smoke runs whose documented spend is exactly $0 (the
@@ -319,6 +338,7 @@ ZERO_SPEND_SMOKE_RUN_IDS = frozenset(
         "42753652159",
         "42759036516",
         "42765936890",
+        "47443650337",
     }
 )
 
