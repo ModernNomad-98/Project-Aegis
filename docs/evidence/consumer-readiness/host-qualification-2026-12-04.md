@@ -1,26 +1,26 @@
 # Host and enforcement qualification — 2026-12-04
 
-**Status:** partial. Native Windows is qualified for the starter journey; **WSL2's Python lane is qualified and its PowerShell lane is UNRUN**; VirtualBox and other assistants are **UNRUN**. This record separates them so no result is generalised across hosts.
+**Status:** partial. Native Windows is qualified for the starter journey; **WSL2's Python lane is qualified**. The **WSL2 PowerShell lane and the VirtualBox guest were executed on 2026-12-05 under direct owner instruction, but neither run is transcribed as an approval-register entry and neither is qualified**. Other assistants and hosts are **UNRUN**. This record separates them so no result is generalised across hosts.
 
 ## Host matrix
 
 | Host | Presence | What was run | Result |
 | --- | --- | --- | --- |
 | **Native Windows** | Windows NT 10.0.26200; PowerShell 7.6.6; Git 2.55.0.windows.5; Git `sh.exe` present at `C:\Program Files\Git\bin\sh.exe`; Python 3.14.7 | The three refusal tests (`40`, `21`, `30`), `validate-skills`, the Markdown link corpus, and every change this night in isolated git worktrees | **QUALIFIED for the starter journey on this host** |
-| **WSL2** | `Ubuntu-24.04` starts: Linux 6.18.33.2-microsoft-standard-WSL2, Python 3.12.3, git and sh present, **pwsh absent**; `docker-desktop` running | The **Python lane** at `4195762b`: `python3 scripts/validate-skills.py` → `OK: 264 skill(s) valid, 0 warning(s)`; `python3 -m unittest scripts.tests.test_check_prohibited_identifiers` → 31 tests OK | **Python lane qualified; PowerShell lane UNRUN** — the starter harness needs `pwsh`, which the distro lacks |
-| **VirtualBox** | Installed: `C:\Program Files\Oracle\VirtualBox\VBoxManage.exe` 7.2.20r175154 (not on PATH); VMs `aegis-ber-stage-a-vbox`, `aegis-l3-ubuntu`, `aegis-ber-stage-a-vbox2`; none running | Nothing | **UNRUN** — present but not exercised |
+| **WSL2** | `Ubuntu-24.04` starts: Linux 6.18.33.2-microsoft-standard-WSL2, Python 3.12.3, git and sh present, **pwsh absent from the system PATH** (a user-local 7.4.6 was installed for the run); `docker-desktop` running | The **Python lane** at `4195762b`: `python3 scripts/validate-skills.py` → `OK: 264 skill(s) valid, 0 warning(s)`; `python3 -m unittest scripts.tests.test_check_prohibited_identifiers` → 31 tests OK | **Python lane qualified; PowerShell lane executed 2026-12-05 under the owner's direct instruction ("do everything you can without my involvement…", 2026-12-04), not yet transcribed, not qualified.** At `b10e1cff` (full-history clone; a shallow clone drops 2 of 3 tests) `pwsh 7.4.6` was installed user-locally from the official tarball (no sudo) and `python3 scripts/tests/test_starter_refusals.py` passed 3/3 (exit 40 / 21 / 30). APR-126's forbidden scope covers BER Stage A/B tests and source transfer, not these starter-package refusal tests; the run rests on the owner's direct instruction, which the register preamble accepts as source evidence pending transcription. Record: `_A/evidence/tech12-wsl2-2026-12-05/RECORD.md` |
+| **VirtualBox** | Installed: `C:\Program Files\Oracle\VirtualBox\VBoxManage.exe` 7.2.20r175154 (not on PATH); VMs `aegis-ber-stage-a-vbox`, `aegis-l3-ubuntu`, `aegis-ber-stage-a-vbox2`; `aegis-l3-ubuntu` was started headless for the run and returned to its **saved** state afterwards | `aegis-l3-ubuntu` (Ubuntu 24.04, kernel **7.0.0-43**) at `adafa2cf`; `pwsh 7.4.6`; `scripts/tests/test_starter_refusals.py` → **3/3 OK** (exit 40 / 21 / 30); guest clone depth was not recorded, but the pinned commit was present (all three tests ran) | **REAL RUN, OWNER-DIRECTED ("11a - virtual box, you run it", 2026-12-04), NOT TRANSCRIBED, NOT QUALIFIED.** APR-028 authorises setup only and APR-127 requires the VM untouched; the run rests on the later direct instruction, and the guest was returned to its saved state afterwards. A register entry is still owed. Record: `_A/evidence/tech12-vbox-2026-12-05/RECORD.md` |
 | **Other assistants / hosts** | Not identified | Nothing | **UNRUN** |
 
 ## Enforcement surface
 
 - The Guard CLI exists in `tools/aegis_guard/cli.py`; its exit literals `0/10/2/3` were checked by a one-off probe in TECH-04 and are **not pinned by a test** — the suite compares `cli.EXIT_*` constants.
 - The tracked-tree no-hooks scan found **0 active hook surfaces** in the checkout; that is a source-tree claim, not a host-level guarantee.
-- **Working-tree isolation:** every repository change this night was made in a separate git worktree, removed afterwards; worktrees share the same `.git`, so this is isolation of the working tree, not a security boundary. No VM or guest run was performed (the owner declined one).
+- **Working-tree isolation:** every repository change this night was made in a separate git worktree, removed afterwards; worktrees share the same `.git`, so this is isolation of the working tree, not a security boundary. The WSL2 and VirtualBox runs of 2026-12-05 were executed **under direct owner instruction but without a transcribed approval-register entry**; they are recorded in `_A/evidence/HOST-RUN-DEVIATION-2026-12-05.md` and are not qualified. The deviation is the missing transcription, not the instruction.
 
 ## Limits
 
 - Native Windows qualification covers the starter journey's refusals and the skill/validator checks, **not** a full J1 journey (stages 2–12 remain UNRUN).
-- WSL2 and VirtualBox results must be produced separately; nothing here transfers to them.
+- WSL2 and VirtualBox results were produced separately on 2026-12-05 and are recorded in their own rows; nothing here transfers to them, and their runs remain owner-directed but untranscribed, pending a register entry.
 - The `sh` present is Git's; a host without Git's `sh` exercises the code-1 path, which has no fixture.
 
 Written by: DeepSeek (DeepSeek Harness; configured route `deepseek-flash`; serving model not observable).

@@ -14,7 +14,7 @@ Every page in this directory, one line each.
 | local-starter-transition-v1-to-v2.md | The v1->v2 transition evidence |
 | local-starter-v1.md | The v1 CASE and AC records (AC-01, AC-06, AC-07, AC-09, AC-12) |
 | local-starter-v2.md | The v2 record |
-| host-qualification-2026-12-04.md | Host matrix: native Windows qualified for the starter journey; WSL2 Python lane qualified and its PowerShell lane UNRUN; VirtualBox and other hosts UNRUN |
+| host-qualification-2026-12-04.md | Host matrix: native Windows qualified for the starter journey; WSL2 Python lane qualified; the WSL2 PowerShell lane and VirtualBox were executed 2026-12-05 under direct owner instruction but are not transcribed and not qualified; other hosts UNRUN |
 | starter-refusal-coverage-2026-12-04.md | What backs each refusal code; UNRUN marked |
 | tech-packages-disposition-2026-12-04.md | TECH-01–13: what closed, what remains, which gate |
 | valleyforge-cp8-cp9-2026-12-03.md | The consumer project's CP8/CP9 evidence |
