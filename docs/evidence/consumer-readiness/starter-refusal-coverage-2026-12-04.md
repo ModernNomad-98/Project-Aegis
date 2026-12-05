@@ -1,6 +1,6 @@
 # Starter refusal and interruption coverage — 2026-12-04
 
-**Status:** coverage record for the starter guide's refusal codes and interruption path. It states what evidence exists behind each one, and marks UNRUN where none does. This is a coverage record, not a test suite; no new test code is introduced, and no readiness, J1 or usability claim is made.
+**Status:** coverage record for the starter guide's refusal codes and interruption path. It states what evidence exists behind each one, and marks UNRUN where none does. This is a coverage record, not a test suite; it points to existing test code (`test_validator.py`, `scripts/tests/test_starter_refusals.py`), whose #1288 closure proof is static, and makes no readiness, J1 or usability claim.
 
 ## 1. Refusal codes
 
@@ -17,7 +17,7 @@ The guide's §7.2 table lists 14 codes. The evidence column names the in-repo re
 | 25 | Record could not be written atomically | Asserted in `test_validator.py`. |
 | 30 | Closure, count or eval-material failure | The v1 record's AC-06 and now asserted by `scripts/tests/test_starter_refusals.py` (an empty `evals/` directory reaches P7's exit 30). |
 | 31 | Pin or byte mismatch | The v1 record's AC-09 (CASE `pin-mismatch`); it is not in the test_validator group. |
-| 32 | Missing sibling dependency | **UNRUN** — documentation only (guide §7.2 and P8 item 4); no execution and no assertion. |
+| 32 | Missing sibling dependency | **PROVED UNREACHABLE — static corpus-closure proof** (guide §7.2; P8 item 4). `TestSiblingClosure` (#1288, `615fd30b`) asserts all 41 packaged skill files are closed over the 20 packaged skills, that the exit-32 Stop-Step follows the aggregate and pin-count checks, and mutates a referenced sibling to prove non-vacuity. **Static: it does not execute 32**; the module is manual-only (no CI job runs it). |
 | 40 | Wrong repository role | The v1 record's AC-12, #1259's text change, and now asserted by `scripts/tests/test_starter_refusals.py` (the P1 block exits 40 on a four-landmark target). |
 | 41 | Owner record missing | Asserted in `test_validator.py`. |
 | 42 | Commit identity missing or owner-matching | Asserted in `test_validator.py`. |
@@ -34,12 +34,12 @@ The earlier transition record holds three real suspend-and-kill runs — **K1** 
 - **Guard exit literals 0/10/2/3:** checked by a one-off probe against `tools/aegis_guard/cli.py`; they are **not pinned by a test** — the suite uses the `cli.EXIT_*` constants, so a literal drift would not be caught.
 - **Tracked-tree no-hooks scan:** 0 active hook surfaces in the checkout; this is a source-tree claim only, not a host-level guarantee.
 - **Adopt → edit → unadopt unrelated-file survival:** `src/keep.txt` stayed byte-identical; 61 adopt tests pass.
-- **Refusal tests:** `scripts/tests/test_starter_refusals.py` executes 21, 30 and 40 wherever pwsh 7, git, sh and the pinned commit are available; it prints SKIP otherwise. 32 and interruption remain UNRUN for the reasons above.
+- **Refusal tests:** `scripts/tests/test_starter_refusals.py` executes 21, 30 and 40 wherever pwsh 7, git, sh and the pinned commit are available; it prints SKIP otherwise. 32 is proved unreachable by corpus closure (static, not executed); interruption remains UNRUN for the reasons above.
 
 ## 4. Limits
 
-- This is a coverage record; it introduces **no new test code**.
-- The 53-file cases remain **UNRUN** where stated above; the v1 evidence is for the earlier 39→41 package, not the current pin.
+- This is a coverage record; the corpus-closure proof is test code (#1288) and it does not execute 32.
+- The 53-file cases remain **UNRUN** where stated above, and the 32 result is a **static proof, not an execution**; the v1 evidence is for the earlier 39→41 package, not the current pin.
 - No readiness, J1, usability or delivery claim follows.
 
 ## 5. Sources (in-repo)
