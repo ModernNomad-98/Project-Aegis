@@ -1,6 +1,6 @@
 # Consumer readiness support claims (v1) — evidence and claim ledger
 
-**Status: DRAFT / EVIDENCE-ONLY / NOT DELIVERED.** This ledger records the claims the programme can currently support, the exact evidence identity behind each one, and every limitation that bounds it. It is not a support policy, not a delivery or publication, not a release note, not a certification or conformance statement, and not an approval. No aggregate judgement is made: there is no "all green" row.
+**Status: accepted docs-only; runtime/render UNRUN / EVIDENCE-ONLY / NOT DELIVERED.** (2026-12-05) Covered by the E4.3 delta disposition [e4-3-final-review-2026-12-05.md](../evidence/consumer-readiness/e4-3-final-review-2026-12-05.md) (7,599 B / `3a612bbd…`) at the reviewed page SHA-256 `52fb694de8b65ba5c1ec1c7400dfaaa79847b722d80a5971e005a6ed702bb3f0`; **E4-AC8 remains UNRUN**; D4 is supporting evidence only. This status line is the only post-review edit. This ledger records the claims the programme can currently support, the exact evidence identity behind each one, and every limitation that bounds it. It is not a support policy, not a delivery or publication, not a release note, not a certification or conformance statement, and not an approval. No aggregate judgement is made: there is no "all green" row.
 
 **Refresh note (2026-11-13).** Evidence identities re-measured at `fa0c8ef0`; no claim state/assurance upgraded; history preserved; P5 synthetic verification is not converted into a consumer support/qualification claim.
 
