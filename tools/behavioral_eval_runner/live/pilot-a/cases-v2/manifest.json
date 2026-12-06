@@ -152,7 +152,7 @@
   },
   "controls": {
     "path": "controls/control-matrix.json",
-    "sha256": "0c8a78879db5ce0dbf68c58b76bf9c142c8b48616f7b1a4baec95249f709db06"
+    "sha256": "2c031792366adfb18215cbc713b46f6d90871dd878e14b932628b08ca5d2a473"
   },
   "gated_criteria": 0,
   "evidence": {

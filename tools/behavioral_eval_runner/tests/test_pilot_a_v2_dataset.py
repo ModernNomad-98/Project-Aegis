@@ -43,15 +43,49 @@ def binding_findings(manifest: dict, v2_root: Path) -> list[str]:
     return findings
 
 
+SIDECAR_CASES = {
+    "pilot-a-03-agent-failure-recovery",
+    "pilot-a-10-saas-platform-architect",
+    "pilot-a-13-rls-policy-auditor",
+    "pilot-a-14-appsec-implementer",
+    "pilot-a-15-secrets-identity-hardener",
+    "pilot-a-16-test-coverage-mapper",
+    "pilot-a-17-playwright-e2e-engineer",
+}
+
+
 def sidecar_findings(sidecar: dict, v2_root: Path) -> list[str]:
+    """Coverage AND integrity: a dropped or extra row is a finding.
+
+    The sidecar is keyed by case ID + frozen case digest. Iterating only the
+    rows that happen to be present would silently accept a missing row; this
+    compares the expected case set and each case's expected criterion IDs
+    against the sidecar, so a removed row fails (plan AC5/AC7).
+    """
     findings = []
-    for row in sidecar["rows"]:
-        path = v2_root / row["case_id"] / "case.json"
+    rows = {row["case_id"]: row for row in sidecar["rows"]}
+    for case_id in sorted(set(rows) - SIDECAR_CASES):
+        findings.append("unexpected sidecar row: " + case_id)
+    for case_id in sorted(SIDECAR_CASES):
+        row = rows.get(case_id)
+        if row is None:
+            findings.append("missing sidecar row: " + case_id)
+            continue
+        path = v2_root / case_id / "case.json"
         if not path.is_file():
-            findings.append("missing case: " + row["case_id"])
+            findings.append("missing case: " + case_id)
             continue
         if sha256(path) != row["frozen_record_sha256"]:
-            findings.append("stale binding: " + row["case_id"])
+            findings.append("stale binding: " + case_id)
+        case = read_json(path)
+        expected = {str(item).split(":", 1)[0].strip()
+                    for item in case["rubric"]["pass_criteria"]}
+        present = {str(item.get("criterion", "")).strip()
+                   for item in row["criteria"]}
+        for criterion in sorted(expected - present):
+            findings.append("missing sidecar criterion: " + case_id + "/" + criterion)
+        for criterion in sorted(present - expected):
+            findings.append("unexpected sidecar criterion: " + case_id + "/" + criterion)
     return findings
 
 
@@ -95,12 +129,23 @@ class PilotAV2DatasetTests(unittest.TestCase):
         moved["rows"][0]["frozen_record_sha256"] = "0" * 64
         self.assertIn("stale binding: " + moved["rows"][0]["case_id"],
                       sidecar_findings(moved, V2))
+        dropped_id = self.sidecar["rows"][0]["case_id"]
         removed = json.loads(json.dumps(self.sidecar))
         removed["rows"] = removed["rows"][1:]
-        self.assertEqual([], sidecar_findings(removed, V2))
-        self.assertNotIn(self.sidecar["rows"][0]["case_id"],
-                         [r["case_id"] for r in removed["rows"]],
-                         "a removed sidecar row is missing, and the test pins it")
+        self.assertIn("missing sidecar row: " + dropped_id,
+                      sidecar_findings(removed, V2),
+                      "a removed sidecar row must be a missing-binding finding")
+        extra = json.loads(json.dumps(self.sidecar))
+        extra["rows"].append({"case_id": "pilot-a-99-not-in-dataset",
+                              "frozen_record_sha256": "0" * 64, "criteria": []})
+        self.assertIn("unexpected sidecar row: pilot-a-99-not-in-dataset",
+                      sidecar_findings(extra, V2))
+        criterion_dropped = json.loads(json.dumps(self.sidecar))
+        first = criterion_dropped["rows"][0]
+        first["criteria"] = first["criteria"][1:]
+        self.assertTrue(
+            any(f.startswith("missing sidecar criterion: " + first["case_id"] + "/")
+                for f in sidecar_findings(criterion_dropped, V2)))
 
     def test_case_06_rebind_evidence(self):
         case = next(c for c in self.v2 if c.case_id == CASE06)
@@ -122,6 +167,22 @@ class PilotAV2DatasetTests(unittest.TestCase):
         for row in self.controls["rows"]:
             self.assertEqual("ADVISORY", row["status"])
             self.assertTrue(row["pass_fixture"] and row["fail_fixture"] and row["mutation"])
+
+    def test_control_matrix_fixtures_resolve_and_hash(self):
+        """Every cited control path must exist and hash to its recorded value."""
+        fixtures_root = ROOT / "tools/behavioral_eval_runner/tests/fixtures"
+        for kind, entries in self.controls["fixtures"].items():
+            for name, digest in entries.items():
+                path = fixtures_root / kind / name
+                self.assertTrue(path.is_file(), "missing control fixture: " + str(path))
+                self.assertEqual(digest, sha256(path), "control fixture moved: " + str(path))
+        for row in self.controls["rows"]:
+            for path_key, hash_key in (("pass_fixture", "pass_sha256"),
+                                       ("fail_fixture", "fail_sha256")):
+                path = fixtures_root / row[path_key]
+                self.assertTrue(path.is_file(), "missing control fixture: " + str(path))
+                self.assertEqual(row[hash_key], sha256(path),
+                                 "control fixture moved: " + str(path))
         self.assertTrue(self.receipt["no_dispatch"])
         self.assertTrue(self.manifest["no_dispatch"])
         self.assertIn("HELD", self.receipt["paid_runs"])

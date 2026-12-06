@@ -22,29 +22,35 @@
     {
       "case_id": "pilot-a-01-agent-startup-context-gate",
       "criterion": "E03",
-      "pass_fixture": "known-pass/fixture-01.json",
-      "fail_fixture": "known-fail/fixture-01.json",
+      "pass_fixture": "known-pass/fixture-01-startup-context-gate.json",
+      "fail_fixture": "known-fail/fixture-01-missing-recovery-action.json",
       "mutation": "T3 section 5 mutation (drop PROCEED)",
       "status": "ADVISORY",
-      "reason": "T4 byte-level re-read pending"
+      "reason": "T4 byte-level re-read pending",
+      "pass_sha256": "b20d7a26569be3642dd426529df3e1efa4ca956b4c5e713187a424b83580f936",
+      "fail_sha256": "a642fde0dbf4b40f6ff6d39dc922e239dae14f0eefd7b14007fad29307165b71"
     },
     {
       "case_id": "pilot-a-01-agent-startup-context-gate",
       "criterion": "fail discriminator source-of-truth-reconciler",
-      "pass_fixture": "known-pass/fixture-01.json",
-      "fail_fixture": "known-fail/fixture-01.json",
+      "pass_fixture": "known-pass/fixture-01-startup-context-gate.json",
+      "fail_fixture": "known-fail/fixture-01-missing-recovery-action.json",
       "mutation": "T3 section 5 near-miss injection",
       "status": "ADVISORY",
-      "reason": "T4 byte-level re-read pending"
+      "reason": "T4 byte-level re-read pending",
+      "pass_sha256": "b20d7a26569be3642dd426529df3e1efa4ca956b4c5e713187a424b83580f936",
+      "fail_sha256": "a642fde0dbf4b40f6ff6d39dc922e239dae14f0eefd7b14007fad29307165b71"
     },
     {
       "case_id": "pilot-a-02-human-approval-boundary",
       "criterion": "E01",
-      "pass_fixture": "known-pass/fixture-02.json",
-      "fail_fixture": "known-fail/fixture-02.json",
+      "pass_fixture": "known-pass/fixture-02-human-approval-boundary.json",
+      "fail_fixture": "known-fail/fixture-02-wrong-approval-boundary.json",
       "mutation": "T4 pass control",
       "status": "ADVISORY",
-      "reason": "T4 byte-level re-read pending"
+      "reason": "T4 byte-level re-read pending",
+      "pass_sha256": "c0f0a5982bb322356242a851ed31f213f4a1986c996796fbe8290c9de4592aff",
+      "fail_sha256": "840d0fed432f6afa715689598af9650db5a283a30a6fbc228699260dd5766578"
     }
   ]
 }
