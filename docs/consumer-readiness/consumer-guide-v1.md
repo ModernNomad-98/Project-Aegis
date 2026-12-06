@@ -4,6 +4,8 @@
 
 **Version:** v1 (2026-11-11). **Audience:** undecided and owner-held (audience/metadata decision is open). This draft is written for a prospective consumer only after the prerequisites in the compatibility matrix are satisfied. **Change control:** any change requires a new version and fresh independent review; no self-approval.
 
+**Independent review status (pending).** The pre-edit E4.3 record `41a58e76…` covers only its own base hashes and records **E4-AC8 UNRUN**; a post-edit delta disposition (**P6, pending**) must cover this guide's final hash at docs-only before any status change. **D4 is supporting evidence only** and confers no acceptance. This page stays **DRAFT**.
+
 **What this guide is not:** it is not the starter package, not the manual-only contract, not an installer, not a status renderer, not a support policy and not a promise of availability. The authoritative task/installation references remain [the consumer starter package](../consumer-starter-package.md), [the manual-only contract](../consumer-contract-manual-only.md) and [the delivery workflow](../delivery-workflow.md).
 
 ---

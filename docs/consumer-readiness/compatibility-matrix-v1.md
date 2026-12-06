@@ -4,7 +4,7 @@
 
 **Refresh note (2026-11-13).** Evidence identities in §11 were re-measured at `fa0c8ef0`. No claim state changes; this matrix remains **DRAFT / EVIDENCE-ONLY / NOT DELIVERED**, with **0 qualified cells** and the **WITHHELD** claims unchanged.
 
-**Refresh note (2026-12-03).** The local-starter-transition current-head record identity was re-measured after the W7 observed-exit correction; the citations below were updated. No claim state changes. **E4.3 pending:** independent review of this refresh is not yet performed.
+**Refresh note (2026-12-03).** The local-starter-transition current-head record identity was re-measured after the W7 observed-exit correction; the citations below were updated. No claim state changes. **E4.3 pending:** independent review of this refresh is not yet performed. The pre-edit E4.3 record `41a58e76…` covers only its own four base hashes (and records **E4-AC8 UNRUN**); a post-edit delta disposition (**P6, pending**) must cover this matrix's final hash and the 2026-12-03 refresh before any status change. This page stays **DRAFT**; **D4 is supporting evidence only** and confers no acceptance.
 
 **Version:** v1.1 (2026-12-03, evidence-identity refresh). **Scope:** E4.1 compatibility matrix and delivery-prerequisites record for the consumer-readiness documentation set. **Owner of the programme record:** Project Aegis maintainers. **Change control:** any change to this document requires a new version and a fresh independent review; no self-approval.
 

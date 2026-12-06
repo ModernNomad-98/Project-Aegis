@@ -4,7 +4,7 @@
 
 **Refresh note (2026-11-13).** Evidence identities re-measured at `fa0c8ef0`; no claim state/assurance upgraded; history preserved; P5 synthetic verification is not converted into a consumer support/qualification claim.
 
-**Refresh note (2026-12-03).** The local-starter-transition current-head record identity was re-measured after the W7 observed-exit correction; the citations below were updated. No claim state changes. **E4.3 pending:** independent review of this refresh is not yet performed.
+**Refresh note (2026-12-03).** The local-starter-transition current-head record identity was re-measured after the W7 observed-exit correction; the citations below were updated. No claim state changes. **E4.3 pending:** independent review of this refresh is not yet performed. The pre-edit E4.3 record `41a58e76…` covers only its own base hashes and records **E4-AC8 UNRUN**; a post-edit delta disposition (**P6, pending**) must cover this ledger's final hash before any status change. **D4 is supporting evidence only**; this ledger stays **DRAFT**.
 
 **Version:** v1.1 (2026-12-03, evidence-identity refresh). **Audience:** a prospective consumer only after the prerequisites and review route in the [compatibility matrix](compatibility-matrix-v1.md) are satisfied. **Change control:** any change requires a new version and fresh independent review; no self-approval.
 
