@@ -24,10 +24,17 @@ $PinTree   = '675dd8c622fa6370e01a0a764becbb9b3e012a7d'
 $AggSha    = '889d032df9956736b79b0fb52ef245361c31de1eb3d61d5ed14b2e3681b3d0a2'
 $AggRows   = 53
 $AggBytes  = 6713
+$GateSha   = 'fd01fce7806c74e92f0fdf877c1cb58ed7704e8f24a316cccbce91b1dd7398ea'
+$GateBodySha = '36bce8638b4cbde31dbbec772c335c41fd9136004d029430cc5bf6c8112877f4'
 
 function Stop-Step([int]$Code, [string]$Message) {
   [Console]::Error.WriteLine(('exit {0}: {1}' -f $Code, $Message))
   exit $Code
+}
+function Get-BytesSha256([byte[]]$Bytes) {
+  $sha = [Security.Cryptography.SHA256]::Create()
+  try { return ([BitConverter]::ToString($sha.ComputeHash($Bytes))).Replace('-','').ToLowerInvariant() }
+  finally { $sha.Dispose() }
 }
 
 # E2 - the POSIX sh is discovered, not hard-coded. -Sh stays authoritative and is
@@ -110,6 +117,25 @@ if ($Verify) {
     $ModeGate = Join-Path $PSScriptRoot 'install-mode.ps1'
   }
   if (-not (Test-Path -LiteralPath $ModeGate -PathType Leaf)) { Stop-Step 43 "install-mode.ps1 not found at $ModeGate; save P2's block beside the harness, or pass -ModeGate" }
+  # R3-2 - the gate is the authorization check, so its identity is checked before
+  # it runs. Only the published P2 block is accepted: the file with its single
+  # trailing LF (6,493 B / 105 LF / fd01fce7...) or the same block saved without
+  # that final newline (6,492 B / 104 LF / 36bce863..., the form the repository's
+  # own validator test passes). Any other bytes, including a no-op gate or a
+  # doubled trailing newline, are refused at exit 1.
+  try {
+    $gateBytes = [IO.File]::ReadAllBytes($ModeGate)
+  } catch {
+    Stop-Step 1 ("-ModeGate could not be read: {0} ({1})" -f $ModeGate, $_.Exception.Message)
+  }
+  $gateHash = Get-BytesSha256 $gateBytes
+  $gateBodyHash = $gateHash
+  if ($gateBytes.Length -gt 1 -and $gateBytes[-1] -eq 10) {
+    $gateBodyHash = Get-BytesSha256 ([byte[]]$gateBytes[0..($gateBytes.Length - 2)])
+  }
+  if ($gateHash -ne $GateSha -and $gateBodyHash -ne $GateBodySha) {
+    Stop-Step 1 ("-ModeGate is not the published install-mode.ps1: {0} (sha256 {1}; expected {2} with one final LF, or {3} without it)" -f $ModeGate, $gateHash, $GateSha, $GateBodySha)
+  }
   $pwshExe = (Get-Process -Id $PID).Path
   if (-not $pwshExe) { $pwshExe = Join-Path $PSHOME 'pwsh' }
   if (-not (Test-Path -LiteralPath $pwshExe)) { $pwshExe = Join-Path $PSHOME 'pwsh.exe' }
@@ -198,6 +224,38 @@ function Get-FileSha256([string]$Path) {
 function Get-LfCount([byte[]]$Bytes) { return @($Bytes | Where-Object { $_ -eq 10 }).Count }
 function Get-CrCount([byte[]]$Bytes) { return @($Bytes | Where-Object { $_ -eq 13 }).Count }
 
+# Source path validation (the source half of P5a). It proves the pinned clone
+# carries every package file at a regular, non-reparse path inside the clone.
+# Install mode runs it before any write (exit 21); verify mode runs the same
+# read-only check before P7, so a missing, hidden (assume-unchanged) or linked
+# source is a documented 21 rather than a raw hashing exception in P8.
+function Assert-SourcePackage([int]$Code = 21) {
+  try {
+    $srcPrefix = $Src + [IO.Path]::DirectorySeparatorChar
+    foreach ($rel in $package) {
+      if ($rel -match '(^|/)\.\.(/|$)') { Stop-Step $Code "unsafe source path $rel" }
+      $srcPath = Join-Path $Src ($rel -replace '/', [IO.Path]::DirectorySeparatorChar)
+      if (-not (Test-Path -LiteralPath $srcPath -PathType Leaf)) { Stop-Step $Code "missing source file: $srcPath" }
+      $segments = @(($rel -split '/') | Select-Object -SkipLast 1)
+      $walk = $Src
+      foreach ($seg in $segments) {
+        $walk = Join-Path $walk $seg
+        $parentItem = Get-Item -LiteralPath $walk -Force -ErrorAction SilentlyContinue
+        if (-not $parentItem) { Stop-Step $Code "missing source directory: $walk" }
+        if ($parentItem.Attributes -band [IO.FileAttributes]::ReparsePoint) { Stop-Step $Code "reparse-point source segment: $walk" }
+      }
+      $leafItem = Get-Item -LiteralPath $srcPath -Force -ErrorAction Stop
+      if ($leafItem.Attributes -band [IO.FileAttributes]::ReparsePoint) { Stop-Step $Code "reparse-point source: $srcPath" }
+      $resolved = (Resolve-Path -LiteralPath $srcPath).ProviderPath
+      if (-not $resolved.StartsWith($srcPrefix, [StringComparison]::OrdinalIgnoreCase)) {
+        Stop-Step $Code "source resolves outside the clone: $resolved"
+      }
+    }
+  } catch {
+    Stop-Step $Code ("source path check failed: {0}" -f $_.Exception.Message)
+  }
+}
+
 # Destination containment helpers (the P5a walk). The install preflight uses them
 # at exit 23 before any write; verify mode re-runs the same walk read-only at exit
 # 1 before P7, so a linked target cannot be followed and hashed as if it were the
@@ -264,6 +322,7 @@ if ($Verify) {
   foreach ($rel in $package) {
     Assert-DestinationPath (Join-Path $Tgt ($rel -replace '/', [IO.Path]::DirectorySeparatorChar)) $Tgt 1
   }
+  Assert-SourcePackage 21
 }
 
 # VERIFY - read-only; skips P5/P6 and continues at P7
@@ -274,28 +333,8 @@ if (-not $Verify) {
   # inspected before a directory is created or a byte is written. Any reparse point
   # and any path that cannot be inspected stops the run (exit 23). The check reads
   # attributes only: it never follows, repairs or deletes the link.
-  # P5 - destination pre-checks. An existing skill directory is accepted only as a
-  # resume of a prior partial install: every file already there must be one of that
-  # skill's packaged files and byte-identical to the pinned source.
-  foreach ($rel in $package) {
-    if ($rel -match '(^|/)\.\.(/|$)') { Stop-Step 21 "unsafe source path $rel" }
-    $srcPath = Join-Path $Src ($rel -replace '/', [IO.Path]::DirectorySeparatorChar)
-    if (-not (Test-Path -LiteralPath $srcPath -PathType Leaf)) { Stop-Step 21 "missing source file: $srcPath" }
-    $segments = @(($rel -split '/') | Select-Object -SkipLast 1)
-    $walk = $Src
-    foreach ($seg in $segments) {
-      $walk = Join-Path $walk $seg
-      $parentItem = Get-Item -LiteralPath $walk -Force -ErrorAction Stop
-      if ($parentItem.Attributes -band [IO.FileAttributes]::ReparsePoint) { Stop-Step 21 "reparse-point source segment: $walk" }
-    }
-    $leafItem = Get-Item -LiteralPath $srcPath -Force -ErrorAction Stop
-    if ($leafItem.Attributes -band [IO.FileAttributes]::ReparsePoint) { Stop-Step 21 "reparse-point source: $srcPath" }
-    $resolved = (Resolve-Path -LiteralPath $srcPath).ProviderPath
-    $srcPrefix = $Src + [IO.Path]::DirectorySeparatorChar
-    if (-not $resolved.StartsWith($srcPrefix, [StringComparison]::OrdinalIgnoreCase)) {
-      Stop-Step 21 "source resolves outside the clone: $resolved"
-    }
-  }
+  # P5 - source path validation runs before any destination check or write.
+  Assert-SourcePackage 21
   # P5b - run the containment preflight before the destination is enumerated or any
   # directory is created. The target chain is walked from the volume root, so a
   # linked target root or ancestor is refused rather than followed.
@@ -512,7 +551,14 @@ $sourcePins = 0
 foreach ($rel in ($package | Where-Object { $_ -notlike '.claude/skills/*/SKILL.md' })) {
   $dst = Join-Path $Tgt ($rel -replace '/', [IO.Path]::DirectorySeparatorChar)
   $srcFile = Join-Path $Src ($rel -replace '/', [IO.Path]::DirectorySeparatorChar)
-  if ((Get-FileSha256 $dst) -ne (Get-FileSha256 $srcFile)) { Stop-Step 31 "source pin mismatch: $rel" }
+  # In verify mode a source problem is a pre-write 21; after the P6 copy it is a
+  # post-copy pin failure, so install mode reports 31 and keeps 21's documented
+  # "nothing written" promise.
+  $sourceCode = 31
+  if ($Verify) { $sourceCode = 21 }
+  if (-not (Test-Path -LiteralPath $srcFile -PathType Leaf)) { Stop-Step $sourceCode "missing source file: $srcFile; $nothingWritten" }
+  try { $srcHash = Get-FileSha256 $srcFile } catch { Stop-Step $sourceCode ("source file could not be read: {0} ({1}); {2}" -f $srcFile, $_.Exception.Message, $nothingWritten) }
+  if ((Get-FileSha256 $dst) -ne $srcHash) { Stop-Step 31 "source pin mismatch: $rel" }
   $sourcePins++
 }
 if ($manifestPins -ne 20 -or $sourcePins -ne 33) { Stop-Step 31 "pin counts $manifestPins/$sourcePins, expected 20/33" }

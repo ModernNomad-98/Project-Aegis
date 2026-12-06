@@ -1000,7 +1000,7 @@ PowerShell 7.
 | File | Path in this repository | Bytes | LF | SHA-256 |
 | --- | --- | --- | --- | --- |
 | install-mode.ps1 | scripts/consumer-install/install-mode.ps1 | 6493 | 105 | fd01fce7806c74e92f0fdf877c1cb58ed7704e8f24a316cccbce91b1dd7398ea |
-| install-starter.ps1 | scripts/consumer-install/install-starter.ps1 | 37444 | 628 | 9b34481e6311a0052554ea9a2b011a0d04d7d99ff4175cb99d283f5c14b68093 |
+| install-starter.ps1 | scripts/consumer-install/install-starter.ps1 | 40055 | 674 | db46f6158a1fe4cbc7733fd3d172ef228295d8a9f39f2f4c4249045d8bef365c |
 
 The `install-mode.ps1` row is the identity the page already published and does not move; the `install-starter.ps1` row is the identity of the block below at this revision. Recompute the row from the file you hold (`(Get-FileHash -Algorithm SHA256 <path>).Hash`) and check this hash before you run the file; a mismatch means the bytes are not the published file, so stop.
 
@@ -1035,7 +1035,8 @@ whole record (**exit 25**), never a partial file; directory creation is inside t
 same failure contract, so it cannot surface as exit 1. It
 runs P2's `install-mode.ps1` as a child process before it reads a source pin or
 writes a file, and exits with that gate's code; `-ModeGate` overrides the default
-location beside the harness. After the gate accepts, the harness trims the mode
+location beside the harness, and the gate's identity is checked before it runs (a check-then-use guard, not a defence against replacing the file between the check and the invocation): the
+file's SHA-256 must equal the published `fd01fce7806c74e92f0fdf877c1cb58ed7704e8f24a316cccbce91b1dd7398ea` (or, for the same block saved without its final newline, `36bce8638b4cbde31dbbec772c335c41fd9136004d029430cc5bf6c8112877f4`), or the harness refuses at **exit 1** instead of trusting a substituted or edited gate. After the gate accepts, the harness trims the mode
 once and uses that normalized value for the install record and every later branch,
 so a padded token cannot record a policy it did not authorize. Before it creates
 a directory or copies a file, it refuses a target root, target ancestor,
@@ -1051,7 +1052,7 @@ directory between the check and the write (section 1.3).
 
 **Shell discovery.** If you pass `-Sh`, the harness uses that value exactly as given; if you omit it, the harness searches for a POSIX shell: on Windows, PATH first, then the Git installation that owns `git` (its `bin\sh.exe`, then `usr\bin\sh.exe`) and the two standard Git for Windows locations; elsewhere, `/bin/sh` first, then `/usr/bin/sh`, then PATH. A shell that is absent, or one that is found but does not answer, is the documented prerequisite failure at **exit 1**; the message names the fix, including install Git for Windows and a POSIX sh, and the absent case keeps `no sh at <path>`.
 
-**Verify mode (read-only).** `-Verify -Src <pinned clone> -Tgt <product>` checks an installed tree and writes nothing into your product repository or the install record (P3 reads the source clone with `git status`, which may let Git refresh that clone's own index metadata - not a product or record write): it repeats the P5a containment walk read-only over the target and the 53 destination paths before P7, so a junction, symbolic link or other reparse point on that chain is refused at **exit 1** (the install path refuses the same walk at **23**), and a manifest that cannot be read or parsed, or whose source revision is not an ancestor of the pin, is refused at **31**; it still requires `-Src` and `-Tgt`, still runs P3's pin assertions (a mismatch is **exit 31**), skips the mode gate and prints `VERIFY: mode gate skipped (read-only; nothing is written)`, skips P5 and P6 and continues at P7, then runs P8 unchanged, so the five `P8:` lines print exactly as in an install run, and it ends with `VERIFY: read-only run complete; 53 files verified; nothing written`. It needs no `-Mode` and no `-OwnerAuthorization`, and `-RecordPath` is refused (**exit 1**) because a read-only run may not write a record. Verify uses the harness's own exit codes - 0 clean, 1 for a missing or unusable target or shell, 30/31/32 for the P7/P8 findings - and reports no findings-only 1 and no exit 2. It checks the 53 installed files and not the state file: `check-project-state` stays deferred because no written shape rule for docs/project-state.md exists outside skill prose and Python tooling, and the starter promises no Python (section 5).
+**Verify mode (read-only).** `-Verify -Src <pinned clone> -Tgt <product>` checks an installed tree and writes nothing into your product repository or the install record (P3 reads the source clone with `git status`, which may let Git refresh that clone's own index metadata - not a product or record write): it repeats the P5a containment walk read-only over the target and the 53 destination paths before P7, so a junction, symbolic link or other reparse point on that chain is refused at **exit 1** (the install path refuses the same walk at **23**); it also runs the source-path validation read-only, so a missing, hidden or reparse-point source path is refused at **21**, and a manifest that cannot be read or parsed, or whose source revision is not an ancestor of the pin, is refused at **31**; it still requires `-Src` and `-Tgt`, still runs P3's pin assertions (a mismatch is **exit 31**), skips the mode gate and prints `VERIFY: mode gate skipped (read-only; nothing is written)`, skips P5 and P6 and continues at P7, then runs P8 unchanged, so the five `P8:` lines print exactly as in an install run, and it ends with `VERIFY: read-only run complete; 53 files verified; nothing written`. It needs no `-Mode` and no `-OwnerAuthorization`, and `-RecordPath` is refused (**exit 1**) because a read-only run may not write a record. Verify uses the harness's own exit codes - 0 clean, 1 for a missing or unusable target or shell, 21 for a source path that is missing, hidden or a reparse point, 30/31/32 for the P7/P8 findings - and reports no findings-only 1 and no exit 2. It checks the 53 installed files and not the state file: `check-project-state` stays deferred because no written shape rule for docs/project-state.md exists outside skill prose and Python tooling, and the starter promises no Python (section 5).
 
 ```powershell
 param(
@@ -1080,10 +1081,17 @@ $PinTree   = '675dd8c622fa6370e01a0a764becbb9b3e012a7d'
 $AggSha    = '889d032df9956736b79b0fb52ef245361c31de1eb3d61d5ed14b2e3681b3d0a2'
 $AggRows   = 53
 $AggBytes  = 6713
+$GateSha   = 'fd01fce7806c74e92f0fdf877c1cb58ed7704e8f24a316cccbce91b1dd7398ea'
+$GateBodySha = '36bce8638b4cbde31dbbec772c335c41fd9136004d029430cc5bf6c8112877f4'
 
 function Stop-Step([int]$Code, [string]$Message) {
   [Console]::Error.WriteLine(('exit {0}: {1}' -f $Code, $Message))
   exit $Code
+}
+function Get-BytesSha256([byte[]]$Bytes) {
+  $sha = [Security.Cryptography.SHA256]::Create()
+  try { return ([BitConverter]::ToString($sha.ComputeHash($Bytes))).Replace('-','').ToLowerInvariant() }
+  finally { $sha.Dispose() }
 }
 
 # E2 - the POSIX sh is discovered, not hard-coded. -Sh stays authoritative and is
@@ -1166,6 +1174,25 @@ if ($Verify) {
     $ModeGate = Join-Path $PSScriptRoot 'install-mode.ps1'
   }
   if (-not (Test-Path -LiteralPath $ModeGate -PathType Leaf)) { Stop-Step 43 "install-mode.ps1 not found at $ModeGate; save P2's block beside the harness, or pass -ModeGate" }
+  # R3-2 - the gate is the authorization check, so its identity is checked before
+  # it runs. Only the published P2 block is accepted: the file with its single
+  # trailing LF (6,493 B / 105 LF / fd01fce7...) or the same block saved without
+  # that final newline (6,492 B / 104 LF / 36bce863..., the form the repository's
+  # own validator test passes). Any other bytes, including a no-op gate or a
+  # doubled trailing newline, are refused at exit 1.
+  try {
+    $gateBytes = [IO.File]::ReadAllBytes($ModeGate)
+  } catch {
+    Stop-Step 1 ("-ModeGate could not be read: {0} ({1})" -f $ModeGate, $_.Exception.Message)
+  }
+  $gateHash = Get-BytesSha256 $gateBytes
+  $gateBodyHash = $gateHash
+  if ($gateBytes.Length -gt 1 -and $gateBytes[-1] -eq 10) {
+    $gateBodyHash = Get-BytesSha256 ([byte[]]$gateBytes[0..($gateBytes.Length - 2)])
+  }
+  if ($gateHash -ne $GateSha -and $gateBodyHash -ne $GateBodySha) {
+    Stop-Step 1 ("-ModeGate is not the published install-mode.ps1: {0} (sha256 {1}; expected {2} with one final LF, or {3} without it)" -f $ModeGate, $gateHash, $GateSha, $GateBodySha)
+  }
   $pwshExe = (Get-Process -Id $PID).Path
   if (-not $pwshExe) { $pwshExe = Join-Path $PSHOME 'pwsh' }
   if (-not (Test-Path -LiteralPath $pwshExe)) { $pwshExe = Join-Path $PSHOME 'pwsh.exe' }
@@ -1254,6 +1281,38 @@ function Get-FileSha256([string]$Path) {
 function Get-LfCount([byte[]]$Bytes) { return @($Bytes | Where-Object { $_ -eq 10 }).Count }
 function Get-CrCount([byte[]]$Bytes) { return @($Bytes | Where-Object { $_ -eq 13 }).Count }
 
+# Source path validation (the source half of P5a). It proves the pinned clone
+# carries every package file at a regular, non-reparse path inside the clone.
+# Install mode runs it before any write (exit 21); verify mode runs the same
+# read-only check before P7, so a missing, hidden (assume-unchanged) or linked
+# source is a documented 21 rather than a raw hashing exception in P8.
+function Assert-SourcePackage([int]$Code = 21) {
+  try {
+    $srcPrefix = $Src + [IO.Path]::DirectorySeparatorChar
+    foreach ($rel in $package) {
+      if ($rel -match '(^|/)\.\.(/|$)') { Stop-Step $Code "unsafe source path $rel" }
+      $srcPath = Join-Path $Src ($rel -replace '/', [IO.Path]::DirectorySeparatorChar)
+      if (-not (Test-Path -LiteralPath $srcPath -PathType Leaf)) { Stop-Step $Code "missing source file: $srcPath" }
+      $segments = @(($rel -split '/') | Select-Object -SkipLast 1)
+      $walk = $Src
+      foreach ($seg in $segments) {
+        $walk = Join-Path $walk $seg
+        $parentItem = Get-Item -LiteralPath $walk -Force -ErrorAction SilentlyContinue
+        if (-not $parentItem) { Stop-Step $Code "missing source directory: $walk" }
+        if ($parentItem.Attributes -band [IO.FileAttributes]::ReparsePoint) { Stop-Step $Code "reparse-point source segment: $walk" }
+      }
+      $leafItem = Get-Item -LiteralPath $srcPath -Force -ErrorAction Stop
+      if ($leafItem.Attributes -band [IO.FileAttributes]::ReparsePoint) { Stop-Step $Code "reparse-point source: $srcPath" }
+      $resolved = (Resolve-Path -LiteralPath $srcPath).ProviderPath
+      if (-not $resolved.StartsWith($srcPrefix, [StringComparison]::OrdinalIgnoreCase)) {
+        Stop-Step $Code "source resolves outside the clone: $resolved"
+      }
+    }
+  } catch {
+    Stop-Step $Code ("source path check failed: {0}" -f $_.Exception.Message)
+  }
+}
+
 # Destination containment helpers (the P5a walk). The install preflight uses them
 # at exit 23 before any write; verify mode re-runs the same walk read-only at exit
 # 1 before P7, so a linked target cannot be followed and hashed as if it were the
@@ -1320,6 +1379,7 @@ if ($Verify) {
   foreach ($rel in $package) {
     Assert-DestinationPath (Join-Path $Tgt ($rel -replace '/', [IO.Path]::DirectorySeparatorChar)) $Tgt 1
   }
+  Assert-SourcePackage 21
 }
 
 # VERIFY - read-only; skips P5/P6 and continues at P7
@@ -1330,28 +1390,8 @@ if (-not $Verify) {
   # inspected before a directory is created or a byte is written. Any reparse point
   # and any path that cannot be inspected stops the run (exit 23). The check reads
   # attributes only: it never follows, repairs or deletes the link.
-  # P5 - destination pre-checks. An existing skill directory is accepted only as a
-  # resume of a prior partial install: every file already there must be one of that
-  # skill's packaged files and byte-identical to the pinned source.
-  foreach ($rel in $package) {
-    if ($rel -match '(^|/)\.\.(/|$)') { Stop-Step 21 "unsafe source path $rel" }
-    $srcPath = Join-Path $Src ($rel -replace '/', [IO.Path]::DirectorySeparatorChar)
-    if (-not (Test-Path -LiteralPath $srcPath -PathType Leaf)) { Stop-Step 21 "missing source file: $srcPath" }
-    $segments = @(($rel -split '/') | Select-Object -SkipLast 1)
-    $walk = $Src
-    foreach ($seg in $segments) {
-      $walk = Join-Path $walk $seg
-      $parentItem = Get-Item -LiteralPath $walk -Force -ErrorAction Stop
-      if ($parentItem.Attributes -band [IO.FileAttributes]::ReparsePoint) { Stop-Step 21 "reparse-point source segment: $walk" }
-    }
-    $leafItem = Get-Item -LiteralPath $srcPath -Force -ErrorAction Stop
-    if ($leafItem.Attributes -band [IO.FileAttributes]::ReparsePoint) { Stop-Step 21 "reparse-point source: $srcPath" }
-    $resolved = (Resolve-Path -LiteralPath $srcPath).ProviderPath
-    $srcPrefix = $Src + [IO.Path]::DirectorySeparatorChar
-    if (-not $resolved.StartsWith($srcPrefix, [StringComparison]::OrdinalIgnoreCase)) {
-      Stop-Step 21 "source resolves outside the clone: $resolved"
-    }
-  }
+  # P5 - source path validation runs before any destination check or write.
+  Assert-SourcePackage 21
   # P5b - run the containment preflight before the destination is enumerated or any
   # directory is created. The target chain is walked from the volume root, so a
   # linked target root or ancestor is refused rather than followed.
@@ -1568,7 +1608,14 @@ $sourcePins = 0
 foreach ($rel in ($package | Where-Object { $_ -notlike '.claude/skills/*/SKILL.md' })) {
   $dst = Join-Path $Tgt ($rel -replace '/', [IO.Path]::DirectorySeparatorChar)
   $srcFile = Join-Path $Src ($rel -replace '/', [IO.Path]::DirectorySeparatorChar)
-  if ((Get-FileSha256 $dst) -ne (Get-FileSha256 $srcFile)) { Stop-Step 31 "source pin mismatch: $rel" }
+  # In verify mode a source problem is a pre-write 21; after the P6 copy it is a
+  # post-copy pin failure, so install mode reports 31 and keeps 21's documented
+  # "nothing written" promise.
+  $sourceCode = 31
+  if ($Verify) { $sourceCode = 21 }
+  if (-not (Test-Path -LiteralPath $srcFile -PathType Leaf)) { Stop-Step $sourceCode "missing source file: $srcFile; $nothingWritten" }
+  try { $srcHash = Get-FileSha256 $srcFile } catch { Stop-Step $sourceCode ("source file could not be read: {0} ({1}); {2}" -f $srcFile, $_.Exception.Message, $nothingWritten) }
+  if ((Get-FileSha256 $dst) -ne $srcHash) { Stop-Step 31 "source pin mismatch: $rel" }
   $sourcePins++
 }
 if ($manifestPins -ne 20 -or $sourcePins -ne 33) { Stop-Step 31 "pin counts $manifestPins/$sourcePins, expected 20/33" }
@@ -1819,7 +1866,7 @@ Each code stops; none warns and continues.
 
 | Code | Meaning | What you see | Next permitted action |
 | --- | --- | --- | --- |
-| 1 | Prerequisite failure | `exit 1: no sh at <path>` from the published harness, or `STOP: no Git sh.exe found` from the prerequisite snippet; also a missing source/target clone, a `sh` that did not answer, or, in verify mode, a junction, symbolic link or other reparse point on the target chain or a destination path (the install path refuses that same walk at 23). The source/target checks run before any write. The published harness probes `sh` at the end of P8, so that path stops **after** the 53 files are written - the install is resumable from there and no record is written | Check that Git's `sh.exe` is found and the source/target paths exist, then re-run; the install is resumable from the post-copy stop. |
+| 1 | Prerequisite failure | `exit 1: no sh at <path>` from the published harness, or `STOP: no Git sh.exe found` from the prerequisite snippet; also a missing source/target clone, a `sh` that did not answer, a `-ModeGate` file whose SHA-256 is not the published `install-mode.ps1`, or, in verify mode, a junction, symbolic link or other reparse point on the target chain or a destination path (the install path refuses that same walk at 23). The source/target and gate checks run before any write. The published harness probes `sh` at the end of P8, so that path stops **after** the 53 files are written - the install is resumable from there and no record is written | Check that Git's `sh.exe` is found and the source/target paths exist, then re-run; the install is resumable from the post-copy stop. |
 | 20 | Destination collision (skill file, guide or manifest) | The exact destination. P5 preflight collisions (foreign material in a skill directory, a differing or non-file guide/manifest leaf, or a regular file at a destination parent path) are refused **before any write**. A P6 copy-time collision (a file that appeared after P5 and differs) can occur **after earlier rows were copied**, so the target may be partially installed; nothing is overwritten. | Remove or rename the colliding destination, or choose a different target, then re-run. |
 | 21 | Unsafe or missing source path | The `..`/reparse-point segment or the missing file; nothing written | Supply the missing source file or remove the `..`/link path, then re-run; nothing was written. |
 | 22 | Startup-file conflict | The differing file; existing bytes unchanged | Move the existing startup file aside (after keeping a copy), then re-run; the installer never merges it in place. |
@@ -1827,7 +1874,7 @@ Each code stops; none warns and continues.
 | 24 | Install record path cannot be used | The exact path. An existing path at `-RecordPath`, an existing directory or other non-file under `-AllowExistingRecord`, and a path that equals, contains **or is nested under** one of the 53 package outputs are all refused before any package or record write. `-AllowExistingRecord` keeps a record only when the path was an existing regular file at the preflight, leaves it unchanged, and does not read or verify its contents (the identical-install claim is operator-attested). A record **file** that first appears after the preflight is refused at 24 with or without the switch and no new record is written, though the package copy has already completed. A reparse point at the record path is refused by the containment walk at **23**, not here, and P9 re-checks the leaf for one that appeared after that walk | Choose a new `-RecordPath`; use `-AllowExistingRecord` only to keep an existing identical record. |
 | 25 | The install record could not be written atomically | The record path and the underlying error; the unique same-directory temp file is removed (best effort) and no new record is left at `-RecordPath`, so a partial receipt cannot be read as one. The message states that the **53 package files are already written** at this point ("the package copy is complete but no record was written"); a P9 containment failure on the record temp reports the same scope. Directory creation for the record is part of this same contract, so a directory-creation failure is 25, not 1 | Free the record path (permissions/space) and re-run; the 53 package files are already written. |
 | 30 | Closure, count or eval-material failure | The offending path or the count found | Quarantine the named file (keep it, do not delete) or restore the missing file, then re-run. |
-| 31 | Pin or byte mismatch (including a CRLF checkout or an aggregate mismatch) | The exact file, or the aggregate comparison that failed | Restore the named file from the pinned source, or move your local edit aside, then re-run. |
+| 31 | Pin or byte mismatch (including a CRLF checkout or an aggregate mismatch, and in install mode a source file that disappears or becomes unreadable after the P6 copy) | The exact file, or the aggregate comparison that failed | Restore the named file from the pinned source, or move your local edit aside, then re-run. |
 | 32 | Missing sibling dependency | The installed skill that links it and the absent sibling it names, as `<skill> links <sibling>/SKILL.md` | Restore the missing sibling file from the pinned source, then re-run the same command. |
 | 40 | Wrong repository role, or an ambiguous workspace (1-3 landmarks) | The four-landmark stop message (P1), or the count of landmarks found plus the one role/location question (P1 and section 7.1) | This is the source library or a fork; install into your own product repository instead. The harness cannot take the answer itself: run the manual P1 step, resolve the one role/location question with the human, and if the target is genuinely a product repository move those landmark files outside it (or choose a clean product folder) before re-running. |
 | 41 | Owner record missing | The exact `aegis.*` remediation text (section 8.2) | Set the owner name/email as section 8.2 shows, then re-run. |

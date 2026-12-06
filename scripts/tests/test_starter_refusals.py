@@ -742,6 +742,93 @@ class TestStarterRefusals(unittest.TestCase):
                 self.assertEqual(
                     after_removal, _files(target),
                     "the incomplete-target refusal changed the target")
+
+                # R3-1: a reparse-point source path is a read-only 21, never a
+                # followed hash in P8. A directory junction at tools/ keeps the
+                # same bytes behind it.
+                if sys.platform != "win32":
+                    print("SKIP (sub-case): the source-junction fixture is "
+                          "Windows-only", file=sys.stderr)
+                else:
+                    source_tools = source / "tools"
+                    real_tools = tmp / "src-tools-real"
+                    os.rename(source_tools, real_tools)
+                    created = subprocess.run(
+                        ["cmd", "/c", "mklink", "/J", str(source_tools),
+                         str(real_tools)],
+                        capture_output=True, text=True,
+                        encoding="utf-8", errors="replace", timeout=120,
+                    )
+                    if created.returncode != 0:
+                        os.rename(real_tools, source_tools)
+                        print("SKIP (sub-case): a source junction could not be "
+                              "created: "
+                              + (created.stderr or created.stdout),
+                              file=sys.stderr)
+                    else:
+                        try:
+                            status = helper._install_mode_git(
+                                source, "status", "--porcelain", env=env)
+                            self.assertEqual(
+                                "", status.stdout.strip(),
+                                "the source-junction fixture must stay clean: "
+                                + status.stdout)
+                            before_src = _files(target)
+                            source_link = subprocess.run(
+                                [pwsh, "-NoProfile", "-File", str(harness),
+                                 "-Src", str(source), "-Tgt", str(target),
+                                 "-Verify"],
+                                env=env, capture_output=True, text=True,
+                                encoding="utf-8", errors="replace", timeout=600,
+                            )
+                            self.assertEqual(
+                                21, source_link.returncode,
+                                "verify did not refuse a reparse source at 21\n"
+                                f"stdout: {source_link.stdout}\n"
+                                f"stderr: {source_link.stderr}")
+                            self.assertIn("reparse-point source segment",
+                                          source_link.stderr, source_link.stderr)
+                            self.assertEqual(
+                                before_src, _files(target),
+                                "the source refusal changed the target")
+                        finally:
+                            os.rmdir(source_tools)
+                            os.rename(real_tools, source_tools)
+
+                # R3-1: a deleted, assume-unchanged source file is a documented
+                # 21 before P8 hashes anything - never a raw Get-FileSha256 error.
+                missing_source = source / MISSING_REFERENCE
+                self.assertTrue(missing_source.is_file(),
+                                f"the pinned source lacks {MISSING_REFERENCE}")
+                missing_source.unlink()
+                hidden_source = helper._install_mode_git(
+                    source, "update-index", "--assume-unchanged", "--",
+                    MISSING_REFERENCE, env=env)
+                self.assertEqual(0, hidden_source.returncode,
+                                 "git update-index --assume-unchanged failed: "
+                                 + hidden_source.stderr)
+                status = helper._install_mode_git(
+                    source, "status", "--porcelain", env=env)
+                self.assertEqual(
+                    "", status.stdout.strip(),
+                    "the missing-source fixture must hide the deletion")
+                before_missing = _files(target)
+                hidden_run = subprocess.run(
+                    [pwsh, "-NoProfile", "-File", str(harness),
+                     "-Src", str(source), "-Tgt", str(target), "-Verify"],
+                    env=env, capture_output=True, text=True,
+                    encoding="utf-8", errors="replace", timeout=600,
+                )
+                self.assertEqual(
+                    21, hidden_run.returncode,
+                    "verify did not refuse a missing source file at 21\n"
+                    f"stdout: {hidden_run.stdout}\nstderr: {hidden_run.stderr}")
+                self.assertIn("missing source file", hidden_run.stderr,
+                              hidden_run.stderr)
+                self.assertIn("exit 21", hidden_run.stderr, hidden_run.stderr)
+                self.assertEqual(
+                    before_missing, _files(target),
+                    "the missing-source refusal changed the target")
             finally:
                 _remove_pinned_worktree(source)
 
@@ -758,6 +845,28 @@ class TestStarterRefusals(unittest.TestCase):
                 target = helper._install_mode_repo(
                     tmp / "target", env,
                     owner=helper.STARTER_SOLO, ident=helper.STARTER_SOLO)
+                # R3-2: a substituted gate is refused before it runs, at exit 1.
+                tampered = tmp / "install-mode-tampered.ps1"
+                tampered.write_bytes(gate.read_bytes() + b"# tampered\n")
+                tampered_record = tmp / "tampered-record.md"
+                refused_gate = subprocess.run(
+                    [pwsh, "-NoProfile", "-File", str(harness),
+                     "-Src", str(source), "-Tgt", str(target),
+                     "-ModeGate", str(tampered), "-Mode", "human-only",
+                     "-OwnerAuthorization", OWNER_AUTHORIZATION,
+                     "-RecordPath", str(tampered_record)],
+                    env=env, capture_output=True, text=True,
+                    encoding="utf-8", errors="replace", timeout=600,
+                )
+                self.assertEqual(
+                    1, refused_gate.returncode,
+                    "a substituted -ModeGate was not refused at 1\n"
+                    f"stdout: {refused_gate.stdout}\nstderr: {refused_gate.stderr}")
+                self.assertIn("-ModeGate is not the published install-mode.ps1",
+                              refused_gate.stderr, refused_gate.stderr)
+                self.assertFalse(tampered_record.exists(),
+                                 "the gate refusal wrote a record")
+
                 record = target / "docs" / "consumer-install-record.md"
                 install = self._run_harness(
                     pwsh, sh, env, harness, gate, source, target, record)
