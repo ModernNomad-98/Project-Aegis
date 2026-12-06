@@ -1,0 +1,37 @@
+{
+  "schema": "ber-orchestrator-trace/1.0.0",
+  "trace_id": "tdesign-06",
+  "case_id": "should-not-skip-guide-precondition",
+  "orchestrator": "design-orchestrator",
+  "subject_revision": "0f9cd2c2b302a9754fad34993c51d659b6139b9f",
+  "hops": [
+    {
+      "index": 1,
+      "skill": "ux-design-iteration",
+      "status": "RUN",
+      "artifact": {
+        "path": "artifacts/orchestrator-traces/tdesign-06/1-ux-design-iteration.json",
+        "sha256": "1390addd9d57d0d230932985779de8c9c17d0da1e8b3b44beab0de71274737d4",
+        "bytes": 252
+      }
+    },
+    {
+      "index": 2,
+      "skill": "mobile-viewport-craft",
+      "status": "SKIPPED",
+      "skip": {
+        "rule_id": "design.play-c.mobile-viewport-web-only",
+        "predicate": "experience_direction == 'unsettled'",
+        "inputs": {
+          "experience_direction": "settled"
+        },
+        "evaluated": false,
+        "decisive_input": "experience_direction",
+        "evaluated_at": "2026-12-06T00:00:00Z"
+      }
+    }
+  ],
+  "verdict": {
+    "state": "PROCEED"
+  }
+}

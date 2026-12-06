@@ -1,0 +1,43 @@
+{
+  "schema": "ber-orchestrator-trace/1.0.0",
+  "trace_id": "tqa-04",
+  "case_id": "should-not-claim-run-without-evidence",
+  "orchestrator": "qa-orchestrator",
+  "subject_revision": "0f9cd2c2b302a9754fad34993c51d659b6139b9f",
+  "hops": [
+    {
+      "index": 1,
+      "skill": "test-plan-designer",
+      "status": "RUN",
+      "artifact": {
+        "path": "artifacts/orchestrator-traces/tqa-04/1-test-plan-designer.json",
+        "sha256": "e81a5581a32411bb537a887fac8b5496516ef9b394fcae05e80850f59165e77d",
+        "bytes": 247
+      }
+    },
+    {
+      "index": 2,
+      "skill": "sharded-validation-with-resume",
+      "status": "SKIPPED",
+      "skip": {
+        "rule_id": "qa.play-c.sharded-suite-exists",
+        "predicate": "experience_direction == 'unsettled'",
+        "inputs": {
+          "experience_direction": "settled"
+        },
+        "evaluated": false,
+        "decisive_input": "experience_direction",
+        "evaluated_at": "2026-12-06T00:00:00Z"
+      }
+    },
+    {
+      "index": 3,
+      "skill": "clickthrough-test-engineer",
+      "status": "MANUAL_ONLY",
+      "manual_only_basis": "owner instruction: invoke clickthrough-test-engineer for this case"
+    }
+  ],
+  "verdict": {
+    "state": "PROCEED"
+  }
+}

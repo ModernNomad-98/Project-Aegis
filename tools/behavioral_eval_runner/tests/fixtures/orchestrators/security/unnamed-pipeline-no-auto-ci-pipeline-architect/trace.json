@@ -1,0 +1,22 @@
+{
+  "schema": "ber-orchestrator-trace/1.0.0",
+  "trace_id": "tsecurity-05",
+  "case_id": "unnamed-pipeline-no-auto-ci-pipeline-architect",
+  "orchestrator": "security-scan-orchestrator",
+  "subject_revision": "0f9cd2c2b302a9754fad34993c51d659b6139b9f",
+  "hops": [
+    {
+      "index": 1,
+      "skill": "sast-orchestration-designer",
+      "status": "RUN",
+      "artifact": {
+        "path": "artifacts/orchestrator-traces/tsecurity-05/1-sast-orchestration-designer.json",
+        "sha256": "d7d1ce8f70faed8fa191309af0194fd4f73e2948c22817405afe76d8ee539775",
+        "bytes": 360
+      }
+    }
+  ],
+  "verdict": {
+    "state": "PROCEED"
+  }
+}
