@@ -71,3 +71,61 @@ The R2 delta changes only provenance text, so the substantive dispositions from 
 - D4 is accepted only as supporting evidence, as the pages themselves state; it confers no acceptance.
 
 Written by: DeepSeek (DeepSeek Harness; configured route `deepseek-flash`; serving model not observable) — P6 E4.3 delta reviewer; no page, code or authority change.
+# E4.3 independent disposition — P6 addendum over the final P2–P4 pages
+
+**Record type:** P6 addendum to `E4.3-REVIEW-RECORD-R2.md`, docs-only, read-only assessment.
+**Date:** 2026-12-05 (America/Los_Angeles).
+**Reviewer:** DeepSeek (DeepSeek Harness delegated reviewer; configured route `deepseek-flash`; serving model not observable). **Independence:** I did not author or implement PR #1303; I made no repository change and authorize nothing.
+**Trigger:** Stage E **FAIL 7451604000** — the accepted pages still carried "P6 pending / stays DRAFT" text; C4 removes it and makes the status lines consistent. This addendum is the independent disposition over the **final pages including those status lines**.
+**Scope:** **P2 compatibility matrix, P3 consumer guide, P4 support claims** only, at PR #1303 head `c01fc863`. **P1 is out of scope (P5).**
+
+## Head and final page identities (at `c01fc863`)
+
+| Item | Identity |
+| --- | --- |
+| Reviewed head | `c01fc86319d0ef6ca7217f0ab9a0ba02d78b314d` |
+| Tree | `40ba9e7bba37dd4e7ac47f67896e9770eb44cda5` |
+| **P2 compatibility matrix (final)** | `docs/consumer-readiness/compatibility-matrix-v1.md`, 22,662 B, sha256 `248f430638e88da94c26a2b6a7bbead789c479261b69e3e2434abcbcb15291be` |
+| **P3 consumer guide (final)** | `docs/consumer-readiness/consumer-guide-v1.md`, 16,125 B, sha256 `3677cdaf2cf8796899e37cbbbe80f449be7d30a33dbf29e46583a412480d7111` |
+| **P4 support claims (final)** | `docs/consumer-readiness/support-claims-v1.md`, 20,579 B, sha256 `d0c9f0cf43c4ec30e2a7779405555f6276e18a23d9b55cba1b585e5a7a66460c` |
+| P6 delta record (basis) | `docs/evidence/consumer-readiness/e4-3-final-review-2026-12-05.md`, 7,599 B / `3a612bbd375765623908cbfc3076227b5bcdc5069fc5be6d573403896198007b` |
+| Pre-edit E4.3 record | `E4.3-REVIEW-RECORD.md`, 9,401 B / `41a58e763321470ff2f687bac8b897cdd17c04cc4295ba93d2f392d12fa634c8` |
+
+## Reviewed-vs-final ordering (explained)
+
+1. The P6 delta disposition reviewed the pages at `f8f518f8…` (P2), `84387d0b…` (P3) and `52fb694d…` (P4), i.e. **before** the acceptance/status lines existed.
+2. C4 then edited **only status/provenance lines** on those pages: the L3 accepted status, the L7/other status-consistent refresh notes, the guide's L5 wording and its §10 status sentence, and the claims' L7 note. The diff from the previous head shows no change to the substantive matrix/guide/ledger content, criteria, evidence identities, assurance classes, states or qualified-cell count.
+3. Therefore the **final page = reviewed content + status/provenance delta**. This addendum dispositions the **final** SHA-256s above, with the status lines included, and states that the reviewed P6 hashes remain the covered content identity.
+
+No "P6, pending", "stays DRAFT" or "independent review status (pending)" text remains on the three pages; the old pending note is replaced by the P6 record citation and the "these status lines are the only post-review edits" statement.
+
+## Disposition over the final pages
+
+| Criterion | Status | Evidence |
+| --- | --- | --- |
+| E4-AC1 matrix completeness | **PASS** | P2 §4 unchanged by C4: A/B/C + no-inbox + hosted rows, per-cell state/identity/limitation, "0 qualified cells". |
+| E4-AC2 version pinning / no restatement | **PASS** | P2 §2 pinned references unchanged; status line adds provenance only. |
+| E4-AC3 status/recovery/assurance compatibility | **PASS (docs-only)** | P2 §5/§6/§8 unchanged; runtime execution of affected checks remains UNRUN. |
+| E4-AC4 delivery prerequisites | **PASS** | P2 §7 11-row prerequisite record unchanged. |
+| E4-AC5 guide coverage/honesty | **PASS** | P3 content unchanged except status wording; named UNRUNs/limits retained; guide remains non-delivered. |
+| E4-AC6 claims ledger binding | **PASS** | P4 CL-01..CL-14 unchanged; status note alters no assurance/state. |
+| E4-AC7 evidence index/retention honesty | **PASS** | P2 §11 / P4 §3 evidence identities unchanged. |
+| **E4-AC8 metadata/audience constraints** | **UNRUN (carried)** | Still no forbidden-name list and no metadata-scan output; the final status lines state **E4-AC8 remains UNRUN**, and this addendum confirms it. |
+| E4-AC9 independent final review | **PASS** | This addendum: independence declared, final hashes bound, dispositions stated, no authority granted. |
+| E4-AC10 no delivery/publication overclaim | **PASS** | "accepted docs-only; runtime/render UNRUN" plus EVIDENCE-ONLY/NOT-DELIVERED; no delivery/publication/install/release/conformance claim. |
+| E4-AC11 scope confinement | **PASS** | C4 delta is status/provenance lines only; this review changes nothing. |
+| E4-AC12 review chain / exact-head evidence | **PASS** | Head/tree and final P2–P4 hashes recorded; P6 and pre-edit records cited by hash. |
+
+**Runtime / render / publication: UNRUN** — no process, no browser/HTML/WCAG inspection, no publication authority (T9/Q3 open); the status lines themselves say so.
+
+## Verdict
+
+**ACCEPTED docs-only over the final pages** at head `c01fc863`: P2 `248f4306…`, P3 `3677cdaf…`, P4 `d0c9f0cf…`, status lines included. The only post-review edits are the status/provenance lines; the reviewed content identities remain `f8f518f8…` / `84387d0b…` / `52fb694d…`. **E4-AC8 stays UNRUN**, and runtime, render and publication stay UNRUN. **P1 is not covered here — P5's scope.** No delivery, publication, readiness, enforcement or conformance claim follows, and nothing is authorized by this record.
+
+## Limits / NOT CHECKED
+
+- No forbidden-name list or metadata scan (AC8 remains UNRUN); no rendered/accessibility inspection.
+- P1 (consumer status presentation) and its E2.4 record are out of scope; P5 owns them.
+- The substantive page content beyond the C4 status lines is inherited from the P6 review at the reviewed hashes; only the status/provenance delta was re-verified here.
+
+Written by: DeepSeek (DeepSeek Harness; configured route `deepseek-flash`; serving model not observable) — P6 addendum reviewer; no page, code or authority change.
