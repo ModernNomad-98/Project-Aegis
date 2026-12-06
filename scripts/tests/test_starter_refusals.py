@@ -161,19 +161,43 @@ class TestShippedFiles(unittest.TestCase):
         cls.page = STARTER_DOC.read_text(encoding="utf-8")
 
     def test_files_equal_their_published_blocks(self):
-        """AR-1: the committed file and the page block are the same bytes."""
+        """AR-1/AR-2: file = block + LF, and the published row recomputes."""
         pairs = (
             ("scripts/consumer-install/install-mode.ps1", P2_HEADING, 0),
             ("scripts/consumer-install/install-starter.ps1", HARNESS_HEADING, 1),
         )
+        rows = {}
+        for line in self.page.split("\n"):
+            stripped = line.strip()
+            if not stripped.startswith("|"):
+                continue
+            cells = [cell.strip() for cell in stripped.strip("|").split("|")]
+            if (len(cells) == 5 and cells[1].startswith(
+                    "scripts/consumer-install/")
+                    and cells[0].endswith(".ps1")):
+                rows[cells[0]] = cells
+        self.assertEqual(
+            {"install-mode.ps1", "install-starter.ps1"}, set(rows),
+            f"the published identity table rows are {sorted(rows)}")
         for rel, heading, ordinal in pairs:
             path = REPO_ROOT / rel
             self.assertTrue(path.is_file(), f"the shipped file is missing: {rel}")
+            data = path.read_bytes()
             expected = helper._starter_fenced_block(
                 self.page, heading, ordinal) + "\n"
             self.assertEqual(
-                expected.encode("utf-8"), path.read_bytes(),
+                expected.encode("utf-8"), data,
                 f"{rel} is not its page block body plus one LF")
+            name = rel.rsplit("/", 1)[1]
+            cells = rows[name]
+            self.assertEqual(rel, cells[1],
+                             f"{name} row names the wrong repository path")
+            self.assertEqual(len(data), int(cells[2]),
+                             f"{name} published bytes do not match the file")
+            self.assertEqual(data.count(b"\n"), int(cells[3]),
+                             f"{name} published LF count does not match the file")
+            self.assertEqual(hashlib.sha256(data).hexdigest(), cells[4],
+                             f"{name} published sha256 does not match the file")
 
 
 class TestStarterRefusals(unittest.TestCase):
@@ -461,8 +485,17 @@ class TestStarterRefusals(unittest.TestCase):
                     "{}\n", encoding="utf-8", newline="\n")
                 four_before = _files(library)
                 four_record = library / "docs" / "consumer-install-record.md"
-                four = self._run_harness(
-                    pwsh, sh, env, harness, gate, source, library, four_record)
+                # No -ModeGate and no -Sh are passed: if the mode gate ran
+                # first this fixture would exit 43, so the 40 below proves the
+                # role check runs before the gate and before sh resolution.
+                four = subprocess.run(
+                    [pwsh, "-NoProfile", "-File", str(harness),
+                     "-Src", str(source), "-Tgt", str(library),
+                     "-Mode", "human-only",
+                     "-OwnerAuthorization", OWNER_AUTHORIZATION],
+                    env=env, capture_output=True, text=True,
+                    encoding="utf-8", errors="replace", timeout=600,
+                )
                 four_output = four.stdout + four.stderr
                 self.assertEqual(
                     40, four.returncode,
@@ -514,10 +547,12 @@ class TestStarterRefusals(unittest.TestCase):
                 _remove_pinned_worktree(source)
 
     def test_sh_is_discovered_without_dash_sh(self):
-        """7.1 harness: with -Sh omitted, PATH then Git's sh is discovered."""
+        """7.1 harness: with -Sh omitted, the installed sh is discovered."""
         pwsh = self._pwsh()
         if shutil.which("git") is None:
             _skip("git is required to build the pinned source and the git target")
+        if helper._install_mode_sh() is None:
+            _skip("no POSIX sh is installed for discovery to find")
         with tempfile.TemporaryDirectory() as td:
             tmp = Path(td)
             env = helper._install_mode_env(tmp)
@@ -530,7 +565,8 @@ class TestStarterRefusals(unittest.TestCase):
                     owner=helper.STARTER_SOLO, ident=helper.STARTER_SOLO)
                 record = target / "docs" / "consumer-install-record.md"
                 # A PATH that carries git but no sh: the only candidate left is
-                # the Git installation that owns git.
+                # the Git installation that owns git, which this host has (the
+                # skip above proves it), so the run must reach P8.
                 git = Path(shutil.which("git")).resolve()
                 discovery_env = dict(env)
                 discovery_env["PATH"] = str(git.parent)
@@ -543,26 +579,16 @@ class TestStarterRefusals(unittest.TestCase):
                     env=discovery_env, capture_output=True, text=True,
                     encoding="utf-8", errors="replace", timeout=600,
                 )
-                output = proc.stdout + proc.stderr
                 p8 = [line for line in proc.stdout.splitlines()
                       if line.startswith("P8: ")]
-                if proc.returncode == 0:
-                    print("sh discovery branch: Git's sh was found (exit 0)",
-                          file=sys.stderr)
-                    self.assertEqual(5, len(p8), proc.stdout)
-                else:
-                    print("sh discovery branch: no candidate was found "
-                          "(exit 1)", file=sys.stderr)
-                    self.assertEqual(
-                        1, proc.returncode,
-                        "sh discovery neither installed nor refused at 1\n"
-                        f"stdout: {proc.stdout}\nstderr: {proc.stderr}")
-                    self.assertIn("no sh at", output, output)
-                    self.assertIn("install Git for Windows", output, output)
-                    self.assertIn("POSIX sh", output, output)
-                    self.assertFalse(
-                        record.exists(),
-                        "the exit-1 refusal wrote a record")
+                self.assertEqual(
+                    0, proc.returncode,
+                    "discovery did not find the installed sh\n"
+                    f"stdout: {proc.stdout}\nstderr: {proc.stderr}")
+                self.assertEqual(5, len(p8), proc.stdout)
+                self.assertIn("P8: count_check=PASS", proc.stdout)
+                self.assertTrue(record.is_file(),
+                                "the discovered-sh install wrote no record")
             finally:
                 _remove_pinned_worktree(source)
 
@@ -631,6 +657,27 @@ class TestStarterRefusals(unittest.TestCase):
                 self.assertFalse(
                     refused_record.exists(),
                     "verify wrote a record despite the refusal")
+
+                # An incomplete target is a P8 closure finding (30), not a P7
+                # Get-ChildItem crash: remove one whole skill directory.
+                shutil.rmtree(target / ".claude" / "skills" / EVALS_SKILL)
+                after_removal = _files(target)
+                incomplete = subprocess.run(
+                    [pwsh, "-NoProfile", "-File", str(harness),
+                     "-Src", str(source), "-Tgt", str(target), "-Verify"],
+                    env=env, capture_output=True, text=True,
+                    encoding="utf-8", errors="replace", timeout=600,
+                )
+                self.assertEqual(
+                    30, incomplete.returncode,
+                    "verify did not report an incomplete target at 30\n"
+                    f"stdout: {incomplete.stdout}\nstderr: {incomplete.stderr}")
+                self.assertIn("exit 30", incomplete.stderr,
+                              incomplete.stderr)
+                self.assertIn("missing", incomplete.stderr, incomplete.stderr)
+                self.assertEqual(
+                    after_removal, _files(target),
+                    "the incomplete-target refusal changed the target")
             finally:
                 _remove_pinned_worktree(source)
 

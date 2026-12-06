@@ -401,6 +401,10 @@ $refusingBeforeWrite = 'refusing after the package copy; no record was written'
 # the target are outside the install and are neither read nor rejected.
 foreach ($dir in $skillDirs) {
   $full = Join-Path $Tgt ($dir -replace '/', [IO.Path]::DirectorySeparatorChar)
+  # A missing skill directory is a P8 closure finding (exit 30), not a P7 crash:
+  # Get-ChildItem on an absent directory would throw first, which would turn a
+  # verify run over an incomplete target into an undocumented exit 1.
+  if (-not (Test-Path -LiteralPath $full -PathType Container)) { continue }
   $bad = @(Get-ChildItem -LiteralPath $full -Recurse -Force -ErrorAction Stop |
     Where-Object { $_.Name -in 'evals','evals.json','trigger-evals.json' })
   if ($bad.Count) { Stop-Step 30 "eval material present: $($bad[0].FullName)" }
@@ -507,7 +511,7 @@ if ($siblingMissing.Count) { Stop-Step 32 "missing sibling SKILL.md: $($siblingM
 if (-not $Sh) { Stop-Step 1 "no sh at any discovered location; install Git for Windows (it ships bin\sh.exe and usr\bin\sh.exe) or make a POSIX sh available, then re-run (or pass -Sh)" }
 if (-not (Test-Path -LiteralPath $Sh -PathType Leaf)) { Stop-Step 1 "no sh at $Sh; install Git for Windows or make a POSIX sh available, then re-run (or pass -Sh)" }
 $shOut = (& $Sh -c 'echo ok' 2>$null | Out-String).Trim()
-if ($LASTEXITCODE -ne 0 -or $shOut -ne 'ok') { Stop-Step 1 "sh did not answer: $Sh" }
+if ($LASTEXITCODE -ne 0 -or $shOut -ne 'ok') { Stop-Step 1 "sh did not answer: $Sh; install Git for Windows or make a POSIX sh available, then re-run (or pass -Sh)" }
 
 Write-Output ('P8: count_check=PASS installed={0} extra=0' -f $rows.Count)
 Write-Output ('P8: manifest_pins=PASS {0}/{0}' -f $manifestPins)
