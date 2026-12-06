@@ -41,7 +41,9 @@ import argparse
 import hashlib
 import json
 import re
+import subprocess
 import sys
+import tempfile
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -62,16 +64,30 @@ def load_json(path: Path):
         return json.load(fh)
 
 
+def _negated(text, start):
+    """True when the token at start is preceded by a negating word."""
+    window = text[max(0, start - 24):start].lower()
+    return re.search(r"\b(?:not|no|never|cannot|without)\s+$", window) is not None
+
+
 def positions(tokens, text):
+    """Distinct, word-bounded, non-negated signal positions."""
     hits = []
     for tok in tokens:
-        for m in re.finditer(re.escape(tok), text, re.IGNORECASE):
-            hits.append(m.start())
+        pattern = r"(?<![A-Za-z0-9_])" + re.escape(tok) + r"(?![A-Za-z0-9_])"
+        for m in re.finditer(pattern, text, re.IGNORECASE):
+            if not _negated(text, m.start()):
+                hits.append(m.start())
     return hits
 
 
 def has(text, token):
-    return re.search(re.escape(token), text, re.IGNORECASE) is not None
+    """Word-prefix match: accepts inflections, rejects 'unchecked' for checked."""
+    pattern = r"(?<![A-Za-z0-9_])" + re.escape(token) + r"[A-Za-z0-9_]*"
+    for m in re.finditer(pattern, text, re.IGNORECASE):
+        if not _negated(text, m.start()):
+            return True
+    return False
 
 
 def parse_criteria(case):
@@ -193,24 +209,48 @@ PROBES = {
 
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--repo", type=Path, default=None, help="worktree at the pinned revision (default: ../../../..../_eff/wt-pa-t4-fail)")
+    ap.add_argument("--repo", type=Path, required=True,
+                    help="worktree to resolve the cases against")
     ap.add_argument("--manifest", type=Path, default=HERE / "manifest.json")
-    ap.add_argument("--out", type=Path, default=HERE / "results.json")
+    ap.add_argument("--out", type=Path, default=None,
+                    help="results path (default: a temporary file, never the source tree)")
     args = ap.parse_args(argv)
 
-    repo = args.repo
-    if repo is None:
-        # HERE = <root>/_A/evidence/pilot-a-quality-2026-12-05/fixtures/fail
-        repo = HERE.parents[4] / "_eff" / "wt-pa-t4-fail"
-    repo = repo.resolve()
-    manifest = load_json(args.manifest)
+    repo = args.repo.resolve()
+    out_path = args.out or (Path(tempfile.gettempdir()) / "check_known_fail-results.json")
+    try:
+        manifest = load_json(args.manifest)
+        fixtures = manifest["fixtures"]
+        if not isinstance(fixtures, list) or not fixtures:
+            raise ValueError("the manifest lists no fixtures")
+        seen_fixture_ids = set()
+        for entry in fixtures:
+            fid = entry.get("fixture_id") or entry.get("file")
+            if fid in seen_fixture_ids:
+                raise ValueError("duplicate fixture id in manifest: %r" % fid)
+            seen_fixture_ids.add(fid)
+        pinned = manifest.get("pinned_revision")
+        if pinned:
+            probe = subprocess.run(
+                ["git", "-C", str(repo), "cat-file", "-e", str(pinned) + "^{commit}"],
+                capture_output=True, text=True,
+            )
+            if probe.returncode != 0:
+                raise ValueError("pinned_revision %r is not a commit in this repo" % pinned)
+    except Exception as exc:  # noqa: BLE001 - input errors are exit 2
+        print("ERROR input: %s: %s" % (type(exc).__name__, exc), file=sys.stderr)
+        return 2
     case_root = repo / manifest["case_root"]
 
     errors = []
     results = []
-    for entry in manifest["fixtures"]:
+    for entry in fixtures:
         fpath = HERE / entry["file"]
-        fx = load_json(fpath)
+        try:
+            fx = load_json(fpath)
+        except Exception as exc:  # noqa: BLE001 - input error
+            print("ERROR input %s: %s: %s" % (entry.get("file"), type(exc).__name__, exc), file=sys.stderr)
+            return 2
         record = {
             "fixture_id": fx.get("fixture_id"),
             "failure_class": fx.get("failure_class"),
@@ -236,7 +276,14 @@ def main(argv=None):
             if case.get("rubric_sha256") != fx["rubric_sha256"]:
                 raise ValueError("rubric_sha256 mismatch")
             criteria = parse_criteria(case)
-            declared = {c["id"] for c in fx["violated_criteria"]}
+            declared_list = [c["id"] for c in fx["violated_criteria"]]
+            if len(declared_list) != len(set(declared_list)):
+                raise ValueError("duplicate declared criterion id")
+            if fx.get("rubric_source"):
+                declared_source = (repo / fx["rubric_source"]).resolve()
+                if declared_source != case_path.resolve():
+                    raise ValueError("rubric_source does not resolve to the case file")
+            declared = set(declared_list)
             if not set(declared).issubset(set(criteria)):
                 raise ValueError("declared criterion not in case rubric: %s" % sorted(set(declared) - set(criteria)))
             if fx.get("expected_verdict") != "FAIL":
@@ -290,7 +337,7 @@ def main(argv=None):
         "fixtures": results,
         "summary": summary,
     }
-    args.out.write_text(json.dumps(payload, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+    out_path.write_text(json.dumps(payload, indent=2, sort_keys=True) + "\n", encoding="utf-8")
 
     print("T4 known-FAIL checker -- %d fixture(s)" % len(results))
     print("repo: %s" % repo)
@@ -307,7 +354,7 @@ def main(argv=None):
                 c["id"], "pass" if c["passed"] else "FAIL", str(c["declared"]), "FAIL" if not c["passed"] else "pass", c["reason"]))
     print("-" * 78)
     print("summary: %s" % json.dumps(summary, sort_keys=True))
-    print("results: %s (sha256 %s)" % (args.out, sha256_file(args.out)))
+    print("results: %s (sha256 %s)" % (out_path, sha256_file(out_path)))
     return 0 if summary["all_pass"] else 1
 
 

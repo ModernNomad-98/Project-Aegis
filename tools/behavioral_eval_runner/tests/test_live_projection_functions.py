@@ -11,7 +11,6 @@ hand-written replica - and assert the bundle/summary row for a list, `[]`,
 from __future__ import annotations
 
 import ast
-import builtins
 import re
 import textwrap
 import unittest
@@ -22,10 +21,10 @@ from tools.behavioral_eval_runner.tests.live_helpers import REPO_ROOT
 WORKFLOW = Path(REPO_ROOT) / ".github/workflows/eval-run.yml"
 BLOCK_RE = re.compile(r"python -P - <<'PY'\n(.*?)\n\s*PY\n", re.DOTALL)
 SAFE_NODES = (ast.Import, ast.ImportFrom, ast.FunctionDef)
-# The package's static-safety scan forbids a bare exec/compile CALL in source;
-# this harness resolves the same builtins dynamically, with no other change.
-_EXEC = getattr(builtins, "exec")
-_COMPILE = getattr(builtins, "compile")
+# This harness executes the workflow's OWN functions (no replica). The
+# package's static-safety scan has a reviewed, exact-path exception for this
+# file (cli.py DYNAMIC_EXEC_ALLOWED_MODULES, advisory item 11); module
+# extraction of the projection helpers is the recorded follow-up.
 
 
 def _namespaces():
@@ -42,13 +41,13 @@ def _namespaces():
             if isinstance(node, ast.FunctionDef):
                 functions[node.name] = ast.dump(node)
             if isinstance(node, SAFE_NODES):
-                _EXEC(_COMPILE(ast.Module([node], []), "<block>", "exec"), namespace)
+                exec(compile(ast.Module([node], []), "<block>", "exec"), namespace)
             elif isinstance(node, ast.Assign):
                 try:
                     ast.literal_eval(node.value)
                 except (ValueError, TypeError, SyntaxError):
                     continue
-                _EXEC(_COMPILE(ast.Module([node], []), "<block>", "exec"), namespace)
+                exec(compile(ast.Module([node], []), "<block>", "exec"), namespace)
         out.append((namespace, functions))
     return out
 
@@ -59,11 +58,11 @@ def _projections():
     ]
 
 
-def _summary():
+def _summaries():
     return [
         (ns, fns) for ns, fns in _namespaces()
         if "one_result" in fns and "state_of" in fns
-    ][0]
+    ]
 
 
 def _record(failed):
@@ -96,7 +95,9 @@ _MISSING = object()
 class ProjectionFunctionsTests(unittest.TestCase):
     def test_the_projection_functions_are_extracted_from_the_workflow(self):
         self.assertGreaterEqual(len(_projections()), 2)
-        self.assertTrue(_summary()[0]["one_result"])
+        self.assertGreaterEqual(len(_summaries()), 1)
+        for _ns, fns in _summaries():
+            self.assertIn("state_of", fns)
 
     def test_both_closed_result_item_copies_are_identical(self):
         sources = {fns["closed_result_item"] for _ns, fns in _projections()}
@@ -115,14 +116,33 @@ class ProjectionFunctionsTests(unittest.TestCase):
             self.assertIsNone(old["judge"]["verdict"]["failed_criterion_ids"])
 
     def test_summary_projection_carries_list_empty_and_null(self):
-        ns = _summary()[0]
-        project = ns["one_result"]
+        summaries = _summaries()
+        for _ns, fns in summaries:
+            self.assertIn("one_result", fns)
+        for ns, _fns in summaries:
+            project = ns["one_result"]
+            for value in (["E02"], [], None):
+                row = project(_record(value))
+                self.assertEqual(row["judge_failed_criterion_ids"], value)
+            old = project(_record(_MISSING))
+            self.assertIsNone(old["judge_failed_criterion_ids"])
+        return
         for value in (["E02"], [], None):
             row = project(_record(value))
             self.assertEqual(row["judge_failed_criterion_ids"], value)
         old = project(_record(_MISSING))
         self.assertIsNone(old["judge_failed_criterion_ids"])
 
-    def test_summary_schema_version_is_bumped(self):
+    def test_every_summary_builder_carries_the_new_schema_version(self):
+        # Advisory item 9: iterate EVERY summary block, not just the first, and
+        # assert the schema string. The review's claim that one_result lacks the
+        # isinstance guard is REJECTED: the workflow guards judge, verdict,
+        # subject and deterministic before use (eval-run.yml:4740-4744).
+        builders = _summaries()
+        self.assertGreaterEqual(len(builders), 1)
         text = WORKFLOW.read_text(encoding="utf-8")
-        self.assertIn('"schema_version": "apr161-eval-run-summary/1.1.0"', text)
+        self.assertEqual(
+            text.count('"schema_version": "apr161-eval-run-summary/1.1.0"'),
+            len(builders),
+        )
+        self.assertNotIn("apr161-eval-run-summary/1.0.0", text)

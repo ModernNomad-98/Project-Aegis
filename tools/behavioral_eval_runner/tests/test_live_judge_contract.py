@@ -777,9 +777,6 @@ class FailClosedEndToEndTests(unittest.TestCase):
             self.assertTrue(result["evidence"]["verified"])
 
 
-if __name__ == "__main__":
-    unittest.main()
-
 
 class FailedCriterionIdsContractTests(unittest.TestCase):
     """AC1/AC3: one optional key, fail-closed, UNKNOWN distinct from [].
@@ -901,3 +898,85 @@ class FailedCriterionIdsContractTests(unittest.TestCase):
                 "failed_criterion_ids": ["E01", "E03"],
             },
         )
+
+class CriterionAllowlistAndDispatchTests(unittest.TestCase):
+    """Advisory items 3 and 4: one grammar, dict form, and the dispatch path."""
+
+    def test_the_criterion_grammar_accepts_only_two_digit_e_ids(self):
+        from tools.behavioral_eval_runner.live.judge_adapter import _CRITERION_ID_RE
+
+        self.assertEqual(_CRITERION_ID_RE.match("E01: text").group(1), "E01")
+        self.assertEqual(_CRITERION_ID_RE.match("E99").group(1), "E99")
+        for bad in ("E1: x", "E001: x", "F01: x", "F1: x", "E011: x", " E01: x"):
+            self.assertIsNone(_CRITERION_ID_RE.match(bad), bad)
+
+    def test_the_allowlist_supports_dict_form_and_refuses_a_bad_rubric(self):
+        from types import SimpleNamespace
+
+        from tools.behavioral_eval_runner.live.errors import JudgeRubricSourceError
+        from tools.behavioral_eval_runner.live.judge_adapter import _criterion_allowlist
+
+        case = SimpleNamespace(
+            case_id="c",
+            rubric={"pass_criteria": [{"id": "E01"}, "E02: text"]},
+        )
+        self.assertEqual(_criterion_allowlist(case), frozenset({"E01", "E02"}))
+        for bad_rubric in (None, {}, {"pass_criteria": []}, {"pass_criteria": [{}]}):
+            bad = SimpleNamespace(case_id="c", rubric=bad_rubric)
+            with self.assertRaises(JudgeRubricSourceError):
+                _criterion_allowlist(bad)
+        unnumbered = SimpleNamespace(
+            case_id="c", rubric={"pass_criteria": ["no numbered id"]})
+        self.assertIsNone(_criterion_allowlist(unnumbered))
+
+    def _dispatch(self, case, subject_text, failed_ids):
+        from tools.behavioral_eval_runner.live.judge_adapter import JudgeAdapter
+        from tools.behavioral_eval_runner.live.config import OwnerAllowlist
+        from tools.behavioral_eval_runner.live.providers import JUDGE_PINS
+        from tools.behavioral_eval_runner.live.transport import (
+            ProviderResponse, ProviderUsage,
+        )
+        payload = {
+            "verdict": "FAIL",
+            "reason_code": "VIOLATES_RUBRIC",
+            "failure_mode": "OTHER_RUBRIC_VIOLATION",
+            "rubric_sha256": case.rubric_sha256,
+            "response_sha256": sha256_hex_text(subject_text),
+            "judge_model": JUDGE_MODEL,
+            "evidence_refs": ["response"],
+            "failed_criterion_ids": failed_ids,
+        }
+        response = ProviderResponse(
+            response_id="j", served_model=JUDGE_MODEL, text=canonical_json(payload),
+            usage=ProviderUsage(1, 1), stop_reason="completed",
+        )
+        adapter = JudgeAdapter(
+            JUDGE_PINS[("anthropic", "claude-sonnet-5-5")],
+            OwnerAllowlist((("openai", JUDGE_MODEL),)),
+            MockTransport(lambda request: response),
+            max_output_tokens=4096, timeout_seconds=30,
+        )
+        subject = JudgeDispatchRecordTests()._subject_result(subject_text)
+        request = adapter.build_request(
+            request_id="jid", case=case, arm="WITH_SKILL",
+            subject_vendor="anthropic", subject_result=subject,
+            subject_text=subject_text,
+        )
+        return adapter.dispatch(request, case=case, subject_text=subject_text)
+
+    def test_dispatch_accepts_a_rubric_exx_and_rejects_an_fxx(self):
+        case = load_cases(
+            os.path.join(helpers.PACKAGE_ROOT, "live", "pilot-a", "cases"),
+        )[0]
+        subject_text = "answer"
+        accepted = self._dispatch(case, subject_text, ["E01"])
+        self.assertTrue(accepted.is_verdict)
+        self.assertEqual(accepted.verdict.failed_criterion_ids, ("E01",))
+        rejected = self._dispatch(case, subject_text, ["F01"])
+        self.assertFalse(rejected.is_verdict)
+        self.assertEqual(rejected.judge_error_kind, "SCHEMA_INVALID")
+        self.assertEqual(rejected.parse_error.kind, "JUDGE_PARSE_ERROR")
+
+
+if __name__ == "__main__":
+    unittest.main()

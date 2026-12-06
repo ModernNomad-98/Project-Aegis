@@ -888,19 +888,6 @@ def _settle_failed_dispatch(
     )
 
 
-def _judge_call_ref(case_id: str, arm: str, run_index: int, judge_pin: Any) -> str:
-    """The judge ledger label: the pinned judge vendor and model.
-
-    The label names the JUDGE pin's identity. Labelling it with the subject's
-    vendor made historical ledgers disagree with the call's own recorded
-    vendor and model, so the judge identity belongs in the judge ref.
-    """
-    return (
-        f"{case_id}:{arm}:run-{run_index}:judge:"
-        f"{judge_pin.vendor}:{judge_pin.model}"
-    )
-
-
 def _execute_one(
     *,
     case: LiveCase,
@@ -968,7 +955,10 @@ def _execute_one(
         max_output_tokens=config.max_output_tokens,
         timeout_seconds=config.request_timeout_seconds,
     )
-    judge_request_id = _judge_call_ref(case.case_id, arm, run_index, judge_pin)
+    # NOTE: the judge label still names the subject vendor. The judge-pin label
+    # has been split to a separate PR (advisory item 2), where it must read both
+    # label formats and document the compatibility window.
+    judge_request_id = f"{case.case_id}:{arm}:run-{run_index}:judge:{subject_vendor}"
     judge_request = judge_adapter.build_request(
         request_id=judge_request_id,
         case=case,

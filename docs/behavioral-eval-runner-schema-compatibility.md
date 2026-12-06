@@ -531,9 +531,13 @@ payload still parses.
   pass-criterion identifiers (for example `["E02"]`). It is the judge's claim
   about its own verdict, membership-checked against the case's
   `pass_criteria`; it is not truth-verified.
-- **Absent means UNKNOWN**, serialized `null`, and is never conflated with
-  `[]`: PASS and ABSTAIN carry exactly `[]`; FAIL carries a non-empty list.
-  A seven-key FAIL therefore yields `None`/`null`, not an empty list.
+- **Omit the key when unknown.** Absent means UNKNOWN, serialized `null`, and
+  is never conflated with `[]`. When the key is present, PASS and ABSTAIN
+  carry exactly `[]` and FAIL a non-empty list; a seven-key PASS/ABSTAIN/FAIL
+  therefore yields `None`/`null`, not an empty list.
+- **No judge `call_ref` change in this PR.** The judge ledger label still names
+  the subject vendor. Moving it to the judge pin's vendor/model is split to a
+  separate PR because in-progress ledgers reconcile by exact `call_ref`.
 - **Fail closed:** an empty FAIL list, duplicate IDs, a non-list, a non-string
   member, or any value outside the case's Exx allowlist (including a
   `fail_criteria` `Fxx` identifier) is `SCHEMA_INVALID` and the judge call

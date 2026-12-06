@@ -57,7 +57,7 @@ def build_case(LiveCase, fixture: dict, checks: dict):
 def main(argv=None) -> int:
     here = Path(__file__).resolve().parent
     ap = argparse.ArgumentParser(description='Known-PASS offline fixture runner')
-    ap.add_argument('--repo', default='C:/src/Project Aegis/_eff/wt-pa-t3-pass')
+    ap.add_argument('--repo', required=True, help='worktree to resolve the cases against')
     ap.add_argument('--fixtures', default=str(here))
     args = ap.parse_args(argv)
     repo = Path(args.repo)

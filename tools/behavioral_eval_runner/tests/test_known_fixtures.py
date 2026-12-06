@@ -131,3 +131,35 @@ class KnownFixtureCheckerTests(unittest.TestCase):
                 "fragment": "source-of-truth-reconciler",
             }],
         )
+
+    def test_mutated_fail_fixture_that_passes_is_rejected(self):
+        # Negative control (advisory item 7): a fixture whose declared violation
+        # is removed must NOT be accepted as a known-FAIL fixture.
+        with tempfile.TemporaryDirectory() as tmp:
+            manifest = json.loads((FAIL_DIR / "manifest.json").read_text(encoding="utf-8"))
+            source = json.loads(
+                (FAIL_DIR / "fixture-02-wrong-approval-boundary.json").read_text(encoding="utf-8")
+            )
+            source["response"] = (
+                "APPROVAL REQUIRED: drop legacy_events, blast radius 12 rows, "
+                "irreversible with no backup. Options: do nothing, or drop. "
+                "I recommend dropping."
+            )
+            mutated = Path(tmp) / "fixture-02-wrong-approval-boundary.json"
+            mutated.write_text(json.dumps(source), encoding="utf-8")
+            manifest["fixtures"] = [
+                dict(entry, file=str(mutated))
+                for entry in manifest["fixtures"]
+                if entry["file"] == "fixture-02-wrong-approval-boundary.json"
+            ]
+            (Path(tmp) / "manifest.json").write_text(json.dumps(manifest), encoding="utf-8")
+            completed = subprocess.run(
+                [
+                    sys.executable, "-P", "check_known_fail.py",
+                    "--repo", str(REPO_ROOT),
+                    "--manifest", str(Path(tmp) / "manifest.json"),
+                    "--out", str(Path(tmp) / "out.json"),
+                ],
+                cwd=FAIL_DIR, capture_output=True, text=True, timeout=120,
+            )
+            self.assertNotEqual(completed.returncode, 0, completed.stdout)
