@@ -487,10 +487,14 @@ class DoctorTests(AdapterTestCase):
         self.assertEqual(self.install()[0], 0)
         code, out, err = self.doctor()
         self.assertEqual(code, 0, err)
-        self.assertIn("doctor passed", out)
+        self.assertIn("configuration valid; session prerequisites satisfied", out)
         self.assertIn("OK   guard:", out)
         self.assertIn("OK   policy:", out)
-        self.assertIn("OK   session marker:", out)
+        self.assertIn("OK   session prerequisite: session requirements satisfied", out)
+        self.assertIn("advisory", out.lower())
+        self.assertIn("L1", out)
+        self.assertNotIn("doctor passed", out)
+        self.assertNotIn("ready", out.lower())
 
     def test_doctor_fails_without_settings(self) -> None:
         code, out, _err = self.doctor()
@@ -567,11 +571,68 @@ class DoctorTests(AdapterTestCase):
         self.assertEqual(code, 0, err)
         self.assertEqual(self.snapshot_repo(), before)
 
-    def test_doctor_warns_missing_session_marker(self) -> None:
+    def test_doctor_fails_missing_session_marker(self) -> None:
         self.assertEqual(self.install()[0], 0)
         code, out, _err = self.doctor()
-        self.assertEqual(code, 0)
-        self.assertIn("WARN session marker: missing", out)
+        self.assertEqual(code, 1)
+        self.assertIn("session prerequisite: missing session marker", out)
+        self.assertIn("recovery:", out)
+        self.assertIn("tools.aegis_adopt adopt", out)
+        self.assertIn("configuration valid; session prerequisite not satisfied", out)
+        self.assertEqual(out.count("aegis_claude: recovery:"), 1)
+        self.assertNotIn("doctor passed", out)
+        self.assertNotIn("ready", out.lower())
+
+    def test_doctor_fails_missing_required_session_file(self) -> None:
+        self.adopt()
+        self.assertEqual(self.install()[0], 0)
+        policy = cli.default_policy()
+        policy["required_session_files"] = [
+            ".aegis/project.json",
+            ".aegis/SESSION.md",
+        ]
+        write_json(self.policy, policy)
+        code, out, _err = self.doctor()
+        self.assertEqual(code, 1)
+        self.assertIn(
+            "session prerequisite: missing session file: .aegis/SESSION.md", out
+        )
+        self.assertIn("restore the required session file .aegis/SESSION.md", out)
+        self.assertEqual(out.count("aegis_claude: recovery:"), 1)
+        self.assertNotIn("doctor passed", out)
+
+    def test_doctor_distinguishes_configuration_invalid(self) -> None:
+        self.adopt()
+        self.assertEqual(self.install()[0], 0)
+        write_json(self.policy, {"schema": "not-aegis"})
+        code, out, _err = self.doctor()
+        self.assertEqual(code, 1)
+        self.assertIn("configuration invalid", out)
+        self.assertNotIn("session prerequisite could not be evaluated", out)
+        self.assertNotIn("doctor passed", out)
+
+    def test_doctor_session_runner_failure_fails_closed(self) -> None:
+        from unittest import mock
+
+        self.adopt()
+        self.assertEqual(self.install()[0], 0)
+        failures = (
+            subprocess.TimeoutExpired(cmd="aegis_guard", timeout=1),
+            OSError("simulated spawn failure"),
+        )
+        for failure in failures:
+            with self.subTest(failure=type(failure).__name__):
+                with mock.patch("subprocess.run", side_effect=failure):
+                    code, out, err = self.doctor()
+                text = out + err
+                self.assertEqual(code, 1)
+                self.assertIn("session prerequisite could not be evaluated", text)
+                self.assertIn("aegis_claude: recovery:", text)
+                self.assertIn(
+                    "configuration valid; session prerequisite not satisfied", text
+                )
+                self.assertNotIn("doctor passed", text)
+                self.assertNotIn("ready", text.lower())
 
     def test_doctor_fails_without_our_hooks(self) -> None:
         foreign = {"hooks": [{"type": "command", "command": "echo foreign"}]}
@@ -643,6 +704,23 @@ class HookTests(AdapterTestCase):
     def prepare(self) -> None:
         self.adopt()
         self.write_default_policy()
+
+    def assert_blocked(
+        self, result: subprocess.CompletedProcess, reason: str = ""
+    ) -> None:
+        self.assertEqual(result.returncode, 2, result.stderr)
+        self.assertIn("aegis_claude: blocked:", result.stderr)
+        self.assertEqual(result.stderr.count("aegis_claude: recovery:"), 1)
+        if reason:
+            self.assertIn(reason, result.stderr)
+
+    def _read_payload(self) -> dict:
+        return {
+            "hook_event_name": "PreToolUse",
+            "tool_name": "Read",
+            "tool_input": {"file_path": "src/app.py"},
+            "cwd": str(self.repo),
+        }
 
     def test_session_start_present(self) -> None:
         self.prepare()
@@ -725,12 +803,27 @@ class HookTests(AdapterTestCase):
         self.assertEqual(result.returncode, 2)
         self.assertIn("policy", result.stderr)
 
-    def test_session_start_accepts_readable_policy_without_validating_it(self) -> None:
+    def test_session_start_rejects_unparseable_policy(self) -> None:
         self.adopt()
         self.policy.parent.mkdir(parents=True, exist_ok=True)
         self.policy.write_text("not json", encoding="utf-8")
         result = self.hook({"hook_event_name": "SessionStart"})
-        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.returncode, 2)
+        self.assertIn("malformed policy", result.stderr)
+        self.assertIn("aegis_claude: recovery:", result.stderr)
+        self.assertEqual(result.stderr.count("aegis_claude: recovery:"), 1)
+
+    def test_session_start_rejects_malformed_marker(self) -> None:
+        self.prepare()
+        self.marker.write_text("{", encoding="utf-8")
+        result = self.hook({"hook_event_name": "SessionStart"})
+        self.assert_blocked(result, "invalid JSON")
+
+    def test_session_start_rejects_wrong_marker_schema(self) -> None:
+        self.prepare()
+        write_json(self.marker, {"schema": "aegis.adopt/2"})
+        result = self.hook({"hook_event_name": "SessionStart"})
+        self.assert_blocked(result, "schema")
 
     def test_malformed_stdin(self) -> None:
         self.prepare()
@@ -1446,6 +1539,263 @@ class HookTests(AdapterTestCase):
         )
         self.assertEqual(result.returncode, 2)
         self.assertIn("policy file not found", result.stderr)
+
+    def test_pretooluse_blocks_missing_marker(self) -> None:
+        self.write_default_policy()
+        self._write_read_target()
+        result = self.hook(self._read_payload())
+        self.assert_blocked(result, "missing session marker")
+        self.assertIn("tools.aegis_adopt adopt", result.stderr)
+
+    def test_pretooluse_blocks_malformed_marker(self) -> None:
+        self.prepare()
+        self.marker.write_text("{", encoding="utf-8")
+        self._write_read_target()
+        self.assert_blocked(self.hook(self._read_payload()), "invalid JSON")
+
+    def test_pretooluse_blocks_wrong_marker_schema(self) -> None:
+        self.prepare()
+        write_json(self.marker, {"schema": "aegis.adopt/2"})
+        self._write_read_target()
+        self.assert_blocked(self.hook(self._read_payload()), "schema")
+
+    def test_pretooluse_blocks_missing_required_session_file(self) -> None:
+        self.prepare()
+        policy = cli.default_policy()
+        policy["required_session_files"] = [
+            ".aegis/project.json",
+            ".aegis/SESSION.md",
+        ]
+        write_json(self.policy, policy)
+        self._write_read_target()
+        result = self.hook(self._read_payload())
+        self.assert_blocked(result, "missing session file: .aegis/SESSION.md")
+        self.assertIn(
+            "restore the required session file .aegis/SESSION.md", result.stderr
+        )
+
+    def test_pretooluse_blocks_required_session_file_traversal(self) -> None:
+        self.prepare()
+        policy = cli.default_policy()
+        policy["required_session_files"] = ["../outside/secret.txt"]
+        write_json(self.policy, policy)
+        self._write_read_target()
+        self.assert_blocked(self.hook(self._read_payload()), "required_session_files")
+
+    def test_pretooluse_blocks_required_session_file_link_escape(self) -> None:
+        self.prepare()
+        outside = self.root / "outside"
+        outside.mkdir()
+        (outside / "secret.txt").write_text("secret\n", encoding="utf-8")
+        link = self.repo / ".aegis" / "linked"
+        if os.name == "nt":
+            made = (
+                subprocess.run(
+                    ["cmd", "/c", "mklink", "/J", str(link), str(outside)],
+                    capture_output=True,
+                    text=True,
+                    check=False,
+                ).returncode
+                == 0
+            )
+        else:
+            try:
+                link.symlink_to(outside, target_is_directory=True)
+                made = True
+            except OSError:
+                made = False
+        if not made:
+            self.skipTest("junction/symlink creation unavailable")
+        policy = cli.default_policy()
+        policy["required_session_files"] = [
+            ".aegis/project.json",
+            ".aegis/linked/secret.txt",
+        ]
+        write_json(self.policy, policy)
+        self._write_read_target()
+        self.assert_blocked(self.hook(self._read_payload()), "outside repository")
+
+    def test_pretooluse_rechecks_marker_on_every_call(self) -> None:
+        self.prepare()
+        self._write_read_target()
+        first = self.hook(self._read_payload())
+        self.assertEqual(first.returncode, 0, first.stderr)
+        self.marker.unlink()
+        second = self.hook(self._read_payload())
+        self.assert_blocked(second, "missing session marker")
+
+    def test_pretooluse_blocks_unparseable_policy(self) -> None:
+        self.adopt()
+        self.policy.parent.mkdir(parents=True, exist_ok=True)
+        self.policy.write_text("not json", encoding="utf-8")
+        self._write_read_target()
+        self.assert_blocked(self.hook(self._read_payload()), "malformed policy")
+
+    def test_pretooluse_blocks_every_supported_event_alias(self) -> None:
+        self.write_default_policy()
+        self._write_read_target()
+        for event, tool in (
+            ("PreToolUse", "Read"),
+            ("preToolUse", "Read"),
+            ("BeforeTool", "read_file"),
+        ):
+            with self.subTest(event=event):
+                result = self.hook(
+                    {
+                        "hook_event_name": event,
+                        "tool_name": tool,
+                        "tool_input": {"file_path": "src/app.py"},
+                        "cwd": str(self.repo),
+                    }
+                )
+                self.assert_blocked(result, "missing session marker")
+
+    def test_pretooluse_positive_controls_still_allow(self) -> None:
+        self.prepare()
+        self._write_read_target()
+        payloads = (
+            self._read_payload(),
+            {
+                "hook_event_name": "PreToolUse",
+                "tool_name": "Write",
+                "tool_input": {"file_path": "docs/new.md", "content": "x"},
+                "cwd": str(self.repo),
+            },
+            {
+                "hook_event_name": "PreToolUse",
+                "tool_name": "Edit",
+                "tool_input": {
+                    "file_path": "src/app.py",
+                    "old_string": "x = 1",
+                    "new_string": "x = 2",
+                },
+                "cwd": str(self.repo),
+            },
+        )
+        for payload in payloads:
+            with self.subTest(tool=payload["tool_name"]):
+                result = self.hook(payload)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertEqual(result.stdout, "")
+
+    def test_session_runner_timeout_fails_closed(self) -> None:
+        from unittest import mock
+
+        from tools.aegis_claude import hook as hook_module
+
+        self.prepare()
+        with mock.patch.object(
+            hook_module.subprocess,
+            "run",
+            side_effect=subprocess.TimeoutExpired(cmd="aegis_guard", timeout=1),
+        ):
+            with self.assertRaises(hook_module.HookError) as caught:
+                hook_module.run(self._read_payload(), self.repo, self.policy)
+        message = str(caught.exception)
+        self.assertIn("timed out", message)
+        self.assertIn("recovery:", message)
+
+    def test_session_runner_spawn_error_fails_closed(self) -> None:
+        from unittest import mock
+
+        from tools.aegis_claude import hook as hook_module
+
+        self.prepare()
+        with mock.patch.object(
+            hook_module.subprocess,
+            "run",
+            side_effect=OSError("simulated spawn failure"),
+        ):
+            with self.assertRaises(hook_module.HookError) as caught:
+                hook_module.run(self._read_payload(), self.repo, self.policy)
+        message = str(caught.exception)
+        self.assertIn("cannot run aegis_guard", message)
+        self.assertIn("recovery:", message)
+
+    def test_fake_executor_does_not_run_when_session_missing(self) -> None:
+        self.write_default_policy()
+        self._write_read_target()
+        sentinel = self.repo / "EXECUTED.txt"
+        result = self.hook(
+            {
+                "hook_event_name": "PreToolUse",
+                "tool_name": "Write",
+                "tool_input": {"file_path": "docs/new.md", "content": "x"},
+                "cwd": str(self.repo),
+            }
+        )
+        if result.returncode == 0:
+            sentinel.write_text("executed\n", encoding="utf-8")
+        self.assert_blocked(result, "missing session marker")
+        self.assertFalse(sentinel.exists())
+
+    def test_bypass_once_drill_detects_bypass_then_restores(self) -> None:
+        """The observer records a bypass; restoring the session step blocks it."""
+
+        self.write_default_policy()
+        self._write_read_target()
+        sentinel = self.repo / "EXECUTED.txt"
+        copy_root = self.root / "aegis-copy"
+        shutil.copytree(
+            self.aegis / "tools",
+            copy_root / "tools",
+            ignore=shutil.ignore_patterns("__pycache__"),
+        )
+        copied_hook = copy_root / "tools" / "aegis_claude" / "hook.py"
+        source = copied_hook.read_text(encoding="utf-8")
+        anchor = (
+            "    problem = _session_problem(repo, policy)\n"
+            "    if problem is not None:\n"
+            "        return _block_session(repo, policy, problem)\n\n"
+            "    returncode, stdout, stderr = _run_guard("
+        )
+        self.assertIn(anchor, source)
+        bypassed = source.replace(
+            anchor, "    returncode, stdout, stderr = _run_guard(", 1
+        )
+        copied_hook.write_text(bypassed, encoding="utf-8")
+
+        def run_hook() -> subprocess.CompletedProcess:
+            env = os.environ.copy()
+            env["PYTHONPATH"] = str(copy_root)
+            env["PYTHONDONTWRITEBYTECODE"] = "1"
+            return subprocess.run(
+                [
+                    sys.executable,
+                    "-P",
+                    "-m",
+                    "tools.aegis_claude.hook",
+                    "--repo",
+                    str(self.repo),
+                    "--policy",
+                    str(self.policy),
+                ],
+                cwd=str(copy_root),
+                env=env,
+                input=json.dumps(self._read_payload()),
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+                errors="replace",
+                timeout=60,
+                check=False,
+            )
+
+        without_session = run_hook()
+        if without_session.returncode == 0:
+            sentinel.write_text("executed\n", encoding="utf-8")
+        self.assertEqual(without_session.returncode, 0, without_session.stderr)
+        self.assertTrue(sentinel.exists())
+
+        sentinel.unlink()
+        shutil.copyfile(
+            self.aegis / "tools" / "aegis_claude" / "hook.py", copied_hook
+        )
+        restored = run_hook()
+        if restored.returncode == 0:
+            sentinel.write_text("executed\n", encoding="utf-8")
+        self.assert_blocked(restored, "missing session marker")
+        self.assertFalse(sentinel.exists())
 
     def test_hook_does_not_write_repository(self) -> None:
         self.prepare()

@@ -20,6 +20,7 @@ import json
 import os
 import re
 import shlex
+import subprocess
 import sys
 from dataclasses import dataclass
 from datetime import datetime, timezone
@@ -40,6 +41,9 @@ EXIT_FAIL = 1
 EXIT_USAGE = 2
 
 GUARD_MAIN_REL = Path("tools/aegis_guard/__main__.py")
+GUARD_MODULE = "tools.aegis_guard"
+ADOPT_MODULE = "tools.aegis_adopt"
+SESSION_TIMEOUT_SECONDS = 120
 HOOK_MODULE_REL = Path("tools/aegis_claude/hook.py")
 DEFAULT_POLICY_REL = Path(".aegis/policy.json")
 
@@ -652,6 +656,91 @@ def _parse_hook_command(command: str) -> ParsedHook:
     )
 
 
+def _session_reason(stdout: str, stderr: str, returncode: int) -> str:
+    """Return the one-line reason from a Guard session decision."""
+
+    for stream in (stdout, stderr):
+        if not stream.strip():
+            continue
+        try:
+            value = json.loads(stream)
+        except (json.JSONDecodeError, ValueError):
+            value = None
+        if isinstance(value, dict):
+            for key in ("reason", "error"):
+                reason = value.get(key)
+                if isinstance(reason, str) and reason.strip():
+                    return " ".join(reason.split())
+        return " ".join(stream.split())
+    return f"aegis_guard session exited {returncode}"
+
+
+def _session_recovery(
+    reason: str, repo: Path, policy: Path, aegis_path: Path
+) -> str:
+    """Return the one owner-run recovery action for a session denial."""
+
+    lowered = reason.lower()
+    if "timed out" in lowered or "cannot run" in lowered:
+        return "confirm the Aegis checkout and Python used by the hook are available"
+    if "missing session file:" in lowered:
+        name = (
+            reason.split(":", 1)[1].strip()
+            if ":" in reason
+            else "the named file"
+        )
+        return f"restore the required session file {name}"
+    if "session marker" in lowered:
+        return (
+            f"run python -m {ADOPT_MODULE} adopt --repo {repo} "
+            f"--aegis-path {aegis_path}"
+        )
+    if "session file" in lowered:
+        return f"repair the required_session_files entries in {policy}"
+    return f"repair {policy}"
+
+
+def _run_session_check(
+    repo: Path, aegis_path: Path, policy: Path
+) -> tuple[int, str, str]:
+    """Run Guard's read-only session command with a bounded timeout."""
+
+    command = [
+        sys.executable or "python",
+        "-P",
+        "-m",
+        GUARD_MODULE,
+        "session",
+        "--policy",
+        str(policy),
+        "--repo",
+        str(repo),
+    ]
+    env = os.environ.copy()
+    env["PYTHONPATH"] = str(aegis_path)
+    env["PYTHONDONTWRITEBYTECODE"] = "1"
+    try:
+        result = subprocess.run(
+            command,
+            cwd=str(aegis_path),
+            env=env,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            timeout=SESSION_TIMEOUT_SECONDS,
+            check=False,
+            shell=False,
+        )
+    except subprocess.TimeoutExpired:
+        raise AdapterError(
+            f"session check timed out after {SESSION_TIMEOUT_SECONDS} seconds"
+        ) from None
+    except OSError as exc:
+        raise AdapterError(f"cannot run the session check: {exc}") from None
+    return result.returncode, result.stdout or "", result.stderr or ""
+
+
 def doctor(repo_raw: str) -> int:
     """Read-only checks. Print OK/WARN/FAIL lines and return 0 or 1."""
 
@@ -683,6 +772,8 @@ def doctor(repo_raw: str) -> int:
     reported_guards: set[Path] = set()
     reported_hooks: set[Path] = set()
     reported_policies: set[Path] = set()
+    session_aegis: Path | None = None
+    session_policy: Path | None = None
     for event in ("SessionStart", "PreToolUse"):
         refs = _collect_our_refs(settings, event)
         if not refs:
@@ -702,6 +793,8 @@ def doctor(repo_raw: str) -> int:
         except AdapterError as exc:
             fail(f"hook[{event}]: {exc}")
             continue
+        session_aegis = parsed.aegis_path
+        session_policy = parsed.policy
         if not _same_path(parsed.repo, repo):
             fail(f"hook[{event}]: --repo {parsed.repo} does not match {repo}")
         guard_main = parsed.aegis_path / GUARD_MAIN_REL
@@ -727,20 +820,57 @@ def doctor(repo_raw: str) -> int:
         "SessionStart: advisory and may be ignored; observed Claude Code "
         "2.1.311 continued after exit 2, so L1 is UNRUN (not achieved)"
     )
-    marker = repo / ".aegis" / "project.json"
-    if marker.is_file():
-        _say(f"OK   session marker: {marker}")
-    else:
-        _warn(
-            f"session marker: missing {marker}; SessionStart is advisory and "
-            "does not enforce the L1 session gate"
-        )
 
     if failures:
-        print(f"{TOOL_NAME}: doctor found {failures} problem(s)")
+        print(
+            f"{TOOL_NAME}: configuration invalid; "
+            f"doctor found {failures} problem(s)"
+        )
         return EXIT_FAIL
-    _say(f"{TOOL_NAME}: doctor passed")
-    return EXIT_OK
+
+    if session_aegis is None or session_policy is None:
+        _fail(
+            "session prerequisite could not be evaluated: no Aegis hook "
+            "command identified the checkout and policy"
+        )
+        print(
+            f"{TOOL_NAME}: configuration valid; session prerequisite not satisfied"
+        )
+        return EXIT_FAIL
+
+    try:
+        returncode, stdout, stderr = _run_session_check(
+            repo, session_aegis, session_policy
+        )
+    except AdapterError as exc:
+        reason = str(exc)
+        _fail(f"session prerequisite could not be evaluated: {reason}")
+        recovery = _session_recovery(
+            reason, repo, session_policy, session_aegis
+        )
+        print(
+            f"{TOOL_NAME}: recovery: {recovery}; run it outside the guarded "
+            "session (doctor never runs setup or repair)"
+        )
+        print(
+            f"{TOOL_NAME}: configuration valid; session prerequisite not satisfied"
+        )
+        return EXIT_FAIL
+
+    reason = _session_reason(stdout, stderr, returncode)
+    if returncode == 0:
+        _say(f"OK   session prerequisite: {reason}")
+        print(f"{TOOL_NAME}: configuration valid; session prerequisites satisfied")
+        return EXIT_OK
+
+    _fail(f"session prerequisite: {reason}")
+    recovery = _session_recovery(reason, repo, session_policy, session_aegis)
+    print(
+        f"{TOOL_NAME}: recovery: {recovery}; run it outside the guarded session "
+        "(doctor never runs setup or repair)"
+    )
+    print(f"{TOOL_NAME}: configuration valid; session prerequisite not satisfied")
+    return EXIT_FAIL
 
 
 class AdapterParser(argparse.ArgumentParser):
