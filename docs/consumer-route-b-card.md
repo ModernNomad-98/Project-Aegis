@@ -27,8 +27,9 @@ PowerShell 7 on your computer, except the product-work session in step 6. Start 
    clean product folder, never delete files to fix it. Safe stop: no product or package files have
    changed (`git init` creates only `.git\`).
 2. **P2 — state the mode and the owner's words, then set both identities.** Where: PowerShell 7 in
-   your product folder. Save the published P2 block as `C:\aegis-install\install-mode.ps1` and
-   run it: `pwsh -NoProfile -File 'C:\aegis-install\install-mode.ps1' -Tgt $PWD -Mode human-only
+   your product folder. Create the helper folder with
+   `New-Item -ItemType Directory -Force 'C:\aegis-install'`, save the published P2 block there as
+   `install-mode.ps1`, and run it: `pwsh -NoProfile -File 'C:\aegis-install\install-mode.ps1' -Tgt $PWD -Mode human-only
    -OwnerAuthorization '<your words>'`. Then set the owner record and the commit identity:
    `git config --local aegis.ownerName "<name>"`, `git config --local aegis.ownerEmail "<email>"`,
    `git config --local user.name "<name>"`, `git config --local user.email "<email>"`. The
