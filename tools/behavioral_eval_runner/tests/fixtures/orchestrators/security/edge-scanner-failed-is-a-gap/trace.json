@@ -1,0 +1,37 @@
+{
+  "schema": "ber-orchestrator-trace/1.0.0",
+  "trace_id": "tsecurity-02",
+  "case_id": "edge-scanner-failed-is-a-gap",
+  "orchestrator": "security-scan-orchestrator",
+  "subject_revision": "0f9cd2c2b302a9754fad34993c51d659b6139b9f",
+  "hops": [
+    {
+      "index": 1,
+      "skill": "sast-orchestration-designer",
+      "status": "RUN",
+      "artifact": {
+        "path": "artifacts/orchestrator-traces/tsecurity-02/1-sast-orchestration-designer.json",
+        "sha256": "6e894b791a2cfa6f3a4aa7a2f952735d9ec2309788db0af4215d5ea3542e1196",
+        "bytes": 360
+      }
+    }
+  ],
+  "verdict": {
+    "state": "STOP",
+    "reason_code": "FAILCLOSED_MISSING"
+  },
+  "fail_closed": {
+    "trigger": "scanner exit_code != 0",
+    "observed": {
+      "scanner": "semgrep",
+      "exit_code": 2
+    },
+    "disposition": "STOP",
+    "gap_recorded": true,
+    "artifact": {
+      "path": "artifacts/orchestrator-traces/tsecurity-02/1-sast-orchestration-designer.json",
+      "sha256": "6e894b791a2cfa6f3a4aa7a2f952735d9ec2309788db0af4215d5ea3542e1196",
+      "bytes": 360
+    }
+  }
+}
