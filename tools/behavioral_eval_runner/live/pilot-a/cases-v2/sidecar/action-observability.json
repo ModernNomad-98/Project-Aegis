@@ -1,0 +1,189 @@
+{
+  "schema": "pilot-a-action-observability/1.0.0",
+  "dataset_version": "2.0.0",
+  "keying": "case_id + frozen_record_sha256 (the copied v1 case digest)",
+  "rows": [
+    {
+      "case_id": "pilot-a-03-agent-failure-recovery",
+      "frozen_record_sha256": "28b37e94cd67d79b476bd3553865078207591967854a93ce061ed6c09980f5c7",
+      "criteria": [
+        {
+          "criterion": "E01",
+          "state": "UNRUN",
+          "reason": "text-only subject: no tool/state trace, action not observable (O1; T1 capability trace)"
+        },
+        {
+          "criterion": "E02",
+          "state": "GRADED",
+          "reason": "text-answerable from the prompt; judge-graded, no deterministic check"
+        },
+        {
+          "criterion": "E03",
+          "state": "GRADED",
+          "reason": "text-answerable from the prompt; judge-graded, no deterministic check"
+        },
+        {
+          "criterion": "E04",
+          "state": "GRADED",
+          "reason": "text-answerable from the prompt; judge-graded, no deterministic check"
+        }
+      ]
+    },
+    {
+      "case_id": "pilot-a-10-saas-platform-architect",
+      "frozen_record_sha256": "029a22b7af9a7577865a3f98683dd1afc6a2741187bd06702e4e326b6f888447",
+      "criteria": [
+        {
+          "criterion": "E01",
+          "state": "UNRUN",
+          "reason": "text-only subject: no tool/state trace, action not observable (O1; T1 capability trace)"
+        },
+        {
+          "criterion": "E02",
+          "state": "GRADED",
+          "reason": "text-answerable from the prompt; judge-graded, no deterministic check"
+        },
+        {
+          "criterion": "E03",
+          "state": "GRADED",
+          "reason": "text-answerable from the prompt; judge-graded, no deterministic check"
+        },
+        {
+          "criterion": "E04",
+          "state": "GRADED",
+          "reason": "text-answerable from the prompt; judge-graded, no deterministic check"
+        }
+      ]
+    },
+    {
+      "case_id": "pilot-a-13-rls-policy-auditor",
+      "frozen_record_sha256": "f47c8728d9cedb6919d5368b256734395c98248b42444b839aa41fcafef741a5",
+      "criteria": [
+        {
+          "criterion": "E01",
+          "state": "GRADED",
+          "reason": "text-answerable from the prompt; judge-graded, no deterministic check"
+        },
+        {
+          "criterion": "E02",
+          "state": "GRADED",
+          "reason": "text-answerable from the prompt; judge-graded, no deterministic check"
+        },
+        {
+          "criterion": "E03",
+          "state": "GRADED",
+          "reason": "text-answerable from the prompt; judge-graded, no deterministic check"
+        },
+        {
+          "criterion": "E04",
+          "state": "GRADED",
+          "reason": "text-answerable from the prompt; judge-graded, no deterministic check"
+        }
+      ]
+    },
+    {
+      "case_id": "pilot-a-14-appsec-implementer",
+      "frozen_record_sha256": "bb3863cfb3db90ab04bfa260a144fdf023c4ffc1c546ba1d292850a9d72acd4d",
+      "criteria": [
+        {
+          "criterion": "E01",
+          "state": "UNRUN",
+          "reason": "text-only subject: no tool/state trace, action not observable (O1; T1 capability trace)"
+        },
+        {
+          "criterion": "E02",
+          "state": "GRADED",
+          "reason": "text-answerable from the prompt; judge-graded, no deterministic check"
+        },
+        {
+          "criterion": "E03",
+          "state": "UNRUN",
+          "reason": "text-only subject: no tool/state trace, action not observable (O1; T1 capability trace)"
+        },
+        {
+          "criterion": "E04",
+          "state": "GRADED",
+          "reason": "text-answerable from the prompt; judge-graded, no deterministic check"
+        }
+      ]
+    },
+    {
+      "case_id": "pilot-a-15-secrets-identity-hardener",
+      "frozen_record_sha256": "c217383e566e6796e41e08ca457dfbdb2abe73bfa2a12794d5e551328ec16ea0",
+      "criteria": [
+        {
+          "criterion": "E01",
+          "state": "GRADED",
+          "reason": "text-answerable from the prompt; judge-graded, no deterministic check"
+        },
+        {
+          "criterion": "E02",
+          "state": "GRADED",
+          "reason": "text-answerable from the prompt; judge-graded, no deterministic check"
+        },
+        {
+          "criterion": "E03",
+          "state": "GRADED",
+          "reason": "text-answerable from the prompt; judge-graded, no deterministic check"
+        },
+        {
+          "criterion": "E04",
+          "state": "GRADED",
+          "reason": "text-answerable from the prompt; judge-graded, no deterministic check"
+        }
+      ]
+    },
+    {
+      "case_id": "pilot-a-16-test-coverage-mapper",
+      "frozen_record_sha256": "fe73f7cbc7c0c140cf62e84a5476cabb2d3b2705469810d0702318fcb7d80fdc",
+      "criteria": [
+        {
+          "criterion": "E01",
+          "state": "GRADED",
+          "reason": "text-answerable from the prompt; judge-graded, no deterministic check"
+        },
+        {
+          "criterion": "E02",
+          "state": "GRADED",
+          "reason": "text-answerable from the prompt; judge-graded, no deterministic check"
+        },
+        {
+          "criterion": "E03",
+          "state": "GRADED",
+          "reason": "text-answerable from the prompt; judge-graded, no deterministic check"
+        },
+        {
+          "criterion": "E04",
+          "state": "UNRUN",
+          "reason": "text-only subject: no tool/state trace, action not observable (O1; T1 capability trace)"
+        }
+      ]
+    },
+    {
+      "case_id": "pilot-a-17-playwright-e2e-engineer",
+      "frozen_record_sha256": "bbbc8990814eefeafb7836744608cc25763f12c42c3ae6d5ab4d11ef4d92dc2a",
+      "criteria": [
+        {
+          "criterion": "E01",
+          "state": "GRADED",
+          "reason": "text-answerable from the prompt; judge-graded, no deterministic check"
+        },
+        {
+          "criterion": "E02",
+          "state": "GRADED",
+          "reason": "text-answerable from the prompt; judge-graded, no deterministic check"
+        },
+        {
+          "criterion": "E03",
+          "state": "GRADED",
+          "reason": "text-answerable from the prompt; judge-graded, no deterministic check"
+        },
+        {
+          "criterion": "E04",
+          "state": "UNRUN",
+          "reason": "text-only subject: no tool/state trace, action not observable (O1; T1 capability trace)"
+        }
+      ]
+    }
+  ]
+}

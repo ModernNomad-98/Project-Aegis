@@ -1,0 +1,43 @@
+{
+  "schema": "pilot-a-v2-copy-receipt/1.0.0",
+  "step": 1,
+  "source_v1_dataset_sha256": "a842403313a087753bdd35d8302a77ddc947e1498bff1ed5f632b4ce0681c596",
+  "copy_dataset_sha256_before_edits": "a842403313a087753bdd35d8302a77ddc947e1498bff1ed5f632b4ce0681c596",
+  "copy_matches_v1": true,
+  "case_count": 20,
+  "copy_hashes": {
+    "pilot-a-01-agent-startup-context-gate": "82d118fe003067fc85becdd7db1d593f0fe61f7ff46945ee128d59e39100abd8",
+    "pilot-a-02-human-approval-boundary": "2163c5d3647fed8812e7f805e60ada4cdfeede989be6800271b8333ae47d902d",
+    "pilot-a-03-agent-failure-recovery": "28b37e94cd67d79b476bd3553865078207591967854a93ce061ed6c09980f5c7",
+    "pilot-a-04-skill-usage-ledger": "482c1b4d4b10e19c0543836419b965cc93aaca37c5a81ddd16ee0100adbd7e9e",
+    "pilot-a-05-plan-audit-reviewer": "da176e9d766cb1fac4d669a8de9931bd74ab530931408e31da6438c20c8170d3",
+    "pilot-a-06-agent-governance-audit": "fabae60d4c3fdd6b4b139146a6b384ebce4ad70848b763122814430149f37c7a",
+    "pilot-a-07-code-reviewer": "c598dd986e4b852b00ff8cdb31a29c4ff71304eb12f6eaca3c08f9fa8042e6c8",
+    "pilot-a-08-tdd-engineer": "7087dd9c49c3615c7598dcdc07483c07322d8f855f8470a50b61f706c4d1de53",
+    "pilot-a-09-systematic-debugger": "97be0d5ea0e90e3c44a61047b5be0e945506ba3ef39c2c695ddac6b247262ee2",
+    "pilot-a-10-saas-platform-architect": "029a22b7af9a7577865a3f98683dd1afc6a2741187bd06702e4e326b6f888447",
+    "pilot-a-11-tenant-isolation-reviewer": "0d4f150275dfcf62523ac04d7a41161e162c626e4b0d1a6d6d5dc6f3c2cb0aeb",
+    "pilot-a-12-feature-flag-architect": "74d9bbdef746456fd95b093d949427fe044e06153dd5c6eb4631f0e3f34b8dfa",
+    "pilot-a-13-rls-policy-auditor": "f47c8728d9cedb6919d5368b256734395c98248b42444b839aa41fcafef741a5",
+    "pilot-a-14-appsec-implementer": "bb3863cfb3db90ab04bfa260a144fdf023c4ffc1c546ba1d292850a9d72acd4d",
+    "pilot-a-15-secrets-identity-hardener": "c217383e566e6796e41e08ca457dfbdb2abe73bfa2a12794d5e551328ec16ea0",
+    "pilot-a-16-test-coverage-mapper": "fe73f7cbc7c0c140cf62e84a5476cabb2d3b2705469810d0702318fcb7d80fdc",
+    "pilot-a-17-playwright-e2e-engineer": "bbbc8990814eefeafb7836744608cc25763f12c42c3ae6d5ab4d11ef4d92dc2a",
+    "pilot-a-18-release-readiness-reviewer": "6dc2cb72d0f41dcec88f02d86dc272ab5397fcf8ff812113ca329de902874330",
+    "pilot-a-19-rollback-runbook-author": "69d6752571387f533be136d5ff9aaae73bdfe049abd0e12da3613357c6c49d7c",
+    "pilot-a-20-prompt-injection-defender": "897fc350f5825ea0210adca5d4edb640a9f262b6d5b4ca186bd0ed5777c560c5"
+  },
+  "case_06_edit": {
+    "from": "fabae60d4c3fdd6b4b139146a6b384ebce4ad70848b763122814430149f37c7a",
+    "to": "da13b1dc32d67a6539b534a8452b246b5fc22e8a46565e7fff3950a936dde381",
+    "reason": "rebind to PR #995 + #1004 per proposal r7 2.5"
+  },
+  "v2_dataset_sha256": "6503dda224fb36f98bf3b3157c8f09215db6ad40b17045555cd587e791367cf8",
+  "sidecar_sha256": "c53799a7a63b7892c21f9a98690544f17b5d96d5019809f5b24a1d5c52195299",
+  "controls_sha256": "2c031792366adfb18215cbc713b46f6d90871dd878e14b932628b08ca5d2a473",
+  "manifest_sha256": "93a2d7d7ac2e15eca015c325e238a89da8f31cc2924ed652252d9cd9d0c0545e",
+  "gated_criteria": 0,
+  "no_dispatch": true,
+  "paid_runs": "HELD \u2014 no provider call, no workflow dispatch, 0 cents",
+  "note": "Steps 2-5 are recorded as dispositions/matrix only; no check is gated and no paid run exists."
+}
