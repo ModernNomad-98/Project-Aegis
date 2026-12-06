@@ -1,6 +1,6 @@
 # Consumer install lifecycle - decisions of record and open choices (v1)
 
-**Status:** decisions record for WS0 of the Aegis non-technical-user fix plan v2 (2026-12-06). **Base:** `b63c529d9098f8cedd4542575e1a69876d08b5a7`, tree `a6aff189420808ab776109f983eeb876b58edfb4`. **Grants no authority.** D1-D5 are the owner's fixed decisions; O-1/O-2/O-3 remain open for the owner. This page records decisions and recommendations; it implements nothing.
+**Status:** decisions record for WS0 of the Aegis non-technical-user fix plan v2 (2026-12-06). **Base:** `b63c529d9098f8cedd4542575e1a69876d08b5a7`, tree `a6aff189420808ab776109f983eeb876b58edfb4`. **Grants no authority.** D1-D5 are the owner's fixed decisions. O-1/O-2/O-3 were open at plan time; the owner approved all four recommendations on 2026-12-06 (section 3.1). This page records decisions and recommendations; it implements nothing.
 
 ## 1. Decisions of record (owner-fixed)
 
@@ -125,8 +125,21 @@ These are the owner's to answer. The recommendation column is exactly that - a r
 
 **Nothing in this change depends on these choices.** The design page asserts no re-pin count, no `AGENTS.md` split and no byte target, and no workstream may cite a recommendation here as if it were decided. O-1/O-2/O-3 stay with the owner.
 
+### 3.1 Owner decision update (2026-12-06 07:36:06 -08:00)
+
+**This subsection supersedes the status of the choices in the plan-time record above.** The table above and its three status markers are retained unchanged as the as-planned skeleton that AR-4 checks; they are not the current status. The owner approved all four recommendations in the owner chat of 2026-12-06, recorded by the lead (coordinator) in `C:\src\Project Aegis\_A\evidence\owner-decisions\OWNER-DECISION-2026-12-06-0740.md` (owner: Peter Nguyen; source: "it is also my approval"). The record is a transcription, not itself an approval.
+
+| ID | Owner decision | Approved status | Limits recorded in the source |
+| --- | --- | --- | --- |
+| **O-1** | Two re-pins instead of one | **APPROVED.** Startup files, installer and starter ship first; hooks second. | Does not authorize WS2-WS7 code; those wait for WS0 to be merged by the repository's merge route. |
+| **O-2** | One shortened `AGENTS.md`, with maintainer rules moved to a page it points to | **APPROVED.** One startup file; installed copies stay byte-identical. | Same WS2-WS7 limit. |
+| **O-3** | `AGENTS.md` at most 21,729 B (half of 43,458) | **APPROVED as a target, not a hard gate.** Review the result; do not cut rules to hit the byte count. | Same WS2-WS7 limit. |
+| **OD-1** | The one-PR authority grant for D5 (the eval-runner zombie fix) | **APPROVED as a one-PR grant.** PR-2 (the second re-pin PR, carrying M2/D5) may proceed under the accepted Track M plan `PLAN.md` sha256 `9133a3c4e2902b8b98d24d421a61716a98c42de5498059fb2ce9f211e68e6129`, one PR only. | PR-2 only; no other PR, protected path, merge, host run or spend. D5 must follow the accepted plan and its audit conditions N-01..N-04. Merge authority stays with a separate agent. |
+
+**What this update does not do.** It implements no WS2-WS7 code, no hooks, no re-pin, no D5 change and no merge. WS0 remains the two documentation files. The plan-time statement that nothing in this change depends on these choices still holds: WS0 adds no dependent code. The plan-time instruction not to cite a recommendation as decided is superseded for O-1/O-2/O-3 and OD-1; this subsection is their decision of record.
+
 ## 4. What this record does not authorize
 
-This record grants no install, merge, publish or release authority. It records the owner-fixed decisions D1-D5 and the D4 reduced policy subset for WS0, and it leaves O-1/O-2/O-3 with the owner. Nothing here authorizes an installation, a re-pin, a merge or a release; the approval register and the delivery workflow govern those actions.
+This record grants no install, merge, publish or release authority. It records the owner-fixed decisions D1-D5, the D4 reduced policy subset for WS0, and the owner's 2026-12-06 approval of O-1/O-2/O-3 and OD-1 (section 3.1); it leaves the execution of those decisions to their own workstreams and the repository's merge route. Nothing here authorizes an installation, a re-pin, a merge or a release; the approval register and the delivery workflow govern those actions.
 
 **Provenance:** drafted by the Stage C implementing agent (DeepSeek Harness, configured route `deepseek-flash`, serving model DeepSeek-V4.1-Flash) from the accepted plan. It is not an approval, a review or a merge.
