@@ -74,6 +74,15 @@ def main(argv=None) -> int:
         result = evaluate_deterministic(case, fixture['response'])
         committed_path = repo / fixture['case_source']
         committed = json.loads(committed_path.read_text(encoding='utf-8'))
+        identity_ok = (
+            committed.get('case_id') == fixture['case_id']
+            and committed.get('rubric', {}).get('rubric_id') == fixture['rubric_id']
+            and committed.get('rubric_sha256') == fixture['rubric_sha256']
+            and str(committed_path.resolve()) == str((repo / fixture['case_source']).resolve())
+        )
+        if not identity_ok:
+            failures += 1
+            print('ERROR ' + path.name + ': committed case identity mismatch')
         committed_case = build_case(LiveCase, fixture, committed['deterministic_checks'])
         vacuous = evaluate_deterministic(committed_case, fixture['response'])
         expected = fixture['expected']

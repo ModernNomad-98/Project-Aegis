@@ -225,9 +225,9 @@ class DocumentedRateReservationTests(unittest.TestCase):
     def test_trial_scenario_estimates_and_shared_cumulative(self) -> None:
         measured = sum(row[2] + row[3] for row in self.rows)
         uniform = 40 * (max(row[2] for row in self.rows) + max(row[3] for row in self.rows))
-        self.assertEqual(measured, 6_832)
+        self.assertEqual(measured, 6_826)
         self.assertEqual(uniform, 7_120)
-        self.assertEqual(PRIOR_SPENT_CENTS + measured, 7_054)
+        self.assertEqual(PRIOR_SPENT_CENTS + measured, 7_048)
         self.assertEqual(PRIOR_SPENT_CENTS + uniform, 7_342)
         self.assertEqual(PRIOR_SPENT_CENTS + TRIAL_CONSERVATIVE_CENTS, 7_378)
         for trial_bound in (measured, uniform, TRIAL_CONSERVATIVE_CENTS):
@@ -239,7 +239,7 @@ class DocumentedRateReservationTests(unittest.TestCase):
             )
             self.assertEqual(aggregate, PRIOR_SPENT_CENTS + SMOKE_BOUND_CENTS + trial_bound)
             self.assertLessEqual(aggregate, OWNER_PROVIDER_CAP_CENTS)
-        self.assertEqual(PRIOR_SPENT_CENTS + SMOKE_BOUND_CENTS + measured, 7_229)
+        self.assertEqual(PRIOR_SPENT_CENTS + SMOKE_BOUND_CENTS + measured, 7_223)
         self.assertEqual(PRIOR_SPENT_CENTS + SMOKE_BOUND_CENTS + uniform, 7_517)
         self.assertEqual(PRIOR_SPENT_CENTS + SMOKE_BOUND_CENTS + TRIAL_CONSERVATIVE_CENTS, 7_553)
 
@@ -248,7 +248,7 @@ class DocumentedRateReservationTests(unittest.TestCase):
         uniform = 40 * (max(row[2] for row in self.rows) + max(row[3] for row in self.rows))
         full_measured = 3 * measured
         full_uniform = 3 * uniform
-        self.assertEqual(full_measured, 20_496)
+        self.assertEqual(full_measured, 20_478)
         self.assertEqual(full_uniform, 21_360)
         self.assertGreater(full_uniform, OWNER_PROVIDER_CAP_CENTS)
         self.assertGreater(

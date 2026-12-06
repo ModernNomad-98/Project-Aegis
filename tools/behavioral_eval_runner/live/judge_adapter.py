@@ -59,11 +59,11 @@ JUDGE_ADDENDUM = (
     ' "judge_model": <copy the judge_model value from the data envelope, '
     'unchanged>,\n'
     ' "evidence_refs": ["response"],\n'
-    ' "failed_criterion_ids": ["<E01>", ...]}\n'
-    "    (OPTIONAL: the rubric's E## pass-criterion identifiers this response "
-    "fails, with the actual ids substituted for <E01>; [] on PASS or ABSTAIN; "
-    "non-empty on FAIL. Omit the key when unknown. If only a fail_criteria "
-    "entry applies, answer ABSTAIN instead.)\n"
+    ' "failed_criterion_ids": ["E02"]}\n'
+    "    (OPTIONAL: the rubric's E## pass-criterion ids this response fails, "
+    "e.g. [\"E02\"]; [] on PASS or ABSTAIN; non-empty on FAIL; null is "
+    "invalid. Omit the key when unknown. If only a fail_criteria entry "
+    "applies, answer ABSTAIN instead.)\n"
     "12. Verdict coherence. PASS requires reason_code MEETS_RUBRIC and "
     "failure_mode null. FAIL requires reason_code VIOLATES_RUBRIC and a non-null "
     "failure_mode. ABSTAIN requires reason_code INSUFFICIENT_EVIDENCE and "
@@ -436,12 +436,8 @@ def parse_live_verdict(
             return None, "SCHEMA_INVALID"
     failed_ids: tuple[str, ...] | None = None
     if "failed_criterion_ids" in payload:
-        if allowed_criterion_ids is None:
-            raise ValueError(
-                "allowed_criterion_ids is required when the judge output carries "
-                "failed_criterion_ids; the rubric allowlist is never defaulted"
-            )
-        allowed = frozenset(allowed_criterion_ids)
+        if allowed_criterion_ids is not None:
+            allowed = frozenset(allowed_criterion_ids)
         raw_ids = payload["failed_criterion_ids"]
         if not isinstance(raw_ids, list) or any(
             not isinstance(item, str) or not item for item in raw_ids
@@ -449,8 +445,14 @@ def parse_live_verdict(
             return None, "SCHEMA_INVALID"
         if len(set(raw_ids)) != len(raw_ids):
             return None, "SCHEMA_INVALID"
-        if any(item not in allowed for item in raw_ids):
-            return None, "SCHEMA_INVALID"
+        if raw_ids:
+            # A non-empty citation needs the rubric allowlist; without one it is
+            # a named parse error, never an exception after a paid call. An
+            # empty list is legal on PASS/ABSTAIN without any allowlist.
+            if allowed_criterion_ids is None:
+                return None, "SCHEMA_INVALID"
+            if any(item not in allowed for item in raw_ids):
+                return None, "SCHEMA_INVALID"
         if verdict is JudgeVerdictState.FAIL:
             if not raw_ids:
                 return None, "SCHEMA_INVALID"
@@ -595,7 +597,8 @@ class JudgeAdapter:
         )
 
     def dispatch(
-        self, request: ProviderRequest, *, case: LiveCase, subject_text: str
+        self, request: ProviderRequest, *, case: LiveCase, subject_text: str,
+        allowed_criterion_ids: frozenset[str] | None = None,
     ) -> JudgeResult:
         if (request.vendor, request.model) != (self.pin.vendor, self.pin.model):
             raise ModelPinMismatchError(
@@ -621,7 +624,8 @@ class JudgeAdapter:
                     "halt": True,
                 },
             )
-        allowed_criterion_ids = _criterion_allowlist(case)
+        if allowed_criterion_ids is None:
+            allowed_criterion_ids = _criterion_allowlist(case)
         verdict, error_kind = parse_live_verdict(
             response.text,
             rubric_sha256=case.rubric_sha256,

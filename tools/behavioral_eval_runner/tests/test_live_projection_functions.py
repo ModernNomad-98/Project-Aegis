@@ -117,21 +117,15 @@ class ProjectionFunctionsTests(unittest.TestCase):
 
     def test_summary_projection_carries_list_empty_and_null(self):
         summaries = _summaries()
-        for _ns, fns in summaries:
+        self.assertGreaterEqual(len(summaries), 1)
+        for ns, fns in summaries:
             self.assertIn("one_result", fns)
-        for ns, _fns in summaries:
             project = ns["one_result"]
             for value in (["E02"], [], None):
                 row = project(_record(value))
                 self.assertEqual(row["judge_failed_criterion_ids"], value)
             old = project(_record(_MISSING))
             self.assertIsNone(old["judge_failed_criterion_ids"])
-        return
-        for value in (["E02"], [], None):
-            row = project(_record(value))
-            self.assertEqual(row["judge_failed_criterion_ids"], value)
-        old = project(_record(_MISSING))
-        self.assertIsNone(old["judge_failed_criterion_ids"])
 
     def test_every_summary_builder_carries_the_new_schema_version(self):
         # Advisory item 9: iterate EVERY summary block, not just the first, and

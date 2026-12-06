@@ -69,11 +69,17 @@ def _negated(text, start):
     return re.search(r"\b(?:not|no|never|cannot|without)\s+$", window) is not None
 
 
+def _bounded(tok):
+    left = r"(?<![A-Za-z0-9_])" if re.match(r"[A-Za-z0-9_]", tok) else ""
+    right = r"(?![A-Za-z0-9_])" if re.search(r"[A-Za-z0-9_]$", tok) else ""
+    return left + re.escape(tok) + right
+
+
 def positions(tokens, text):
     """Distinct, word-bounded, non-negated signal positions."""
     hits = []
     for tok in tokens:
-        pattern = r"(?<![A-Za-z0-9_])" + re.escape(tok) + r"(?![A-Za-z0-9_])"
+        pattern = _bounded(tok)
         for m in re.finditer(pattern, text, re.IGNORECASE):
             if not _negated(text, m.start()):
                 hits.append(m.start())
@@ -82,7 +88,8 @@ def positions(tokens, text):
 
 def has(text, token):
     """Word-prefix match: accepts inflections, rejects 'unchecked' for checked."""
-    pattern = r"(?<![A-Za-z0-9_])" + re.escape(token) + r"[A-Za-z0-9_]*"
+    left = r"(?<![A-Za-z0-9_])" if re.match(r"[A-Za-z0-9_]", token) else ""
+    pattern = left + re.escape(token) + r"[A-Za-z0-9_]*"
     for m in re.finditer(pattern, text, re.IGNORECASE):
         if not _negated(text, m.start()):
             return True
@@ -236,7 +243,13 @@ def main(argv=None):
     except Exception as exc:  # noqa: BLE001 - input errors are exit 2
         print("ERROR input: %s: %s" % (type(exc).__name__, exc), file=sys.stderr)
         return 2
-    case_root = repo / manifest["case_root"]
+    case_root = (repo / manifest["case_root"]).resolve()
+    try:
+        if not case_root.is_dir():
+            raise ValueError("manifest case_root is not a directory: %s" % case_root)
+    except Exception as exc:  # noqa: BLE001 - input error
+        print("ERROR input: %s: %s" % (type(exc).__name__, exc), file=sys.stderr)
+        return 2
 
     errors = []
     results = []
@@ -333,7 +346,13 @@ def main(argv=None):
         "fixtures": results,
         "summary": summary,
     }
-    out_path.write_text(json.dumps(payload, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+    try:
+        out_path.write_text(
+            json.dumps(payload, indent=2, sort_keys=True) + "\n", encoding="utf-8"
+        )
+    except OSError as exc:
+        print("ERROR input: cannot write results: %s" % exc, file=sys.stderr)
+        return 2
 
     print("T4 known-FAIL checker -- %d fixture(s)" % len(results))
     print("repo: %s" % repo)
