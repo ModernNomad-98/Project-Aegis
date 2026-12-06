@@ -434,9 +434,12 @@ the same way.
 | A product repository (Role B), **git-initialised**, with a human owner | The install target; the owner record is `--local` Git config, and a fresh repository may legitimately have **zero commits** | created per run (`git init` if the product repo has no repository yet) |
 | Python, Node, pip, any package manager | **Not required.** The Python pins belong to the source merge gate, not to a consumer, and no packaged skill's workflow needs Python | n/a — deliberately not used |
 
-The table is the page's prerequisite view: a dependency that is not observed on your host, is not
-applicable, or is blocked by host policy is stated as UNRUN with the exact remaining action; it is
-never converted to a pass. The same fail-closed vocabulary applies to the governance states in
+The table is the page's prerequisite view: a dependency that is not observed on your host, is
+blocked by host policy, or cannot be determined is stated as **UNKNOWN** with the exact remaining
+action and the resolver; a dependency that does not apply to your chosen configuration is stated as
+**NOT APPLICABLE** with the reason; a check that did not execute is **UNRUN**; an executed refusal is
+**UNMET**; only an observed pass is **MET**. None of these states is a pass unless it is MET. The
+same fail-closed vocabulary applies to the governance states in
 [consumer-status-presentation-v1.md](consumer-status-presentation-v1.md).
 
 ## The guided walkthrough
@@ -1952,14 +1955,15 @@ future versions, other operating systems and concurrent writers remain out of sc
 
 This section joins three views that the procedure keeps apart: what you need before the first command (section 6), what the installer checks and what each check proves (the P8 and P9 checks and section 7.1), and what a stop means (section 7.2). It adds no command and no check: every statement below quotes the existing procedure, and no row records a pass the procedure did not produce.
 
-**The four states, in precedence order.** Section 6 states the rule that decides the state: a dependency that is not observed on your host, is not applicable, or is blocked by host policy is stated as **UNRUN** with the exact remaining action; it is never converted to a pass. Section 12 repeats it for a later check: a check that was skipped, blocked by host policy, or not applicable is recorded with its exact remaining action and is never converted to a pass. In precedence order:
+**The prerequisite states.** Section 6 states the rule that decides the state: a dependency that is not observed on your host, is blocked by host policy, or cannot be determined is stated as **UNKNOWN** with the exact remaining action and the resolver; a dependency that does not apply to your chosen configuration is **NOT APPLICABLE** with the reason; a check that did not execute is **UNRUN**; an executed refusal is **UNMET**; it is never converted to a pass. Section 12 repeats it for a later check: a check that was skipped, blocked by host policy, or not applicable is recorded with its exact remaining action and is never converted to a pass. The definitions:
 
 - **MET** - only where the run observed the check pass, with the observable stated in the row.
-- **UNMET** - only where an executed check stopped, with the refusal stated in the row.
-- **UNRUN** - where the check has not been observed on your host; the remaining action is stated in the row.
-- **UNKNOWN** - only where the guide itself cannot determine the value; the resolver is named.
+- **UNMET** - only where an executed check was refused, with the observed refusal stated in the row.
+- **UNKNOWN** - where the check was not observed on your host, was blocked by host policy, or cannot be determined; the remaining action and the resolver are named.
+- **NOT APPLICABLE** - only where the check does not apply to your chosen configuration; the reason is named.
+- **UNRUN** - the check did not execute; it is never a pass and never a prerequisite class.
 
-A row takes the first state in that list that its observation supports and no stronger state. Section 6's prerequisites are observed on one measured host and are "a checklist, not a claim that another host behaves the same way". The state column below is therefore scoped to your setup: before you run the documented checks, the page has no observation of your host, so every row starts at UNRUN.
+A row takes the strongest state its observation supports and no stronger state. Section 6's prerequisites are observed on one measured host and are "a checklist, not a claim that another host behaves the same way". The state column below is therefore scoped to your setup: before you run the documented checks, the page has no observation of your host, so each row names its state and the remaining action, and no row is a pass.
 
 **The seven readiness rows.**
 

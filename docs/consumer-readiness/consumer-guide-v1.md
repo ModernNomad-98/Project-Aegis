@@ -1,8 +1,10 @@
 # Consumer readiness guide (v1)
 
-**Status: DRAFT / EVIDENCE-ONLY / NOT DELIVERED / NO SUPPORTED PROFILE CLAIMED.** This guide is a prepared consumer-readiness artifact for review. It is not a delivered product guide, not a publication, not a release note, not a support commitment and not an installation instruction. No consumer configuration is currently claimed as supported; see the [compatibility matrix](compatibility-matrix-v1.md) and the [support claims](support-claims-v1.md).
+**Status: accepted docs-only; runtime/render UNRUN / NOT DELIVERED / NO SUPPORTED PROFILE CLAIMED.** (2026-12-05) Covered by the E4.3 delta disposition [e4-3-final-review-2026-12-05.md](../evidence/consumer-readiness/e4-3-final-review-2026-12-05.md) (13,619 B / `bdfe2d31…`) at the reviewed page SHA-256 `3677cdaf2cf8796899e37cbbbe80f449be7d30a33dbf29e46583a412480d7111`; **E4-AC8 remains UNRUN**; D4 is supporting evidence only. This status line is the only post-review edit. This guide is a prepared consumer-readiness artifact for review. It is not a delivered product guide, not a publication, not a release note, not a support commitment and not an installation instruction. No consumer configuration is currently claimed as supported; see the [compatibility matrix](compatibility-matrix-v1.md) and the [support claims](support-claims-v1.md).
 
-**Version:** v1 (2026-11-11). **Audience:** undecided and owner-held (audience/metadata decision is open). This draft is written for a prospective consumer only after the prerequisites in the compatibility matrix are satisfied. **Change control:** any change requires a new version and fresh independent review; no self-approval.
+**Version:** v1 (2026-11-11). **Audience:** undecided and owner-held (audience/metadata decision is open). This guide is written for a prospective consumer only after the prerequisites in the compatibility matrix are satisfied. **Change control:** any change requires a new version and fresh independent review; no self-approval.
+
+**Independent disposition.** The P6 record [e4-3-final-review-2026-12-05.md](../evidence/consumer-readiness/e4-3-final-review-2026-12-05.md) (13,619 B / `bdfe2d31…`) covers this guide's reviewed content at SHA-256 `3677cdaf…`; **accepted docs-only**; **E4-AC8 remains UNRUN**; these status lines and the addendum citation are the only post-review edits; runtime/render remains **UNRUN**; **D4 is supporting evidence only**.
 
 **What this guide is not:** it is not the starter package, not the manual-only contract, not an installer, not a status renderer, not a support policy and not a promise of availability. The authoritative task/installation references remain [the consumer starter package](../consumer-starter-package.md), [the manual-only contract](../consumer-contract-manual-only.md) and [the delivery workflow](../delivery-workflow.md).
 
@@ -138,7 +140,7 @@ None of these limitations is waived by this guide, by a label, or by a successfu
 
 ## 10. Starting routes, checkpoints and the first useful task (documentation pointers)
 
-This section is a pointer for a beginner, not a second procedure and not an installation instruction. It does not change this page's status above — DRAFT / EVIDENCE-ONLY / NOT DELIVERED / NO SUPPORTED PROFILE CLAIMED — and the audience/metadata decision remains owner-held.
+This section is a pointer for a beginner, not a second procedure and not an installation instruction. It does not change this page's status above — accepted docs-only; runtime/render UNRUN / EVIDENCE-ONLY / NOT DELIVERED / NO SUPPORTED PROFILE CLAIMED — and the audience/metadata decision remains owner-held.
 
 **Two routes, one implementation.** The [README Start here](../../README.md#start-here) offers two doors for two audiences — Route A for people comfortable with Git and a terminal, Route B for people new to Git, terminals and Aegis — and both converge on the same [consumer starter package](../consumer-starter-package.md), its ordered [P0–P9 execution checklist](../consumer-starter-package.md#authoritative-execution-order-p0p9) and its [guided walkthrough](../consumer-starter-package.md#the-guided-walkthrough): the same 53-file package, the same documented install procedure, the same verification and the same authorization rules. The routes differ only in explanation depth.
 
