@@ -1,6 +1,6 @@
 # Consumer install lifecycle - decisions of record and open choices (v1)
 
-**Status:** decisions record for WS0 of the Aegis non-technical-user fix plan v2 (2026-12-06). **Base:** `b63c529d9098f8cedd4542575e1a69876d08b5a7`, tree `a6aff189420808ab776109f983eeb876b58edfb4`. **Grants no authority.** D1-D5 are the owner's fixed decisions. O-1/O-2/O-3 were open at plan time; the owner approved all four recommendations on 2026-12-06 (section 3.1). This page records decisions and recommendations; it implements nothing.
+**Status:** decisions record for WS0 of the Aegis non-technical-user fix plan v2 (2026-12-06). **Base:** `b63c529d9098f8cedd4542575e1a69876d08b5a7`, tree `a6aff189420808ab776109f983eeb876b58edfb4`. **Grants no authority.** D1-D5 are the owner's fixed decisions. O-1/O-2/O-3 were open at plan time; the owner approved all four recommendations on 2026-12-06 (section 3.1). This page records decisions and recommendations; it implements nothing. **Revision (2026-12-06, WS0-R2):** section 2.4 now states the ledger's writability and tamper-evidence limits precisely, including the L3 container's read-write workspace. D1-D5 and sections 3 and 3.1 are unchanged.
 
 ## 1. Decisions of record (owner-fixed)
 
@@ -109,7 +109,9 @@ Every dropped rule from the Python guard at base `b63c529d`, one row each, with 
 
 ### 2.4 Ledger limits
 
-The skill-read ledger - the hook-owned record of which `SKILL.md` files were opened - is **tamper-evident only when Bash is denied or the session runs in the L3 container**. Once any build or test command is allow-listed, that command can run arbitrary or network code (`tools/aegis_guard/README.md:168-172`) and rewrite the ledger. Outside those two conditions the ledger is a **reminder**, not evidence, and this record says so.
+The skill-read ledger is the hook-owned record of which `SKILL.md` files were opened. It is **writable** whenever the ledger path is inside a mount or directory the session's tools can write, or whenever an allow-listed command can execute code. The L3 container does not make it tamper-evident: the L3 profile has a read-only root, dropped capabilities and a non-root user, but the workspace `/work` is mounted read-write (`docs/aegis-enforcement/L3-claude-container.md:42`, `:57`; `docs/aegis-enforcement/L3-codex-container.md:52`, `:62`), and the L3 evidence recorded a Write tool creating `/work/allowed.txt`. A ledger stored under `/work` can therefore be rewritten through ordinary `Write`/`Edit` calls; a ledger under `/tmp` can be rewritten by any command that runs. Denying Bash removes one route, not every write route, and a deny rule is policy, not evidence.
+
+The ledger is **tamper-evident** only when it is written outside every mount and path the session can write, by a writer the session cannot invoke, and its entries are anchored to a value the session cannot rewrite (for example a host-side append-only sink, or a read-only mount written by the hook outside the container). "Tamper-evident" means an alteration is detectable from the record and the independent anchor; it does not mean "the agent cannot write the file". A ledger the agent cannot write but no one anchors is access-controlled, not tamper-evident. Once any build or test command is allow-listed, that command can run arbitrary or network code (`tools/aegis_guard/README.md:168-172`) and rewrite a workspace ledger. Outside the conditions above the ledger is a reminder, not evidence, and this record says so.
 
 The **startup-file-read condition is dropped**: `CLAUDE.md` line 1 is an `@AGENTS.md` import that may never appear as a Read. The write gate requires only that an owning `SKILL.md` was read. The condition can return only if a native test proves imports are visible to hooks.
 
