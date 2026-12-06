@@ -120,6 +120,8 @@ class R4StageAControls(unittest.TestCase):
                     os.symlink(outside / "inode", dest / "leaf")
                 return real_open(path, flags, *args, **kwargs)
 
+            # materialize.os IS the os module; this is the leaf-open seam the
+            # writer itself calls, and the hook is inert for every other path.
             with mock.patch.object(materialize.os, "open", swap_hook):
                 with self.assertRaises((ReparsePointError, MaterializationError)):
                     _write_under_destination(str(dest), "leaf", b"ATTACK")
@@ -174,8 +176,9 @@ class R4StageAControls(unittest.TestCase):
                 else:  # pragma: no cover - POSIX gate guarantees a pgid
                     supervised.process.kill()
                 supervised.process.wait(timeout=30)
-            self.assertEqual(0, supervised.process.returncode,
-                             "the child was expected to die by signal, not exit 0")
+            self.assertEqual(-signal.SIGKILL, supervised.process.returncode,
+                             "the child was expected to die by SIGKILL (raw Popen "
+                             "returncode -SIGKILL), not to exit normally")
             self.assertFalse((root / "leaf").exists(),
                              "a final leaf was created by the interrupted write")
             self.assertFalse(temp.exists(),
