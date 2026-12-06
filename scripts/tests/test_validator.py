@@ -10370,6 +10370,60 @@ def test_skill_reachability():
         assert len(rep.errors) == 1, rep.errors
 
 
+def test_skill_supporting_files():
+    """TECH-05: a local supporting-file link must resolve to a shipped file.
+
+    The cross-skill rule accepts a link inside the skill's own directory without
+    checking carriage, so a missing references/ file was invisible. Pins both
+    sides: missing is rejected; present passes; percent-encoded targets are
+    decoded before resolution; and sibling SKILL.md, repo-root citations and
+    external URLs stay clean (no duplicate cross-skill error). Also proves the
+    shipped tree: every local supporting-file link resolves (baseline 487/0).
+    """
+    tmp = Path(tempfile.mkdtemp(prefix="aegis-support-"))
+    try:
+        skills = tmp / ".claude" / "skills"
+        alpha = skills / "alpha"
+        (alpha / "references").mkdir(parents=True)
+        beta = skills / "beta"
+        beta.mkdir(parents=True)
+        (beta / "SKILL.md").write_text("---\nname: beta\n---\n", encoding="utf-8")
+        body = alpha / "SKILL.md"
+
+        def run(text: str):
+            body.write_text(text, encoding="utf-8")
+            rep = validator.Report()
+            validator.check_skill_supporting_files(rep, skills)
+            return rep
+
+        rep = run("See [evidence](references/missing.md).\n")
+        expect_error(rep, "missing supporting file", "missing local supporting file is rejected")
+        expect_error(rep, "local-supporting-file", "the error names the local-supporting-file class")
+
+        (alpha / "references" / "missing.md").write_text("present\n", encoding="utf-8")
+        expect_clean(run("See [evidence](references/missing.md).\n"), "a present supporting file passes")
+        (alpha / "references" / "missing.md").unlink()
+
+        expect_error(
+            run("See [evidence](%6Deferences/missing.md).\n"),
+            "missing supporting file",
+            "a percent-encoded missing target is rejected (decode before resolve)",
+        )
+        expect_clean(
+            run(
+                "See [beta](../beta/SKILL.md), [docs](../../../docs/x.md) and "
+                "[web](https://example.com/x).\n"
+            ),
+            "sibling SKILL.md, repo-root citation and external URL stay clean",
+        )
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
+    rep = validator.Report()
+    validator.check_skill_supporting_files(rep)
+    expect_clean(rep, "the shipped skills have all local supporting files (baseline 487/0)")
+
+
 TESTS = [
     test_dsr1b_identity_gate_fallback_justification,
     test_dsr1b_identity_gate_owner_semantics,
@@ -10438,6 +10492,7 @@ TESTS = [
     test_config_surface_paths,
     test_docs_paths_links,
     test_no_cross_skill_file_dependencies,
+    test_skill_supporting_files,
     test_no_cross_skill_percent_encoded_traversal,
     test_no_cross_skill_scan_is_linear,
     test_no_cross_skill_scan_keeps_the_link_a_walked_region_hides,
