@@ -609,6 +609,12 @@ class JudgeAdapter:
                     "pinned_model": self.pin.model,
                 },
             )
+        # Derive/validate the criterion allowlist BEFORE the paid transport call:
+        # an unreadable rubric must raise before any judge spend (SPEND-ORDER
+        # finding 2026-12-06, sha256 09280f8d...). The live pipeline already
+        # passes the allowlist, so this only changes direct-caller ordering.
+        if allowed_criterion_ids is None:
+            allowed_criterion_ids = _criterion_allowlist(case)
         response = self.transport.complete(request)
         response.validate(require_model=False)
         if response.served_model != self.pin.model:
@@ -624,8 +630,6 @@ class JudgeAdapter:
                     "halt": True,
                 },
             )
-        if allowed_criterion_ids is None:
-            allowed_criterion_ids = _criterion_allowlist(case)
         verdict, error_kind = parse_live_verdict(
             response.text,
             rubric_sha256=case.rubric_sha256,
