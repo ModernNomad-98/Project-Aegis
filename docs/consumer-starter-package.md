@@ -639,6 +639,8 @@ not an exception. The decision is exhaustive:
 | **1-3** | Genuinely ambiguous | **Ask exactly one role/location question and write nothing**; then act on the answer: "library/fork" -> exit 40; "my product repository" -> continue to P2; no clear answer -> stop | "This workspace has <N> of the four Project Aegis source-package landmarks (<the ones present>). Is it (a) a copy of the Project Aegis source library or a fork of it, or (b) your own product repository? Nothing has been written." |
 | **0** | Role B — the consumer/product repository | Continue to P2 | none |
 
+**The harness runs this check as step 0.** The section 7.1 harness probes the same four landmarks against its target, and it does so first: a target carrying all four is refused at **exit 40** with the P1 message, and a target with 1-3 landmarks is an ambiguous workspace that the harness cannot ask about, so it is refused at **exit 40** too, with the number found and one role/location question in the message. Either refusal runs before the mode gate and writes nothing.
+
 ### P2 — State the install mode, then verify the two identity records
 
 The two identity records are different records with different jobs (section 8).
@@ -991,7 +993,18 @@ begins Stage 0.
 
 Save P2's block as `install-mode.ps1` and the block below as
 `install-starter.ps1` in the same directory, then run the harness under
-PowerShell 7:
+PowerShell 7.
+
+**Where the two scripts come from.** Both install scripts are committed in this repository, and the pinned clone from P3 already contains them at `scripts/consumer-install/install-mode.ps1` and `scripts/consumer-install/install-starter.ps1`; you may also save them from this page. Either way, check the published hash before you run them, which is D1 condition (1) made checkable. For each file, the committed file is the same bytes as the block below, followed by one newline, so a hash taken over the saved file matches this table.
+
+| File | Path in this repository | Bytes | LF | SHA-256 |
+| --- | --- | --- | --- | --- |
+| install-mode.ps1 | scripts/consumer-install/install-mode.ps1 | 6493 | 105 | fd01fce7806c74e92f0fdf877c1cb58ed7704e8f24a316cccbce91b1dd7398ea |
+| install-starter.ps1 | scripts/consumer-install/install-starter.ps1 | 36129 | 602 | fe84957eacee0d7cce834581dfa8ec804f4abac75aab0e72cad0d6393b86fded |
+
+The `install-mode.ps1` row is the identity the page already published and does not move; the `install-starter.ps1` row is the identity of the block below at this revision. Recompute the row from the file you hold (`(Get-FileHash -Algorithm SHA256 <path>).Hash`) and check this hash before you run the file; a mismatch means the bytes are not the published file, so stop.
+
+The install command for the invocation block below is:
 
 ```powershell
 $PSNativeCommandArgumentPassing = 'Standard'   # 7.3+: quote-safe native arguments for the call below (inert at or below 7.2)
@@ -1002,8 +1015,8 @@ It is a complete, runnable form of the P2 gate invocation and P5-P9: the failure
 paths write to stderr and `exit`, never `Write-Error`, so an inherited
 `$ErrorActionPreference = 'Stop'` cannot turn a documented code into exit 1. It
 defines `$package` (the 53 paths) and takes `$Src`, `$Tgt`, `$Mode`,
-`-OwnerAuthorization`, `$ModeGate`, `$Sh`, `-RecordPath` and `-AllowExistingRecord` as
-parameters. An existing `-RecordPath` is refused at **exit 24** before the first
+`-OwnerAuthorization`, `$ModeGate`, `$Sh`, `-RecordPath`, `-AllowExistingRecord` and
+`-Verify` as parameters. An existing `-RecordPath` is refused at **exit 24** before the first
 package write unless `-AllowExistingRecord` keeps a record that was already an
 existing regular file at the preflight; a path that is an existing directory or
 another non-file, or that equals, contains or is **nested under** a package output,
@@ -1034,6 +1047,12 @@ destination path, it writes nothing outside the 53 package paths and the install
 record. The preflight is not a boundary against concurrent replacement of a
 directory between the check and the write (section 1.3).
 
+**The role check as step 0.** The harness performs the same four-landmark probe against its `-Tgt` before it runs the mode gate and before it reads a source pin or writes anything, so a reader who runs only the harness still gets the role refusal. All four landmarks present stops at **exit 40** with the message in P1; 1-3 landmarks is an ambiguous workspace, and because the harness cannot ask a question it also stops at **exit 40**, names the number of landmarks it found and the ones present, and puts the one role/location question in the message. Nothing is written on either branch, and the check runs before the mode gate in both install and verify mode.
+
+**Shell discovery.** If you pass `-Sh`, the harness uses that value exactly as given; if you omit it, the harness searches for a POSIX shell - PATH first, then the Git installation that owns `git` (its `bin\sh.exe`, then `usr\bin\sh.exe`) and the two standard Git for Windows locations on Windows, and `/bin/sh` then `/usr/bin/sh` elsewhere. A shell that is found but does not answer is still the documented prerequisite failure: **exit 1**, with a message that keeps `no sh at <path>` and appends the fix, including install Git for Windows and a POSIX sh.
+
+**Verify mode (read-only).** `-Verify -Src <pinned clone> -Tgt <product>` checks an installed tree and writes nothing: it still requires `-Src` and `-Tgt`, still runs P3's pin assertions (a mismatch is **exit 31**), skips the mode gate and prints `VERIFY: mode gate skipped (read-only; nothing is written)`, skips P5 and P6 and continues at P7, then runs P8 unchanged, so the five `P8:` lines print exactly as in an install run, and it ends with `VERIFY: read-only run complete; 53 files verified; nothing written`. It needs no `-Mode` and no `-OwnerAuthorization`, and `-RecordPath` is refused (**exit 1**) because a read-only run may not write a record. Verify uses the harness's own exit codes - 0 clean, 1 for a missing or unusable target or shell, 30/31/32 for the P7/P8 findings - and reports no findings-only 1 and no exit 2. It checks the 53 installed files and not the state file: `check-project-state` stays deferred because no written shape rule for docs/project-state.md exists outside skill prose and Python tooling, and the starter promises no Python (section 4.1).
+
 ```powershell
 param(
   [Parameter(Mandatory)][string]$Src,
@@ -1041,9 +1060,10 @@ param(
   [string]$Mode,
   [string]$OwnerAuthorization,
   [string]$ModeGate,
-  [string]$Sh = 'C:\Program Files\Git\bin\sh.exe',
+  [string]$Sh,
   [string]$RecordPath,
-  [switch]$AllowExistingRecord
+  [switch]$AllowExistingRecord,
+  [switch]$Verify
 )
 # Published P2-gate + P5-P9 harness for docs/consumer-starter-package.md (v2).
 # Requires PowerShell 7. Failure paths write to stderr and exit; they never use
@@ -1066,28 +1086,96 @@ function Stop-Step([int]$Code, [string]$Message) {
   exit $Code
 }
 
+# E2 - the POSIX sh is discovered, not hard-coded. -Sh stays authoritative and is
+# used exactly as given; otherwise PATH is searched, then the Git installation
+# that owns git (its bin\sh.exe, then usr\bin\sh.exe), then the two standard Git
+# for Windows locations on Windows, and /bin/sh then /usr/bin/sh elsewhere. The
+# late P8 probe still executes the result, so a shell that is found but does not
+# answer remains the documented exit 1 after the package copy.
+function Resolve-Sh([string]$Requested) {
+  if ($Requested) { return $Requested }
+  if ($IsWindows) {
+    $onPath = Get-Command sh -CommandType Application -ErrorAction SilentlyContinue |
+      Select-Object -First 1
+    if ($onPath) { return $onPath.Source }
+    $git = Get-Command git -CommandType Application -ErrorAction SilentlyContinue |
+      Select-Object -First 1
+    if ($git) {
+      $gitRoot = Split-Path -Parent (Split-Path -Parent $git.Source)
+      foreach ($candidate in @((Join-Path $gitRoot 'bin\sh.exe'),
+                               (Join-Path $gitRoot 'usr\bin\sh.exe'))) {
+        if (Test-Path -LiteralPath $candidate -PathType Leaf) { return $candidate }
+      }
+    }
+    foreach ($candidate in @('C:\Program Files\Git\bin\sh.exe',
+                             'C:\Program Files\Git\usr\bin\sh.exe')) {
+      if (Test-Path -LiteralPath $candidate -PathType Leaf) { return $candidate }
+    }
+    return $null
+  }
+  foreach ($candidate in @('/bin/sh', '/usr/bin/sh')) {
+    if (Test-Path -LiteralPath $candidate -PathType Leaf) { return $candidate }
+  }
+  $onPath = Get-Command sh -CommandType Application -ErrorAction SilentlyContinue |
+    Select-Object -First 1
+  if ($onPath) { return $onPath.Source }
+  return $null
+}
+
 $Tgt = [IO.Path]::GetFullPath($Tgt).TrimEnd([IO.Path]::DirectorySeparatorChar)
 $Src = [IO.Path]::GetFullPath($Src).TrimEnd([IO.Path]::DirectorySeparatorChar)
 if (-not (Test-Path -LiteralPath $Tgt -PathType Container)) { Stop-Step 1 "target not found: $Tgt" }
 if (-not (Test-Path -LiteralPath $Src -PathType Container)) { Stop-Step 1 "source clone not found: $Src" }
 
+# P1 as step 0 - the four-landmark role check runs before the mode gate and
+# before any pin is read. A target carrying all four landmarks is the source
+# library or a fork of it (exit 40). One to three landmarks is an ambiguous
+# workspace: P1 says to ask exactly one role/location question and write
+# nothing, and this harness cannot ask, so it refuses at exit 40 too, names the
+# N landmarks it found and puts the one question in the message.
+$landmarks = @(
+  [bool]((Test-Path -LiteralPath (Join-Path $Tgt 'README.md')) -and
+         (Select-String -LiteralPath (Join-Path $Tgt 'README.md') -Pattern '^# Project Aegis' -Quiet -ErrorAction SilentlyContinue)),
+  (Test-Path -LiteralPath (Join-Path $Tgt 'docs/skills-catalog.md')),
+  (Test-Path -LiteralPath (Join-Path $Tgt 'scripts/validate-skills.py')),
+  (Test-Path -LiteralPath (Join-Path $Tgt 'artifacts/audits/skill-contract-audit-baseline.json')))
+$landmarkCount = @($landmarks | Where-Object { $_ }).Count
+if ($landmarkCount -eq 4) {
+  Stop-Step 40 'STOP: this workspace carries all four Project Aegis source-package landmarks, so it is the Project Aegis source library or a fork of it, not an installation target. Install into your own product repository instead. Nothing was changed by this attempt.'
+}
+if ($landmarkCount -ge 1) {
+  $landmarkNames = @('README.md with a # Project Aegis title', 'docs/skills-catalog.md',
+                     'scripts/validate-skills.py', 'artifacts/audits/skill-contract-audit-baseline.json')
+  $found = @(for ($i = 0; $i -lt $landmarkNames.Count; $i++) { if ($landmarks[$i]) { $landmarkNames[$i] } })
+  Stop-Step 40 ('This workspace has {0} of the four Project Aegis source-package landmarks ({1}), so it is ambiguous whether it is (a) a copy of the Project Aegis source library or a fork of it, or (b) your own product repository. Is it (a) or (b)? Nothing has been written.' -f $landmarkCount, ($found -join '; '))
+}
+# Resolve sh once, early; the late P8 probe below still executes it.
+$Sh = Resolve-Sh $Sh
+
 # P2 - the install-mode gate from section P2 is the separate published block. It
 # runs as a child process before any pin is read or any file is written, and this
-# harness exits with the gate's own code.
-if (-not $ModeGate) {
-  if (-not $PSScriptRoot) { Stop-Step 43 "no -ModeGate given and this script has no directory: save P2's block as install-mode.ps1 beside the harness, or pass -ModeGate" }
-  $ModeGate = Join-Path $PSScriptRoot 'install-mode.ps1'
+# harness exits with the gate's own code. Verify mode skips it: a read-only check
+# needs no install authority, so it also needs no -Mode or -OwnerAuthorization,
+# and -RecordPath is refused because verify writes nothing.
+if ($Verify) {
+  if ($RecordPath) { Stop-Step 1 "verify writes no record: -RecordPath is not allowed with -Verify; nothing was written" }
+  Write-Output 'VERIFY: mode gate skipped (read-only; nothing is written)'
+} else {
+  if (-not $ModeGate) {
+    if (-not $PSScriptRoot) { Stop-Step 43 "no -ModeGate given and this script has no directory: save P2's block as install-mode.ps1 beside the harness, or pass -ModeGate" }
+    $ModeGate = Join-Path $PSScriptRoot 'install-mode.ps1'
+  }
+  if (-not (Test-Path -LiteralPath $ModeGate -PathType Leaf)) { Stop-Step 43 "install-mode.ps1 not found at $ModeGate; save P2's block beside the harness, or pass -ModeGate" }
+  $pwshExe = (Get-Process -Id $PID).Path
+  if (-not $pwshExe) { $pwshExe = Join-Path $PSHOME 'pwsh' }
+  if (-not (Test-Path -LiteralPath $pwshExe)) { $pwshExe = Join-Path $PSHOME 'pwsh.exe' }
+  & $pwshExe -NoProfile -File $ModeGate -Tgt $Tgt -Mode $Mode -OwnerAuthorization $OwnerAuthorization
+  $gateCode = $LASTEXITCODE
+  if ($gateCode -ne 0) { Stop-Step $gateCode "the P2 install-mode gate refused; nothing was copied" }
+  # The gate accepted this mode after trimming; use that same normalized value for
+  # the install record and every later branch, never the raw argument.
+  $Mode = $Mode.Trim()
 }
-if (-not (Test-Path -LiteralPath $ModeGate -PathType Leaf)) { Stop-Step 43 "install-mode.ps1 not found at $ModeGate; save P2's block beside the harness, or pass -ModeGate" }
-$pwshExe = (Get-Process -Id $PID).Path
-if (-not $pwshExe) { $pwshExe = Join-Path $PSHOME 'pwsh' }
-if (-not (Test-Path -LiteralPath $pwshExe)) { $pwshExe = Join-Path $PSHOME 'pwsh.exe' }
-& $pwshExe -NoProfile -File $ModeGate -Tgt $Tgt -Mode $Mode -OwnerAuthorization $OwnerAuthorization
-$gateCode = $LASTEXITCODE
-if ($gateCode -ne 0) { Stop-Step $gateCode "the P2 install-mode gate refused; nothing was copied" }
-# The gate accepted this mode after trimming; use that same normalized value for
-# the install record and every later branch, never the raw argument.
-$Mode = $Mode.Trim()
 
 # P4 - the 53-path package list, transcribed from section 2.3 (ordinal order).
 $package = @(
@@ -1166,195 +1254,198 @@ function Get-FileSha256([string]$Path) {
 function Get-LfCount([byte[]]$Bytes) { return @($Bytes | Where-Object { $_ -eq 10 }).Count }
 function Get-CrCount([byte[]]$Bytes) { return @($Bytes | Where-Object { $_ -eq 13 }).Count }
 
-# P5a - destination containment. A junction, symbolic link or other reparse point
-# on the way to a write can redirect it outside the target, so every component of
-# every intended destination path, the target chain and the install-record path is
-# inspected before a directory is created or a byte is written. Any reparse point
-# and any path that cannot be inspected stops the run (exit 23). The check reads
-# attributes only: it never follows, repairs or deletes the link.
-$destChecked = @{}
-# The refusal text depends on the phase: P5 runs before any write, while P9's
-# record-temp re-walk runs after the 53 package files are written.
-$nothingWritten = 'nothing was written'
-$refusingBeforeWrite = 'refusing before any write'
-function Get-DestinationAttributes([string]$Path, [int]$Code = 23) {
-  try { return [IO.File]::GetAttributes($Path) }
-  catch {
-    $inner = $_.Exception.InnerException
-    if (($inner -is [IO.FileNotFoundException]) -or ($inner -is [IO.DirectoryNotFoundException])) { return $null }
-    Stop-Step $Code ("destination path cannot be inspected: {0} ({1}); {2}" -f $Path, $_.Exception.Message, $nothingWritten)
-  }
-}
-function Assert-DestinationPath([string]$Path, [string]$Root, [int]$Code = 23) {
-  $full = [IO.Path]::GetFullPath($Path)
-  if ($Root) {
-    $prefix = $Root.TrimEnd([IO.Path]::DirectorySeparatorChar) + [IO.Path]::DirectorySeparatorChar
-    if (-not $full.StartsWith($prefix, [StringComparison]::OrdinalIgnoreCase)) {
-      Stop-Step $Code ("destination path leaves the target boundary: {0}; {1}" -f $full, $nothingWritten)
+# VERIFY - read-only; skips P5/P6 and continues at P7
+if (-not $Verify) {
+  # P5a - destination containment. A junction, symbolic link or other reparse point
+  # on the way to a write can redirect it outside the target, so every component of
+  # every intended destination path, the target chain and the install-record path is
+  # inspected before a directory is created or a byte is written. Any reparse point
+  # and any path that cannot be inspected stops the run (exit 23). The check reads
+  # attributes only: it never follows, repairs or deletes the link.
+  $destChecked = @{}
+  # The refusal text depends on the phase: P5 runs before any write, while P9's
+  # record-temp re-walk runs after the 53 package files are written.
+  $nothingWritten = 'nothing was written'
+  $refusingBeforeWrite = 'refusing before any write'
+  function Get-DestinationAttributes([string]$Path, [int]$Code = 23) {
+    try { return [IO.File]::GetAttributes($Path) }
+    catch {
+      $inner = $_.Exception.InnerException
+      if (($inner -is [IO.FileNotFoundException]) -or ($inner -is [IO.DirectoryNotFoundException])) { return $null }
+      Stop-Step $Code ("destination path cannot be inspected: {0} ({1}); {2}" -f $Path, $_.Exception.Message, $nothingWritten)
     }
   }
-  $components = New-Object System.Collections.Generic.List[string]
-  $cursor = $full
-  while ($cursor) {
-    $components.Insert(0, $cursor)
-    $parent = [IO.Path]::GetDirectoryName($cursor)
-    if (-not $parent -or $parent -eq $cursor) { break }
-    $cursor = $parent
-  }
-  foreach ($component in $components) {
-    $key = $component.ToLowerInvariant()
-    if ($destChecked.ContainsKey($key)) {
-      if (-not $destChecked[$key]) { break }
-      continue
-    }
-    $attrs = Get-DestinationAttributes $component $Code
-    if ($null -eq $attrs) { $destChecked[$key] = $false; break }
-    $destChecked[$key] = $true
-    if ($attrs -band [IO.FileAttributes]::ReparsePoint) {
-      $kind = 'reparse point'
-      $target = ''
-      $item = Get-Item -LiteralPath $component -Force -ErrorAction SilentlyContinue
-      if ($item) {
-        if ($item.LinkType) { $kind = $item.LinkType }
-        if ($item.Target) { $target = ' -> ' + (@($item.Target) -join ', ') }
+  function Assert-DestinationPath([string]$Path, [string]$Root, [int]$Code = 23) {
+    $full = [IO.Path]::GetFullPath($Path)
+    if ($Root) {
+      $prefix = $Root.TrimEnd([IO.Path]::DirectorySeparatorChar) + [IO.Path]::DirectorySeparatorChar
+      if (-not $full.StartsWith($prefix, [StringComparison]::OrdinalIgnoreCase)) {
+        Stop-Step $Code ("destination path leaves the target boundary: {0}; {1}" -f $full, $nothingWritten)
       }
-      Stop-Step $Code ("destination reparse point ({0}{1}): {2}; {3}" -f $kind, $target, $component, $refusingBeforeWrite)
+    }
+    $components = New-Object System.Collections.Generic.List[string]
+    $cursor = $full
+    while ($cursor) {
+      $components.Insert(0, $cursor)
+      $parent = [IO.Path]::GetDirectoryName($cursor)
+      if (-not $parent -or $parent -eq $cursor) { break }
+      $cursor = $parent
+    }
+    foreach ($component in $components) {
+      $key = $component.ToLowerInvariant()
+      if ($destChecked.ContainsKey($key)) {
+        if (-not $destChecked[$key]) { break }
+        continue
+      }
+      $attrs = Get-DestinationAttributes $component $Code
+      if ($null -eq $attrs) { $destChecked[$key] = $false; break }
+      $destChecked[$key] = $true
+      if ($attrs -band [IO.FileAttributes]::ReparsePoint) {
+        $kind = 'reparse point'
+        $target = ''
+        $item = Get-Item -LiteralPath $component -Force -ErrorAction SilentlyContinue
+        if ($item) {
+          if ($item.LinkType) { $kind = $item.LinkType }
+          if ($item.Target) { $target = ' -> ' + (@($item.Target) -join ', ') }
+        }
+        Stop-Step $Code ("destination reparse point ({0}{1}): {2}; {3}" -f $kind, $target, $component, $refusingBeforeWrite)
+      }
     }
   }
-}
 
-# P5 - destination pre-checks. An existing skill directory is accepted only as a
-# resume of a prior partial install: every file already there must be one of that
-# skill's packaged files and byte-identical to the pinned source.
-foreach ($rel in $package) {
-  if ($rel -match '(^|/)\.\.(/|$)') { Stop-Step 21 "unsafe source path $rel" }
-  $srcPath = Join-Path $Src ($rel -replace '/', [IO.Path]::DirectorySeparatorChar)
-  if (-not (Test-Path -LiteralPath $srcPath -PathType Leaf)) { Stop-Step 21 "missing source file: $srcPath" }
-  $segments = @(($rel -split '/') | Select-Object -SkipLast 1)
-  $walk = $Src
-  foreach ($seg in $segments) {
-    $walk = Join-Path $walk $seg
-    $parentItem = Get-Item -LiteralPath $walk -Force -ErrorAction Stop
-    if ($parentItem.Attributes -band [IO.FileAttributes]::ReparsePoint) { Stop-Step 21 "reparse-point source segment: $walk" }
-  }
-  $leafItem = Get-Item -LiteralPath $srcPath -Force -ErrorAction Stop
-  if ($leafItem.Attributes -band [IO.FileAttributes]::ReparsePoint) { Stop-Step 21 "reparse-point source: $srcPath" }
-  $resolved = (Resolve-Path -LiteralPath $srcPath).ProviderPath
-  $srcPrefix = $Src + [IO.Path]::DirectorySeparatorChar
-  if (-not $resolved.StartsWith($srcPrefix, [StringComparison]::OrdinalIgnoreCase)) {
-    Stop-Step 21 "source resolves outside the clone: $resolved"
-  }
-}
-# P5b - run the containment preflight before the destination is enumerated or any
-# directory is created. The target chain is walked from the volume root, so a
-# linked target root or ancestor is refused rather than followed.
-Assert-DestinationPath $Tgt $null
-foreach ($rel in $package) {
-  Assert-DestinationPath (Join-Path $Tgt ($rel -replace '/', [IO.Path]::DirectorySeparatorChar)) $Tgt
-}
-# P5b2 - after the containment/reparse preflight, so a linked target or ancestor is
-# refused at 23 before anything is followed. A regular file at a package parent
-# path (e.g. a file named tools) would stop P6 from creating that directory, so it
-# is refused at 20 before any write.
-foreach ($rel in $package) {
-  $parts = $rel -split '/'
-  $walk = $Tgt
-  for ($i = 0; $i -lt $parts.Count - 1; $i++) {
-    $walk = Join-Path $walk $parts[$i]
-    if (Test-Path -LiteralPath $walk) {
-      if (-not (Test-Path -LiteralPath $walk -PathType Container)) {
-        Stop-Step 20 ("destination parent path exists and is not a directory: {0} (for {1}); nothing was written" -f $walk, $rel)
-      }
-    } else { break }
-  }
-}
-$recordExistedAtPreflight = $false
-if ($RecordPath) {
-  $RecordPath = [IO.Path]::GetFullPath($RecordPath)
-  Assert-DestinationPath $RecordPath $null
-  # P9 keeps an existing record only when it was already a regular file here.
-  # A record that appears later is refused at 24, never silently skipped.
-  $recordExistedAtPreflight = Test-Path -LiteralPath $RecordPath -PathType Leaf
-  if ($AllowExistingRecord -and (Test-Path -LiteralPath $RecordPath) -and
-      -not (Test-Path -LiteralPath $RecordPath -PathType Leaf)) {
-    Stop-Step 24 ("install record path is not a regular file: {0}; -AllowExistingRecord only keeps an existing record file, nothing was written" -f $RecordPath)
-  }
-  # The record must not be one of the installer's own outputs: P6 would create it
-  # and P9 would then treat a package file as an existing record and exit 0
-  # without a receipt (the C7 outcome through a different door).
-  $recordFull = $RecordPath.TrimEnd([IO.Path]::DirectorySeparatorChar)
-  $recordPrefix = $recordFull + [IO.Path]::DirectorySeparatorChar
+  # P5 - destination pre-checks. An existing skill directory is accepted only as a
+  # resume of a prior partial install: every file already there must be one of that
+  # skill's packaged files and byte-identical to the pinned source.
   foreach ($rel in $package) {
-    $packageFull = [IO.Path]::GetFullPath((Join-Path $Tgt ($rel -replace '/', [IO.Path]::DirectorySeparatorChar)))
-    if ([string]::Equals($recordFull, $packageFull, [StringComparison]::OrdinalIgnoreCase) -or
-        $packageFull.StartsWith($recordPrefix, [StringComparison]::OrdinalIgnoreCase)) {
-      Stop-Step 24 ("install record path overlaps a package output: {0}; nothing was written" -f $RecordPath)
+    if ($rel -match '(^|/)\.\.(/|$)') { Stop-Step 21 "unsafe source path $rel" }
+    $srcPath = Join-Path $Src ($rel -replace '/', [IO.Path]::DirectorySeparatorChar)
+    if (-not (Test-Path -LiteralPath $srcPath -PathType Leaf)) { Stop-Step 21 "missing source file: $srcPath" }
+    $segments = @(($rel -split '/') | Select-Object -SkipLast 1)
+    $walk = $Src
+    foreach ($seg in $segments) {
+      $walk = Join-Path $walk $seg
+      $parentItem = Get-Item -LiteralPath $walk -Force -ErrorAction Stop
+      if ($parentItem.Attributes -band [IO.FileAttributes]::ReparsePoint) { Stop-Step 21 "reparse-point source segment: $walk" }
     }
-    # The reverse direction: a record path nested under a package output can never
-    # be written - its ancestor is a package file - so P9 would fail late at 25.
-    # Refuse it here, at 24, before the copy.
-    if ($recordFull.StartsWith($packageFull + [IO.Path]::DirectorySeparatorChar, [StringComparison]::OrdinalIgnoreCase)) {
-      Stop-Step 24 ("install record path overlaps a package output (nested under {0}): {1}; nothing was written" -f $packageFull, $RecordPath)
-    }
-  }
-}
-# P5d - non-skill destinations are preflighted before any write. An existing guide
-# or manifest leaf must be byte-identical to the pinned source; a differing file or
-# a non-file at that path stops at 20 with zero package files written. The startup
-# files keep their own exit-22 rule just below.
-foreach ($rel in $package) {
-  if ($rel -clike '.claude/skills/*') { continue }
-  if ($rel -in 'AGENTS.md','CLAUDE.md') { continue }
-  $dst = Join-Path $Tgt ($rel -replace '/', [IO.Path]::DirectorySeparatorChar)
-  if (Test-Path -LiteralPath $dst) {
-    if (-not (Test-Path -LiteralPath $dst -PathType Leaf)) {
-      Stop-Step 20 ("non-skill destination exists and is not a regular file: {0}; nothing was written" -f $rel)
-    }
-    $srcHash = Get-FileSha256 (Join-Path $Src ($rel -replace '/', [IO.Path]::DirectorySeparatorChar))
-    if ((Get-FileSha256 $dst) -ne $srcHash) {
-      Stop-Step 20 ("non-skill destination differs from the pinned source: {0}; nothing was written" -f $rel)
+    $leafItem = Get-Item -LiteralPath $srcPath -Force -ErrorAction Stop
+    if ($leafItem.Attributes -band [IO.FileAttributes]::ReparsePoint) { Stop-Step 21 "reparse-point source: $srcPath" }
+    $resolved = (Resolve-Path -LiteralPath $srcPath).ProviderPath
+    $srcPrefix = $Src + [IO.Path]::DirectorySeparatorChar
+    if (-not $resolved.StartsWith($srcPrefix, [StringComparison]::OrdinalIgnoreCase)) {
+      Stop-Step 21 "source resolves outside the clone: $resolved"
     }
   }
-}
-# P5c - the install record is the receipt for THIS run. An existing path at
-# -RecordPath would let P9 skip the receipt silently (the C7 footgun: exit 0 with
-# package files installed and no fresh record), so the run stops here, before the
-# first package write, unless the caller explicitly asks to resume an identical
-# install and keep the existing record.
-if ($RecordPath -and -not $AllowExistingRecord -and (Test-Path -LiteralPath $RecordPath)) {
-  Stop-Step 24 "install record already exists: $RecordPath; nothing was written. Pass -AllowExistingRecord to resume an identical install and leave the existing record unchanged"
-}
-foreach ($rel in $skillDirs) {
-  $dst = Join-Path $Tgt ($rel -replace '/', [IO.Path]::DirectorySeparatorChar)
-  if (-not (Test-Path -LiteralPath $dst)) { continue }
-  $existing = @(Get-ChildItem -LiteralPath $dst -Recurse -Force -File -ErrorAction Stop)
-  foreach ($file in $existing) {
-    $candidate = $file.FullName.Substring($Tgt.Length + 1).Replace('\','/')
-    if ($candidate -cnotin $package) { Stop-Step 20 "existing skill directory holds a file outside the package: $candidate" }
-    $sourceHash = Get-FileSha256 (Join-Path $Src ($candidate -replace '/', [IO.Path]::DirectorySeparatorChar))
-    if ((Get-FileSha256 $file.FullName) -ne $sourceHash) { Stop-Step 31 "existing installed file differs from the pinned source: $candidate" }
+  # P5b - run the containment preflight before the destination is enumerated or any
+  # directory is created. The target chain is walked from the volume root, so a
+  # linked target root or ancestor is refused rather than followed.
+  Assert-DestinationPath $Tgt $null
+  foreach ($rel in $package) {
+    Assert-DestinationPath (Join-Path $Tgt ($rel -replace '/', [IO.Path]::DirectorySeparatorChar)) $Tgt
   }
-}
-foreach ($rel in 'AGENTS.md','CLAUDE.md') {
-  $dst = Join-Path $Tgt $rel
-  if (Test-Path -LiteralPath $dst) {
-    if ((Get-FileSha256 $dst) -ne (Get-FileSha256 (Join-Path $Src $rel))) { Stop-Step 22 "startup file differs: $dst" }
+  # P5b2 - after the containment/reparse preflight, so a linked target or ancestor is
+  # refused at 23 before anything is followed. A regular file at a package parent
+  # path (e.g. a file named tools) would stop P6 from creating that directory, so it
+  # is refused at 20 before any write.
+  foreach ($rel in $package) {
+    $parts = $rel -split '/'
+    $walk = $Tgt
+    for ($i = 0; $i -lt $parts.Count - 1; $i++) {
+      $walk = Join-Path $walk $parts[$i]
+      if (Test-Path -LiteralPath $walk) {
+        if (-not (Test-Path -LiteralPath $walk -PathType Container)) {
+          Stop-Step 20 ("destination parent path exists and is not a directory: {0} (for {1}); nothing was written" -f $walk, $rel)
+        }
+      } else { break }
+    }
   }
-}
+  $recordExistedAtPreflight = $false
+  if ($RecordPath) {
+    $RecordPath = [IO.Path]::GetFullPath($RecordPath)
+    Assert-DestinationPath $RecordPath $null
+    # P9 keeps an existing record only when it was already a regular file here.
+    # A record that appears later is refused at 24, never silently skipped.
+    $recordExistedAtPreflight = Test-Path -LiteralPath $RecordPath -PathType Leaf
+    if ($AllowExistingRecord -and (Test-Path -LiteralPath $RecordPath) -and
+        -not (Test-Path -LiteralPath $RecordPath -PathType Leaf)) {
+      Stop-Step 24 ("install record path is not a regular file: {0}; -AllowExistingRecord only keeps an existing record file, nothing was written" -f $RecordPath)
+    }
+    # The record must not be one of the installer's own outputs: P6 would create it
+    # and P9 would then treat a package file as an existing record and exit 0
+    # without a receipt (the C7 outcome through a different door).
+    $recordFull = $RecordPath.TrimEnd([IO.Path]::DirectorySeparatorChar)
+    $recordPrefix = $recordFull + [IO.Path]::DirectorySeparatorChar
+    foreach ($rel in $package) {
+      $packageFull = [IO.Path]::GetFullPath((Join-Path $Tgt ($rel -replace '/', [IO.Path]::DirectorySeparatorChar)))
+      if ([string]::Equals($recordFull, $packageFull, [StringComparison]::OrdinalIgnoreCase) -or
+          $packageFull.StartsWith($recordPrefix, [StringComparison]::OrdinalIgnoreCase)) {
+        Stop-Step 24 ("install record path overlaps a package output: {0}; nothing was written" -f $RecordPath)
+      }
+      # The reverse direction: a record path nested under a package output can never
+      # be written - its ancestor is a package file - so P9 would fail late at 25.
+      # Refuse it here, at 24, before the copy.
+      if ($recordFull.StartsWith($packageFull + [IO.Path]::DirectorySeparatorChar, [StringComparison]::OrdinalIgnoreCase)) {
+        Stop-Step 24 ("install record path overlaps a package output (nested under {0}): {1}; nothing was written" -f $packageFull, $RecordPath)
+      }
+    }
+  }
+  # P5d - non-skill destinations are preflighted before any write. An existing guide
+  # or manifest leaf must be byte-identical to the pinned source; a differing file or
+  # a non-file at that path stops at 20 with zero package files written. The startup
+  # files keep their own exit-22 rule just below.
+  foreach ($rel in $package) {
+    if ($rel -clike '.claude/skills/*') { continue }
+    if ($rel -in 'AGENTS.md','CLAUDE.md') { continue }
+    $dst = Join-Path $Tgt ($rel -replace '/', [IO.Path]::DirectorySeparatorChar)
+    if (Test-Path -LiteralPath $dst) {
+      if (-not (Test-Path -LiteralPath $dst -PathType Leaf)) {
+        Stop-Step 20 ("non-skill destination exists and is not a regular file: {0}; nothing was written" -f $rel)
+      }
+      $srcHash = Get-FileSha256 (Join-Path $Src ($rel -replace '/', [IO.Path]::DirectorySeparatorChar))
+      if ((Get-FileSha256 $dst) -ne $srcHash) {
+        Stop-Step 20 ("non-skill destination differs from the pinned source: {0}; nothing was written" -f $rel)
+      }
+    }
+  }
+  # P5c - the install record is the receipt for THIS run. An existing path at
+  # -RecordPath would let P9 skip the receipt silently (the C7 footgun: exit 0 with
+  # package files installed and no fresh record), so the run stops here, before the
+  # first package write, unless the caller explicitly asks to resume an identical
+  # install and keep the existing record.
+  if ($RecordPath -and -not $AllowExistingRecord -and (Test-Path -LiteralPath $RecordPath)) {
+    Stop-Step 24 "install record already exists: $RecordPath; nothing was written. Pass -AllowExistingRecord to resume an identical install and leave the existing record unchanged"
+  }
+  foreach ($rel in $skillDirs) {
+    $dst = Join-Path $Tgt ($rel -replace '/', [IO.Path]::DirectorySeparatorChar)
+    if (-not (Test-Path -LiteralPath $dst)) { continue }
+    $existing = @(Get-ChildItem -LiteralPath $dst -Recurse -Force -File -ErrorAction Stop)
+    foreach ($file in $existing) {
+      $candidate = $file.FullName.Substring($Tgt.Length + 1).Replace('\','/')
+      if ($candidate -cnotin $package) { Stop-Step 20 "existing skill directory holds a file outside the package: $candidate" }
+      $sourceHash = Get-FileSha256 (Join-Path $Src ($candidate -replace '/', [IO.Path]::DirectorySeparatorChar))
+      if ((Get-FileSha256 $file.FullName) -ne $sourceHash) { Stop-Step 31 "existing installed file differs from the pinned source: $candidate" }
+    }
+  }
+  foreach ($rel in 'AGENTS.md','CLAUDE.md') {
+    $dst = Join-Path $Tgt $rel
+    if (Test-Path -LiteralPath $dst) {
+      if ((Get-FileSha256 $dst) -ne (Get-FileSha256 (Join-Path $Src $rel))) { Stop-Step 22 "startup file differs: $dst" }
+    }
+  }
 
-# P6 - copy by allow-list only. Existing identical files are skipped, never
-# overwritten, so a partial install resumes instead of blocking every retry.
-foreach ($rel in $package) {
-  $srcPath = Join-Path $Src ($rel -replace '/', [IO.Path]::DirectorySeparatorChar)
-  $dst = Join-Path $Tgt ($rel -replace '/', [IO.Path]::DirectorySeparatorChar)
-  $parent = Split-Path -Parent $dst
-  if (-not (Test-Path -LiteralPath $parent)) { New-Item -ItemType Directory -Path $parent | Out-Null }
-  if (Test-Path -LiteralPath $dst) {
-    if ((Get-FileSha256 $dst) -eq (Get-FileSha256 $srcPath)) { continue }
-    if ($rel -cnotin 'AGENTS.md','CLAUDE.md') { Stop-Step 20 "$dst appeared after P5 and differs from the pinned source" }
-    Stop-Step 22 "startup file changed during the copy: $dst"
+  # P6 - copy by allow-list only. Existing identical files are skipped, never
+  # overwritten, so a partial install resumes instead of blocking every retry.
+  foreach ($rel in $package) {
+    $srcPath = Join-Path $Src ($rel -replace '/', [IO.Path]::DirectorySeparatorChar)
+    $dst = Join-Path $Tgt ($rel -replace '/', [IO.Path]::DirectorySeparatorChar)
+    $parent = Split-Path -Parent $dst
+    if (-not (Test-Path -LiteralPath $parent)) { New-Item -ItemType Directory -Path $parent | Out-Null }
+    if (Test-Path -LiteralPath $dst) {
+      if ((Get-FileSha256 $dst) -eq (Get-FileSha256 $srcPath)) { continue }
+      if ($rel -cnotin 'AGENTS.md','CLAUDE.md') { Stop-Step 20 "$dst appeared after P5 and differs from the pinned source" }
+      Stop-Step 22 "startup file changed during the copy: $dst"
+    }
+    Copy-Item -LiteralPath $srcPath -Destination $dst -ErrorAction Stop
   }
-  Copy-Item -LiteralPath $srcPath -Destination $dst -ErrorAction Stop
 }
 # P6 has completed: a later refusal must say the package copy is complete instead
 # of claiming that nothing was written.
@@ -1424,6 +1515,8 @@ if ($serialized.Length -ne $AggBytes) { Stop-Step 31 "serialized bytes: $($seria
 if ($aggregate -ne $AggSha) { Stop-Step 31 "aggregate $aggregate does not match the published $AggSha" }
 
 $manifest = Get-Content -LiteralPath (Join-Path $Src 'tools/skills-manifest.json') -Raw | ConvertFrom-Json
+$manifestSourceRevision = [string]$manifest.source_revision
+if ($manifestSourceRevision -notmatch '^[0-9a-f]{40}$') { Stop-Step 31 "manifest source_revision '$manifestSourceRevision' is not a 40-hex commit" }
 $manifestPins = 0
 foreach ($rel in ($package | Where-Object { $_ -like '.claude/skills/*/SKILL.md' })) {
   $skill = ($rel -split '/')[2]
@@ -1436,6 +1529,13 @@ foreach ($rel in ($package | Where-Object { $_ -like '.claude/skills/*/SKILL.md'
   finally { $h.Dispose() }
   if ($actual -ne $entry[0].sha256) { Stop-Step 31 "manifest pin mismatch: $rel" }
   $manifestPins++
+}
+# The manifest names the commit the package was built from; that revision must be
+# an ancestor of the install pin, because a manifest cannot name the commit that
+# contains it. A non-ancestor manifest revision is a pin mismatch (exit 31).
+& git -C $Src merge-base --is-ancestor $manifestSourceRevision $PinCommit 2>$null
+if ($LASTEXITCODE -ne 0) {
+  Stop-Step 31 "manifest source revision $manifestSourceRevision is not an ancestor of the install pin $PinCommit"
 }
 
 $sourcePins = 0
@@ -1460,7 +1560,8 @@ foreach ($rel in ($package | Where-Object { $_ -like '.claude/skills/*' })) {
 }
 if ($siblingMissing.Count) { Stop-Step 32 "missing sibling SKILL.md: $($siblingMissing -join '; ')" }
 
-if (-not (Test-Path -LiteralPath $Sh -PathType Leaf)) { Stop-Step 1 "no sh at $Sh" }
+if (-not $Sh) { Stop-Step 1 "no sh at any discovered location; install Git for Windows (it ships bin\sh.exe and usr\bin\sh.exe) or make a POSIX sh available, then re-run (or pass -Sh)" }
+if (-not (Test-Path -LiteralPath $Sh -PathType Leaf)) { Stop-Step 1 "no sh at $Sh; install Git for Windows or make a POSIX sh available, then re-run (or pass -Sh)" }
 $shOut = (& $Sh -c 'echo ok' 2>$null | Out-String).Trim()
 if ($LASTEXITCODE -ne 0 -or $shOut -ne 'ok') { Stop-Step 1 "sh did not answer: $Sh" }
 
@@ -1469,6 +1570,10 @@ Write-Output ('P8: manifest_pins=PASS {0}/{0}' -f $manifestPins)
 Write-Output ('P8: source_pins=PASS {0}/{0}' -f $sourcePins)
 Write-Output 'P8: siblings=PASS absent=0'
 Write-Output 'P8: forbidden=PASS none'
+if ($Verify) {
+  Write-Output 'VERIFY: read-only run complete; 53 files verified; nothing written'
+  exit 0
+}
 Write-Output ('P9: rows={0} serialized_bytes={1} aggregate={2} (matches the published value)' -f $rows.Count, $serialized.Length, $aggregate)
 if ($RecordPath) {
   $RecordPath = [IO.Path]::GetFullPath($RecordPath)
@@ -1495,6 +1600,7 @@ if ($RecordPath) {
     [void]$record.AppendLine('# Consumer install record - starter package v2')
     [void]$record.AppendLine('')
     [void]$record.AppendLine('- Source: ModernNomad-98/Project-Aegis at commit ' + $head + ' (tree ' + $tree + '), ' + $headState + ', clean.')
+    [void]$record.AppendLine('- Manifest source revision: ' + $manifestSourceRevision + ' (an ancestor of the install pin; a manifest cannot name the commit that contains it, so it names an earlier commit by design)')
     [void]$record.AppendLine('- Installed: ' + (Get-Date -Format 'yyyy-MM-ddTHH:mm:ssK'))
     [void]$record.AppendLine('- Tools: PowerShell ' + $PSVersionTable.PSVersion.ToString() + '; ' + ((& git --version) -join '').Trim() + '; sh ' + $Sh)
     [void]$record.AppendLine('- Owner record: ' + $ownerPresent)
@@ -1679,6 +1785,8 @@ Windows validator suite is **OK: 350** (baseline **342**), exit 0. The commands,
 exit codes, inventories and fixture topology are in
 [destination-links-v1](evidence/consumer-readiness/destination-links-v1.md).
 
+**Recorded for the WS4 revision (2026-12-06).** The block this page carried before WS4 measured the pre-WS4 block **30,269 B / 515 LF**, sha256 `aac291178889db1f9ad7357bec7f0066a0f2f07e19228e71e4350f270f56d2d8` - the D1 hash gap, because no published identity matched it. WS4 ships that block as a file with the role check, shell discovery, read-only verify mode and the both-commits record added, and publishes the head identity in section 7.1; the pre-WS4 identity stays here so the gap is closed with a measurement rather than an assertion. The native Windows run of the changed harness is **UNRUN** at this head (owner item 32, 2026-12-10), and nothing on this page is a run claim for it.
+
 ### 7.2 Exit codes
 
 Each code stops; none warns and continues.
@@ -1695,7 +1803,7 @@ Each code stops; none warns and continues.
 | 30 | Closure, count or eval-material failure | The offending path or the count found | Quarantine the named file (keep it, do not delete) or restore the missing file, then re-run. |
 | 31 | Pin or byte mismatch (including a CRLF checkout or an aggregate mismatch) | The exact file, or the aggregate comparison that failed | Restore the named file from the pinned source, or move your local edit aside, then re-run. |
 | 32 | Missing sibling dependency | The installed skill that links it and the absent sibling it names, as `<skill> links <sibling>/SKILL.md` | Restore the missing sibling file from the pinned source, then re-run the same command. |
-| 40 | Wrong repository role | The four-landmark stop message (P1) | This is the source library or a fork; install into your own product repository instead. |
+| 40 | Wrong repository role, or an ambiguous workspace (1-3 landmarks) | The four-landmark stop message (P1), or the count of landmarks found plus the one role/location question (P1 and section 7.1) | This is the source library or a fork; install into your own product repository instead. If it is genuinely your product repository, answer the one question and re-run. |
 | 41 | Owner record missing | The exact `aegis.*` remediation text (section 8.2) | Set the owner name/email as section 8.2 shows, then re-run. |
 | 42 | Commit identity missing or owner-matching on the `agent-commit` route | On **stderr**: the parse failure, or the matched field and value plus the resolved author/committer and one question (section 8.3). A `human-only` install does not exit 42 on an owner match, because it makes no commit; it is not a relaxed agent check. Both modes still need a parsable identity, because P2 reports `owner_match=` in its acceptance line. This is the **prerequisite layer**; the gate's own snippet exits **1** for the same owner match (`SKILL.md:137-138`), so a gate refusal is not an install failure | Set the commit identity for the chosen mode, then re-run. |
 | 43 | Install mode or owner authorization not stated, empty or unrecognised | The exact question and the two valid `-Mode` tokens (P2). Nothing written; no package file copied | State the `-Mode` and the owner-authorization words, then re-run. |
@@ -2163,7 +2271,7 @@ repository's evidence and does not replace the separate acceptance record.
 
 ### 9.1 What it contains
 
-- The source commit **and tree**, and the date.
+- The record states both commits: the source commit **and tree** the install copied from, and the earlier manifest source revision with the reason the manifest names an earlier commit by design (a manifest cannot name the commit that contains it); the date.
 - The tool versions from P0 and the resolved `sh` path.
 - One row per installed file: consumer-relative path, bytes, LF count, SHA-256.
 - The aggregate and its three published numbers (rows, serialized bytes, SHA-256).
@@ -2282,7 +2390,8 @@ exclude them. `docs/skills-catalog.md` is **not** installed by this package (the
 advisor's catalog-missing fallback covers its absence); it remains one of the four
 source-library landmarks P1 probes, and that is precisely why it is not installed. The package
 contains no approval record of any kind; the copy never reads the register, and a
-source-repository grant is never authority in your repository.
+source-repository grant is never authority in your repository. The two install
+scripts in `scripts/consumer-install/` are the procedure's own files: the two helper scripts are not installed into your product repository, so running or saving them does not import the source `scripts/` tree this rule forbids.
 
 **Role-probe note.** The P1 probe is the four-marker version (consumer 0/4, source
 4/4); the installed startup files refer to the same four landmarks and are copied

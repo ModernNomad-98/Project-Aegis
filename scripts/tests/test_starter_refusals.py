@@ -32,6 +32,13 @@ HOW IT RUNS
     Each test asserts the exit code, that the output names the code, and the
     observable state of the fixture after the refusal.
 
+    WS4 adds five methods: the two shipped install scripts equal their published
+    page blocks plus one LF; the harness's step-0 role check refuses the source
+    library (exit 40) and the ambiguous 1-3 landmark workspace (exit 40) before
+    the mode gate; sh is discovered when -Sh is omitted; -Verify is read-only;
+    and the install record states both commits while a manifest revision that is
+    not an ancestor of the pin is refused at 31.
+
 UNRUN
     Interruption is UNRUN from this module, for this reason. Exit 32 is not
     executed either, but it is **proved unreachable** by corpus closure in
@@ -63,6 +70,7 @@ from __future__ import annotations
 
 import hashlib
 import importlib.util
+import json
 import os
 import re
 import shutil
@@ -140,6 +148,32 @@ def _remove_pinned_worktree(source: Path) -> None:
             capture_output=True, text=True, encoding="utf-8",
             errors="replace",
         )
+
+
+class TestShippedFiles(unittest.TestCase):
+    """AR-1: each committed script is its published block plus one trailing LF."""
+
+    @classmethod
+    def setUpClass(cls):
+        if not STARTER_DOC.is_file():
+            raise AssertionError(
+                f"the starter package page is missing: {STARTER_DOC}")
+        cls.page = STARTER_DOC.read_text(encoding="utf-8")
+
+    def test_files_equal_their_published_blocks(self):
+        """AR-1: the committed file and the page block are the same bytes."""
+        pairs = (
+            ("scripts/consumer-install/install-mode.ps1", P2_HEADING, 0),
+            ("scripts/consumer-install/install-starter.ps1", HARNESS_HEADING, 1),
+        )
+        for rel, heading, ordinal in pairs:
+            path = REPO_ROOT / rel
+            self.assertTrue(path.is_file(), f"the shipped file is missing: {rel}")
+            expected = helper._starter_fenced_block(
+                self.page, heading, ordinal) + "\n"
+            self.assertEqual(
+                expected.encode("utf-8"), path.read_bytes(),
+                f"{rel} is not its page block body plus one LF")
 
 
 class TestStarterRefusals(unittest.TestCase):
@@ -397,6 +431,293 @@ class TestStarterRefusals(unittest.TestCase):
                                  "the harness wrote a record after the exit-1 refusal")
             finally:
                 _remove_pinned_worktree(source)
+
+    def test_harness_refuses_source_library_exits_40(self):
+        """7.1 harness step 0: four landmarks, and the ambiguous 1-3 case, exit 40."""
+        pwsh, sh = self._harness_host()
+        with tempfile.TemporaryDirectory() as td:
+            tmp = Path(td)
+            env = helper._install_mode_env(tmp)
+            gate, harness = self._published_harness(tmp)
+            source = self._pinned_source(tmp)
+            try:
+                self._assert_pin(source, env)
+
+                library = helper._install_mode_repo(
+                    tmp / "library", env,
+                    owner=helper.STARTER_SOLO, ident=helper.STARTER_SOLO)
+                (library / "docs").mkdir(parents=True)
+                (library / "scripts").mkdir(parents=True)
+                (library / "artifacts" / "audits").mkdir(parents=True)
+                (library / "README.md").write_text(
+                    "# Project Aegis\n\nfixture\n", encoding="utf-8",
+                    newline="\n")
+                (library / "docs" / "skills-catalog.md").write_text(
+                    "fixture\n", encoding="utf-8", newline="\n")
+                (library / "scripts" / "validate-skills.py").write_text(
+                    "# fixture\n", encoding="utf-8", newline="\n")
+                (library / "artifacts" / "audits" /
+                 "skill-contract-audit-baseline.json").write_text(
+                    "{}\n", encoding="utf-8", newline="\n")
+                four_before = _files(library)
+                four_record = library / "docs" / "consumer-install-record.md"
+                four = self._run_harness(
+                    pwsh, sh, env, harness, gate, source, library, four_record)
+                four_output = four.stdout + four.stderr
+                self.assertEqual(
+                    40, four.returncode,
+                    "the four-landmark target was not refused at 40\n"
+                    f"stdout: {four.stdout}\nstderr: {four.stderr}")
+                self.assertIn(
+                    "all four Project Aegis source-package landmarks",
+                    four_output,
+                    f"the refusal is not P1's message: {four_output!r}")
+                self.assertIn("exit 40", four_output,
+                              f"the refusal does not name exit 40: {four_output!r}")
+                self.assertEqual(
+                    four_before, _files(library),
+                    "the role refusal changed the target")
+                self.assertFalse(four_record.exists(),
+                                 "the role refusal wrote a record")
+
+                ambiguous = helper._install_mode_repo(
+                    tmp / "ambiguous", env,
+                    owner=helper.STARTER_SOLO, ident=helper.STARTER_SOLO)
+                (ambiguous / "docs").mkdir(parents=True)
+                (ambiguous / "docs" / "skills-catalog.md").write_text(
+                    "fixture\n", encoding="utf-8", newline="\n")
+                one_before = _files(ambiguous)
+                one_record = (
+                    ambiguous / "docs" / "consumer-install-record.md")
+                one = self._run_harness(
+                    pwsh, sh, env, harness, gate, source, ambiguous, one_record)
+                one_output = one.stdout + one.stderr
+                self.assertEqual(
+                    40, one.returncode,
+                    "the 1-3 landmark target was not refused at 40\n"
+                    f"stdout: {one.stdout}\nstderr: {one.stderr}")
+                self.assertIn(
+                    "1 of the four Project Aegis source-package landmarks",
+                    one_output,
+                    f"the refusal does not name the count found: {one_output!r}")
+                self.assertIn("ambiguous", one_output,
+                              f"the refusal does not call it ambiguous: {one_output!r}")
+                self.assertIn("docs/skills-catalog.md", one_output,
+                              f"the refusal does not name the landmark found: "
+                              f"{one_output!r}")
+                self.assertEqual(
+                    one_before, _files(ambiguous),
+                    "the ambiguous refusal changed the target")
+                self.assertFalse(one_record.exists(),
+                                 "the ambiguous refusal wrote a record")
+            finally:
+                _remove_pinned_worktree(source)
+
+    def test_sh_is_discovered_without_dash_sh(self):
+        """7.1 harness: with -Sh omitted, PATH then Git's sh is discovered."""
+        pwsh = self._pwsh()
+        if shutil.which("git") is None:
+            _skip("git is required to build the pinned source and the git target")
+        with tempfile.TemporaryDirectory() as td:
+            tmp = Path(td)
+            env = helper._install_mode_env(tmp)
+            gate, harness = self._published_harness(tmp)
+            source = self._pinned_source(tmp)
+            try:
+                self._assert_pin(source, env)
+                target = helper._install_mode_repo(
+                    tmp / "target", env,
+                    owner=helper.STARTER_SOLO, ident=helper.STARTER_SOLO)
+                record = target / "docs" / "consumer-install-record.md"
+                # A PATH that carries git but no sh: the only candidate left is
+                # the Git installation that owns git.
+                git = Path(shutil.which("git")).resolve()
+                discovery_env = dict(env)
+                discovery_env["PATH"] = str(git.parent)
+                proc = subprocess.run(
+                    [pwsh, "-NoProfile", "-File", str(harness),
+                     "-Src", str(source), "-Tgt", str(target),
+                     "-ModeGate", str(gate), "-Mode", "human-only",
+                     "-OwnerAuthorization", OWNER_AUTHORIZATION,
+                     "-RecordPath", str(record)],
+                    env=discovery_env, capture_output=True, text=True,
+                    encoding="utf-8", errors="replace", timeout=600,
+                )
+                output = proc.stdout + proc.stderr
+                p8 = [line for line in proc.stdout.splitlines()
+                      if line.startswith("P8: ")]
+                if proc.returncode == 0:
+                    print("sh discovery branch: Git's sh was found (exit 0)",
+                          file=sys.stderr)
+                    self.assertEqual(5, len(p8), proc.stdout)
+                else:
+                    print("sh discovery branch: no candidate was found "
+                          "(exit 1)", file=sys.stderr)
+                    self.assertEqual(
+                        1, proc.returncode,
+                        "sh discovery neither installed nor refused at 1\n"
+                        f"stdout: {proc.stdout}\nstderr: {proc.stderr}")
+                    self.assertIn("no sh at", output, output)
+                    self.assertIn("install Git for Windows", output, output)
+                    self.assertIn("POSIX sh", output, output)
+                    self.assertFalse(
+                        record.exists(),
+                        "the exit-1 refusal wrote a record")
+            finally:
+                _remove_pinned_worktree(source)
+
+    def test_verify_mode_writes_nothing(self):
+        """7.1 harness -Verify: five P8 lines, no write, no record."""
+        pwsh, sh = self._harness_host()
+        with tempfile.TemporaryDirectory() as td:
+            tmp = Path(td)
+            env = helper._install_mode_env(tmp)
+            gate, harness = self._published_harness(tmp)
+            source = self._pinned_source(tmp)
+            try:
+                self._assert_pin(source, env)
+                target = helper._install_mode_repo(
+                    tmp / "target", env,
+                    owner=helper.STARTER_SOLO, ident=helper.STARTER_SOLO)
+                record = target / "docs" / "consumer-install-record.md"
+                install = self._run_harness(
+                    pwsh, sh, env, harness, gate, source, target, record)
+                self.assertEqual(
+                    0, install.returncode,
+                    "the install that verify checks failed\n"
+                    f"stdout: {install.stdout}\nstderr: {install.stderr}")
+                self.assertTrue(record.is_file(),
+                                "the install did not write its record")
+                record_before = record.read_bytes()
+                before = _files(target)
+
+                verify = subprocess.run(
+                    [pwsh, "-NoProfile", "-File", str(harness),
+                     "-Src", str(source), "-Tgt", str(target), "-Verify"],
+                    env=env, capture_output=True, text=True,
+                    encoding="utf-8", errors="replace", timeout=600,
+                )
+                output = verify.stdout + verify.stderr
+                self.assertEqual(
+                    0, verify.returncode,
+                    "verify did not exit 0\n"
+                    f"stdout: {verify.stdout}\nstderr: {verify.stderr}")
+                p8 = [line for line in verify.stdout.splitlines()
+                      if line.startswith("P8: ")]
+                self.assertEqual(5, len(p8), verify.stdout)
+                self.assertIn("VERIFY: mode gate skipped", output)
+                self.assertIn("VERIFY: read-only run complete", output)
+                self.assertEqual(
+                    before, _files(target),
+                    "verify changed the target's bytes")
+                self.assertEqual(
+                    record_before, record.read_bytes(),
+                    "verify changed the install record")
+
+                refused_record = tmp / "verify-record.md"
+                refused = subprocess.run(
+                    [pwsh, "-NoProfile", "-File", str(harness),
+                     "-Src", str(source), "-Tgt", str(target), "-Verify",
+                     "-RecordPath", str(refused_record)],
+                    env=env, capture_output=True, text=True,
+                    encoding="utf-8", errors="replace", timeout=600,
+                )
+                self.assertEqual(
+                    1, refused.returncode,
+                    "verify accepted -RecordPath instead of refusing it\n"
+                    f"stdout: {refused.stdout}\nstderr: {refused.stderr}")
+                self.assertIn("verify writes no record", refused.stderr,
+                              refused.stderr)
+                self.assertFalse(
+                    refused_record.exists(),
+                    "verify wrote a record despite the refusal")
+            finally:
+                _remove_pinned_worktree(source)
+
+    def test_record_states_both_commits_and_ancestry(self):
+        """7.1 harness P9/E4: the record states both commits; ancestry is proved."""
+        pwsh, sh = self._harness_host()
+        with tempfile.TemporaryDirectory() as td:
+            tmp = Path(td)
+            env = helper._install_mode_env(tmp)
+            gate, harness = self._published_harness(tmp)
+            source = self._pinned_source(tmp)
+            try:
+                self._assert_pin(source, env)
+                target = helper._install_mode_repo(
+                    tmp / "target", env,
+                    owner=helper.STARTER_SOLO, ident=helper.STARTER_SOLO)
+                record = target / "docs" / "consumer-install-record.md"
+                install = self._run_harness(
+                    pwsh, sh, env, harness, gate, source, target, record)
+                self.assertEqual(
+                    0, install.returncode,
+                    "the install did not complete\n"
+                    f"stdout: {install.stdout}\nstderr: {install.stderr}")
+                record_text = record.read_text(encoding="utf-8")
+                manifest = json.loads(
+                    (source / "tools" / "skills-manifest.json").read_text(
+                        encoding="utf-8"))
+                manifest_revision = manifest["source_revision"]
+                self.assertIn("Manifest source revision:", record_text)
+                self.assertIn("names an earlier commit by design", record_text)
+                self.assertIn(helper.STARTER_PIN_COMMIT, record_text)
+                self.assertIn(manifest_revision, record_text,
+                              "the record does not name the manifest revision")
+
+                listing = helper._install_mode_git(
+                    source, "rev-list", "--all", "--not", "HEAD",
+                    env=env).stdout.split()
+                self.assertTrue(
+                    listing,
+                    "the fixture has no non-ancestor commit to name")
+                non_ancestor = listing[0]
+                manifest_path = source / "tools" / "skills-manifest.json"
+                manifest_text = manifest_path.read_text(encoding="utf-8")
+                revised = re.sub(
+                    r'("source_revision"\s*:\s*")[0-9a-f]{40}(")',
+                    r"\g<1>" + non_ancestor + r"\g<2>",
+                    manifest_text, count=1)
+                self.assertNotEqual(
+                    manifest_text, revised,
+                    "the fixture manifest does not carry a source_revision")
+                manifest_path.write_text(revised, encoding="utf-8",
+                                         newline="\n")
+                hidden = helper._install_mode_git(
+                    source, "update-index", "--assume-unchanged", "--",
+                    "tools/skills-manifest.json", env=env)
+                self.assertEqual(
+                    0, hidden.returncode,
+                    "git update-index --assume-unchanged failed: "
+                    + hidden.stderr)
+                status = helper._install_mode_git(
+                    source, "status", "--porcelain", env=env)
+                self.assertEqual(
+                    "", status.stdout.strip(),
+                    "the fixture must hide the manifest edit from git status")
+
+                before = _files(target)
+                verify = subprocess.run(
+                    [pwsh, "-NoProfile", "-File", str(harness),
+                     "-Src", str(source), "-Tgt", str(target), "-Verify"],
+                    env=env, capture_output=True, text=True,
+                    encoding="utf-8", errors="replace", timeout=600,
+                )
+                self.assertEqual(
+                    31, verify.returncode,
+                    "a non-ancestor manifest revision was not refused at 31\n"
+                    f"stdout: {verify.stdout}\nstderr: {verify.stderr}")
+                self.assertIn("not an ancestor", verify.stderr,
+                              verify.stderr)
+                self.assertIn(non_ancestor, verify.stderr, verify.stderr)
+                self.assertIn(helper.STARTER_PIN_COMMIT, verify.stderr,
+                              verify.stderr)
+                self.assertEqual(
+                    before, _files(target),
+                    "the ancestry refusal changed the target's bytes")
+            finally:
+                _remove_pinned_worktree(source)
+
 
 class TestSiblingClosure(unittest.TestCase):
     """Prove exit 32 is unreachable while the published corpus is closed.
