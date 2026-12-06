@@ -211,6 +211,13 @@ FORBIDDEN_INSTALL_LITERALS = ("pip install", "npm install", "easy_install")
 #: process-tree control). Matched by exact path, never by suffix.
 SUBPROCESS_ALLOWED_MODULES = frozenset({"materialize.py", "process_control.py"})
 
+#: Reviewed exception for the projection harness (advisory item 11): this one
+#: test file executes the workflow's own AST-extracted functions with the plain
+#: exec/compile builtins. It is a test-only harness; module extraction of the
+#: workflow projections is the follow-up. Matched by exact path, never a marker.
+DYNAMIC_EXEC_ALLOWED_MODULES = frozenset({
+    "tests/test_live_projection_functions.py",
+})
 
 # Cancellable total deadlines in the authorized calibration transport only.
 ASYNCIO_ALLOWED_MODULES = frozenset({
@@ -283,7 +290,7 @@ def _scan_ast(relative: str, source: str) -> list[dict[str, str]]:
                     _record("shell=True", "shell-true")
             target = node.func
             dotted = _dotted_name(target)
-            if _is_dynamic_exec(dotted):
+            if _is_dynamic_exec(dotted) and relative not in DYNAMIC_EXEC_ALLOWED_MODULES:
                 _record(dotted, "dynamic-or-shell-exec")
         elif isinstance(node, ast.Constant) and isinstance(node.value, str):
             if relative != _SELF_RELATIVE and not in_tests:
