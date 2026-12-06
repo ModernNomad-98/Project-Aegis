@@ -727,15 +727,17 @@ The optional envelope is the caller's assertion about the capture:
   "candidate_head": "0123456789abcdef0123456789abcdef01234567",
   "capture": {"complete": true},
   "expected_producers": {
-    "gate-guard": {"app_id": 15368, "slug": "github-actions"}
+    "gate-guard": {"app_id": 15368, "slug": "github-actions"},
+    "validate-skills": {"app_id": 15368, "slug": "github-actions"}
   }
 }
 ```
 
 `repository`, `capture` and `expected_producers` may be null or absent to
-record that the fact is unknown. A malformed envelope (non-object JSON, wrong
-schema, missing or invalid candidate head, malformed repository, capture or
-producer map) is an input error.
+record that the fact is unknown. An omitted producer name remains unknown for
+that name, so a required name absent from the map is `UNVERIFIED`, not bound.
+A malformed envelope (non-object JSON, wrong schema, missing or invalid candidate
+head, malformed repository, capture or producer map) is an input error.
 
 The packet uses schema `aegis.review-packet/2`. Every v1 top-level key is
 retained with its v1 meaning: `pr`, `head`, `base`, body facts and checks.
@@ -772,9 +774,10 @@ Identity is tri-state, and every record uses exactly one value:
   candidate, a known repository and a complete capture.
 - `NOT_CANDIDATE_BOUND` — a known contradiction: a different or mixed head, a
   different producer, an incomplete capture, or a non-success conclusion.
-- `UNVERIFIED` — no envelope, or missing/unknown provenance such as a missing
-  head or app, an unknown repository, or an unknown expected producer. Unknown
-  is never promoted to success.
+- `UNVERIFIED` — no envelope (unless a self-contradictory checks input is
+  already known), or missing/unknown provenance such as a missing head or app,
+  an unknown repository, or an unknown expected producer. Unknown is never
+  promoted to success.
 
 Precedence is conservative: any `NOT_CANDIDATE_BOUND` defeats the aggregate,
 otherwise any `UNVERIFIED` makes it `UNVERIFIED`; only an all-bound packet
@@ -782,14 +785,22 @@ is `CANDIDATE_BOUND`. A known contradiction is still evaluated when another
 provenance fact is missing; an unknown verdict never hides a contradiction. A
 duplicate name is bound only when every entry for it
 is bound to the same expected producer and the same candidate head; one entry
-from a different app defeats the name. The `reason` field is a stable code
+from a different app defeats the name. The aggregate is over the required
+names; a non-required entry is annotated but does not change
+`check_evidence.identity`. `app.id` is authoritative; `app.slug` is compared
+only when both the entry and the expected producer supply it. The `reason`
+field is a stable code
 (`MATCH`, `HEAD_MISMATCH`, `APP_MISMATCH`, `CAPTURE_INCOMPLETE`,
 `CONCLUSION_NOT_SUCCESS`, `ENVELOPE_MISSING`, `HEAD_MISSING`, and so on),
 not free text.
 
 A legacy v1-shaped checks input is still accepted and displayed. Without
 `--check-envelope`, or without the provenance a check entry needs, its
-`check_evidence.identity` is `UNVERIFIED`; the raw
+`check_evidence.identity` is normally `UNVERIFIED`; the exception is a
+self-contradictory checks input (for example a declared `total_count` that
+differs from the supplied entries), which is `NOT_CANDIDATE_BOUND` even
+without an envelope. A known contradiction is determined from the available
+facts, not hidden by a missing envelope. The raw
 `checks.all_required_success` is retained, but the entry is never promoted
 to candidate-bound success. The packet never rewrites a raw `conclusion` or
 `status` to reflect an identity verdict.
@@ -812,7 +823,8 @@ same untrusted source as the checks is consistency evidence only. There is no
 network call, signature check or credential.
 
 Two runs with the same inputs produce byte-identical output: there are no
-timestamps, run ids or absolute paths, keys are sorted, and the file uses LF.
+generated timestamps or absolute paths; an input check-run `id` is copied as
+`run_id` but no new id is generated. Keys are sorted, and the file uses LF.
 The builder makes no network calls and starts no subprocesses; it imports the
 bound-fields module in-process and writes nothing except `--out`.
 

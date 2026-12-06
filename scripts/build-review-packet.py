@@ -37,20 +37,26 @@ EVIDENCE IDENTITY
     capture for a known repository and that head. Identity is tri-state:
     CANDIDATE_BOUND, NOT_CANDIDATE_BOUND (a known contradiction) or UNVERIFIED
     (missing or unknown provenance). Any known contradiction dominates; an
-    unknown never becomes success. Without --check-envelope the whole packet is
-    UNVERIFIED, and legacy entries are still displayed. The envelope is the
-    caller's assertion: the packet proves the checks are consistent with it, not
-    that the assertion is true. There is no authentication, signature or
-    network fetch, and the digest is byte identity only.
+    unknown never becomes success. Without --check-envelope the packet is
+    normally UNVERIFIED, but a self-contradictory checks input (for example a
+    declared total that differs from the supplied entries) can still be
+    NOT_CANDIDATE_BOUND; legacy entries are always displayed. The aggregate is
+    over the required names: a non-required entry is annotated but does not
+    change it. app.id is authoritative; app.slug is compared only when both the
+    entry and the expected producer supply it. The envelope is the caller's
+    assertion: the packet proves the checks are consistent with it, not that the
+    assertion is true. There is no authentication, signature or network fetch,
+    and the digest is byte identity only.
 
 SAFETY
     Offline and deterministic: no network, no subprocess and no writes except
     --out. The body is read as bytes and decoded as strict UTF-8. The
     repository's scripts/ci/bound_fields_hash.py is loaded in-process with
     importlib and its report(text) is reused rather than duplicated. The
-    packet contains no timestamps, run ids or absolute repository paths, and
-    is json.dump(indent=2, sort_keys=True) plus one LF newline, so two runs
-    with the same inputs are byte-identical.
+    packet contains no generated timestamps or absolute repository paths; a
+    check-run id supplied by the input is copied as run_id. Output is
+    json.dump(indent=2, sort_keys=True) plus one LF newline, so two runs with
+    the same inputs are byte-identical.
 
 EXIT CODES
     0 the packet was written.
@@ -87,7 +93,9 @@ IDENTITY_NOT_BOUND = "NOT_CANDIDATE_BOUND"
 IDENTITY_UNVERIFIED = "UNVERIFIED"
 
 # Ordered for deterministic selection. A reason is always chosen from the
-# same identity class as the verdict it explains.
+# same identity class as the verdict it explains. DUPLICATE_AMBIGUOUS stays in
+# the planned vocabulary; the observed different-app duplicate is classified as
+# APP_MISMATCH on the offending entry, so no current shape selects that code.
 REASONS = (
     "MATCH",
     "MISSING",
@@ -593,31 +601,46 @@ def _required_records(
                 "reason": reason,
             }
         )
-    if records and all(
-        bool(record["candidate_bound_success"]) for record in records
-    ):
-        aggregate_identity = IDENTITY_BOUND
-        aggregate_reason = "MATCH"
-    elif any(
-        record["identity"] == IDENTITY_NOT_BOUND for record in records
+    aggregate_problems = list(packet_problems)
+    for record in records:
+        if record["identity"] == IDENTITY_NOT_BOUND:
+            aggregate_problems.append(
+                (IDENTITY_NOT_BOUND, str(record["reason"]))
+            )
+        elif record["identity"] == IDENTITY_UNVERIFIED:
+            aggregate_problems.append(
+                (IDENTITY_UNVERIFIED, str(record["reason"]))
+            )
+    if any(
+        identity == IDENTITY_NOT_BOUND
+        for identity, _reason in aggregate_problems
     ):
         aggregate_identity = IDENTITY_NOT_BOUND
         aggregate_reason = _earliest_reason(
             [
-                str(record["reason"])
-                for record in records
-                if record["identity"] == IDENTITY_NOT_BOUND
+                reason
+                for identity, reason in aggregate_problems
+                if identity == IDENTITY_NOT_BOUND
             ]
         )
-    else:
+    elif any(
+        identity == IDENTITY_UNVERIFIED
+        for identity, _reason in aggregate_problems
+    ):
         aggregate_identity = IDENTITY_UNVERIFIED
         aggregate_reason = _earliest_reason(
             [
-                str(record["reason"])
-                for record in records
-                if record["identity"] == IDENTITY_UNVERIFIED
+                reason
+                for identity, reason in aggregate_problems
+                if identity == IDENTITY_UNVERIFIED
             ]
         )
+    elif records:
+        aggregate_identity = IDENTITY_BOUND
+        aggregate_reason = "MATCH"
+    else:
+        aggregate_identity = IDENTITY_UNVERIFIED
+        aggregate_reason = "MISSING"
     return records, aggregate_identity, aggregate_reason
 
 

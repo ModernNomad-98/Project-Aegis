@@ -453,8 +453,9 @@ class BuildReviewPacketTests(unittest.TestCase):
                 prov_entry("validate-skills", run_id=9002),
             ],
         })
+        envelope_path = self.write_envelope()
         packet = self.build_packet(
-            checks=checks, check_envelope=self.write_envelope()
+            checks=checks, check_envelope=envelope_path
         )
         self.assertEqual("aegis.review-packet/2", packet["schema"])
         evidence = packet["check_evidence"]
@@ -470,6 +471,12 @@ class BuildReviewPacketTests(unittest.TestCase):
         self.assertEqual(len(raw), evidence["source"]["bytes"])
         self.assertEqual(
             hashlib.sha256(raw).hexdigest(), evidence["source"]["sha256"]
+        )
+        raw_envelope = envelope_path.read_bytes()
+        self.assertEqual(len(raw_envelope), evidence["envelope"]["bytes"])
+        self.assertEqual(
+            hashlib.sha256(raw_envelope).hexdigest(),
+            evidence["envelope"]["sha256"],
         )
         self.assertEqual(
             "SHA-256 byte identity of the supplied inputs only; "
@@ -813,6 +820,15 @@ class BuildReviewPacketTests(unittest.TestCase):
                 "NOT_CANDIDATE_BOUND",
                 "CAPTURE_INCOMPLETE",
             ),
+            "repository-unknown-total-mismatch": (
+                {"total_count": 5, "check_runs": [
+                    prov_entry("gate-guard"),
+                    prov_entry("validate-skills", run_id=9002),
+                ]},
+                make_envelope(repository=None),
+                "NOT_CANDIDATE_BOUND",
+                "CAPTURE_INCOMPLETE",
+            ),
             "missing-head-wrong-producer": (
                 {"total_count": 2, "check_runs": [
                     prov_entry("gate-guard", head=None, app=OTHER_APP),
@@ -857,6 +873,152 @@ class BuildReviewPacketTests(unittest.TestCase):
                 )
                 self.assertFalse(
                     packet["checks"]["all_required_candidate_bound_success"]
+                )
+
+
+    def test_packet_problems_affect_aggregate_without_required_entries(self):
+        cases = {
+            "empty-runs-total-mismatch": (
+                {"total_count": 5, "check_runs": []},
+                None,
+                "NOT_CANDIDATE_BOUND",
+                "CAPTURE_INCOMPLETE",
+            ),
+            "only-non-required-head-mismatch": (
+                {"total_count": 1, "check_runs": [prov_entry("docs-lint")]},
+                make_envelope(
+                    candidate_head=HEAD_B,
+                    producers={
+                        "docs-lint": {"app_id": APP["id"],
+                                      "slug": APP["slug"]},
+                    },
+                ),
+                "NOT_CANDIDATE_BOUND",
+                "CANDIDATE_HEAD_MISMATCH",
+            ),
+            "empty-runs-no-packet-problem": (
+                {"total_count": 0, "check_runs": []},
+                make_envelope(),
+                "UNVERIFIED",
+                "MISSING",
+            ),
+        }
+        for label, (payload, envelope_payload, expected_identity,
+                    expected_reason) in cases.items():
+            with self.subTest(case=label):
+                checks = self.write_checks(
+                    payload, name="checks-" + label + ".json"
+                )
+                envelope_path = (
+                    self.write_envelope(envelope_payload)
+                    if envelope_payload is not None
+                    else None
+                )
+                packet = self.build_packet(
+                    checks=checks,
+                    check_envelope=envelope_path,
+                    out=self.tmp / (label + ".json"),
+                )
+                self.assertEqual(
+                    expected_identity, packet["check_evidence"]["identity"]
+                )
+                self.assertEqual(
+                    expected_reason, packet["check_evidence"]["reason"]
+                )
+
+    def test_identity_edge_cases(self):
+        gate = prov_entry("gate-guard")
+        validate = prov_entry("validate-skills", run_id=9002)
+        cases = {
+            "producer-unknown": (
+                {"total_count": 2, "check_runs": [gate, validate]},
+                make_envelope(producers={
+                    "gate-guard": {"app_id": APP["id"], "slug": APP["slug"]},
+                }),
+                "UNVERIFIED",
+                "PRODUCER_UNKNOWN",
+            ),
+            "capture-unverified": (
+                {"total_count": 2, "check_runs": [gate, validate]},
+                make_envelope(include_capture=False),
+                "UNVERIFIED",
+                "CAPTURE_UNVERIFIED",
+            ),
+            "missing-required-name": (
+                {"total_count": 1, "check_runs": [prov_entry("docs-lint")]},
+                make_envelope(),
+                "UNVERIFIED",
+                "MISSING",
+            ),
+            "envelope-head-mismatch": (
+                {"total_count": 2, "check_runs": [gate, validate]},
+                make_envelope(candidate_head=HEAD_B),
+                "NOT_CANDIDATE_BOUND",
+                "CANDIDATE_HEAD_MISMATCH",
+            ),
+            "producer-slug-mismatch": (
+                {"total_count": 2, "check_runs": [
+                    prov_entry("gate-guard",
+                               app={"id": APP["id"], "slug": "other"}),
+                    validate,
+                ]},
+                make_envelope(),
+                "NOT_CANDIDATE_BOUND",
+                "APP_MISMATCH",
+            ),
+            "producer-slug-omitted": (
+                {"total_count": 2, "check_runs": [
+                    prov_entry("gate-guard", app={"id": APP["id"]}),
+                    validate,
+                ]},
+                make_envelope(),
+                "CANDIDATE_BOUND",
+                "MATCH",
+            ),
+            "repository-missing-head-mismatch": (
+                {"total_count": 2, "check_runs": [
+                    prov_entry("gate-guard", head=HEAD_B),
+                    prov_entry("validate-skills", head=HEAD_B, run_id=9002),
+                ]},
+                make_envelope(repository=None),
+                "NOT_CANDIDATE_BOUND",
+                "HEAD_MISMATCH",
+            ),
+            "failure-with-missing-head": (
+                {"total_count": 2, "check_runs": [
+                    prov_entry("gate-guard", "failure", head=None),
+                    validate,
+                ]},
+                make_envelope(),
+                "NOT_CANDIDATE_BOUND",
+                "CONCLUSION_NOT_SUCCESS",
+            ),
+            "failure-with-missing-app": (
+                {"total_count": 2, "check_runs": [
+                    prov_entry("gate-guard", "failure", app=None),
+                    validate,
+                ]},
+                make_envelope(),
+                "NOT_CANDIDATE_BOUND",
+                "CONCLUSION_NOT_SUCCESS",
+            ),
+        }
+        for label, (payload, envelope_payload, expected_identity,
+                    expected_reason) in cases.items():
+            with self.subTest(case=label):
+                checks = self.write_checks(
+                    payload, name="checks-" + label + ".json"
+                )
+                packet = self.build_packet(
+                    checks=checks,
+                    check_envelope=self.write_envelope(envelope_payload),
+                    out=self.tmp / (label + ".json"),
+                )
+                self.assertEqual(
+                    expected_identity, packet["check_evidence"]["identity"]
+                )
+                self.assertEqual(
+                    expected_reason, packet["check_evidence"]["reason"]
                 )
 
 
