@@ -3,28 +3,32 @@
 **Use this card if** you are new to Git, terminals and Aegis. It is a checklist to use alongside
 the starter package's [guided walkthrough](consumer-starter-package.md#the-guided-walkthrough);
 [section 7](consumer-starter-package.md#7-the-install-procedure) is the normative procedure, and
-these six steps follow its P0-P9 order. Where each action runs: PowerShell 7 in a terminal on your
-computer, except the product-work session in step 6. Start at
+these six steps follow its P0-P9 order. Run every step in the same PowerShell 7 window; two long
+blocks (the P2 gate and the harness) are copied out of section 7 first. Where each action runs:
+PowerShell 7 on your computer, except the product-work session in step 6. Start at
 [README Start here](../README.md#start-here); hosts are in the
 [host status table](../README.md#host-status-what-is-shipped-and-what-is-proven).
 
 1. **P0 + P1 — open your product folder and prove the role.** Where: PowerShell 7. Set
    `$ErrorActionPreference = 'Stop'`. If you already have a product folder, run
-   `Set-Location -LiteralPath '<your folder>' -ErrorAction Stop`; if not, run
-   `New-Item -ItemType Directory -Path (Join-Path $HOME 'my-product') -Force`, then
-   `Set-Location -LiteralPath (Join-Path $HOME 'my-product') -ErrorAction Stop` and
-   `if (-not (Test-Path -LiteralPath '.git')) { git init }`. Prove the root: `git rev-parse
-   --show-prefix` prints nothing at the root; if its `.Trim()` is non-empty or
-   `$LASTEXITCODE` is not 0, run `git rev-parse --show-toplevel`, go there, or stop. Record the
-   PowerShell, Git, shell and host-agent versions, and set `$sh` from P0 and check
-   `Test-Path -LiteralPath $sh`. Then run the P1 four-landmark role probe
+   `$product = '<your product folder>'` and
+   `Set-Location -LiteralPath $product -ErrorAction Stop`; if not, run
+   `$product = Join-Path $HOME 'my-product'`,
+   `New-Item -ItemType Directory -Path $product -Force`, then
+   `Set-Location -LiteralPath $product -ErrorAction Stop` and
+   `if (-not (Test-Path -LiteralPath '.git')) { git init }`. Prove the root:
+   `$prefix = "$(git rev-parse --show-prefix)"`; if `$LASTEXITCODE` is not 0, run
+   `git rev-parse --show-toplevel`, go there, or stop; if `$prefix.Trim()` is non-empty you are
+   below the root, so go to the root or stop. Record the PowerShell, Git, shell and host-agent
+   versions, set `$sh` from P0, and check `Test-Path -LiteralPath $sh`. Then run the P1
+   four-landmark role probe
    ([section 7 P1](consumer-starter-package.md#p1--prove-the-target-is-a-consumer-repository-not-the-library));
    if the folder is the source library (exit 40) or the role is ambiguous, stop — move or choose a
    clean product folder, never delete files to fix it. Safe stop: no product or package files have
    changed (`git init` creates only `.git\`).
 2. **P2 — state the mode and the owner's words, then set both identities.** Where: PowerShell 7 in
-   your product folder. Save the published P2 block as `install-mode.ps1` in the helper folder and
-   run it: `pwsh -NoProfile -File .\install-mode.ps1 -Tgt $PWD -Mode human-only
+   your product folder. Save the published P2 block as `C:\aegis-install\install-mode.ps1` and
+   run it: `pwsh -NoProfile -File 'C:\aegis-install\install-mode.ps1' -Tgt $PWD -Mode human-only
    -OwnerAuthorization '<your words>'`. Then set the owner record and the commit identity:
    `git config --local aegis.ownerName "<name>"`, `git config --local aegis.ownerEmail "<email>"`,
    `git config --local user.name "<name>"`, `git config --local user.email "<email>"`. The
@@ -41,20 +45,22 @@ computer, except the product-work session in step 6. Start at
    [section 2](consumer-starter-package.md#2-the-53-files-20-skills-2-startup-files-9-path-guides-and-the-manifest)
    and confirm the 53 paths the harness carries as `$package`; this is a definition step and writes
    nothing. Safe stop: yes.
-5. **P5-P9 — one harness run; expect five P8: lines and the P9: line.** Where: PowerShell 7.
-   Define `$src = 'C:\aegis-install\Project-Aegis'` and
-   `$record = Join-Path $PWD 'docs\consumer-install-record.md'`, create
-   `New-Item -ItemType Directory -Force (Split-Path $record)` if `docs` is missing, and run
-   `pwsh -NoProfile -File .\install-starter.ps1 -Src $src -Tgt $PWD -Sh $sh -Mode human-only
+5. **P5-P9 — one harness run; expect five P8: lines and the P9: line.** Where: PowerShell 7, back in
+   your product folder. Save the published harness (section 7.1) as
+   `C:\aegis-install\install-starter.ps1`. Define `$src = 'C:\aegis-install\Project-Aegis'`,
+   run `Set-Location -LiteralPath $product`, define
+   `$record = Join-Path $PWD 'docs\consumer-install-record.md'`, and run
+   `New-Item -ItemType Directory -Force (Split-Path $record)` if `docs` is missing. Run
+   `pwsh -NoProfile -File 'C:\aegis-install\install-starter.ps1' -Src $src -Tgt $PWD -Sh $sh -Mode human-only
    -OwnerAuthorization '<your words>' -RecordPath $record`. The harness covers P5-P9: destination
    pre-checks, copy, eval refusal and verification, then the record (the record is optional for the
    harness; this checklist passes it so CP6 can be checked). See: five `P8:` lines, the `P9:` line,
    exit 0. Safe stop: yes — CP5.
 6. **P9 — read the install record, then start product work.** Where: PowerShell 7, then a new
-   host-agent session on your product folder. `Open-Item $record` (or `notepad $record`); check
-   `rows=53`, `serialized_bytes=6713` and aggregate `889d032d…` — expected for pin `191dbcd5`
-   (see the [evidence record](evidence/consumer-readiness/local-starter-v2.md)). Then CP6, and CP7
-   in a new host-agent session: Stage 1 requirements only, no code yet.
+   host-agent session on your product folder. `notepad $record`; check `rows=53`,
+   `serialized_bytes=6713` and aggregate `889d032d…` — expected for pin `191dbcd5` (see the
+   [evidence record](evidence/consumer-readiness/local-starter-v2.md)). Then CP6, and CP7 in a new
+   host-agent session: Stage 1 requirements only, no code yet.
 
 **This card restates commands from section 7; section 7 is the normative procedure. It adds no new command or claim.**
 

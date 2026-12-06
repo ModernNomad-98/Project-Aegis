@@ -27,8 +27,9 @@ run). Linux, macOS and the evidence limits are recorded in the
    Set-Location -LiteralPath 'C:\path\to\your-product' -ErrorAction Stop
    git rev-parse --is-inside-work-tree *> $null
    if ($LASTEXITCODE -ne 0) { Write-Host 'STOP: this folder is not a Git repository.'; return }
-   $prefix = (git rev-parse --show-prefix).Trim()
-   if ($LASTEXITCODE -ne 0 -or $prefix) {
+   $prefix = "$(git rev-parse --show-prefix)"
+   if ($LASTEXITCODE -ne 0) { Write-Host 'STOP: git rev-parse failed.'; return }
+   if ($prefix.Trim()) {
        Write-Host 'STOP: not at the repository root. Run git rev-parse --show-toplevel, go there, or stop.'
        return
    }
@@ -46,8 +47,9 @@ run). Linux, macOS and the evidence limits are recorded in the
    if (-not (Test-Path -LiteralPath '.git')) { git init }
    git rev-parse --is-inside-work-tree *> $null
    if ($LASTEXITCODE -ne 0) { Write-Host 'STOP: git init did not create a repository.'; return }
-   $prefix = (git rev-parse --show-prefix).Trim()
-   if ($LASTEXITCODE -ne 0 -or $prefix) {
+   $prefix = "$(git rev-parse --show-prefix)"
+   if ($LASTEXITCODE -ne 0) { Write-Host 'STOP: git rev-parse failed.'; return }
+   if ($prefix.Trim()) {
        Write-Host 'STOP: not at the repository root. Run git rev-parse --show-toplevel, go there, or stop.'
        return
    }
@@ -390,10 +392,11 @@ tools](#using-aegis-with-codex-cli-and-other-agent-skills-tools) below.
 
 **Step 1 — create or open your product folder** (every option starts here):
 
-You'll need a terminal for this step (a window where you type commands). On Windows: press
-the Windows key, type "terminal", press Enter. On Mac: press Cmd+Space, type "terminal",
-press Enter. If typing `git` in it says the command isn't found, install Git first from
-[https://git-scm.com/downloads](https://git-scm.com/downloads).
+You'll need a PowerShell 7 window for this step. On Windows: press the Windows key, type
+"PowerShell 7", press Enter, and check `$PSVersionTable.PSVersion.Major -ge 7`. **macOS is UNKNOWN**
+(not run) in this revision: the scripted install is specific to PowerShell 7 on Windows, so a macOS
+reader should stop here rather than run these blocks. If typing `git` says the command isn't found,
+install Git first from [https://git-scm.com/downloads](https://git-scm.com/downloads).
 
 **If you already have a product folder:** open it and prove it is the repository root:
 
@@ -402,8 +405,9 @@ $ErrorActionPreference = 'Stop'
 Set-Location -LiteralPath 'C:\path\to\your-product' -ErrorAction Stop
 git rev-parse --is-inside-work-tree *> $null
 if ($LASTEXITCODE -ne 0) { Write-Host 'STOP: this folder is not a Git repository.'; return }
-$prefix = (git rev-parse --show-prefix).Trim()
-if ($LASTEXITCODE -ne 0 -or $prefix) {
+$prefix = "$(git rev-parse --show-prefix)"
+if ($LASTEXITCODE -ne 0) { Write-Host 'STOP: git rev-parse failed.'; return }
+if ($prefix.Trim()) {
     Write-Host 'STOP: not at the repository root. Run git rev-parse --show-toplevel, go there, or stop.'
     return
 }
@@ -421,8 +425,9 @@ Set-Location -LiteralPath $product -ErrorAction Stop
 if (-not (Test-Path -LiteralPath '.git')) { git init }
 git rev-parse --is-inside-work-tree *> $null
 if ($LASTEXITCODE -ne 0) { Write-Host 'STOP: git init did not create a repository.'; return }
-$prefix = (git rev-parse --show-prefix).Trim()
-if ($LASTEXITCODE -ne 0 -or $prefix) {
+$prefix = "$(git rev-parse --show-prefix)"
+if ($LASTEXITCODE -ne 0) { Write-Host 'STOP: git rev-parse failed.'; return }
+if ($prefix.Trim()) {
     Write-Host 'STOP: not at the repository root. Run git rev-parse --show-toplevel, go there, or stop.'
     return
 }
