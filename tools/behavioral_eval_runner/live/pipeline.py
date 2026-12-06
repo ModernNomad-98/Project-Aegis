@@ -888,6 +888,19 @@ def _settle_failed_dispatch(
     )
 
 
+def _judge_call_ref(case_id: str, arm: str, run_index: int, judge_pin: Any) -> str:
+    """The judge ledger label: the JUDGE pin's own vendor and model.
+
+    Naming the subject vendor made historical ledgers read ":judge:anthropic"
+    for a call whose recorded vendor is openai and model gpt-6-astra; the judge
+    identity belongs in the judge ref.
+    """
+    return (
+        f"{case_id}:{arm}:run-{run_index}:judge:"
+        f"{judge_pin.vendor}:{judge_pin.model}"
+    )
+
+
 def _execute_one(
     *,
     case: LiveCase,
@@ -955,10 +968,7 @@ def _execute_one(
         max_output_tokens=config.max_output_tokens,
         timeout_seconds=config.request_timeout_seconds,
     )
-    judge_request_id = (
-        f"{case.case_id}:{arm}:run-{run_index}:judge:"
-        f"{judge_pin.vendor}:{judge_pin.model}"
-    )
+    judge_request_id = _judge_call_ref(case.case_id, arm, run_index, judge_pin)
     judge_request = judge_adapter.build_request(
         request_id=judge_request_id,
         case=case,

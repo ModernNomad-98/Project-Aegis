@@ -351,3 +351,43 @@ class CliTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class JudgeCallRefTests(unittest.TestCase):
+    """AC4: the judge ref names the JUDGE pin's vendor and model."""
+
+    def test_judge_ref_ends_with_the_judge_pin_identity(self):
+        from types import SimpleNamespace
+
+        from tools.behavioral_eval_runner.live import pipeline
+
+        pin = SimpleNamespace(vendor="openai", model="gpt-6-astra")
+        ref = pipeline._judge_call_ref(
+            "pilot-a-07-code-reviewer", "WITH_SKILL", 1, pin,
+        )
+        self.assertEqual(
+            ref,
+            "pilot-a-07-code-reviewer:WITH_SKILL:run-1:judge:openai:gpt-6-astra",
+        )
+        self.assertTrue(ref.endswith(":judge:" + pin.vendor + ":" + pin.model))
+
+    def test_the_run_path_uses_the_helper_and_keeps_the_subject_ref(self):
+        import ast
+        import inspect
+
+        from tools.behavioral_eval_runner.live import pipeline
+
+        tree = ast.parse(inspect.getsource(pipeline._execute_one).strip())
+        assigned = {}
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Assign):
+                for target in node.targets:
+                    if isinstance(target, ast.Name):
+                        assigned[target.id] = node.value
+        judge = assigned["judge_request_id"]
+        self.assertIsInstance(judge, ast.Call)
+        self.assertEqual(getattr(judge.func, "id", None), "_judge_call_ref")
+        subject = ast.unparse(assigned["subject_request_id"])
+        self.assertIn(":subject:", subject)
+        self.assertIn("subject_vendor", subject)
+        self.assertNotIn("judge", subject)

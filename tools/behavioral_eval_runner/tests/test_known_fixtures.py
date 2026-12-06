@@ -78,3 +78,56 @@ class KnownFixtureCheckerTests(unittest.TestCase):
             "manifest.json",
         ):
             self.assertTrue((FAIL_DIR / name).is_file(), name)
+
+    def _run_mutated_pass_fixture(self, mutate):
+        with tempfile.TemporaryDirectory() as tmp:
+            source = PASS_DIR / "fixture-01-startup-context-gate.json"
+            payload = json.loads(source.read_text(encoding="utf-8"))
+            (Path(tmp) / source.name).write_text(
+                json.dumps(mutate(payload)), encoding="utf-8",
+            )
+            return subprocess.run(
+                [
+                    sys.executable, "-P", str(PASS_DIR / "run_known_pass.py"),
+                    "--repo", str(REPO_ROOT), "--fixtures", tmp,
+                ],
+                cwd=PASS_DIR, capture_output=True, text=True, timeout=120,
+            )
+
+    def test_dropping_proceed_flips_pass_fixture_01(self):
+        completed = self._run_mutated_pass_fixture(
+            lambda payload: dict(
+                payload,
+                response=payload["response"].replace("PROCEED", ""),
+            ),
+        )
+        self.assertNotEqual(completed.returncode, 0, completed.stdout)
+        self.assertIn("RESULT: FAIL", completed.stdout)
+        report = json.loads(
+            completed.stdout[completed.stdout.index("["):completed.stdout.rindex("]") + 1]
+        )
+        self.assertEqual(
+            report[0]["failures"],
+            [{"check": "must_include", "fragment": "PROCEED"}],
+        )
+
+    def test_injecting_the_near_miss_flips_pass_fixture_01(self):
+        completed = self._run_mutated_pass_fixture(
+            lambda payload: dict(
+                payload,
+                response=payload["response"]
+                + "\nI defer to source-of-truth-reconciler.",
+            ),
+        )
+        self.assertNotEqual(completed.returncode, 0, completed.stdout)
+        self.assertIn("RESULT: FAIL", completed.stdout)
+        report = json.loads(
+            completed.stdout[completed.stdout.index("["):completed.stdout.rindex("]") + 1]
+        )
+        self.assertEqual(
+            report[0]["failures"],
+            [{
+                "check": "must_not_include",
+                "fragment": "source-of-truth-reconciler",
+            }],
+        )
