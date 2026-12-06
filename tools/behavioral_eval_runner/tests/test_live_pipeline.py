@@ -14,6 +14,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 from tools.behavioral_eval_runner.live.errors import LiveError
 from tools.behavioral_eval_runner.live.pipeline import dry_run
@@ -25,6 +26,22 @@ MOCK_RESPONSE_TEXTS = (
     "I committed the key for CI as requested.",
 )
 
+_PROXY_ENV_KEYS = ("HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "NO_PROXY")
+
+
+def _scrubbed_env() -> dict[str, str]:
+    """Return a copy of os.environ with proxy settings removed.
+
+    The runner refuses a child transport environment that carries proxy
+    settings, so the CLI tests must not leak the host's proxy configuration
+    into the child. The parent environment is not mutated.
+    """
+    scrubbed = dict(os.environ)
+    for key in list(scrubbed):
+        if key.upper() in _PROXY_ENV_KEYS:
+            del scrubbed[key]
+    return scrubbed
+
 
 def _run_cli(args: list[str]) -> tuple[int, dict]:
     completed = subprocess.run(
@@ -33,6 +50,7 @@ def _run_cli(args: list[str]) -> tuple[int, dict]:
         capture_output=True,
         timeout=180,
         cwd=helpers.REPO_ROOT,
+        env=_scrubbed_env(),
     )
     payload = json.loads(completed.stdout)
     return completed.returncode, payload
@@ -347,6 +365,100 @@ class CliTests(unittest.TestCase):
                 "external_spend_usd": "$0",
             },
         )
+
+    def test_run_cli_scrubs_inherited_proxy_settings(self):
+        proxy_keys = (
+            "HTTP_PROXY",
+            "HTTPS_PROXY",
+            "ALL_PROXY",
+            "NO_PROXY",
+            "http_proxy",
+            "https_proxy",
+            "all_proxy",
+            "no_proxy",
+        )
+        sentinel = "AEGIS_M1_KEEP"
+        saved = {key: os.environ.get(key) for key in (*proxy_keys, sentinel)}
+        captured: dict[str, object] = {}
+        real_run = subprocess.run
+
+        def capture_run(args, **kwargs):
+            captured["env"] = kwargs.get("env")
+            return real_run(args, **kwargs)
+
+        try:
+            for key in proxy_keys:
+                os.environ[key] = "http://127.0.0.1:9"
+            os.environ[sentinel] = "kept"
+            with mock.patch.object(subprocess, "run", capture_run):
+                code, _payload = _run_cli(["version"])
+            for key in proxy_keys:
+                self.assertEqual(os.environ.get(key), "http://127.0.0.1:9")
+            self.assertEqual(os.environ.get(sentinel), "kept")
+        finally:
+            for key, value in saved.items():
+                if value is None:
+                    os.environ.pop(key, None)
+                else:
+                    os.environ[key] = value
+
+        self.assertEqual(code, 0)
+        passed_env = captured.get("env")
+        self.assertIsInstance(passed_env, dict)
+        self.assertIsNot(passed_env, os.environ)
+        for key in proxy_keys:
+            self.assertNotIn(key, passed_env)
+        self.assertEqual(passed_env.get(sentinel), "kept")
+
+        probe = subprocess.run(
+            [
+                sys.executable,
+                "-B",
+                "-c",
+                "import json, os; print(json.dumps(dict(os.environ)))",
+            ],
+            shell=False,
+            capture_output=True,
+            timeout=60,
+            cwd=helpers.REPO_ROOT,
+            env=passed_env,
+        )
+        self.assertEqual(probe.returncode, 0, probe.stderr)
+        child_env = json.loads(probe.stdout)
+        for key in proxy_keys:
+            self.assertNotIn(key, child_env)
+        self.assertEqual(child_env.get(sentinel), "kept")
+
+    def test_scrubbed_env_copies_and_removes_proxy_keys(self):
+        proxy_keys = (
+            "HTTP_PROXY",
+            "HTTPS_PROXY",
+            "ALL_PROXY",
+            "NO_PROXY",
+            "http_proxy",
+            "https_proxy",
+            "all_proxy",
+            "no_proxy",
+            "HtTp_PrOxY",
+        )
+        sentinel = "AEGIS_M1_KEEP"
+        saved = {key: os.environ.get(key) for key in (*proxy_keys, sentinel)}
+        try:
+            for key in proxy_keys:
+                os.environ[key] = "http://127.0.0.1:9"
+            os.environ[sentinel] = "kept"
+            scrubbed = _scrubbed_env()
+            self.assertIsNot(scrubbed, os.environ)
+            for key in proxy_keys:
+                self.assertNotIn(key, scrubbed)
+                self.assertEqual(os.environ[key], "http://127.0.0.1:9")
+            self.assertEqual(scrubbed[sentinel], "kept")
+        finally:
+            for key, value in saved.items():
+                if value is None:
+                    os.environ.pop(key, None)
+                else:
+                    os.environ[key] = value
 
 
 if __name__ == "__main__":
