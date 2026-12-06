@@ -16,11 +16,16 @@ the leader can exit — no late ``getpgid`` race). At every exit the runner
 terminates the group AND verifies the outcome:
 
 - POSIX: after ``killpg(SIGKILL)`` the group is bounded-polled with ``killpg(pg, 0)``
-  until it is confirmed empty (``VERIFIED_EMPTY``); a still-populated group or a
-  ``killpg`` error is ``FAILED_NONEMPTY`` and fails the supervision CLOSED — never
-  swallowed, never reported as success. This path is IMPLEMENTED_BUT_UNRUN in this
-  work package: the GitHub workflow does NOT run the runner's POSIX suite, and no
-  POSIX runtime execution is produced here, so it is never claimed proven.
+  until it is confirmed empty (``VERIFIED_EMPTY``). A still-answering group with a
+  live member, a ``killpg`` error, an EPERM liveness probe, or an unreadable or
+  empty ``/proc`` enumeration is ``FAILED_NONEMPTY`` and fails the supervision
+  CLOSED — never swallowed, never reported as success. On Linux only, a group
+  that still answers but whose every enumerated member is a zombie (state ``Z``)
+  is ``VERIFIED_EMPTY_ZOMBIES``; zombies cannot execute, so that group counts as
+  cleaned up. An empty enumeration is never clean. The validate-skills GitHub job
+  runs on ``ubuntu-latest`` (``.github/workflows/validate-skills.yml:201-202``) and
+  its complete offline BER suite step runs the runner's full unittest discovery,
+  POSIX tests included (``:356-357``).
 - Windows: ``taskkill /T`` is issued WHILE the leader is still pollable, but once
   the leader PID has exited there is no stdlib way to enumerate or verify the
   surviving descendant tree. That completeness is reported ``UNAVAILABLE`` (NOT
@@ -246,6 +251,11 @@ class SupervisedProcess:
     isolated: bool
 
 
+#: Clean verification states. VERIFIED_EMPTY_ZOMBIES is Linux-only and
+#: means every enumerated member of the still-answering group is a zombie.
+_CLEAN_VERIFICATIONS = frozenset({"VERIFIED_EMPTY", "VERIFIED_EMPTY_ZOMBIES"})
+
+
 @dataclass(frozen=True, slots=True)
 class SessionCleanupResult:
     """Outcome of a supervised-session cleanup, with an HONEST verification state.
@@ -253,6 +263,8 @@ class SessionCleanupResult:
     ``verification`` is one of:
 
     - ``VERIFIED_EMPTY``  — the session group was confirmed to hold no live member;
+    - ``VERIFIED_EMPTY_ZOMBIES`` — Linux only: every enumerated member of the
+      still-answering group is a zombie (state ``Z``), so it cannot execute;
     - ``FAILED_NONEMPTY`` — cleanup ran but the group is still populated / errored;
     - ``UNAVAILABLE``     — the platform cannot verify completeness (Windows, after
       the leader has exited); neither confirmed nor denied;
@@ -266,7 +278,7 @@ class SessionCleanupResult:
 
     @property
     def is_confirmed_clean(self) -> bool:
-        return self.verification == "VERIFIED_EMPTY"
+        return self.verification in _CLEAN_VERIFICATIONS
 
 
 @dataclass(frozen=True, slots=True)
@@ -286,11 +298,11 @@ class SupervisionResult:
 
     @property
     def verified_clean(self) -> bool:
-        return self.cleanup.verification == "VERIFIED_EMPTY"
+        return self.cleanup.verification in _CLEAN_VERIFICATIONS
 
     @property
     def baseline_eligible(self) -> bool:
-        # §7.D: only a creation-bound, VERIFIED-empty cleanup is baseline-eligible.
+        # §7.D: only a creation-bound, VERIFIED-clean cleanup is baseline-eligible.
         return self.isolated and self.verified_clean
 
     @property
@@ -373,6 +385,9 @@ class SessionWatchdog:
     def __init__(self, timeout_seconds: float) -> None:
         self.controller = TimeoutController(timeout_seconds)
         self.last_cleanup: SessionCleanupResult | None = None
+        # Per-call EPERM flag. Initialized here so a test that mocks the
+        # liveness probe cannot leave it unset; each cleanup resets it.
+        self._posix_probe_denied = False
         self._verify_attempts = 25
         self._verify_interval = 0.02
 
@@ -394,15 +409,119 @@ class SessionWatchdog:
         os.killpg(pgid, signal.SIGKILL)
 
     def _posix_group_alive(self, pgid: int) -> bool:
-        """True if the process group still has at least one live member."""
+        """True if the process group still has at least one live member.
+
+        Records in ``self._posix_probe_denied`` whether THIS probe was denied
+        with EPERM. Members then exist that this process cannot signal, so the
+        Linux zombie-only classification must fail closed and never clear them.
+        """
+        self._posix_probe_denied = False
         try:
             os.killpg(pgid, 0)
         except ProcessLookupError:
             return False
         except OSError:
-            # EPERM: members exist but we cannot signal them -> treat as alive.
+            # EPERM: members exist but we cannot signal them -> treat as alive
+            # and remember the denial for the classification below.
+            self._posix_probe_denied = True
             return True
         return True
+
+    def _linux_group_members(self, pgid: int) -> list[tuple[int, str]] | None:
+        """Enumerate ``/proc`` members of ``pgid`` as (pid, state), or None.
+
+        Returns an empty list when ``/proc`` is readable but no process has this
+        group id. Any unreadable or malformed entry makes the enumeration
+        incomplete and returns None, because the caller must fail closed rather
+        than classify a partial view as clean.
+        """
+        proc_root = "/proc"
+        try:
+            entries = os.listdir(proc_root)
+        except OSError:
+            return None
+        members: list[tuple[int, str]] = []
+        for entry in entries:
+            if not entry.isdigit():
+                continue
+            try:
+                with open(os.path.join(proc_root, entry, "stat"), "rb") as handle:
+                    stat_bytes = handle.read()
+            except FileNotFoundError:
+                # The process exited between listing /proc and reading its
+                # stat; it is no longer a member of the group.
+                continue
+            except OSError:
+                return None
+            closing = stat_bytes.rfind(b")")
+            if closing < 0:
+                return None
+            tail = stat_bytes[closing + 2 :].split()
+            if len(tail) < 3:
+                return None
+            state = tail[0].decode("ascii", "replace")
+            try:
+                member_pgid = int(tail[2])
+            except ValueError:
+                return None
+            if member_pgid == pgid:
+                members.append((int(entry), state))
+        return members
+
+    def _classify_still_answering_group(self, pgid: int) -> SessionCleanupResult:
+        """Classify a group the bounded poll still reports alive (Linux only).
+
+        Only "every enumerated member is a zombie" is clean. A non-Linux
+        platform, a denied (EPERM) liveness probe, an unreadable or empty
+        ``/proc`` enumeration, and any non-zombie member all fail closed.
+        """
+        still_answering = f"pgid {pgid} still answers after {self._verify_attempts} checks"
+        if sys.platform != "linux":
+            return SessionCleanupResult(
+                "posix_killpg",
+                True,
+                "FAILED_NONEMPTY",
+                f"{still_answering}; no /proc zombie classification on this platform",
+            )
+        if self._posix_probe_denied:
+            return SessionCleanupResult(
+                "posix_killpg",
+                True,
+                "FAILED_NONEMPTY",
+                f"{still_answering}; the liveness probe was denied (EPERM), so "
+                "members exist that this process cannot signal",
+            )
+        members = self._linux_group_members(pgid)
+        if members is None:
+            return SessionCleanupResult(
+                "posix_killpg",
+                True,
+                "FAILED_NONEMPTY",
+                f"{still_answering}; /proc enumeration was unreadable",
+            )
+        if not members:
+            return SessionCleanupResult(
+                "posix_killpg",
+                True,
+                "FAILED_NONEMPTY",
+                f"{still_answering}; /proc enumeration found no member "
+                "(an empty enumeration is never clean)",
+            )
+        live = [pid for pid, state in members if state != "Z"]
+        if live:
+            return SessionCleanupResult(
+                "posix_killpg",
+                True,
+                "FAILED_NONEMPTY",
+                f"{still_answering}; {len(live)} non-zombie member(s) remain",
+            )
+        return SessionCleanupResult(
+            "posix_killpg",
+            True,
+            "VERIFIED_EMPTY_ZOMBIES",
+            f"{still_answering}; all {len(members)} enumerated member(s) are "
+            "zombies (state Z) and cannot execute",
+        )
 
     def _terminate_and_verify_session(
         self, supervised: SupervisedProcess
@@ -458,6 +577,9 @@ class SessionWatchdog:
             return SessionCleanupResult(
                 "posix_killpg", True, "FAILED_NONEMPTY", f"killpg failed: {exc}"
             )
+        # Reset per cleanup call: only the LAST liveness probe may decide
+        # whether an EPERM denial blocks the zombie classification.
+        self._posix_probe_denied = False
         for _ in range(self._verify_attempts):
             if not self._posix_group_alive(pgid):
                 return SessionCleanupResult(
@@ -465,12 +587,7 @@ class SessionWatchdog:
                 )
             if self._verify_interval:
                 time.sleep(self._verify_interval)
-        return SessionCleanupResult(
-            "posix_killpg",
-            True,
-            "FAILED_NONEMPTY",
-            f"pgid {pgid} still has live members after {self._verify_attempts} checks",
-        )
+        return self._classify_still_answering_group(pgid)
 
     def _enforce_cleanup(self, cleanup: SessionCleanupResult) -> None:
         # Fail closed ONLY on a confirmed failure. UNAVAILABLE (Windows) and
