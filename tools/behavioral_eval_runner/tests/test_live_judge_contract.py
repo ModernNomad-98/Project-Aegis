@@ -479,6 +479,84 @@ class JudgeDispatchRecordTests(unittest.TestCase):
         for value in ("end_turn", "stop", "completed"):
             self.assertIn(value, report["complete_stop_reasons"])
 
+    def test_dispatch_derives_the_criterion_allowlist_before_the_paid_call(self):
+        """SPEND-ORDER (2026-12-06): validate the rubric before any judge spend.
+
+        A direct caller that omits allowed_criterion_ids must not pay for a
+        judge call when the rubric is unreadable. The live pipeline already
+        derives the allowlist before the subject call, so this pins the
+        direct-caller order: JudgeRubricSourceError with zero transport calls.
+        Positive controls keep the normal path: a valid case derives the
+        allowlist pre-call and completes exactly once, and an explicit
+        allowlist also completes exactly once.
+        """
+        import dataclasses
+
+        from tools.behavioral_eval_runner.live.errors import JudgeRubricSourceError
+
+        case = self._case()
+        subject_text = "answer"
+        subject = self._subject_result(subject_text)
+
+        def adapter_with(raw: str):
+            transport = MockTransport(
+                lambda request: ProviderResponse(
+                    response_id="judge-1",
+                    served_model=JUDGE_MODEL,
+                    text=raw,
+                    usage=ProviderUsage(10, 5),
+                    stop_reason="completed",
+                )
+            )
+            adapter = JudgeAdapter(
+                JUDGE_PINS[("anthropic", "claude-sonnet-5-5")],
+                OwnerAllowlist((("openai", JUDGE_MODEL),)),
+                transport,
+                max_output_tokens=4096,
+                timeout_seconds=30,
+            )
+            return adapter, transport
+
+        def request_for(adapter, target_case):
+            return adapter.build_request(
+                request_id="jid:run-1:judge:anthropic",
+                case=target_case,
+                arm="WITH_SKILL",
+                subject_vendor="anthropic",
+                subject_result=subject,
+                subject_text=subject_text,
+            )
+
+        unreadable_rubric = {"pass_criteria": []}
+        unreadable = dataclasses.replace(
+            case,
+            rubric=unreadable_rubric,
+            rubric_sha256=sha256_hex_text(canonical_json(unreadable_rubric)),
+        )
+        adapter, transport = adapter_with(
+            self._contract_shaped_raw(unreadable, subject_text))
+        request = request_for(adapter, unreadable)
+        with self.assertRaises(JudgeRubricSourceError):
+            adapter.dispatch(request, case=unreadable, subject_text=subject_text)
+        self.assertEqual(0, transport.call_count,
+                         "a judge call was paid before the rubric validation")
+
+        raw = self._contract_shaped_raw(case, subject_text)
+        adapter, transport = adapter_with(raw)
+        result = adapter.dispatch(
+            request_for(adapter, case), case=case, subject_text=subject_text)
+        self.assertTrue(result.is_verdict)
+        self.assertEqual(1, transport.call_count,
+                         "the derived allowlist must still complete one call")
+
+        adapter, transport = adapter_with(raw)
+        result = adapter.dispatch(
+            request_for(adapter, case), case=case, subject_text=subject_text,
+            allowed_criterion_ids=frozenset({"E01"}))
+        self.assertTrue(result.is_verdict)
+        self.assertEqual(1, transport.call_count,
+                         "an explicit allowlist must still complete one call")
+
 
 class StopReasonVocabularyTests(unittest.TestCase):
     def test_owner_named_provider_values_are_accepted(self):
