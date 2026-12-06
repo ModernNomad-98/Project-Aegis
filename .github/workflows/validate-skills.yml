@@ -288,6 +288,19 @@ jobs:
       - name: Run Markdown link-checker self-tests
         run: python -P scripts/ci/record-check.py markdown-links -- python -P scripts/tests/test_markdown_links.py
 
+      # The CP-09 prohibited-identifier checker (PR #1264) arrived with 31
+      # tests and synthetic fixtures but no CI step, so nothing ran them —
+      # the same defect class as C1b above. Both the checker and its tests
+      # live under scripts/, which gate-guard protects, so by the gate
+      # isolation rule they belong in this job, not in a tools-tests job.
+      # The tests run the checker as a subprocess and assert its real exit
+      # codes (0 clean / 1 findings / 2 usage / 3 environment) against the
+      # synthetic fixtures; they pass --self-test because the fixture config
+      # is inside the work tree by design. The PRODUCTION scan is not wired
+      # here: its config is owner-held and must stay outside the checkout.
+      - name: Run CP-09 prohibited-identifier self-tests
+        run: python -P scripts/ci/record-check.py prohibited-identifiers-tests -- python -P scripts/tests/test_check_prohibited_identifiers.py
+
       # The self-tests above prove the TOOL. Nothing ran it over this
       # repository's own pages, so a broken relative link could still merge
       # green — C1b's sibling defect. This step applies it to the tracked
