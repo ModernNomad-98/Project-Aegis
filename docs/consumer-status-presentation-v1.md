@@ -1,4 +1,4 @@
-# Consumer status and assurance presentation - v1 (PROPOSED; docs-only)
+# Consumer status and assurance presentation - v1 (accepted docs-only; runtime/render UNRUN)
 
 **Status: accepted docs-only; runtime/render UNRUN.** (2026-12-05) This page is accepted only for the documentation surface covered by the independent post-correction E2.4 record [e2-4-exercise-2026-12-05.md](evidence/consumer-readiness/e2-4-exercise-2026-12-05.md) (6,352 B / `23866988…`) at the reviewed page SHA-256 `6420711085735267d372de1e0b15ebcd59e006cf0e9abfa0c697f01f4998bfd1` — 9 PASS / 0 FAIL / 1 UNRUN, case 02 PASS, case 10 WCAG UNRUN; this status line is the only post-review edit. It is not a contract, a renderer, a product, a delivery, a publication or an implementation claim, and D4 is supporting evidence only. It is display-only consumer guidance: no renderer, application, service, dashboard or status feed is created. The contract basis (T2) is open; authenticated verdicts are UNVERIFIED/BLOCKED until T6; mounted coverage (T5) is UNKNOWN; no enforcement claim is made.
 
