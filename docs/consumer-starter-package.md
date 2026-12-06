@@ -1000,7 +1000,7 @@ PowerShell 7.
 | File | Path in this repository | Bytes | LF | SHA-256 |
 | --- | --- | --- | --- | --- |
 | install-mode.ps1 | scripts/consumer-install/install-mode.ps1 | 6493 | 105 | fd01fce7806c74e92f0fdf877c1cb58ed7704e8f24a316cccbce91b1dd7398ea |
-| install-starter.ps1 | scripts/consumer-install/install-starter.ps1 | 36516 | 606 | ffef3c24968cf12518ad81551c1d78870aa2c350c43128563a47eb7c99344397 |
+| install-starter.ps1 | scripts/consumer-install/install-starter.ps1 | 37444 | 628 | 9b34481e6311a0052554ea9a2b011a0d04d7d99ff4175cb99d283f5c14b68093 |
 
 The `install-mode.ps1` row is the identity the page already published and does not move; the `install-starter.ps1` row is the identity of the block below at this revision. Recompute the row from the file you hold (`(Get-FileHash -Algorithm SHA256 <path>).Hash`) and check this hash before you run the file; a mismatch means the bytes are not the published file, so stop.
 
@@ -1051,7 +1051,7 @@ directory between the check and the write (section 1.3).
 
 **Shell discovery.** If you pass `-Sh`, the harness uses that value exactly as given; if you omit it, the harness searches for a POSIX shell: on Windows, PATH first, then the Git installation that owns `git` (its `bin\sh.exe`, then `usr\bin\sh.exe`) and the two standard Git for Windows locations; elsewhere, `/bin/sh` first, then `/usr/bin/sh`, then PATH. A shell that is absent, or one that is found but does not answer, is the documented prerequisite failure at **exit 1**; the message names the fix, including install Git for Windows and a POSIX sh, and the absent case keeps `no sh at <path>`.
 
-**Verify mode (read-only).** `-Verify -Src <pinned clone> -Tgt <product>` checks an installed tree and writes nothing into your product repository or the install record (P3 reads the source clone with `git status`, which may let Git refresh that clone's own index metadata - not a product or record write): it still requires `-Src` and `-Tgt`, still runs P3's pin assertions (a mismatch is **exit 31**), skips the mode gate and prints `VERIFY: mode gate skipped (read-only; nothing is written)`, skips P5 and P6 and continues at P7, then runs P8 unchanged, so the five `P8:` lines print exactly as in an install run, and it ends with `VERIFY: read-only run complete; 53 files verified; nothing written`. It needs no `-Mode` and no `-OwnerAuthorization`, and `-RecordPath` is refused (**exit 1**) because a read-only run may not write a record. Verify uses the harness's own exit codes - 0 clean, 1 for a missing or unusable target or shell, 30/31/32 for the P7/P8 findings - and reports no findings-only 1 and no exit 2. It checks the 53 installed files and not the state file: `check-project-state` stays deferred because no written shape rule for docs/project-state.md exists outside skill prose and Python tooling, and the starter promises no Python (section 5).
+**Verify mode (read-only).** `-Verify -Src <pinned clone> -Tgt <product>` checks an installed tree and writes nothing into your product repository or the install record (P3 reads the source clone with `git status`, which may let Git refresh that clone's own index metadata - not a product or record write): it repeats the P5a containment walk read-only over the target and the 53 destination paths before P7, so a junction, symbolic link or other reparse point on that chain is refused at **exit 1** (the install path refuses the same walk at **23**), and a manifest that cannot be read or parsed, or whose source revision is not an ancestor of the pin, is refused at **31**; it still requires `-Src` and `-Tgt`, still runs P3's pin assertions (a mismatch is **exit 31**), skips the mode gate and prints `VERIFY: mode gate skipped (read-only; nothing is written)`, skips P5 and P6 and continues at P7, then runs P8 unchanged, so the five `P8:` lines print exactly as in an install run, and it ends with `VERIFY: read-only run complete; 53 files verified; nothing written`. It needs no `-Mode` and no `-OwnerAuthorization`, and `-RecordPath` is refused (**exit 1**) because a read-only run may not write a record. Verify uses the harness's own exit codes - 0 clean, 1 for a missing or unusable target or shell, 30/31/32 for the P7/P8 findings - and reports no findings-only 1 and no exit 2. It checks the 53 installed files and not the state file: `check-project-state` stays deferred because no written shape rule for docs/project-state.md exists outside skill prose and Python tooling, and the starter promises no Python (section 5).
 
 ```powershell
 param(
@@ -1254,6 +1254,74 @@ function Get-FileSha256([string]$Path) {
 function Get-LfCount([byte[]]$Bytes) { return @($Bytes | Where-Object { $_ -eq 10 }).Count }
 function Get-CrCount([byte[]]$Bytes) { return @($Bytes | Where-Object { $_ -eq 13 }).Count }
 
+# Destination containment helpers (the P5a walk). The install preflight uses them
+# at exit 23 before any write; verify mode re-runs the same walk read-only at exit
+# 1 before P7, so a linked target cannot be followed and hashed as if it were the
+# installed tree. They read attributes only: they never follow, repair or delete
+# the link.
+$destChecked = @{}
+# The refusal text depends on the phase: P5 runs before any write, while P9's
+# record-temp re-walk runs after the 53 package files are written.
+$nothingWritten = 'nothing was written'
+$refusingBeforeWrite = 'refusing before any write'
+function Get-DestinationAttributes([string]$Path, [int]$Code = 23) {
+  try { return [IO.File]::GetAttributes($Path) }
+  catch {
+    $inner = $_.Exception.InnerException
+    if (($inner -is [IO.FileNotFoundException]) -or ($inner -is [IO.DirectoryNotFoundException])) { return $null }
+    Stop-Step $Code ("destination path cannot be inspected: {0} ({1}); {2}" -f $Path, $_.Exception.Message, $nothingWritten)
+  }
+}
+function Assert-DestinationPath([string]$Path, [string]$Root, [int]$Code = 23) {
+  $full = [IO.Path]::GetFullPath($Path)
+  if ($Root) {
+    $prefix = $Root.TrimEnd([IO.Path]::DirectorySeparatorChar) + [IO.Path]::DirectorySeparatorChar
+    if (-not $full.StartsWith($prefix, [StringComparison]::OrdinalIgnoreCase)) {
+      Stop-Step $Code ("destination path leaves the target boundary: {0}; {1}" -f $full, $nothingWritten)
+    }
+  }
+  $components = New-Object System.Collections.Generic.List[string]
+  $cursor = $full
+  while ($cursor) {
+    $components.Insert(0, $cursor)
+    $parent = [IO.Path]::GetDirectoryName($cursor)
+    if (-not $parent -or $parent -eq $cursor) { break }
+    $cursor = $parent
+  }
+  foreach ($component in $components) {
+    $key = $component.ToLowerInvariant()
+    if ($destChecked.ContainsKey($key)) {
+      if (-not $destChecked[$key]) { break }
+      continue
+    }
+    $attrs = Get-DestinationAttributes $component $Code
+    if ($null -eq $attrs) { $destChecked[$key] = $false; break }
+    $destChecked[$key] = $true
+    if ($attrs -band [IO.FileAttributes]::ReparsePoint) {
+      $kind = 'reparse point'
+      $target = ''
+      $item = Get-Item -LiteralPath $component -Force -ErrorAction SilentlyContinue
+      if ($item) {
+        if ($item.LinkType) { $kind = $item.LinkType }
+        if ($item.Target) { $target = ' -> ' + (@($item.Target) -join ', ') }
+      }
+      Stop-Step $Code ("destination reparse point ({0}{1}): {2}; {3}" -f $kind, $target, $component, $refusingBeforeWrite)
+    }
+  }
+}
+
+# Verify mode repeats the P5a containment walk read-only, before P7. A junction,
+# symbolic link or other reparse point on the target chain or any of the 53
+# destination paths is refused at exit 1 (an unusable target); the message names
+# the exact path and link type, and nothing is written, followed or hashed.
+if ($Verify) {
+  $destChecked.Clear()
+  Assert-DestinationPath $Tgt $null 1
+  foreach ($rel in $package) {
+    Assert-DestinationPath (Join-Path $Tgt ($rel -replace '/', [IO.Path]::DirectorySeparatorChar)) $Tgt 1
+  }
+}
+
 # VERIFY - read-only; skips P5/P6 and continues at P7
 if (-not $Verify) {
   # P5a - destination containment. A junction, symbolic link or other reparse point
@@ -1262,57 +1330,6 @@ if (-not $Verify) {
   # inspected before a directory is created or a byte is written. Any reparse point
   # and any path that cannot be inspected stops the run (exit 23). The check reads
   # attributes only: it never follows, repairs or deletes the link.
-  $destChecked = @{}
-  # The refusal text depends on the phase: P5 runs before any write, while P9's
-  # record-temp re-walk runs after the 53 package files are written.
-  $nothingWritten = 'nothing was written'
-  $refusingBeforeWrite = 'refusing before any write'
-  function Get-DestinationAttributes([string]$Path, [int]$Code = 23) {
-    try { return [IO.File]::GetAttributes($Path) }
-    catch {
-      $inner = $_.Exception.InnerException
-      if (($inner -is [IO.FileNotFoundException]) -or ($inner -is [IO.DirectoryNotFoundException])) { return $null }
-      Stop-Step $Code ("destination path cannot be inspected: {0} ({1}); {2}" -f $Path, $_.Exception.Message, $nothingWritten)
-    }
-  }
-  function Assert-DestinationPath([string]$Path, [string]$Root, [int]$Code = 23) {
-    $full = [IO.Path]::GetFullPath($Path)
-    if ($Root) {
-      $prefix = $Root.TrimEnd([IO.Path]::DirectorySeparatorChar) + [IO.Path]::DirectorySeparatorChar
-      if (-not $full.StartsWith($prefix, [StringComparison]::OrdinalIgnoreCase)) {
-        Stop-Step $Code ("destination path leaves the target boundary: {0}; {1}" -f $full, $nothingWritten)
-      }
-    }
-    $components = New-Object System.Collections.Generic.List[string]
-    $cursor = $full
-    while ($cursor) {
-      $components.Insert(0, $cursor)
-      $parent = [IO.Path]::GetDirectoryName($cursor)
-      if (-not $parent -or $parent -eq $cursor) { break }
-      $cursor = $parent
-    }
-    foreach ($component in $components) {
-      $key = $component.ToLowerInvariant()
-      if ($destChecked.ContainsKey($key)) {
-        if (-not $destChecked[$key]) { break }
-        continue
-      }
-      $attrs = Get-DestinationAttributes $component $Code
-      if ($null -eq $attrs) { $destChecked[$key] = $false; break }
-      $destChecked[$key] = $true
-      if ($attrs -band [IO.FileAttributes]::ReparsePoint) {
-        $kind = 'reparse point'
-        $target = ''
-        $item = Get-Item -LiteralPath $component -Force -ErrorAction SilentlyContinue
-        if ($item) {
-          if ($item.LinkType) { $kind = $item.LinkType }
-          if ($item.Target) { $target = ' -> ' + (@($item.Target) -join ', ') }
-        }
-        Stop-Step $Code ("destination reparse point ({0}{1}): {2}; {3}" -f $kind, $target, $component, $refusingBeforeWrite)
-      }
-    }
-  }
-
   # P5 - destination pre-checks. An existing skill directory is accepted only as a
   # resume of a prior partial install: every file already there must be one of that
   # skill's packaged files and byte-identical to the pinned source.
@@ -1518,7 +1535,12 @@ if ($rows.Count -ne $AggRows) { Stop-Step 31 "aggregate rows: $($rows.Count), ex
 if ($serialized.Length -ne $AggBytes) { Stop-Step 31 "serialized bytes: $($serialized.Length), expected $AggBytes" }
 if ($aggregate -ne $AggSha) { Stop-Step 31 "aggregate $aggregate does not match the published $AggSha" }
 
-$manifest = Get-Content -LiteralPath (Join-Path $Src 'tools/skills-manifest.json') -Raw | ConvertFrom-Json
+$manifestPath = Join-Path $Src 'tools/skills-manifest.json'
+try {
+  $manifest = Get-Content -LiteralPath $manifestPath -Raw | ConvertFrom-Json
+} catch {
+  Stop-Step 31 ("manifest could not be read or parsed: {0} ({1})" -f $manifestPath, $_.Exception.Message)
+}
 $manifestSourceRevision = [string]$manifest.source_revision
 if ($manifestSourceRevision -notmatch '^[0-9a-f]{40}$') { Stop-Step 31 "manifest source_revision '$manifestSourceRevision' is not a 40-hex commit" }
 $manifestPins = 0
@@ -1797,7 +1819,7 @@ Each code stops; none warns and continues.
 
 | Code | Meaning | What you see | Next permitted action |
 | --- | --- | --- | --- |
-| 1 | Prerequisite failure | `exit 1: no sh at <path>` from the published harness, or `STOP: no Git sh.exe found` from the prerequisite snippet; also a missing source/target clone, or a `sh` that did not answer. The source/target checks run before any write. The published harness probes `sh` at the end of P8, so that path stops **after** the 53 files are written - the install is resumable from there and no record is written | Check that Git's `sh.exe` is found and the source/target paths exist, then re-run; the install is resumable from the post-copy stop. |
+| 1 | Prerequisite failure | `exit 1: no sh at <path>` from the published harness, or `STOP: no Git sh.exe found` from the prerequisite snippet; also a missing source/target clone, a `sh` that did not answer, or, in verify mode, a junction, symbolic link or other reparse point on the target chain or a destination path (the install path refuses that same walk at 23). The source/target checks run before any write. The published harness probes `sh` at the end of P8, so that path stops **after** the 53 files are written - the install is resumable from there and no record is written | Check that Git's `sh.exe` is found and the source/target paths exist, then re-run; the install is resumable from the post-copy stop. |
 | 20 | Destination collision (skill file, guide or manifest) | The exact destination. P5 preflight collisions (foreign material in a skill directory, a differing or non-file guide/manifest leaf, or a regular file at a destination parent path) are refused **before any write**. A P6 copy-time collision (a file that appeared after P5 and differs) can occur **after earlier rows were copied**, so the target may be partially installed; nothing is overwritten. | Remove or rename the colliding destination, or choose a different target, then re-run. |
 | 21 | Unsafe or missing source path | The `..`/reparse-point segment or the missing file; nothing written | Supply the missing source file or remove the `..`/link path, then re-run; nothing was written. |
 | 22 | Startup-file conflict | The differing file; existing bytes unchanged | Move the existing startup file aside (after keeping a copy), then re-run; the installer never merges it in place. |
@@ -1807,7 +1829,7 @@ Each code stops; none warns and continues.
 | 30 | Closure, count or eval-material failure | The offending path or the count found | Quarantine the named file (keep it, do not delete) or restore the missing file, then re-run. |
 | 31 | Pin or byte mismatch (including a CRLF checkout or an aggregate mismatch) | The exact file, or the aggregate comparison that failed | Restore the named file from the pinned source, or move your local edit aside, then re-run. |
 | 32 | Missing sibling dependency | The installed skill that links it and the absent sibling it names, as `<skill> links <sibling>/SKILL.md` | Restore the missing sibling file from the pinned source, then re-run the same command. |
-| 40 | Wrong repository role, or an ambiguous workspace (1-3 landmarks) | The four-landmark stop message (P1), or the count of landmarks found plus the one role/location question (P1 and section 7.1) | This is the source library or a fork; install into your own product repository instead. The harness cannot take the answer itself: run the manual P1 step, resolve the one role/location question with the human, and if the target is genuinely a product repository remove the source-library landmarks from it before re-running. |
+| 40 | Wrong repository role, or an ambiguous workspace (1-3 landmarks) | The four-landmark stop message (P1), or the count of landmarks found plus the one role/location question (P1 and section 7.1) | This is the source library or a fork; install into your own product repository instead. The harness cannot take the answer itself: run the manual P1 step, resolve the one role/location question with the human, and if the target is genuinely a product repository move those landmark files outside it (or choose a clean product folder) before re-running. |
 | 41 | Owner record missing | The exact `aegis.*` remediation text (section 8.2) | Set the owner name/email as section 8.2 shows, then re-run. |
 | 42 | Commit identity missing or owner-matching on the `agent-commit` route | On **stderr**: the parse failure, or the matched field and value plus the resolved author/committer and one question (section 8.3). A `human-only` install does not exit 42 on an owner match, because it makes no commit; it is not a relaxed agent check. Both modes still need a parsable identity, because P2 reports `owner_match=` in its acceptance line. This is the **prerequisite layer**; the gate's own snippet exits **1** for the same owner match (`SKILL.md:137-138`), so a gate refusal is not an install failure | Set the commit identity for the chosen mode, then re-run. |
 | 43 | Install mode or owner authorization not stated, empty or unrecognised | The exact question and the two valid `-Mode` tokens (P2). Nothing written; no package file copied | State the `-Mode` and the owner-authorization words, then re-run. |

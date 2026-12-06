@@ -198,6 +198,74 @@ function Get-FileSha256([string]$Path) {
 function Get-LfCount([byte[]]$Bytes) { return @($Bytes | Where-Object { $_ -eq 10 }).Count }
 function Get-CrCount([byte[]]$Bytes) { return @($Bytes | Where-Object { $_ -eq 13 }).Count }
 
+# Destination containment helpers (the P5a walk). The install preflight uses them
+# at exit 23 before any write; verify mode re-runs the same walk read-only at exit
+# 1 before P7, so a linked target cannot be followed and hashed as if it were the
+# installed tree. They read attributes only: they never follow, repair or delete
+# the link.
+$destChecked = @{}
+# The refusal text depends on the phase: P5 runs before any write, while P9's
+# record-temp re-walk runs after the 53 package files are written.
+$nothingWritten = 'nothing was written'
+$refusingBeforeWrite = 'refusing before any write'
+function Get-DestinationAttributes([string]$Path, [int]$Code = 23) {
+  try { return [IO.File]::GetAttributes($Path) }
+  catch {
+    $inner = $_.Exception.InnerException
+    if (($inner -is [IO.FileNotFoundException]) -or ($inner -is [IO.DirectoryNotFoundException])) { return $null }
+    Stop-Step $Code ("destination path cannot be inspected: {0} ({1}); {2}" -f $Path, $_.Exception.Message, $nothingWritten)
+  }
+}
+function Assert-DestinationPath([string]$Path, [string]$Root, [int]$Code = 23) {
+  $full = [IO.Path]::GetFullPath($Path)
+  if ($Root) {
+    $prefix = $Root.TrimEnd([IO.Path]::DirectorySeparatorChar) + [IO.Path]::DirectorySeparatorChar
+    if (-not $full.StartsWith($prefix, [StringComparison]::OrdinalIgnoreCase)) {
+      Stop-Step $Code ("destination path leaves the target boundary: {0}; {1}" -f $full, $nothingWritten)
+    }
+  }
+  $components = New-Object System.Collections.Generic.List[string]
+  $cursor = $full
+  while ($cursor) {
+    $components.Insert(0, $cursor)
+    $parent = [IO.Path]::GetDirectoryName($cursor)
+    if (-not $parent -or $parent -eq $cursor) { break }
+    $cursor = $parent
+  }
+  foreach ($component in $components) {
+    $key = $component.ToLowerInvariant()
+    if ($destChecked.ContainsKey($key)) {
+      if (-not $destChecked[$key]) { break }
+      continue
+    }
+    $attrs = Get-DestinationAttributes $component $Code
+    if ($null -eq $attrs) { $destChecked[$key] = $false; break }
+    $destChecked[$key] = $true
+    if ($attrs -band [IO.FileAttributes]::ReparsePoint) {
+      $kind = 'reparse point'
+      $target = ''
+      $item = Get-Item -LiteralPath $component -Force -ErrorAction SilentlyContinue
+      if ($item) {
+        if ($item.LinkType) { $kind = $item.LinkType }
+        if ($item.Target) { $target = ' -> ' + (@($item.Target) -join ', ') }
+      }
+      Stop-Step $Code ("destination reparse point ({0}{1}): {2}; {3}" -f $kind, $target, $component, $refusingBeforeWrite)
+    }
+  }
+}
+
+# Verify mode repeats the P5a containment walk read-only, before P7. A junction,
+# symbolic link or other reparse point on the target chain or any of the 53
+# destination paths is refused at exit 1 (an unusable target); the message names
+# the exact path and link type, and nothing is written, followed or hashed.
+if ($Verify) {
+  $destChecked.Clear()
+  Assert-DestinationPath $Tgt $null 1
+  foreach ($rel in $package) {
+    Assert-DestinationPath (Join-Path $Tgt ($rel -replace '/', [IO.Path]::DirectorySeparatorChar)) $Tgt 1
+  }
+}
+
 # VERIFY - read-only; skips P5/P6 and continues at P7
 if (-not $Verify) {
   # P5a - destination containment. A junction, symbolic link or other reparse point
@@ -206,57 +274,6 @@ if (-not $Verify) {
   # inspected before a directory is created or a byte is written. Any reparse point
   # and any path that cannot be inspected stops the run (exit 23). The check reads
   # attributes only: it never follows, repairs or deletes the link.
-  $destChecked = @{}
-  # The refusal text depends on the phase: P5 runs before any write, while P9's
-  # record-temp re-walk runs after the 53 package files are written.
-  $nothingWritten = 'nothing was written'
-  $refusingBeforeWrite = 'refusing before any write'
-  function Get-DestinationAttributes([string]$Path, [int]$Code = 23) {
-    try { return [IO.File]::GetAttributes($Path) }
-    catch {
-      $inner = $_.Exception.InnerException
-      if (($inner -is [IO.FileNotFoundException]) -or ($inner -is [IO.DirectoryNotFoundException])) { return $null }
-      Stop-Step $Code ("destination path cannot be inspected: {0} ({1}); {2}" -f $Path, $_.Exception.Message, $nothingWritten)
-    }
-  }
-  function Assert-DestinationPath([string]$Path, [string]$Root, [int]$Code = 23) {
-    $full = [IO.Path]::GetFullPath($Path)
-    if ($Root) {
-      $prefix = $Root.TrimEnd([IO.Path]::DirectorySeparatorChar) + [IO.Path]::DirectorySeparatorChar
-      if (-not $full.StartsWith($prefix, [StringComparison]::OrdinalIgnoreCase)) {
-        Stop-Step $Code ("destination path leaves the target boundary: {0}; {1}" -f $full, $nothingWritten)
-      }
-    }
-    $components = New-Object System.Collections.Generic.List[string]
-    $cursor = $full
-    while ($cursor) {
-      $components.Insert(0, $cursor)
-      $parent = [IO.Path]::GetDirectoryName($cursor)
-      if (-not $parent -or $parent -eq $cursor) { break }
-      $cursor = $parent
-    }
-    foreach ($component in $components) {
-      $key = $component.ToLowerInvariant()
-      if ($destChecked.ContainsKey($key)) {
-        if (-not $destChecked[$key]) { break }
-        continue
-      }
-      $attrs = Get-DestinationAttributes $component $Code
-      if ($null -eq $attrs) { $destChecked[$key] = $false; break }
-      $destChecked[$key] = $true
-      if ($attrs -band [IO.FileAttributes]::ReparsePoint) {
-        $kind = 'reparse point'
-        $target = ''
-        $item = Get-Item -LiteralPath $component -Force -ErrorAction SilentlyContinue
-        if ($item) {
-          if ($item.LinkType) { $kind = $item.LinkType }
-          if ($item.Target) { $target = ' -> ' + (@($item.Target) -join ', ') }
-        }
-        Stop-Step $Code ("destination reparse point ({0}{1}): {2}; {3}" -f $kind, $target, $component, $refusingBeforeWrite)
-      }
-    }
-  }
-
   # P5 - destination pre-checks. An existing skill directory is accepted only as a
   # resume of a prior partial install: every file already there must be one of that
   # skill's packaged files and byte-identical to the pinned source.
@@ -462,7 +479,12 @@ if ($rows.Count -ne $AggRows) { Stop-Step 31 "aggregate rows: $($rows.Count), ex
 if ($serialized.Length -ne $AggBytes) { Stop-Step 31 "serialized bytes: $($serialized.Length), expected $AggBytes" }
 if ($aggregate -ne $AggSha) { Stop-Step 31 "aggregate $aggregate does not match the published $AggSha" }
 
-$manifest = Get-Content -LiteralPath (Join-Path $Src 'tools/skills-manifest.json') -Raw | ConvertFrom-Json
+$manifestPath = Join-Path $Src 'tools/skills-manifest.json'
+try {
+  $manifest = Get-Content -LiteralPath $manifestPath -Raw | ConvertFrom-Json
+} catch {
+  Stop-Step 31 ("manifest could not be read or parsed: {0} ({1})" -f $manifestPath, $_.Exception.Message)
+}
 $manifestSourceRevision = [string]$manifest.source_revision
 if ($manifestSourceRevision -notmatch '^[0-9a-f]{40}$') { Stop-Step 31 "manifest source_revision '$manifestSourceRevision' is not a 40-hex commit" }
 $manifestPins = 0

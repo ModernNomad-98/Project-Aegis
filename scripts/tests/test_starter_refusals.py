@@ -25,17 +25,17 @@ HOW IT RUNS
     of commit 191dbcd / tree 675dd8, removed in a finally block.
 
         test_missing_sh_exits_1               7.1 harness  -> exit 1
-        test_source_library_exits_40          P1 :611-628   -> exit 40
+        test_source_library_exits_40          P1 block      -> exit 40
         test_missing_source_reference_exits_21 7.1 harness  -> exit 21
         test_empty_evals_directory_exits_30   7.1 harness   -> exit 30
 
     Each test asserts the exit code, that the output names the code, and the
     observable state of the fixture after the refusal.
 
-    WS4 adds five methods: the two shipped install scripts equal their published
+    WS4 adds six methods: the two shipped install scripts equal their published
     page blocks plus one LF; the harness's step-0 role check refuses the source
-    library (exit 40) and the ambiguous 1-3 landmark workspace (exit 40) before
-    the mode gate; sh is discovered when -Sh is omitted; -Verify is read-only;
+    library (exit 40) and, in a separate method, the ambiguous 1-3 landmark
+    workspace (exit 40), both before the mode gate; sh is discovered when -Sh is omitted; -Verify is read-only;
     and the install record states both commits while a manifest revision that is
     not an ancestor of the pin is refused at 31.
 
@@ -44,11 +44,10 @@ UNRUN
     executed either, but it is **proved unreachable** by corpus closure in
     TestSiblingClosure below; the paragraph that follows records the proof.
 
-    32: its Stop-Step exists in the published harness at
-    docs/consumer-starter-package.md:1458, but it is unreachable: the aggregate
-    gate at :1419-1421 and the pins at :1428-1445 fail first for every fixture
-    (missing file -> 30 at :1376, extra file -> 30 at :1386, modified byte ->
-    31 at :1421).
+    32: its Stop-Step exists in the published harness's P8 sibling check
+    (section 7.1), but it is unreachable: the aggregate gate and the pin checks
+    fail first for every fixture (a missing file or an extra file -> 30 at the
+    P8 closure check, a modified byte -> 31 at the aggregate check).
 
     interruption: the real K1 (kill at the 40/41 boundary, rerun 0), K1b (the
     same kill, then a divergent partial; rerun 31) and K2 (kill during the P9
@@ -276,7 +275,7 @@ class TestStarterRefusals(unittest.TestCase):
         )
 
     def test_source_library_exits_40(self):
-        """P1 :611-628: all four source landmarks -> exit 40 and no write."""
+        """P1 (section 7, step 0): all four landmarks -> exit 40, no write."""
         pwsh = self._pwsh()
         block = helper._starter_fenced_block(self.page, P1_HEADING)
         self.assertIn("exit 40", block, "the published P1 block does not exit 40")
@@ -374,7 +373,7 @@ class TestStarterRefusals(unittest.TestCase):
                 _remove_pinned_worktree(source)
 
     def test_empty_evals_directory_exits_30(self):
-        """P7 :1364-1368: an empty evals/ directory in a skill dir -> exit 30."""
+        """P7 (section 7.1): an empty evals/ directory in a skill dir -> exit 30."""
         pwsh, sh = self._harness_host()
         with tempfile.TemporaryDirectory() as td:
             tmp = Path(td)
@@ -457,7 +456,7 @@ class TestStarterRefusals(unittest.TestCase):
                 _remove_pinned_worktree(source)
 
     def test_harness_refuses_source_library_exits_40(self):
-        """7.1 harness step 0: four landmarks, and the ambiguous 1-3 case, exit 40."""
+        """7.1 harness step 0: all four landmarks -> exit 40 before the gate."""
         pwsh, sh = self._harness_host()
         with tempfile.TemporaryDirectory() as td:
             tmp = Path(td)
@@ -513,6 +512,19 @@ class TestStarterRefusals(unittest.TestCase):
                 self.assertFalse(four_record.exists(),
                                  "the role refusal wrote a record")
 
+            finally:
+                _remove_pinned_worktree(source)
+
+    def test_ambiguous_landmarks_exit_40(self):
+        """7.1 harness step 0: a 1-3 landmark target is ambiguous -> exit 40."""
+        pwsh, sh = self._harness_host()
+        with tempfile.TemporaryDirectory() as td:
+            tmp = Path(td)
+            env = helper._install_mode_env(tmp)
+            gate, harness = self._published_harness(tmp)
+            source = self._pinned_source(tmp)
+            try:
+                self._assert_pin(source, env)
                 ambiguous = helper._install_mode_repo(
                     tmp / "ambiguous", env,
                     owner=helper.STARTER_SOLO, ident=helper.STARTER_SOLO)
@@ -657,6 +669,58 @@ class TestStarterRefusals(unittest.TestCase):
                 self.assertFalse(
                     refused_record.exists(),
                     "verify wrote a record despite the refusal")
+
+                # A junction at a package path must be refused read-only, not
+                # followed: move the real directory aside and link it back, then
+                # compare the inventory across the verify run.
+                if sys.platform != "win32":
+                    print("SKIP (sub-case): the junction fixture is Windows-only",
+                          file=sys.stderr)
+                else:
+                    package_dir = target / "docs" / "paths"
+                    real_dir = tmp / "real-paths"
+                    os.rename(package_dir, real_dir)
+                    created = subprocess.run(
+                        ["cmd", "/c", "mklink", "/J", str(package_dir),
+                         str(real_dir)],
+                        capture_output=True, text=True,
+                        encoding="utf-8", errors="replace", timeout=120,
+                    )
+                    if created.returncode != 0:
+                        os.rename(real_dir, package_dir)
+                        print("SKIP (sub-case): a directory junction could not "
+                              "be created: "
+                              + (created.stderr or created.stdout),
+                              file=sys.stderr)
+                    else:
+                        try:
+                            swapped = _files(target)
+                            linked = subprocess.run(
+                                [pwsh, "-NoProfile", "-File", str(harness),
+                                 "-Src", str(source), "-Tgt", str(target),
+                                 "-Verify"],
+                                env=env, capture_output=True, text=True,
+                                encoding="utf-8", errors="replace", timeout=600,
+                            )
+                            self.assertEqual(
+                                1, linked.returncode,
+                                "verify did not refuse a junction at 1\n"
+                                f"stdout: {linked.stdout}\nstderr: {linked.stderr}")
+                            self.assertIn("reparse point", linked.stderr,
+                                          linked.stderr)
+                            self.assertIn("Junction", linked.stderr,
+                                          linked.stderr)
+                            self.assertIn(
+                                os.path.normcase(os.path.join("docs", "paths")),
+                                os.path.normcase(linked.stderr),
+                                f"stderr does not name the junction: "
+                                f"{linked.stderr!r}")
+                            self.assertEqual(
+                                swapped, _files(target),
+                                "verify changed the target through the junction")
+                        finally:
+                            os.rmdir(package_dir)
+                            os.rename(real_dir, package_dir)
 
                 # An incomplete target is a P8 closure finding (30), not a P7
                 # Get-ChildItem crash: remove one whole skill directory.
