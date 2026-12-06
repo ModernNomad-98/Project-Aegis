@@ -544,11 +544,14 @@ payload still parses.
   records `JUDGE_PARSE_ERROR`. A FAIL that can only cite a fail-criterion must
   answer ABSTAIN; `Fxx` identifiers are an open owner decision and are not
   implemented.
-- **Projections:** the case bundle's closed judge verdict carries
-  `failed_criterion_ids` (list / `[]` / `null`) and the summary row adds
-  `judge_failed_criterion_ids`. The summary schema is
-  `apr161-eval-run-summary/1.1.0` (additive). Old artifacts remain readable and
-  project `null`.
+- **Persistence/projections — separate held change.** The case-bundle and
+  summary projections (carrying the list / `[]` / `null` into
+  `judge_failed_criterion_ids`, and the additive
+  `apr161-eval-run-summary/1.1.0` schema) live in the **separate, held
+  workflow change**, not in this code change: the protected
+  `.github/workflows/eval-run.yml` exception is still outstanding. This change
+  therefore makes **no claim** that a summary carries the key yet; `LiveVerdict`
+  is the source of truth here and the projections are additive when they land.
 - No case data, stored ledger, manifest or prior summary is rewritten.
 
 ## Historical evidence and conversion

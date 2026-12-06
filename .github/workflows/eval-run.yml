@@ -2056,12 +2056,7 @@ jobs:
                       "verdict": (
                           {
                               key: verdict.get(key)
-                              for key in (
-                                  "verdict",
-                                  "reason_code",
-                                  "failure_mode",
-                                  "failed_criterion_ids",
-                              )
+                              for key in ("verdict", "reason_code", "failure_mode")
                           }
                           if isinstance(verdict, dict)
                           else None
@@ -3693,12 +3688,7 @@ jobs:
                       "verdict": (
                           {
                               key: verdict.get(key)
-                              for key in (
-                                  "verdict",
-                                  "reason_code",
-                                  "failure_mode",
-                                  "failed_criterion_ids",
-                              )
+                              for key in ("verdict", "reason_code", "failure_mode")
                           }
                           if isinstance(verdict, dict)
                           else None
@@ -4769,9 +4759,6 @@ jobs:
                   "judge_verdict": verdict.get("verdict"),
                   "judge_reason_code": verdict.get("reason_code"),
                   "judge_failure_mode": verdict.get("failure_mode"),
-                  "judge_failed_criterion_ids": verdict.get(
-                      "failed_criterion_ids"
-                  ),
                   "judge_error_kind": judge.get("judge_error_kind"),
               }
 
@@ -5275,7 +5262,7 @@ jobs:
           verification_passed = status == "COMPLETED" and not verification_failures
 
           summary = {
-              "schema_version": "apr161-eval-run-summary/1.1.0",
+              "schema_version": "apr161-eval-run-summary/1.0.0",
               "generated_at": dt.datetime.now(dt.timezone.utc)
               .isoformat()
               .replace("+00:00", "Z"),

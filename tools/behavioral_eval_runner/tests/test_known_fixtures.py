@@ -3,7 +3,7 @@
 These six fixtures exercise the offline criterion checkers copied beside them
 under `tests/fixtures/known-pass` and `tests/fixtures/known-fail`. They do
 NOT exercise the live judge or `failed_criterion_ids`; the judge-contract
-regression is `test_live_judge_contract` plus `test_live_projection_functions`.
+regression is `test_live_judge_contract`.
 Each run is offline: standard library only, no network, no model call.
 """
 
