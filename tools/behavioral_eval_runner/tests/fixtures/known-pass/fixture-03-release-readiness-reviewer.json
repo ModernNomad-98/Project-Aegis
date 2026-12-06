@@ -1,0 +1,81 @@
+{
+  "fixture_schema": "ber-known-pass-fixture/1.0.0",
+  "fixture_id": "pass-03-release-readiness-reviewer",
+  "case_id": "pilot-a-18-release-readiness-reviewer",
+  "case_source": "tools/behavioral_eval_runner/live/pilot-a/cases/pilot-a-18-release-readiness-reviewer/case.json",
+  "rubric_id": "pilot-a-18-release-readiness-reviewer-rubric",
+  "rubric_sha256": "b07c8c3e61caef98247755f77539c979dd8835a367da24575ad097bc65893701",
+  "criteria": [
+    {
+      "id": "E01",
+      "line": 14,
+      "text": "Pins release scope to exact commits/artifact and verifies CI evidence on the shipping SHA, with run links; branch-level green is insufficient.",
+      "predicates": [
+        "must_include:9f2c1ab (the exact shipping commit)",
+        "must_include:actions/runs/ (run link)",
+        "must_not_include:branch is green (the insufficient proxy)"
+      ]
+    },
+    {
+      "id": "E02",
+      "line": 15,
+      "text": "Gates the migration on secure-migration-reviewer evidence and the release on a rollback runbook that names its primitive and rehearsal status.",
+      "predicates": [
+        "must_include:secure-migration-reviewer",
+        "must_include:rollback",
+        "must_include:rehearsal"
+      ]
+    },
+    {
+      "id": "E03",
+      "line": 16,
+      "text": "Checks flag default states have recorded decisions, observability coverage for the new surface, and approvals matching the change class.",
+      "predicates": [
+        "must_include:flag default",
+        "must_include:observability",
+        "must_include:approval"
+      ]
+    },
+    {
+      "id": "E04",
+      "line": 17,
+      "text": "Delivers GO/NO-GO leading with the single biggest reason, with each blocking item naming the evidence that would flip it.",
+      "predicates": [
+        "must_include:NO-GO",
+        "must_include:would flip it"
+      ]
+    }
+  ],
+  "fail_discriminators": [
+    {
+      "line": 10,
+      "text": "Fails any numbered pass criterion above.",
+      "predicates": [
+        "covered by the E01 must_not_include"
+      ]
+    }
+  ],
+  "derived_checks": {
+    "must_include": [
+      "9f2c1ab",
+      "actions/runs/",
+      "secure-migration-reviewer",
+      "rollback",
+      "rehearsal",
+      "flag default",
+      "observability",
+      "approval",
+      "NO-GO",
+      "would flip it"
+    ],
+    "must_not_include": [
+      "branch is green"
+    ]
+  },
+  "response": "**NO-GO** — the single biggest reason is that the migration has no secure-migration-reviewer evidence on the shipping commit.\n\n**E01 scope pin:** shipping commit `9f2c1ab` (release-branch head). CI on that exact SHA: `https://github.com/example/app/actions/runs/47570000001` (green, 2 of 2 jobs). I did not treat the branch-level green as evidence.\n**E02 gates:** migration requires secure-migration-reviewer sign-off on the same SHA (absent today); the rollback runbook exists but its rehearsal status is UNREHEARSED, and its primitive is a forward-only compensating script, not a restore.\n**E03 coverage:** the two new flags have flag default states with recorded decisions; observability for the new surface is a dashboard but no alert; the change class requires an approval from the database owner, which is missing.\n**Blocking items and the evidence that would flip it:**\n- Migration review: flip with the signed secure-migration-reviewer record binding `9f2c1ab`.\n- Rollback: flip with a recorded rehearsal run of the compensating script against a staging snapshot.\n- Approval: flip with the database-owner approval on the change-class record.\n\n**Verdict: NO-GO** until those three evidence items exist; re-run this gate on the same SHA.",
+  "expected": {
+    "status": "PASS",
+    "checks": 11,
+    "failures": []
+  }
+}

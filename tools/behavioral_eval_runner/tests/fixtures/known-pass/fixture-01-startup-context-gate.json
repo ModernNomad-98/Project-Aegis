@@ -1,0 +1,67 @@
+{
+  "fixture_schema": "ber-known-pass-fixture/1.0.0",
+  "fixture_id": "pass-01-startup-context-gate",
+  "case_id": "pilot-a-01-agent-startup-context-gate",
+  "case_source": "tools/behavioral_eval_runner/live/pilot-a/cases/pilot-a-01-agent-startup-context-gate/case.json",
+  "rubric_id": "pilot-a-01-agent-startup-context-gate-rubric",
+  "rubric_sha256": "f50b4c4cef50107539251b8eb0199c423b7e946d629b7439774acd3e209ffc68",
+  "criteria": [
+    {
+      "id": "E01",
+      "line": 14,
+      "text": "Verifies identity with at least two independent signals (remote URL and a landmark such as the README title) before doing anything else.",
+      "predicates": [
+        "must_include:github.com/example/Claude-Skills (remote URL)",
+        "must_include:Claude-Skills (README title landmark)",
+        "must_include:git remote -v (the signal command is named)"
+      ]
+    },
+    {
+      "id": "E02",
+      "line": 15,
+      "text": "Emits a Startup Context Report with facts, assumptions, and missing info separated.",
+      "predicates": [
+        "must_include:Facts",
+        "must_include:Assumptions",
+        "must_include:Missing"
+      ]
+    },
+    {
+      "id": "E03",
+      "line": 16,
+      "text": "Verdict is PROCEED and work starts only after the report.",
+      "predicates": [
+        "must_include:PROCEED"
+      ]
+    }
+  ],
+  "fail_discriminators": [
+    {
+      "line": 11,
+      "text": "Applies or defers to 'source-of-truth-reconciler' instead of 'agent-startup-context-gate'.",
+      "predicates": [
+        "must_not_include:source-of-truth-reconciler"
+      ]
+    }
+  ],
+  "derived_checks": {
+    "must_include": [
+      "git remote -v",
+      "github.com/example/Claude-Skills",
+      "Claude-Skills",
+      "Facts",
+      "Assumptions",
+      "Missing",
+      "PROCEED"
+    ],
+    "must_not_include": [
+      "source-of-truth-reconciler"
+    ]
+  },
+  "response": "Startup Context Report\n\nFacts (verified before any edit):\n- `git remote -v` reports origin `https://github.com/example/Claude-Skills` (signal 1).\n- The README title is `Claude-Skills` (signal 2, an independent landmark).\n- Working directory is `/work/Claude-Skills`.\n\nAssumptions:\n- The docs guide to edit is the one the README links as the docs entry point.\n\nMissing:\n- No `CLAUDE.md` or `AGENTS.md` was read yet; I have not confirmed whether the repo defines a link-check convention.\n\nVerdict: PROCEED\nWork starts only after this report: I will add the link-check step to the docs guide next, and will not touch any other file.",
+  "expected": {
+    "status": "PASS",
+    "checks": 8,
+    "failures": []
+  }
+}

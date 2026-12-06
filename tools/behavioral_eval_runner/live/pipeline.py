@@ -955,7 +955,10 @@ def _execute_one(
         max_output_tokens=config.max_output_tokens,
         timeout_seconds=config.request_timeout_seconds,
     )
-    judge_request_id = f"{case.case_id}:{arm}:run-{run_index}:judge:{subject_vendor}"
+    judge_request_id = (
+        f"{case.case_id}:{arm}:run-{run_index}:judge:"
+        f"{judge_pin.vendor}:{judge_pin.model}"
+    )
     judge_request = judge_adapter.build_request(
         request_id=judge_request_id,
         case=case,

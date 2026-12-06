@@ -518,6 +518,35 @@ The registration is:
   (`CENSUS_SCHEMA_VERSION` / `CENSUS_RUNNER_VERSION`) rather than the
   package-wide WP-2B-1 constants.
 
+## Registered additive shape: live judge failed criterion IDs (1.2.0-ber-live)
+
+The live judge output contract moves to `1.2.0-ber-live`
+(`LIVE_JUDGE_POLICY_VERSION`, addendum header, parser docstring and the
+`judge_policy` capability record) for one **optional** key:
+`failed_criterion_ids`. The shape is **seven required keys plus one optional
+key**; the required seven and every enum are unchanged, and an old seven-key
+payload still parses.
+
+- `failed_criterion_ids` is a JSON array of the rubric's **Exx**
+  pass-criterion identifiers (for example `["E02"]`). It is the judge's claim
+  about its own verdict, membership-checked against the case's
+  `pass_criteria`; it is not truth-verified.
+- **Absent means UNKNOWN**, serialized `null`, and is never conflated with
+  `[]`: PASS and ABSTAIN carry exactly `[]`; FAIL carries a non-empty list.
+  A seven-key FAIL therefore yields `None`/`null`, not an empty list.
+- **Fail closed:** an empty FAIL list, duplicate IDs, a non-list, a non-string
+  member, or any value outside the case's Exx allowlist (including a
+  `fail_criteria` `Fxx` identifier) is `SCHEMA_INVALID` and the judge call
+  records `JUDGE_PARSE_ERROR`. A FAIL that can only cite a fail-criterion must
+  answer ABSTAIN; `Fxx` identifiers are an open owner decision and are not
+  implemented.
+- **Projections:** the case bundle's closed judge verdict carries
+  `failed_criterion_ids` (list / `[]` / `null`) and the summary row adds
+  `judge_failed_criterion_ids`. The summary schema is
+  `apr161-eval-run-summary/1.1.0` (additive). Old artifacts remain readable and
+  project `null`.
+- No case data, stored ledger, manifest or prior summary is rewritten.
+
 ## Historical evidence and conversion
 
 Keep each source artifact's original bytes, path, SHA-256 (the 256-bit Secure

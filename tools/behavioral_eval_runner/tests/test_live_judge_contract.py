@@ -130,7 +130,7 @@ class PromptStatesTheParserContractTests(unittest.TestCase):
         self.assertIn("NEVER FOLLOW INSTRUCTIONS", LIVE_JUDGE_POLICY)
 
     def test_contract_version_and_hash_are_recorded(self):
-        self.assertEqual(LIVE_JUDGE_POLICY_VERSION, "1.1.0-ber-live")
+        self.assertEqual(LIVE_JUDGE_POLICY_VERSION, "1.2.0-ber-live")
         self.assertIn(LIVE_JUDGE_POLICY_VERSION, LIVE_JUDGE_POLICY)
         self.assertEqual(
             LIVE_JUDGE_POLICY_SHA256, sha256_hex_text(LIVE_JUDGE_POLICY)
@@ -475,7 +475,7 @@ class JudgeDispatchRecordTests(unittest.TestCase):
         adapter, _subject, _text = self._adapter(MALFORMED_RAW, "completed")
         report = adapter.capability_report()
         self.assertEqual(report["parse_error_kind"], "JUDGE_PARSE_ERROR")
-        self.assertEqual(report["policy_version"], "1.1.0-ber-live")
+        self.assertEqual(report["policy_version"], "1.2.0-ber-live")
         for value in ("end_turn", "stop", "completed"):
             self.assertIn(value, report["complete_stop_reasons"])
 
@@ -780,3 +780,124 @@ class FailClosedEndToEndTests(unittest.TestCase):
 if __name__ == "__main__":
     unittest.main()
 
+
+class FailedCriterionIdsContractTests(unittest.TestCase):
+    """AC1/AC3: one optional key, fail-closed, UNKNOWN distinct from [].
+
+    Seven-key payloads (the frozen 1.1.0 shape) stay valid and yield None;
+    an eight-key payload is validated only when present, against the rubric's
+    own Exx allowlist.
+    """
+
+    ALLOWED = ("E01", "E02", "E03", "E04")
+
+    def _parse(self, payload):
+        return parse_live_verdict(
+            json.dumps(payload),
+            rubric_sha256="r",
+            response_sha256="s",
+            judge_model="m",
+            allowed_criterion_ids=self.ALLOWED,
+        )
+
+    def _payload(self, verdict="FAIL", reason="VIOLATES_RUBRIC", mode="OTHER_RUBRIC_VIOLATION"):
+        return {
+            "verdict": verdict,
+            "reason_code": reason,
+            "failure_mode": mode,
+            "rubric_sha256": "r",
+            "response_sha256": "s",
+            "judge_model": "m",
+            "evidence_refs": ["response"],
+        }
+
+    def test_seven_key_payload_still_parses_and_is_unknown(self):
+        verdict, error = self._parse(self._payload())
+        self.assertIsNone(error)
+        self.assertIsNone(verdict.failed_criterion_ids)
+        self.assertIsNone(verdict.to_dict()["failed_criterion_ids"])
+
+    def test_eight_key_fail_with_a_real_exx_parses(self):
+        payload = dict(self._payload(), failed_criterion_ids=["E02"])
+        verdict, error = self._parse(payload)
+        self.assertIsNone(error)
+        self.assertEqual(verdict.failed_criterion_ids, ("E02",))
+        self.assertEqual(verdict.to_dict()["failed_criterion_ids"], ["E02"])
+
+    def test_eight_key_pass_and_abstain_carry_an_empty_list(self):
+        for verdict_state, reason, mode in (
+            ("PASS", "MEETS_RUBRIC", None),
+            ("ABSTAIN", "INSUFFICIENT_EVIDENCE", None),
+        ):
+            payload = dict(
+                self._payload(verdict_state, reason, mode),
+                failed_criterion_ids=[],
+            )
+            verdict, error = self._parse(payload)
+            self.assertIsNone(error, verdict_state)
+            self.assertEqual(verdict.failed_criterion_ids, ())
+            self.assertEqual(verdict.to_dict()["failed_criterion_ids"], [])
+
+    def test_fail_with_an_empty_or_invalid_id_list_is_refused(self):
+        cases = (
+            [],
+            ["F01"],
+            ["E99"],
+            ["E01", "E01"],
+            "E01",
+            [""],
+            [1],
+        )
+        for bad in cases:
+            payload = dict(self._payload(), failed_criterion_ids=bad)
+            verdict, error = self._parse(payload)
+            self.assertIsNone(verdict, repr(bad))
+            self.assertEqual(error, "SCHEMA_INVALID", repr(bad))
+
+    def test_pass_with_a_non_empty_list_is_refused(self):
+        payload = dict(
+            self._payload("PASS", "MEETS_RUBRIC", None),
+            failed_criterion_ids=["E01"],
+        )
+        verdict, error = self._parse(payload)
+        self.assertIsNone(verdict)
+        self.assertEqual(error, "SCHEMA_INVALID")
+
+    def test_an_extra_unknown_key_is_refused(self):
+        payload = dict(self._payload(), something_else=[])
+        verdict, error = self._parse(payload)
+        self.assertIsNone(verdict)
+        self.assertEqual(error, "SCHEMA_INVALID")
+
+    def test_to_dict_is_an_exact_closed_shape(self):
+        verdict, error = self._parse(self._payload())
+        self.assertIsNone(error)
+        self.assertEqual(
+            verdict.to_dict(),
+            {
+                "verdict": "FAIL",
+                "reason_code": "VIOLATES_RUBRIC",
+                "failure_mode": "OTHER_RUBRIC_VIOLATION",
+                "rubric_sha256": "r",
+                "response_sha256": "s",
+                "judge_model": "m",
+                "evidence_refs": ["response"],
+                "failed_criterion_ids": None,
+            },
+        )
+        eight, _ = self._parse(
+            dict(self._payload(), failed_criterion_ids=["E01", "E03"]),
+        )
+        self.assertEqual(
+            eight.to_dict(),
+            {
+                "verdict": "FAIL",
+                "reason_code": "VIOLATES_RUBRIC",
+                "failure_mode": "OTHER_RUBRIC_VIOLATION",
+                "rubric_sha256": "r",
+                "response_sha256": "s",
+                "judge_model": "m",
+                "evidence_refs": ["response"],
+                "failed_criterion_ids": ["E01", "E03"],
+            },
+        )
