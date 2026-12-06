@@ -510,7 +510,7 @@ class ActualByteBasisTests(unittest.TestCase):
             judge_output_cents_per_mtok=JUDGE_PIN.output_cents_per_mtok,
         )
         self.assertEqual(smoke[0], SMOKE_SUBJECT_REQUEST_BYTES)
-        self.assertEqual(smoke[1], 4_050)
+        self.assertEqual(smoke[1], 4_355)
         self.assertEqual(bound["subject_cents"], 21)
         self.assertEqual(bound["judge_cents"], 172)
         self.assertEqual(bound["smoke_cents"], 193)
@@ -532,7 +532,7 @@ class ActualByteBasisTests(unittest.TestCase):
             output_cents_per_mtok=JUDGE_PIN.output_cents_per_mtok,
         )
         self.assertEqual(subject_cents, 24)
-        self.assertEqual(judge_scaffold_max, 5_304)
+        self.assertEqual(judge_scaffold_max, 5_609)
         self.assertEqual(judge_cents, 172)
         trial = 40 * (subject_cents + judge_cents)
         self.assertEqual(trial, 7_840)

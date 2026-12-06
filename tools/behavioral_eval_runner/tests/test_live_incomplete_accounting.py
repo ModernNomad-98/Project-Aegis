@@ -198,7 +198,11 @@ class IncompleteResponseAccountingTests(unittest.TestCase):
             self.assertTrue(judge_entry["reconciled"])
             self.assertEqual(judge_entry["response_state"], "UNGRADED_INCOMPLETE")
             self.assertEqual(judge_entry["stop_reason"], "max_tokens")
-            self.assertEqual(judge_entry["call_ref"].split(":")[-2], "judge")
+            # The judge ref now carries the JUDGE pin's vendor and model.
+            self.assertEqual(judge_entry["call_ref"].split(":")[-3], "judge")
+            self.assertEqual(
+                judge_entry["call_ref"].split(":")[-2:], ["openai", "gpt-6-astra"],
+            )
             self.assertEqual(judge_entry["response_id"], "truncated-response")
             self.assertEqual(judge_entry["served_model"], "gpt-6-astra")
             self.assertEqual(
