@@ -244,6 +244,20 @@ measured result.
   isolation still require separate evidence. Consult `capabilities` before
   making a claim about them.
 
+## Containers on Linux
+
+On Linux, start a container with an init process so exited children are reaped:
+`docker run --init ...` (or `podman run --init ...`). PID 1 in the container is
+normally the runner, and a process that does not reap its own children leaves
+finished processes behind as zombies (state `Z` in `/proc`): they no longer
+execute, but they still occupy a slot in the process group. Without `--init`,
+the runner reports the distinct `VERIFIED_EMPTY_ZOMBIES` result only when `/proc`
+shows that **every** enumerated member of the supervised group is a zombie.
+A live member, a denied (EPERM) liveness probe, or an unreadable or empty
+`/proc` enumeration still fails closed as `FAILED_NONEMPTY`. Running with
+`--init` remains the recommended posture and avoids relying on that
+classification.
+
 ## Live adapters are gated (not enabled by default)
 
 The `live/` subpackage is the enablement surface for pilot A. **Live capability
