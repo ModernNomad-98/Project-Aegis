@@ -52,7 +52,7 @@ PowerShell 7 on your computer, except the product-work session in step 6. Start 
    and confirm the 53 paths the harness carries as `$package`; this is a definition step and writes
    nothing. Safe stop: yes.
 5. **P5-P9 — one harness run; expect five P8: lines and the P9: line.** Where: PowerShell 7, back in
-   your product folder. Save the published harness (section 7.1) as
+   your product folder. Save the published [harness (section 7.1)](consumer-starter-package.md#71-the-published-harness-p2-gate--p5-p9-runnable-as-written) as
    `C:\aegis-install\install-starter.ps1`. Define `$src = 'C:\aegis-install\Project-Aegis'`,
    run `Set-Location -LiteralPath $product`, define
    `$record = Join-Path $PWD 'docs\consumer-install-record.md'`, and run
