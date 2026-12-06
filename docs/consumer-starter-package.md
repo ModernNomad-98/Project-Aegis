@@ -442,9 +442,20 @@ action and the resolver; a dependency that does not apply to your chosen configu
 same fail-closed vocabulary applies to the governance states in
 [consumer-status-presentation-v1.md](consumer-status-presentation-v1.md).
 
+**Linux install result (owner exception 18, 2026-12-06).** Linux install: **MET on one Linux
+container** — one Ubuntu 24.04 container, one install run; the raw record and the log are not in
+this repository, so the result is UNVERIFIED here. **macOS: UNKNOWN** (not run). One container run
+is not a supported-platform, portability or second-host claim, and the published harness remains
+Windows PowerShell 7 specific. The absolute-path shell rule this result depends on is already
+stated in the prerequisite table above (the POSIX `sh` row) and in the readiness rows at
+[Setup readiness and verification](#setup-readiness-and-verification);
+[P0](#p0--record-the-host) resolves the path and
+[section 7.1](#71-the-published-harness-p2-gate--p5-p9-runnable-as-written) passes it as `-Sh`.
+It is not restated here.
+
 ## The guided walkthrough
 
-**Who this is for.** This section is the guided walkthrough for the Route B audience — a reader who is new to Git, terminals and Aegis. It changes nothing about the package: it is the same 53-file package, the same [install procedure](#7-the-install-procedure), the same verification and the same authorization rules as the shared steps in [the README's Start here](../README.md#start-here). The only difference is explanation depth — plain-language primers, where each action runs, the expected observable output, and safe stopping points (CP1–CP9). If this section ever tells you to run a different command or check, treat that as a documentation defect, not a second procedure. Route A readers can use it as a checkpoint and expected-output reference.
+**Who this is for.** This section is the guided walkthrough for the Route B audience — a reader who is new to Git, terminals and Aegis. It changes nothing about the package: it is the same 53-file package, the same [install procedure](#7-the-install-procedure), the same verification and the same authorization rules as the shared steps in [the README's Start here](../README.md#start-here). The only difference is explanation depth — plain-language primers, where each action runs, the expected observable output, and safe stopping points (CP1–CP9). If this section ever tells you to run a different command or check, treat that as a documentation defect, not a second procedure. Route A readers can use it as a checkpoint and expected-output reference. A [one-page version of this route](consumer-route-b-card.md) is available for printing and for keeping beside you.
 
 **Guiding order.** This walkthrough groups the route actions by purpose (S0–S9); that grouping is **not** the order of the install procedure. When you install, run section 7 in its documented order — P0 to P9. The 'Documented action' column says where each action lives in section 7: the role probe is P1, the host record is P0, the install-mode gate is P2, the pinned clone is P3, and the copy/verify/record steps are P5–P9. An S number says when to use a checkpoint; it never means the P steps run in S order.
 
@@ -517,7 +528,7 @@ The table below groups actions by `S` label; **it is not the execution order**. 
 ### Installation, optional `aegis-setup`, and starting product work are three different things
 
 1. **Installation** is this page's P0–P9 procedure. It writes the 53 package files plus the install record, and its success is the observable output at CP5/CP6; the walkthrough then continues to the first task.
-2. **Optional `aegis-setup` preference selection** is different. `aegis-setup` is a **MANUAL-ONLY** skill: this starter package does **not** install it (section 4.1), and a human must name it explicitly to use it. It exists to discuss Aegis setup preferences (the options the README describes under "Help me set up Aegis"); it is not an installer, it does not verify or repair an install, and J1 does not require it. A run that does not use it is complete.
+2. **Optional `aegis-setup` preference selection** is different. `aegis-setup` is a **MANUAL-ONLY** skill: this starter package does **not** install it (section 4.1), and a human must name it explicitly to use it. It exists to discuss Aegis setup preferences (the options described at the README's install step, in its optional "Help me set up Aegis" paragraph); it is not an installer, it does not verify or repair an install, and J1 does not require it. A run that does not use it is complete.
 3. **Starting product work** means opening a new DeepSeek Harness session on your product repository folder and running the first useful task below. It is not a fourth installation step.
 
 ### The first useful task — CX-FT1 (described, not executed)
@@ -569,11 +580,13 @@ or rejected: P7 and P8 scope every closure, eval and forbidden-material check to
 the installed paths. A populated product repository is the supported target; a
 `.git`-only repository also works but is not required.
 
-**Platform.** The whole procedure is Windows PowerShell 7 specific: P0 resolves a
-Windows `sh.exe`, P5 uses Windows separators and .NET path APIs, and P8 compares
-Windows paths. The order and the checks are portable in principle, but **macOS and
-Linux are unvalidated** and this package claims nothing there. Run the scripted
-procedure under PowerShell 7: its control flow is its exit codes, and a 5.1
+**Platform.** The published harness is Windows PowerShell 7 specific in this revision: P0
+resolves a Windows `sh.exe`, P5 uses Windows separators and .NET path APIs, and P8 compares
+Windows paths. The order and the checks are portable in principle. **Linux: MET on one Linux
+container** (owner exception 18, 2026-12-06; one Ubuntu 24.04 container; the raw record and the log
+are not in this repository — UNVERIFIED here; one run is not a portability or support claim).
+**macOS: UNKNOWN** (not run). This package makes no platform-support or second-host claim. Run
+the scripted procedure under PowerShell 7: its control flow is its exit codes, and a 5.1
 interactive paste would close the session instead of reporting a code.
 
 ### P0 — Record the host
@@ -2337,7 +2350,10 @@ a pass.
 - **Some source-repo links do not resolve in your copy** (section 3), by design: rewriting them
   would change pinned bytes. The install record lists them.
 - **One host is one host.** The measured acceptance evidence covers one Windows
-  machine, one slice and J1. macOS and Linux remain not validated.
+  machine, one slice and J1. **Linux: MET on one Linux container** (owner exception 18,
+  2026-12-06; one Ubuntu 24.04 container; the raw record and the log are not in this repository —
+  UNVERIFIED here; one run is not a portability or support claim). **macOS: UNKNOWN**
+  (not run). No second-host claim follows.
 - **Destination containment covers the inspected, quiescent tree.** The preflight
   refuses an existing reparse point on the target chain, a destination path or the
   install-record path (exit 23), but it cannot detect a process that replaces a
