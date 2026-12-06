@@ -442,13 +442,14 @@ action and the resolver; a dependency that does not apply to your chosen configu
 same fail-closed vocabulary applies to the governance states in
 [consumer-status-presentation-v1.md](consumer-status-presentation-v1.md).
 
-**Linux install result (owner exception 18, 2026-12-06).** Linux install: **MET on one Linux
-container** — one Ubuntu 24.04 container, one install run; the raw record and the log are not in
-this repository, so the result is UNVERIFIED here. **macOS: UNKNOWN** (not run). One container run
-is not a supported-platform, portability or second-host claim, and the published harness remains
-Windows PowerShell 7 specific. The absolute-path shell rule this result depends on is already
-stated in the prerequisite table above (the POSIX `sh` row) and in the readiness rows at
-[Setup readiness and verification](#setup-readiness-and-verification);
+**Linux install result (owner exception 18, 2026-12-06).** **Linux: owner-reported MET on one
+Linux container** — the owner reports the run passed (owner exception 18, 2026-12-06; one Ubuntu
+24.04 container, one install run). The raw record and log are **not in this repository**, so it is
+**UNVERIFIED here**, and the **exact harness and commands are not recorded** — this does not imply
+the published Windows harness ran unchanged. **macOS: UNKNOWN** (not run). One container run is not
+a supported-platform, portability or second-host claim. The absolute-path shell rule this result
+depends on is already stated in the prerequisite table above (the POSIX `sh` row) and in the
+readiness rows at [Setup readiness and verification](#setup-readiness-and-verification);
 [P0](#p0--record-the-host) resolves the path and
 [section 7.1](#71-the-published-harness-p2-gate--p5-p9-runnable-as-written) passes it as `-Sh`.
 It is not restated here.
@@ -467,9 +468,9 @@ It is not restated here.
 
 **Where to open the terminal.** Open Windows Terminal and choose PowerShell 7 (or run `pwsh`). You are in PowerShell 7 when the prompt starts with `PS` and `$PSVersionTable.PSVersion` shows 7.x. Copy one command block at a time. `cd` changes the current folder; the prompt shows where you are. Keep any path containing spaces in single quotes.
 
-**Where each action runs.** Reading this page: your app or browser. The pinned source clone and the helper scripts (`install-mode.ps1`, `install-starter.ps1`): a separate helper folder **outside** your product repository (for example `C:\aegis-install\`) — they are not part of your product. The clone and install commands: a PowerShell 7 window on your computer. Product work (the first useful task): a new DeepSeek Harness session opened on your product repository folder.
+**Where each action runs.** Reading this page: your app or browser. The pinned source clone and the helper scripts (`install-mode.ps1`, `install-starter.ps1`): a separate helper folder **outside** your product repository (for example `C:\aegis-install\`) — they are not part of your product. The clone and install commands: a PowerShell 7 window on your computer. Product work (the first useful task): a new **host-agent** session opened on your product repository folder — DeepSeek Harness reads `AGENTS.md`/`CLAUDE.md` but has **no proven tool gate** (instruction only).
 
-**Before S1: the product repository must exist.** Create an empty product repository with `git init` (or clone your existing product repository), open PowerShell 7 in that folder, and confirm `git rev-parse --is-inside-work-tree` prints `true`. The role probe and `git config --local` both operate on that repository; if it does not exist yet, stop and create it first.
+**Before S1: the product repository must exist.** Create an empty product repository with `git init` (or clone your existing product repository), open PowerShell 7 in that folder, and confirm it is the repository root: `(git rev-parse --show-toplevel).Trim() -eq (Get-Location).Path` prints `True`. The role probe and `git config --local` both operate on that repository; if it does not exist yet, stop and create it first.
 
 **Expected output and safe stops.** Every executable command step below names the observable line(s) that mean success; the reading/verification steps say what you should see instead. A `CPn` marker is a safe stopping point: you may stop there and resume at that step later. Stopping in the middle of a command is not safe — let it finish, or read the refusal message and follow its next action.
 
@@ -507,8 +508,8 @@ The table below groups actions by `S` label; **it is not the execution order**. 
 | S4 Install-mode gate | PowerShell 7 | P2: save the published P2 block as `install-mode.ps1` in your helper folder outside the product repository; it validates your explicit `-Mode` and `-OwnerAuthorization` and the identity records | Exit 0 with the gate's acceptance line; nothing copied into the product (the helper `.ps1` is outside it) | CP4 |
 | S5 Install and verify | PowerShell 7 | P5–P9 / section 7.1: save the published harness as `install-starter.ps1` and run the documented invocation | Five `P8:` lines (`count_check=PASS installed=53 extra=0`, `manifest_pins=PASS 20/20`, `source_pins=PASS 33/33`, `siblings=PASS absent=0`, `forbidden=PASS none`), then the `P9: rows=53 serialized_bytes=6713 aggregate=889d032df9956736b79b0fb52ef245361c31de1eb3d61d5ed14b2e3681b3d0a2 (matches the published value)` line, exit 0, and the install record written | CP5 |
 | S6 Identify success (installation) | PowerShell 7 | Read the exit code, the five P8 lines, the P9 line and the record path; compare the aggregate with the published value; note the pinned clone and helper folder paths | Record at `docs/consumer-install-record.md` with `rows=53`, `serialized_bytes=6713`, aggregate `889d032df9956736b79b0fb52ef245361c31de1eb3d61d5ed14b2e3681b3d0a2`; no unexpected files; the clone and helper scripts remain outside the product repository | CP6 |
-| S7 First useful task (CX-FT1) | A new DeepSeek Harness session opened on your product folder | Stage 1 requirements brief only, on a disposable repository or a dedicated branch (see the safety preconditions below) | `docs/requirements.md` and `docs/project-state.md` with the required sections; no code, commit or push | CP7 |
-| S8 Fresh-chat resumption | A new DeepSeek Harness chat on the same product folder | Start a fresh chat and ask a **read-only** status question: "Where am I? Read `docs/project-state.md` and tell me the latest STATE SNAPSHOT and the next action; do not continue work yet." | The agent reports the latest STATE SNAPSHOT and next action without restarting; it makes no file changes during this check | CP8 |
+| S7 First useful task (CX-FT1) | A new **host-agent** session opened on your product folder (DeepSeek Harness reads `AGENTS.md`/`CLAUDE.md` but has **no proven tool gate**; instruction only) | Stage 1 requirements brief only, on a disposable repository or a dedicated branch (see the safety preconditions below) | `docs/requirements.md` and `docs/project-state.md` with the required sections; no code, commit or push | CP7 |
+| S8 Fresh-chat resumption | A new **host-agent** chat on the same product folder | Start a fresh chat and ask a **read-only** status question: "Where am I? Read `docs/project-state.md` and tell me the latest STATE SNAPSHOT and the next action; do not continue work yet." | The agent reports the latest STATE SNAPSHOT and next action without restarting; it makes no file changes during this check | CP8 |
 | S9 Refusal and recovery (failure-only) | PowerShell 7 and/or the product session | **Only when a step stops:** map the exact refusal to section 7.2; use its permitted next action; record what happened; resume at the failed step | A recorded refusal with its exact code and message plus the next action | CP9 (failure-only) |
 
 **Safe stopping points.** CP1–CP8 are the happy-path safe stops; CP9 is failure-only. They are the same stops as the shared steps above:
@@ -528,8 +529,8 @@ The table below groups actions by `S` label; **it is not the execution order**. 
 ### Installation, optional `aegis-setup`, and starting product work are three different things
 
 1. **Installation** is this page's P0–P9 procedure. It writes the 53 package files plus the install record, and its success is the observable output at CP5/CP6; the walkthrough then continues to the first task.
-2. **Optional `aegis-setup` preference selection** is different. `aegis-setup` is a **MANUAL-ONLY** skill: this starter package does **not** install it (section 4.1), and a human must name it explicitly to use it. It exists to discuss Aegis setup preferences (the options described at the README's install step, in its optional "Help me set up Aegis" paragraph); it is not an installer, it does not verify or repair an install, and J1 does not require it. A run that does not use it is complete.
-3. **Starting product work** means opening a new DeepSeek Harness session on your product repository folder and running the first useful task below. It is not a fourth installation step.
+2. **Optional `aegis-setup` preference selection** is different. `aegis-setup` is a **MANUAL-ONLY** skill: this starter package does **not** install it (section 4.1), and a human must name it explicitly to use it. It exists to discuss Aegis setup preferences (the options described at the README's install step, in its optional "Help me set up Aegis" paragraph); the skill is not installed by the starter package — to use it, copy `.claude/skills/aegis-setup/` (with its `SKILL.md`) from the pinned source into your product folder's `.claude/skills/` first, and the phrase does nothing until that folder is present; it is not an installer, it does not verify or repair an install, and J1 does not require it. A run that does not use it is complete.
+3. **Starting product work** means opening a new **host-agent** session on your product repository folder — DeepSeek Harness reads `AGENTS.md`/`CLAUDE.md` but has **no proven tool gate** (instruction only) — and running the first useful task below. It is not a fourth installation step.
 
 ### The first useful task — CX-FT1 (described, not executed)
 
@@ -580,14 +581,13 @@ or rejected: P7 and P8 scope every closure, eval and forbidden-material check to
 the installed paths. A populated product repository is the supported target; a
 `.git`-only repository also works but is not required.
 
-**Platform.** The published harness is Windows PowerShell 7 specific in this revision: P0
+**Platform.** The published harness remains Windows PowerShell 7 specific in this revision: P0
 resolves a Windows `sh.exe`, P5 uses Windows separators and .NET path APIs, and P8 compares
-Windows paths. The order and the checks are portable in principle. **Linux: MET on one Linux
-container** (owner exception 18, 2026-12-06; one Ubuntu 24.04 container; the raw record and the log
-are not in this repository — UNVERIFIED here; one run is not a portability or support claim).
-**macOS: UNKNOWN** (not run). This package makes no platform-support or second-host claim. Run
-the scripted procedure under PowerShell 7: its control flow is its exit codes, and a 5.1
-interactive paste would close the session instead of reporting a code.
+Windows paths. The order and the checks are portable in principle. **Linux: owner-reported MET on
+one Linux container** (one run; the exact harness and commands are not recorded; no portability,
+platform-support or second-host claim). **macOS: UNKNOWN** (not run). Run the scripted procedure
+under PowerShell 7: its control flow is its exit codes, and a 5.1 interactive paste would close the
+session instead of reporting a code.
 
 ### P0 — Record the host
 
@@ -2350,9 +2350,9 @@ a pass.
 - **Some source-repo links do not resolve in your copy** (section 3), by design: rewriting them
   would change pinned bytes. The install record lists them.
 - **One host is one host.** The measured acceptance evidence covers one Windows
-  machine, one slice and J1. **Linux: MET on one Linux container** (owner exception 18,
-  2026-12-06; one Ubuntu 24.04 container; the raw record and the log are not in this repository —
-  UNVERIFIED here; one run is not a portability or support claim). **macOS: UNKNOWN**
+  machine, one slice and J1. **Linux: owner-reported MET on one Linux container** (owner exception
+  18, 2026-12-06; one Ubuntu 24.04 container; the raw record and log are not in this repository —
+  UNVERIFIED here; the exact harness and commands are not recorded). **macOS: UNKNOWN**
   (not run). No second-host claim follows.
 - **Destination containment covers the inspected, quiescent tree.** The preflight
   refuses an existing reparse point on the target chain, a destination path or the
