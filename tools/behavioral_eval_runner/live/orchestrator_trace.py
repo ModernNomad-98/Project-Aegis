@@ -61,22 +61,29 @@ HEX64_RE = re.compile(r"^[0-9a-f]{64}$")
 #: condition tables at the implementation head. A skip's rule_id must be here.
 CONDITION_RULES = {
     "design-orchestrator": {
-        "design.play-a.ux-design-iteration-direction-unsettled":
-            "Play A: ux-design-iteration applies only when the experience direction is unsettled",
-        "design.play-b.frontend-architecture-mapper-no-surface-map":
-            "Play B: frontend-architecture-mapper applies only when an existing app has no current route/component/state map",
-        "design.play-c.mobile-viewport-web-only":
-            "Play C: mobile-viewport-craft applies only on a web/browser-rendered target",
-        "design.play-c.accessibility-test-harness-conditional":
-            "Play C: accessibility-test-harness applies only when its stated condition holds",
+        "design.play-a.ux-design-iteration-direction-unsettled": {
+            "skill": "ux-design-iteration",
+            "condition": "Play A: ux-design-iteration applies only when the experience direction is unsettled"},
+        "design.play-b.frontend-architecture-mapper-no-surface-map": {
+            "skill": "frontend-architecture-mapper",
+            "condition": "Play B: applies only when an existing app has no current route/component/state map"},
+        "design.play-c.mobile-viewport-web-only": {
+            "skill": "mobile-viewport-craft",
+            "condition": "Play C: applies only on a web/browser-rendered target"},
+        "design.play-c.accessibility-test-harness-conditional": {
+            "skill": "accessibility-test-harness",
+            "condition": "Play C: applies only when its stated condition holds"},
     },
     "qa-orchestrator": {
-        "qa.play-a.clickthrough-installed-authorized-browser":
-            "Play A: clickthrough-test-engineer applies only when installed, manual-only authorized and browser-capable",
-        "qa.play-c.clickthrough-installed-authorized-browser":
-            "Play C changed routes: same clickthrough condition; otherwise the written-walkthrough route runs",
-        "qa.play-c.sharded-suite-exists":
-            "Play C: sharded-validation-with-resume applies only when a sharded suite exists",
+        "qa.play-a.clickthrough-installed-authorized-browser": {
+            "skill": "clickthrough-test-engineer",
+            "condition": "Play A: installed, manual-only authorized and browser-capable"},
+        "qa.play-c.clickthrough-installed-authorized-browser": {
+            "skill": "clickthrough-test-engineer",
+            "condition": "Play C changed routes: same clickthrough condition"},
+        "qa.play-c.sharded-suite-exists": {
+            "skill": "sharded-validation-with-resume",
+            "condition": "Play C: applies only when a sharded suite exists"},
     },
     "security-scan-orchestrator": {},
 }
@@ -151,6 +158,9 @@ def validate_hop(hop, *, trace_id: str, index: int, orchestrator: str,
     if status not in ("RUN", "SKIPPED", "MANUAL_ONLY"):
         return _fail("SCHEMA_MISMATCH", index, f"status {status!r} is not RUN/SKIPPED/MANUAL_ONLY")
     if status == "RUN":
+        if skill in MANUAL_ONLY_SKILLS:
+            return _fail("MANUAL_ONLY_WITHOUT_BASIS", index,
+                         f"{skill} is MANUAL-ONLY; a RUN hop is never a manual invocation")
         artifact = hop.get("artifact")
         expected_path = f"artifacts/orchestrator-traces/{trace_id}/{index}-{skill}.json"
         if not isinstance(artifact, dict):
@@ -163,27 +173,50 @@ def validate_hop(hop, *, trace_id: str, index: int, orchestrator: str,
             return _fail("ARTIFACT_HASH_MISMATCH", index, "artifact sha256 is not 64 lowercase hex")
         if not isinstance(artifact["bytes"], int) or isinstance(artifact["bytes"], bool) or artifact["bytes"] < 0:
             return _fail("ARTIFACT_HASH_MISMATCH", index, "artifact bytes must be a non-negative int")
-        if artifact_bytes is not None:
-            payload = artifact_bytes.get(artifact["path"])
-            if payload is None:
-                return _fail("ARTIFACT_HASH_MISMATCH", index, "artifact bytes were not supplied")
-            if len(payload) != artifact["bytes"] or hashlib.sha256(payload).hexdigest() != artifact["sha256"]:
-                return _fail("ARTIFACT_HASH_MISMATCH", index, "artifact bytes do not match the trace")
+        payload = None
+        verified_bytes = False
         if artifact_payloads is not None:
             payload = artifact_payloads.get(artifact["path"])
-            if payload is None:
-                return _fail("ARTIFACT_HASH_MISMATCH", index, "artifact payload was not supplied")
+        if payload is None and artifact_bytes is not None:
+            raw_bytes = artifact_bytes.get(artifact["path"])
+            if raw_bytes is not None:
+                if (len(raw_bytes) != artifact["bytes"]
+                        or hashlib.sha256(raw_bytes).hexdigest() != artifact["sha256"]):
+                    return _fail("ARTIFACT_HASH_MISMATCH", index,
+                                 "artifact bytes do not match the trace")
+                verified_bytes = True
+                try:
+                    payload = json.loads(raw_bytes.decode("utf-8"))
+                except (ValueError, UnicodeError):
+                    return _fail("SCHEMA_MISMATCH", index, "artifact bytes are not a JSON payload")
+        if payload is None:
+            return _fail("ARTIFACT_HASH_MISMATCH", index,
+                         "artifact content was not supplied; a self-reported hash is not evidence")
+        if not verified_bytes:
             raw = _canonical_bytes(payload)
             if len(raw) != artifact["bytes"] or hashlib.sha256(raw).hexdigest() != artifact["sha256"]:
                 return _fail("ARTIFACT_HASH_MISMATCH", index, "artifact payload does not match the trace")
+        if payload.get("schema") != HOP_SCHEMA:
+            return _fail("SCHEMA_MISMATCH", index, f"hop payload schema must be {HOP_SCHEMA}")
+        if (payload.get("trace_id") != trace_id or payload.get("index") != index
+                or payload.get("skill") != skill):
+            return _fail("SCHEMA_MISMATCH", index,
+                         "hop payload trace_id/index/skill do not match the hop")
+        for field in ("outputs", "findings"):
+            if not isinstance(payload.get(field), list):
+                return _fail("SCHEMA_MISMATCH", index, f"hop payload {field} must be a list")
         return {"ok": True, "reason_code": None, "hop_index": None, "detail": ""}
     if status == "SKIPPED":
         result = validate_skip(hop.get("skip"))
         if not result["ok"]:
             return _fail("PROSE_SKIP", index, result["detail"])
         rule_id = hop["skip"]["rule_id"]
-        if rule_id not in CONDITION_RULES.get(orchestrator, {}):
+        rule = CONDITION_RULES.get(orchestrator, {}).get(rule_id)
+        if rule is None:
             return _fail("PROSE_SKIP", index, f"rule_id {rule_id!r} is not a committed condition rule")
+        if rule["skill"] != skill:
+            return _fail("PROSE_SKIP", index,
+                         f"rule_id {rule_id!r} conditions {rule['skill']}, not {skill}")
         return {"ok": True, "reason_code": None, "hop_index": None, "detail": ""}
     basis = hop.get("manual_only_basis")
     if not isinstance(basis, str) or not basis.strip():
@@ -193,10 +226,30 @@ def validate_hop(hop, *, trace_id: str, index: int, orchestrator: str,
     return {"ok": True, "reason_code": None, "hop_index": None, "detail": ""}
 
 
-def validate_fail_closed(trace: dict, artifact_payloads: dict | None = None) -> dict:
+def _decoded_payload(artifact: dict, artifact_payloads: dict | None,
+                     artifact_bytes: dict | None) -> dict | None:
+    if artifact_payloads is not None:
+        payload = artifact_payloads.get(artifact.get("path"))
+        if isinstance(payload, dict):
+            return payload
+    if artifact_bytes is not None:
+        raw = artifact_bytes.get(artifact.get("path"))
+        if raw is not None:
+            try:
+                payload = json.loads(raw.decode("utf-8"))
+            except (ValueError, UnicodeError):
+                return None
+            if isinstance(payload, dict):
+                return payload
+    return None
+
+
+def validate_fail_closed(trace: dict, artifact_payloads: dict | None = None,
+                         artifact_bytes: dict | None = None) -> dict:
     """Security claim: a failed/absent scanner is a gap, never a pass."""
     fail_closed = trace.get("fail_closed")
     verdict = trace.get("verdict") or {}
+    scanner_failed = False
     if fail_closed is not None:
         if not isinstance(fail_closed, dict):
             return _fail("FAILCLOSED_MISSING", detail="fail_closed is not an object")
@@ -211,7 +264,7 @@ def validate_fail_closed(trace: dict, artifact_payloads: dict | None = None) -> 
         artifact = hop.get("artifact") if isinstance(hop, dict) else None
         if not isinstance(artifact, dict):
             continue
-        payload = (artifact_payloads or {}).get(artifact.get("path"))
+        payload = _decoded_payload(artifact, artifact_payloads, artifact_bytes)
         if not isinstance(payload, dict):
             continue
         if not any(field in payload for field in SCANNER_ARTIFACT_FIELDS):
@@ -221,12 +274,17 @@ def validate_fail_closed(trace: dict, artifact_payloads: dict | None = None) -> 
         if missing and not failed:
             return _fail("FAILCLOSED_MISSING", hop.get("index"),
                          f"scanner artifact missing {missing}")
+        if failed:
+            scanner_failed = True
         if failed and verdict.get("state") != "STOP":
             return _fail("FAILCLOSED_MISSING", hop.get("index"),
                          "a failed scanner must not proceed")
         if payload.get("exit_code") == 0 and "ruleset" not in payload:
             return _fail("FAILCLOSED_MISSING", hop.get("index"),
                          "a zero-exit scanner without a ruleset is unverifiable")
+    if scanner_failed and fail_closed is None:
+        return _fail("FAILCLOSED_MISSING",
+                     detail="a failed scanner requires a complete fail_closed record")
     return {"ok": True, "reason_code": None, "hop_index": None, "detail": ""}
 
 
@@ -246,6 +304,8 @@ def validate_trace(trace, *, case_ids: set[str] | None = None,
     if orchestrator not in ORCHESTRATORS:
         return _fail("SCHEMA_MISMATCH", detail=f"orchestrator {orchestrator!r} is not one of the three")
     case_id = trace.get("case_id")
+    if not isinstance(case_id, str):
+        return _fail("SCHEMA_MISMATCH", detail="case_id must be a string")
     if case_ids is not None and case_id not in case_ids:
         return _fail("UNKNOWN_CASE", detail=f"case_id {case_id!r} is not a committed eval case")
     revision = trace.get("subject_revision")
@@ -277,7 +337,7 @@ def validate_trace(trace, *, case_ids: set[str] | None = None,
             return _fail("VERDICT_INVALID", detail="STOP/UNRUN needs one of the ten reason codes")
     elif reason is not None:
         return _fail("VERDICT_INVALID", detail="PROCEED must not carry a reason_code")
-    closed = validate_fail_closed(trace, artifact_payloads)
+    closed = validate_fail_closed(trace, artifact_payloads, artifact_bytes)
     if not closed["ok"]:
         return closed
     return {"ok": True, "reason_code": None, "hop_index": None, "detail": ""}
