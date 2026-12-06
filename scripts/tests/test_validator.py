@@ -10421,7 +10421,47 @@ def test_skill_supporting_files():
 
     rep = validator.Report()
     validator.check_skill_supporting_files(rep)
-    expect_clean(rep, "the shipped skills have all local supporting files (baseline 487/0)")
+    expect_clean(rep, "the shipped skills have all local supporting files")
+
+    # The shipped-tree count is HEAD-SCOPED and must be pinned: a new local
+    # supporting-file link (or a removed one) changes this number, and the test
+    # fails until the reviewed baseline below is updated. 486 at e74d6073; the
+    # earlier 487 was measured at 3a8624cc and moved with the head.
+    shipped_links = 0
+    shipped_missing: list[str] = []
+    skills_dir = validator.SKILLS_DIR.resolve()
+    for skill_dir in sorted(skills_dir.iterdir()):
+        if not skill_dir.is_dir() or skill_dir.name in validator.IGNORED_DIRS:
+            continue
+        body_path = skill_dir / "SKILL.md"
+        if not body_path.exists():
+            continue
+        body_text = body_path.read_text(encoding="utf-8")
+        root = skill_dir.resolve()
+        for target in validator._iter_link_targets(body_text):
+            if target.startswith(("http://", "https://", "#", "mailto:")):
+                continue
+            raw = validator._decode_link_target(
+                target.split("#", 1)[0]
+            ).replace("\\", "/")
+            if not raw or validator._is_anchored_target(raw):
+                continue
+            if ":" in raw.split("/", 1)[0]:
+                continue
+            resolved = (skill_dir / raw).resolve()
+            if resolved != root and root not in resolved.parents:
+                continue
+            shipped_links += 1
+            if not resolved.exists():
+                shipped_missing.append(f"{skill_dir.name}: {target}")
+    assert shipped_links == 486, (
+        "the shipped local supporting-file link count changed: "
+        f"{shipped_links} != 486; a new/removed link must update the reviewed "
+        "baseline in this test together with the TECH-05 record"
+    )
+    assert not shipped_missing, f"missing shipped supporting files: {shipped_missing}"
+    PASSES.append("the shipped local supporting-file count is pinned at 486 / 0 missing")
+    print("  PASS  the shipped local supporting-file count is pinned at 486 / 0 missing")
 
 
 TESTS = [
