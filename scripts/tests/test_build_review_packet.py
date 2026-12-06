@@ -108,20 +108,22 @@ def prov_entry(name, conclusion="success", status="completed", head=HEAD,
 
 
 def make_envelope(candidate_head=HEAD, complete=True, repository=REPO,
-                  producers=None):
+                  producers=None, include_capture=True):
     """An aegis.check-evidence-envelope/1 payload for the default producers."""
     if producers is None:
         producers = {
             "gate-guard": {"app_id": APP["id"], "slug": APP["slug"]},
             "validate-skills": {"app_id": APP["id"], "slug": APP["slug"]},
         }
-    return {
+    payload = {
         "schema": ENVELOPE_SCHEMA,
         "repository": repository,
         "candidate_head": candidate_head,
-        "capture": {"complete": complete},
         "expected_producers": producers,
     }
+    if include_capture:
+        payload["capture"] = {"complete": complete}
+    return payload
 
 
 class BuildReviewPacketTests(unittest.TestCase):
@@ -789,6 +791,73 @@ class BuildReviewPacketTests(unittest.TestCase):
                          first["check_evidence"]["identity"])
         self.assertEqual("NOT_CANDIDATE_BOUND",
                          second["check_evidence"]["identity"])
+
+
+    def test_known_contradictions_dominate_unknown_provenance(self):
+        cases = {
+            "capture-unknown-wrong-head": (
+                {"total_count": 2, "check_runs": [
+                    prov_entry("gate-guard", head=HEAD_B),
+                    prov_entry("validate-skills", head=HEAD_B, run_id=9002),
+                ]},
+                make_envelope(include_capture=False),
+                "NOT_CANDIDATE_BOUND",
+                "HEAD_MISMATCH",
+            ),
+            "repository-unknown-incomplete-capture": (
+                {"total_count": 2, "check_runs": [
+                    prov_entry("gate-guard"),
+                    prov_entry("validate-skills", run_id=9002),
+                ]},
+                make_envelope(repository=None, complete=False),
+                "NOT_CANDIDATE_BOUND",
+                "CAPTURE_INCOMPLETE",
+            ),
+            "missing-head-wrong-producer": (
+                {"total_count": 2, "check_runs": [
+                    prov_entry("gate-guard", head=None, app=OTHER_APP),
+                    prov_entry("validate-skills", head=None, app=OTHER_APP,
+                               run_id=9002),
+                ]},
+                make_envelope(),
+                "NOT_CANDIDATE_BOUND",
+                "APP_MISMATCH",
+            ),
+            "envelope-missing-incomplete-capture": (
+                {"total_count": 5, "check_runs": [
+                    prov_entry("gate-guard"),
+                    prov_entry("validate-skills", run_id=9002),
+                ]},
+                None,
+                "NOT_CANDIDATE_BOUND",
+                "CAPTURE_INCOMPLETE",
+            ),
+        }
+        for label, (payload, envelope_payload, expected_identity,
+                    expected_reason) in cases.items():
+            with self.subTest(case=label):
+                checks = self.write_checks(
+                    payload, name="checks-" + label + ".json"
+                )
+                envelope_path = (
+                    self.write_envelope(envelope_payload)
+                    if envelope_payload is not None
+                    else None
+                )
+                packet = self.build_packet(
+                    checks=checks,
+                    check_envelope=envelope_path,
+                    out=self.tmp / (label + ".json"),
+                )
+                self.assertEqual(
+                    expected_identity, packet["check_evidence"]["identity"]
+                )
+                self.assertEqual(
+                    expected_reason, packet["check_evidence"]["reason"]
+                )
+                self.assertFalse(
+                    packet["checks"]["all_required_candidate_bound_success"]
+                )
 
 
 if __name__ == "__main__":

@@ -442,56 +442,62 @@ def _read_envelope(path_argument: str) -> dict[str, object]:
     }
 
 
-def _capture_state(
+def _capture_problems(
     envelope: dict[str, object] | None,
     candidate_head: str,
     total_count: int | None,
     supplied_entries: int,
-) -> tuple[str, str] | None:
-    """Return the packet-wide identity state, or None when entries decide."""
+) -> list[tuple[str, str]]:
+    """Return packet-wide identity problems; an empty list means entries decide."""
+    problems: list[tuple[str, str]] = []
     if envelope is None:
-        return IDENTITY_UNVERIFIED, "ENVELOPE_MISSING"
+        problems.append((IDENTITY_UNVERIFIED, "ENVELOPE_MISSING"))
+        if total_count is not None and total_count != supplied_entries:
+            problems.append((IDENTITY_NOT_BOUND, "CAPTURE_INCOMPLETE"))
+        return problems
     if envelope["candidate_head"] != candidate_head:
-        return IDENTITY_NOT_BOUND, "CANDIDATE_HEAD_MISMATCH"
+        problems.append((IDENTITY_NOT_BOUND, "CANDIDATE_HEAD_MISMATCH"))
     if envelope["repository"] is None:
-        return IDENTITY_UNVERIFIED, "REPOSITORY_MISSING"
+        problems.append((IDENTITY_UNVERIFIED, "REPOSITORY_MISSING"))
     capture = envelope["capture"]
     if capture is not None and not capture["complete"]:
-        return IDENTITY_NOT_BOUND, "CAPTURE_INCOMPLETE"
+        problems.append((IDENTITY_NOT_BOUND, "CAPTURE_INCOMPLETE"))
     if total_count is not None and total_count != supplied_entries:
-        return IDENTITY_NOT_BOUND, "CAPTURE_INCOMPLETE"
+        problems.append((IDENTITY_NOT_BOUND, "CAPTURE_INCOMPLETE"))
     if capture is None:
-        return IDENTITY_UNVERIFIED, "CAPTURE_UNVERIFIED"
-    return None
+        problems.append((IDENTITY_UNVERIFIED, "CAPTURE_UNVERIFIED"))
+    return problems
 
 
-def _entry_identity(
+def _entry_problems(
     entry: dict[str, object],
     candidate_head: str,
     expected_producer: dict[str, object] | None,
-) -> tuple[str, str]:
-    """Resolve one check entry to the earliest applicable identity reason."""
+) -> list[tuple[str, str]]:
+    """Return every identity problem visible on one check entry."""
+    problems: list[tuple[str, str]] = []
     head_sha = entry["head_sha"]
     if head_sha is None:
-        return IDENTITY_UNVERIFIED, "HEAD_MISSING"
-    if head_sha != candidate_head:
-        return IDENTITY_NOT_BOUND, "HEAD_MISMATCH"
+        problems.append((IDENTITY_UNVERIFIED, "HEAD_MISSING"))
+    elif head_sha != candidate_head:
+        problems.append((IDENTITY_NOT_BOUND, "HEAD_MISMATCH"))
     if entry["app_id"] is None:
-        return IDENTITY_UNVERIFIED, "APP_MISSING"
-    if expected_producer is None:
-        return IDENTITY_UNVERIFIED, "PRODUCER_UNKNOWN"
-    if entry["app_id"] != expected_producer["app_id"]:
-        return IDENTITY_NOT_BOUND, "APP_MISMATCH"
-    expected_slug = expected_producer.get("slug")
-    if (
-        entry["app_slug"] is not None
-        and expected_slug is not None
-        and entry["app_slug"] != expected_slug
-    ):
-        return IDENTITY_NOT_BOUND, "APP_MISMATCH"
+        problems.append((IDENTITY_UNVERIFIED, "APP_MISSING"))
+    elif expected_producer is None:
+        problems.append((IDENTITY_UNVERIFIED, "PRODUCER_UNKNOWN"))
+    else:
+        if entry["app_id"] != expected_producer["app_id"]:
+            problems.append((IDENTITY_NOT_BOUND, "APP_MISMATCH"))
+        expected_slug = expected_producer.get("slug")
+        if (
+            entry["app_slug"] is not None
+            and expected_slug is not None
+            and entry["app_slug"] != expected_slug
+        ):
+            problems.append((IDENTITY_NOT_BOUND, "APP_MISMATCH"))
     if not entry["is_success"]:
-        return IDENTITY_NOT_BOUND, "CONCLUSION_NOT_SUCCESS"
-    return IDENTITY_BOUND, "MATCH"
+        problems.append((IDENTITY_NOT_BOUND, "CONCLUSION_NOT_SUCCESS"))
+    return problems
 
 
 def _earliest_reason(reasons: list[str]) -> str:
@@ -499,6 +505,26 @@ def _earliest_reason(reasons: list[str]) -> str:
     if not reasons:
         return "MATCH"
     return min(reasons, key=lambda reason: REASON_ORDER[reason])
+
+
+def _resolve_problems(
+    problems: list[tuple[str, str]],
+) -> tuple[str, str]:
+    """Strongest identity wins; the reason is earliest within that class."""
+    if not problems:
+        return IDENTITY_BOUND, "MATCH"
+    if any(identity == IDENTITY_NOT_BOUND for identity, _reason in problems):
+        identity = IDENTITY_NOT_BOUND
+    elif any(
+        identity == IDENTITY_UNVERIFIED for identity, _reason in problems
+    ):
+        identity = IDENTITY_UNVERIFIED
+    else:
+        return IDENTITY_BOUND, "MATCH"
+    return identity, _earliest_reason(
+        [reason for problem_identity, reason in problems
+         if problem_identity == identity]
+    )
 
 
 def _required_records(
@@ -509,22 +535,19 @@ def _required_records(
     total_count: int | None,
 ) -> tuple[list[dict[str, object]], str, str]:
     """Annotate entries and resolve each required name, then the aggregate."""
-    packet_state = _capture_state(
+    packet_problems = _capture_problems(
         envelope, candidate_head, total_count, len(entries)
     )
     producers = envelope["expected_producers"] if envelope is not None else None
     for entry in entries:
-        if packet_state is not None:
-            identity, reason = packet_state
-        else:
-            expected = (
-                producers.get(str(entry["name"]))
-                if isinstance(producers, dict)
-                else None
-            )
-            identity, reason = _entry_identity(
-                entry, candidate_head, expected
-            )
+        problems = list(packet_problems)
+        expected = (
+            producers.get(str(entry["name"]))
+            if isinstance(producers, dict)
+            else None
+        )
+        problems.extend(_entry_problems(entry, candidate_head, expected))
+        identity, reason = _resolve_problems(problems)
         entry["candidate_bound_success"] = identity == IDENTITY_BOUND
         entry["identity"] = identity
         entry["reason"] = reason

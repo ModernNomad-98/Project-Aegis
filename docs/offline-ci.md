@@ -778,7 +778,9 @@ Identity is tri-state, and every record uses exactly one value:
 
 Precedence is conservative: any `NOT_CANDIDATE_BOUND` defeats the aggregate,
 otherwise any `UNVERIFIED` makes it `UNVERIFIED`; only an all-bound packet
-is `CANDIDATE_BOUND`. A duplicate name is bound only when every entry for it
+is `CANDIDATE_BOUND`. A known contradiction is still evaluated when another
+provenance fact is missing; an unknown verdict never hides a contradiction. A
+duplicate name is bound only when every entry for it
 is bound to the same expected producer and the same candidate head; one entry
 from a different app defeats the name. The `reason` field is a stable code
 (`MATCH`, `HEAD_MISMATCH`, `APP_MISMATCH`, `CAPTURE_INCOMPLETE`,
