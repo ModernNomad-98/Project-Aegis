@@ -41,7 +41,6 @@ import argparse
 import hashlib
 import json
 import re
-import subprocess
 import sys
 import tempfile
 from datetime import datetime, timezone
@@ -230,13 +229,10 @@ def main(argv=None):
                 raise ValueError("duplicate fixture id in manifest: %r" % fid)
             seen_fixture_ids.add(fid)
         pinned = manifest.get("pinned_revision")
-        if pinned:
-            probe = subprocess.run(
-                ["git", "-C", str(repo), "cat-file", "-e", str(pinned) + "^{commit}"],
-                capture_output=True, text=True,
-            )
-            if probe.returncode != 0:
-                raise ValueError("pinned_revision %r is not a commit in this repo" % pinned)
+        if pinned is not None:
+            # Recorded, not resolved: this checker performs no process calls.
+            if not isinstance(pinned, str) or not re.fullmatch(r"[0-9a-f]{40}", pinned):
+                raise ValueError("pinned_revision must be a 40-hex commit id")
     except Exception as exc:  # noqa: BLE001 - input errors are exit 2
         print("ERROR input: %s: %s" % (type(exc).__name__, exc), file=sys.stderr)
         return 2
