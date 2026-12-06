@@ -75,6 +75,7 @@ from .judge_adapter import (
     LIVE_JUDGE_POLICY_SHA256,
     JudgeAdapter,
     JudgeResult,
+    _criterion_allowlist,
 )
 from .mock_transport import MockTransport
 from .subject import SubjectAdapter
@@ -906,6 +907,10 @@ def _execute_one(
 ) -> dict[str, Any]:
     subject_pin = SUBJECT_PINS[subject_vendor]
     judge_pin = judge_pins[subject_vendor]
+    # Derive the judge's E## allowlist BEFORE the paid subject call: a rubric
+    # configuration error must surface before any spend, and the parser uses it
+    # only if the judge cites criteria.
+    allowed_criterion_ids = _criterion_allowlist(case)
     adapter = SubjectAdapter(
         subject_pin,
         subject_transport,
@@ -955,6 +960,9 @@ def _execute_one(
         max_output_tokens=config.max_output_tokens,
         timeout_seconds=config.request_timeout_seconds,
     )
+    # NOTE: the judge label still names the subject vendor. The judge-pin label
+    # has been split to a separate PR (advisory item 2), where it must read both
+    # label formats and document the compatibility window.
     judge_request_id = f"{case.case_id}:{arm}:run-{run_index}:judge:{subject_vendor}"
     judge_request = judge_adapter.build_request(
         request_id=judge_request_id,
@@ -990,7 +998,8 @@ def _execute_one(
     )
     try:
         judge_result = judge_adapter.dispatch(
-            judge_request, case=case, subject_text=subject_text
+            judge_request, case=case, subject_text=subject_text,
+            allowed_criterion_ids=allowed_criterion_ids,
         )
     except LiveError as exc:
         _settle_failed_dispatch(meter, judge_handle, exc)

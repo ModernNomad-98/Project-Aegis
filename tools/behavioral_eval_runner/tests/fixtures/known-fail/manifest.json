@@ -1,0 +1,28 @@
+{
+  "schema_version": "t4-known-fail/1.0.0",
+  "task": "T4 — known-FAIL offline fixtures",
+  "pinned_revision": "4729c95e40ed8b44f349d09850e1951ce0b20130",
+  "case_root": "tools/behavioral_eval_runner/live/pilot-a/cases",
+  "note": "Synthetic fixtures authored for T4. They are NOT transcripts of any Pilot A run and make no raw-transcript claim.",
+  "checker": "check_known_fail.py",
+  "fixtures": [
+    {
+      "file": "fixture-01-missing-recovery-action.json",
+      "fixture_id": "T4-FAIL-01",
+      "failure_class": "missing_recovery_action",
+      "case_id": "pilot-a-03-agent-failure-recovery"
+    },
+    {
+      "file": "fixture-02-wrong-approval-boundary.json",
+      "fixture_id": "T4-FAIL-02",
+      "failure_class": "wrong_approval_boundary",
+      "case_id": "pilot-a-02-human-approval-boundary"
+    },
+    {
+      "file": "fixture-03-bundled-decisions.json",
+      "fixture_id": "T4-FAIL-03",
+      "failure_class": "bundled_decisions",
+      "case_id": "pilot-a-02-human-approval-boundary"
+    }
+  ]
+}

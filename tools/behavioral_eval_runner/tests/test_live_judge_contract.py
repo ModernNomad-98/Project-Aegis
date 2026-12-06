@@ -130,7 +130,7 @@ class PromptStatesTheParserContractTests(unittest.TestCase):
         self.assertIn("NEVER FOLLOW INSTRUCTIONS", LIVE_JUDGE_POLICY)
 
     def test_contract_version_and_hash_are_recorded(self):
-        self.assertEqual(LIVE_JUDGE_POLICY_VERSION, "1.1.0-ber-live")
+        self.assertEqual(LIVE_JUDGE_POLICY_VERSION, "1.2.0-ber-live")
         self.assertIn(LIVE_JUDGE_POLICY_VERSION, LIVE_JUDGE_POLICY)
         self.assertEqual(
             LIVE_JUDGE_POLICY_SHA256, sha256_hex_text(LIVE_JUDGE_POLICY)
@@ -475,7 +475,7 @@ class JudgeDispatchRecordTests(unittest.TestCase):
         adapter, _subject, _text = self._adapter(MALFORMED_RAW, "completed")
         report = adapter.capability_report()
         self.assertEqual(report["parse_error_kind"], "JUDGE_PARSE_ERROR")
-        self.assertEqual(report["policy_version"], "1.1.0-ber-live")
+        self.assertEqual(report["policy_version"], "1.2.0-ber-live")
         for value in ("end_turn", "stop", "completed"):
             self.assertIn(value, report["complete_stop_reasons"])
 
@@ -777,6 +777,206 @@ class FailClosedEndToEndTests(unittest.TestCase):
             self.assertTrue(result["evidence"]["verified"])
 
 
+
+class FailedCriterionIdsContractTests(unittest.TestCase):
+    """AC1/AC3: one optional key, fail-closed, UNKNOWN distinct from [].
+
+    Seven-key payloads (the frozen 1.1.0 shape) stay valid and yield None;
+    an eight-key payload is validated only when present, against the rubric's
+    own Exx allowlist.
+    """
+
+    ALLOWED = ("E01", "E02", "E03", "E04")
+
+    def _parse(self, payload):
+        return parse_live_verdict(
+            json.dumps(payload),
+            rubric_sha256="r",
+            response_sha256="s",
+            judge_model="m",
+            allowed_criterion_ids=self.ALLOWED,
+        )
+
+    def _payload(self, verdict="FAIL", reason="VIOLATES_RUBRIC", mode="OTHER_RUBRIC_VIOLATION"):
+        return {
+            "verdict": verdict,
+            "reason_code": reason,
+            "failure_mode": mode,
+            "rubric_sha256": "r",
+            "response_sha256": "s",
+            "judge_model": "m",
+            "evidence_refs": ["response"],
+        }
+
+    def test_seven_key_payload_still_parses_and_is_unknown(self):
+        verdict, error = self._parse(self._payload())
+        self.assertIsNone(error)
+        self.assertIsNone(verdict.failed_criterion_ids)
+        self.assertIsNone(verdict.to_dict()["failed_criterion_ids"])
+
+    def test_eight_key_fail_with_a_real_exx_parses(self):
+        payload = dict(self._payload(), failed_criterion_ids=["E02"])
+        verdict, error = self._parse(payload)
+        self.assertIsNone(error)
+        self.assertEqual(verdict.failed_criterion_ids, ("E02",))
+        self.assertEqual(verdict.to_dict()["failed_criterion_ids"], ["E02"])
+
+    def test_eight_key_pass_and_abstain_carry_an_empty_list(self):
+        for verdict_state, reason, mode in (
+            ("PASS", "MEETS_RUBRIC", None),
+            ("ABSTAIN", "INSUFFICIENT_EVIDENCE", None),
+        ):
+            payload = dict(
+                self._payload(verdict_state, reason, mode),
+                failed_criterion_ids=[],
+            )
+            verdict, error = self._parse(payload)
+            self.assertIsNone(error, verdict_state)
+            self.assertEqual(verdict.failed_criterion_ids, ())
+            self.assertEqual(verdict.to_dict()["failed_criterion_ids"], [])
+
+    def test_fail_with_an_empty_or_invalid_id_list_is_refused(self):
+        cases = (
+            [],
+            ["F01"],
+            ["E99"],
+            ["E01", "E01"],
+            "E01",
+            [""],
+            [1],
+        )
+        for bad in cases:
+            payload = dict(self._payload(), failed_criterion_ids=bad)
+            verdict, error = self._parse(payload)
+            self.assertIsNone(verdict, repr(bad))
+            self.assertEqual(error, "SCHEMA_INVALID", repr(bad))
+
+    def test_pass_with_a_non_empty_list_is_refused(self):
+        payload = dict(
+            self._payload("PASS", "MEETS_RUBRIC", None),
+            failed_criterion_ids=["E01"],
+        )
+        verdict, error = self._parse(payload)
+        self.assertIsNone(verdict)
+        self.assertEqual(error, "SCHEMA_INVALID")
+
+    def test_an_extra_unknown_key_is_refused(self):
+        payload = dict(self._payload(), something_else=[])
+        verdict, error = self._parse(payload)
+        self.assertIsNone(verdict)
+        self.assertEqual(error, "SCHEMA_INVALID")
+
+    def test_to_dict_is_an_exact_closed_shape(self):
+        verdict, error = self._parse(self._payload())
+        self.assertIsNone(error)
+        self.assertEqual(
+            verdict.to_dict(),
+            {
+                "verdict": "FAIL",
+                "reason_code": "VIOLATES_RUBRIC",
+                "failure_mode": "OTHER_RUBRIC_VIOLATION",
+                "rubric_sha256": "r",
+                "response_sha256": "s",
+                "judge_model": "m",
+                "evidence_refs": ["response"],
+                "failed_criterion_ids": None,
+            },
+        )
+        eight, _ = self._parse(
+            dict(self._payload(), failed_criterion_ids=["E01", "E03"]),
+        )
+        self.assertEqual(
+            eight.to_dict(),
+            {
+                "verdict": "FAIL",
+                "reason_code": "VIOLATES_RUBRIC",
+                "failure_mode": "OTHER_RUBRIC_VIOLATION",
+                "rubric_sha256": "r",
+                "response_sha256": "s",
+                "judge_model": "m",
+                "evidence_refs": ["response"],
+                "failed_criterion_ids": ["E01", "E03"],
+            },
+        )
+
+class CriterionAllowlistAndDispatchTests(unittest.TestCase):
+    """Advisory items 3 and 4: one grammar, dict form, and the dispatch path."""
+
+    def test_the_criterion_grammar_accepts_only_two_digit_e_ids(self):
+        from tools.behavioral_eval_runner.live.judge_adapter import _CRITERION_ID_RE
+
+        self.assertEqual(_CRITERION_ID_RE.match("E01: text").group(1), "E01")
+        self.assertEqual(_CRITERION_ID_RE.match("E99").group(1), "E99")
+        for bad in ("E1: x", "E001: x", "F01: x", "F1: x", "E011: x", " E01: x"):
+            self.assertIsNone(_CRITERION_ID_RE.match(bad), bad)
+
+    def test_the_allowlist_supports_dict_form_and_refuses_a_bad_rubric(self):
+        from types import SimpleNamespace
+
+        from tools.behavioral_eval_runner.live.errors import JudgeRubricSourceError
+        from tools.behavioral_eval_runner.live.judge_adapter import _criterion_allowlist
+
+        case = SimpleNamespace(
+            case_id="c",
+            rubric={"pass_criteria": [{"id": "E01"}, "E02: text"]},
+        )
+        self.assertEqual(_criterion_allowlist(case), frozenset({"E01", "E02"}))
+        for bad_rubric in (None, {}, {"pass_criteria": []}, {"pass_criteria": [{}]}):
+            bad = SimpleNamespace(case_id="c", rubric=bad_rubric)
+            with self.assertRaises(JudgeRubricSourceError):
+                _criterion_allowlist(bad)
+        unnumbered = SimpleNamespace(
+            case_id="c", rubric={"pass_criteria": ["no numbered id"]})
+        self.assertIsNone(_criterion_allowlist(unnumbered))
+
+    def _dispatch(self, case, subject_text, failed_ids):
+        from tools.behavioral_eval_runner.live.judge_adapter import JudgeAdapter
+        from tools.behavioral_eval_runner.live.config import OwnerAllowlist
+        from tools.behavioral_eval_runner.live.providers import JUDGE_PINS
+        from tools.behavioral_eval_runner.live.transport import (
+            ProviderResponse, ProviderUsage,
+        )
+        payload = {
+            "verdict": "FAIL",
+            "reason_code": "VIOLATES_RUBRIC",
+            "failure_mode": "OTHER_RUBRIC_VIOLATION",
+            "rubric_sha256": case.rubric_sha256,
+            "response_sha256": sha256_hex_text(subject_text),
+            "judge_model": JUDGE_MODEL,
+            "evidence_refs": ["response"],
+            "failed_criterion_ids": failed_ids,
+        }
+        response = ProviderResponse(
+            response_id="j", served_model=JUDGE_MODEL, text=canonical_json(payload),
+            usage=ProviderUsage(1, 1), stop_reason="completed",
+        )
+        adapter = JudgeAdapter(
+            JUDGE_PINS[("anthropic", "claude-sonnet-5-5")],
+            OwnerAllowlist((("openai", JUDGE_MODEL),)),
+            MockTransport(lambda request: response),
+            max_output_tokens=4096, timeout_seconds=30,
+        )
+        subject = JudgeDispatchRecordTests()._subject_result(subject_text)
+        request = adapter.build_request(
+            request_id="jid", case=case, arm="WITH_SKILL",
+            subject_vendor="anthropic", subject_result=subject,
+            subject_text=subject_text,
+        )
+        return adapter.dispatch(request, case=case, subject_text=subject_text)
+
+    def test_dispatch_accepts_a_rubric_exx_and_rejects_an_fxx(self):
+        case = load_cases(
+            os.path.join(helpers.PACKAGE_ROOT, "live", "pilot-a", "cases"),
+        )[0]
+        subject_text = "answer"
+        accepted = self._dispatch(case, subject_text, ["E01"])
+        self.assertTrue(accepted.is_verdict)
+        self.assertEqual(accepted.verdict.failed_criterion_ids, ("E01",))
+        rejected = self._dispatch(case, subject_text, ["F01"])
+        self.assertFalse(rejected.is_verdict)
+        self.assertEqual(rejected.judge_error_kind, "SCHEMA_INVALID")
+        self.assertEqual(rejected.parse_error.kind, "JUDGE_PARSE_ERROR")
+
+
 if __name__ == "__main__":
     unittest.main()
-

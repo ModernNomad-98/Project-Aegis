@@ -518,6 +518,42 @@ The registration is:
   (`CENSUS_SCHEMA_VERSION` / `CENSUS_RUNNER_VERSION`) rather than the
   package-wide WP-2B-1 constants.
 
+## Registered additive shape: live judge failed criterion IDs (1.2.0-ber-live)
+
+The live judge output contract moves to `1.2.0-ber-live`
+(`LIVE_JUDGE_POLICY_VERSION`, addendum header, parser docstring and the
+`judge_policy` capability record) for one **optional** key:
+`failed_criterion_ids`. The shape is **seven required keys plus one optional
+key**; the required seven and every enum are unchanged, and an old seven-key
+payload still parses.
+
+- `failed_criterion_ids` is a JSON array of the rubric's **Exx**
+  pass-criterion identifiers (for example `["E02"]`). It is the judge's claim
+  about its own verdict, membership-checked against the case's
+  `pass_criteria`; it is not truth-verified.
+- **Omit the key when unknown.** Absent means UNKNOWN, serialized `null`, and
+  is never conflated with `[]`. When the key is present, PASS and ABSTAIN
+  carry exactly `[]` and FAIL a non-empty list; a seven-key PASS/ABSTAIN/FAIL
+  therefore yields `None`/`null`, not an empty list.
+- **No judge `call_ref` change in this PR.** The judge ledger label still names
+  the subject vendor. Moving it to the judge pin's vendor/model is split to a
+  separate PR because in-progress ledgers reconcile by exact `call_ref`.
+- **Fail closed:** an empty FAIL list, duplicate IDs, a non-list, a non-string
+  member, or any value outside the case's Exx allowlist (including a
+  `fail_criteria` `Fxx` identifier) is `SCHEMA_INVALID` and the judge call
+  records `JUDGE_PARSE_ERROR`. A FAIL that can only cite a fail-criterion must
+  answer ABSTAIN; `Fxx` identifiers are an open owner decision and are not
+  implemented.
+- **Persistence/projections — separate held change.** The case-bundle and
+  summary projections (carrying the list / `[]` / `null` into
+  `judge_failed_criterion_ids`, and the additive
+  `apr161-eval-run-summary/1.1.0` schema) live in the **separate, held
+  workflow change**, not in this code change: the protected
+  `.github/workflows/eval-run.yml` exception is still outstanding. This change
+  therefore makes **no claim** that a summary carries the key yet; `LiveVerdict`
+  is the source of truth here and the projections are additive when they land.
+- No case data, stored ledger, manifest or prior summary is rewritten.
+
 ## Historical evidence and conversion
 
 Keep each source artifact's original bytes, path, SHA-256 (the 256-bit Secure

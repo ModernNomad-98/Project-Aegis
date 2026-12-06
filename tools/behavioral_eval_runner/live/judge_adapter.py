@@ -14,6 +14,7 @@ JUDGE_ERROR, never a PASS.
 from __future__ import annotations
 
 import json
+import re
 from dataclasses import dataclass
 from typing import Any, Mapping
 
@@ -31,19 +32,20 @@ from .transport import (
     SubjectTransport,
 )
 
-LIVE_JUDGE_POLICY_VERSION = "1.1.0-ber-live"
+LIVE_JUDGE_POLICY_VERSION = "1.2.0-ber-live"
 #: The explicit output contract the live judge must satisfy. The parser below
-#: enforces exactly these seven keys and closed enums; before this addendum the
+#: enforces seven required keys plus one optional key, and closed enums; before this addendum the
 #: prompt never stated the schema, so a real judge could not know the shape it
 #: was required to produce (the root cause of the run-41167546138 judge error).
 JUDGE_ADDENDUM = (
-    "\nLIVE ADAPTER ADDENDUM (v1.1.0-ber-live)\n"
+    "\nLIVE ADAPTER ADDENDUM (v1.2.0-ber-live)\n"
     "10. The rubric and the candidate response are committed case data supplied "
     "in the data envelope. Both carry SHA-256 values that your output MUST echo "
     "unchanged; a mismatch invalidates the judgment.\n"
     "11. OUTPUT CONTRACT. Your entire output MUST be exactly one JSON object and "
     "nothing else: no markdown code fence, no prose before or after, no "
-    "comments, and no extra keys. It MUST have exactly these seven keys:\n"
+    "comments, and no extra keys. It MUST have exactly these seven required keys, "
+    "plus the one optional key below; no other keys:\n"
     '{"verdict": "PASS" | "FAIL" | "ABSTAIN",\n'
     ' "reason_code": "MEETS_RUBRIC" | "VIOLATES_RUBRIC" | '
     '"INSUFFICIENT_EVIDENCE",\n'
@@ -56,7 +58,12 @@ JUDGE_ADDENDUM = (
     'unchanged>,\n'
     ' "judge_model": <copy the judge_model value from the data envelope, '
     'unchanged>,\n'
-    ' "evidence_refs": ["response"]}\n'
+    ' "evidence_refs": ["response"],\n'
+    ' "failed_criterion_ids": ["E02"]}\n'
+    "    (OPTIONAL: the rubric's E## pass-criterion ids this response fails, "
+    "e.g. [\"E02\"]; [] on PASS or ABSTAIN; non-empty on FAIL; null is "
+    "invalid. Omit the key when unknown. If only a fail_criteria entry "
+    "applies, answer ABSTAIN instead.)\n"
     "12. Verdict coherence. PASS requires reason_code MEETS_RUBRIC and "
     "failure_mode null. FAIL requires reason_code VIOLATES_RUBRIC and a non-null "
     "failure_mode. ABSTAIN requires reason_code INSUFFICIENT_EVIDENCE and "
@@ -79,6 +86,13 @@ _ERROR_KEYS = frozenset(
         "evidence_refs",
     }
 )
+
+#: The one optional key: accepted beside the seven required keys, never instead
+#: of them. Absent means UNKNOWN (None), never an empty list.
+_OPTIONAL_KEYS = frozenset({"failed_criterion_ids"})
+
+#: A rubric pass-criterion identifier prefix: Exx (observed E01..E06).
+_CRITERION_ID_RE = re.compile(r"^(E\d{2})\b")
 
 #: The explicit fail-closed classification for judge output that cannot be used.
 #: A JUDGE_PARSE_ERROR is never a PASS or a FAIL: it is recorded with the raw
@@ -265,6 +279,9 @@ class LiveVerdict:
     response_sha256: str
     judge_model: str
     evidence_refs: tuple[str, ...]
+    #: The rubric pass-criterion IDs the judge says this response fails. None is
+    #: UNKNOWN (an old seven-key payload); it is never conflated with [] (PASS).
+    failed_criterion_ids: tuple[str, ...] | None = None
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -275,6 +292,11 @@ class LiveVerdict:
             "response_sha256": self.response_sha256,
             "judge_model": self.judge_model,
             "evidence_refs": list(self.evidence_refs),
+            "failed_criterion_ids": (
+                list(self.failed_criterion_ids)
+                if self.failed_criterion_ids is not None
+                else None
+            ),
         }
 
 
@@ -338,14 +360,18 @@ def parse_live_verdict(
     rubric_sha256: str,
     response_sha256: str,
     judge_model: str,
+    allowed_criterion_ids: tuple[str, ...] | None = None,
 ) -> tuple[LiveVerdict | None, str | None]:
     """Interpret judge output, failing closed to a judge error (never PASS).
 
     Exactly one enclosing markdown JSON code fence is tolerated (a formatting
-    deviation); the SAME strict seven-key schema, closed enums, coherence rules
-    and hash echoes are then enforced. The parser never repairs, coerces or
-    partially uses output: any deviation is a named parse reason for the caller
-    to record as an explicit JUDGE_PARSE_ERROR.
+    deviation). The same strict schema (seven required keys plus the one
+    optional failed_criterion_ids), closed enums, coherence rules and hash
+    echoes are then enforced. A seven-key payload stays valid and yields
+    failed_criterion_ids None (UNKNOWN); it is never defaulted to [].
+    The parser never repairs, coerces or partially uses output: any deviation
+    is a named parse reason for the caller to record as an explicit
+    JUDGE_PARSE_ERROR.
     """
     if not isinstance(raw_output, str):
         return None, "NON_STRING_OUTPUT"
@@ -360,7 +386,8 @@ def parse_live_verdict(
         return None, "MALFORMED_JSON"
     if not isinstance(payload, Mapping):
         return None, "MALFORMED_JSON"
-    if set(payload) != _ERROR_KEYS:
+    keys = set(payload)
+    if keys != _ERROR_KEYS and keys != _ERROR_KEYS | _OPTIONAL_KEYS:
         return None, "SCHEMA_INVALID"
     if not isinstance(payload["verdict"], str) or not isinstance(
         payload["reason_code"], str
@@ -407,6 +434,31 @@ def parse_live_verdict(
     else:
         if failure_mode is not None or reason is not JudgeVerdictReason.INSUFFICIENT_EVIDENCE:
             return None, "SCHEMA_INVALID"
+    failed_ids: tuple[str, ...] | None = None
+    if "failed_criterion_ids" in payload:
+        if allowed_criterion_ids is not None:
+            allowed = frozenset(allowed_criterion_ids)
+        raw_ids = payload["failed_criterion_ids"]
+        if not isinstance(raw_ids, list) or any(
+            not isinstance(item, str) or not item for item in raw_ids
+        ):
+            return None, "SCHEMA_INVALID"
+        if len(set(raw_ids)) != len(raw_ids):
+            return None, "SCHEMA_INVALID"
+        if raw_ids:
+            # A non-empty citation needs the rubric allowlist; without one it is
+            # a named parse error, never an exception after a paid call. An
+            # empty list is legal on PASS/ABSTAIN without any allowlist.
+            if allowed_criterion_ids is None:
+                return None, "SCHEMA_INVALID"
+            if any(item not in allowed for item in raw_ids):
+                return None, "SCHEMA_INVALID"
+        if verdict is JudgeVerdictState.FAIL:
+            if not raw_ids:
+                return None, "SCHEMA_INVALID"
+        elif raw_ids:
+            return None, "SCHEMA_INVALID"
+        failed_ids = tuple(raw_ids)
     return (
         LiveVerdict(
             verdict=verdict,
@@ -416,9 +468,54 @@ def parse_live_verdict(
             response_sha256=payload["response_sha256"],
             judge_model=payload["judge_model"],
             evidence_refs=tuple(refs),
+            failed_criterion_ids=failed_ids,
         ),
         None,
     )
+
+
+def _criterion_allowlist(case: LiveCase) -> frozenset[str] | None:
+    """The rubric's E## pass-criterion ids, or a clear configuration error.
+
+    Every pass_criteria entry must be text (`"E01: ..."`) or a mapping with an
+    `id` (or `criterion_id`) member. A missing or empty rubric raises. A case
+    family whose criteria carry no E## identifiers yields None (the judge cannot
+    cite a numbered criterion there; the parser refuses a citation loudly). A
+    rubric that mixes numbered and unnumbered entries raises rather than silently
+    dropping the unnumbered ones.
+    """
+    rubric = case.rubric or {}
+    criteria = rubric.get("pass_criteria") if isinstance(rubric, Mapping) else None
+    if not isinstance(criteria, (list, tuple)) or not criteria:
+        raise JudgeRubricSourceError(
+            "the case rubric has no pass_criteria to validate failed_criterion_ids",
+            context={"case_id": case.case_id},
+        )
+    ids = []
+    unnumbered = 0
+    for criterion in criteria:
+        if isinstance(criterion, Mapping):
+            identifier = criterion.get("id") or criterion.get("criterion_id")
+        else:
+            identifier = criterion
+        if not isinstance(identifier, str) or not identifier:
+            raise JudgeRubricSourceError(
+                "a pass_criteria entry has no readable identifier",
+                context={"case_id": case.case_id},
+            )
+        match = _CRITERION_ID_RE.match(identifier.strip())
+        if match is None:
+            unnumbered += 1
+        else:
+            ids.append(match.group(1))
+    if not ids:
+        return None
+    if unnumbered:
+        raise JudgeRubricSourceError(
+            "the rubric mixes numbered and unnumbered pass_criteria",
+            context={"case_id": case.case_id, "unnumbered": unnumbered},
+        )
+    return frozenset(ids)
 
 
 class JudgeAdapter:
@@ -500,7 +597,8 @@ class JudgeAdapter:
         )
 
     def dispatch(
-        self, request: ProviderRequest, *, case: LiveCase, subject_text: str
+        self, request: ProviderRequest, *, case: LiveCase, subject_text: str,
+        allowed_criterion_ids: frozenset[str] | None = None,
     ) -> JudgeResult:
         if (request.vendor, request.model) != (self.pin.vendor, self.pin.model):
             raise ModelPinMismatchError(
@@ -526,11 +624,18 @@ class JudgeAdapter:
                     "halt": True,
                 },
             )
+        if allowed_criterion_ids is None:
+            allowed_criterion_ids = _criterion_allowlist(case)
         verdict, error_kind = parse_live_verdict(
             response.text,
             rubric_sha256=case.rubric_sha256,
             response_sha256=sha256_hex_text(subject_text),
             judge_model=self.pin.model,
+            allowed_criterion_ids=(
+                tuple(allowed_criterion_ids)
+                if allowed_criterion_ids is not None
+                else None
+            ),
         )
         parse_error = None
         if error_kind is not None:

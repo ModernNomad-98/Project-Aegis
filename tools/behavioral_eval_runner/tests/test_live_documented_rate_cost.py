@@ -56,7 +56,7 @@ OUTPUT_TOKENS = 16_384
 SMOKE_OUTPUT_TOKENS = 16_384
 PRIOR_SPENT_CENTS = 222
 TRIAL_CONSERVATIVE_CENTS = 7_156  # plan §10.3 owner-approved conservative trial bound
-SMOKE_BOUND_CENTS = 174
+SMOKE_BOUND_CENTS = 175
 
 
 class DocumentedRateReservationTests(unittest.TestCase):
@@ -218,17 +218,17 @@ class DocumentedRateReservationTests(unittest.TestCase):
         self.assertEqual(subject_cents + judge_cents, 173)
         # Conservative plan bound uses the largest judge reservation (153c).
         max_judge = max(row[3] for row in self.rows)
-        self.assertEqual(max_judge, 153)
+        self.assertEqual(max_judge, 154)
         self.assertEqual(subject_cents + max_judge, SMOKE_BOUND_CENTS)
         self.assertLessEqual(SMOKE_BOUND_CENTS, SMOKE_CEILING_CENTS)
 
     def test_trial_scenario_estimates_and_shared_cumulative(self) -> None:
         measured = sum(row[2] + row[3] for row in self.rows)
         uniform = 40 * (max(row[2] for row in self.rows) + max(row[3] for row in self.rows))
-        self.assertEqual(measured, 6_808)
-        self.assertEqual(uniform, 7_080)
-        self.assertEqual(PRIOR_SPENT_CENTS + measured, 7_030)
-        self.assertEqual(PRIOR_SPENT_CENTS + uniform, 7_302)
+        self.assertEqual(measured, 6_826)
+        self.assertEqual(uniform, 7_120)
+        self.assertEqual(PRIOR_SPENT_CENTS + measured, 7_048)
+        self.assertEqual(PRIOR_SPENT_CENTS + uniform, 7_342)
         self.assertEqual(PRIOR_SPENT_CENTS + TRIAL_CONSERVATIVE_CENTS, 7_378)
         for trial_bound in (measured, uniform, TRIAL_CONSERVATIVE_CENTS):
             self.assertLessEqual(PRIOR_SPENT_CENTS + trial_bound, OWNER_PROVIDER_CAP_CENTS)
@@ -239,17 +239,17 @@ class DocumentedRateReservationTests(unittest.TestCase):
             )
             self.assertEqual(aggregate, PRIOR_SPENT_CENTS + SMOKE_BOUND_CENTS + trial_bound)
             self.assertLessEqual(aggregate, OWNER_PROVIDER_CAP_CENTS)
-        self.assertEqual(PRIOR_SPENT_CENTS + SMOKE_BOUND_CENTS + measured, 7_204)
-        self.assertEqual(PRIOR_SPENT_CENTS + SMOKE_BOUND_CENTS + uniform, 7_476)
-        self.assertEqual(PRIOR_SPENT_CENTS + SMOKE_BOUND_CENTS + TRIAL_CONSERVATIVE_CENTS, 7_552)
+        self.assertEqual(PRIOR_SPENT_CENTS + SMOKE_BOUND_CENTS + measured, 7_223)
+        self.assertEqual(PRIOR_SPENT_CENTS + SMOKE_BOUND_CENTS + uniform, 7_517)
+        self.assertEqual(PRIOR_SPENT_CENTS + SMOKE_BOUND_CENTS + TRIAL_CONSERVATIVE_CENTS, 7_553)
 
     def test_full_pilot_scenario_estimate_is_incompatible_with_ceiling(self) -> None:
         measured = sum(row[2] + row[3] for row in self.rows)
         uniform = 40 * (max(row[2] for row in self.rows) + max(row[3] for row in self.rows))
         full_measured = 3 * measured
         full_uniform = 3 * uniform
-        self.assertEqual(full_measured, 20_424)
-        self.assertEqual(full_uniform, 21_240)
+        self.assertEqual(full_measured, 20_478)
+        self.assertEqual(full_uniform, 21_360)
         self.assertGreater(full_uniform, OWNER_PROVIDER_CAP_CENTS)
         self.assertGreater(
             aggregate_pilot_a_bound_cents(

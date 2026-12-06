@@ -4292,7 +4292,7 @@ class S3SerializedBudgetProofTests(unittest.TestCase):
     def test_serialized_maxima_and_runtime_bounds(self) -> None:
         self.assertEqual(len(self.rows), 40)
         self.assertEqual(self.subject_max, 35_337)
-        self.assertEqual(self.judge_scaffold_max, 5_556)
+        self.assertEqual(self.judge_scaffold_max, 5_891)
         smoke = actual_byte_smoke_bounds(
             subject_request_bytes=self.rows[0][0] + FRAMING_OVERHEAD_BYTES,
             max_judge_request_bytes=MAX_JUDGE_REQUEST_BYTES + FRAMING_OVERHEAD_BYTES,
