@@ -1,52 +1,68 @@
-# Route B — the one-page install card
+# Route B — the one-page install checklist
 
-**Use this card if** you are new to Git, terminals and Aegis. It is the printable short version of
+**Use this card if** you are new to Git, terminals and Aegis. It is a checklist to use alongside
 the starter package's [guided walkthrough](consumer-starter-package.md#the-guided-walkthrough);
 [section 7](consumer-starter-package.md#7-the-install-procedure) is the normative procedure, and
-the six steps below follow its P0–P9 order. Start at [README Start here](../README.md#start-here).
-Hosts and what is proven: [hosts](../README.md#host-status-what-is-shipped-and-what-is-proven).
+these six steps follow its P0-P9 order. Where each action runs: PowerShell 7 in a terminal on your
+computer, except the product-work session in step 6. Start at
+[README Start here](../README.md#start-here); hosts are in the
+[host status table](../README.md#host-status-what-is-shipped-and-what-is-proven).
 
-1. **P0 + P1 — open your product folder and prove the role.** Where: PowerShell 7. If you already
-  have a product folder, open it; if not, `mkdir my-product`, `cd my-product`, and `git init` only
-  if it has no repository yet. Check the root with `(git rev-parse --show-toplevel).Trim() -eq
-  (Get-Location).Path` (it prints `True`; not `--is-inside-work-tree`). Run the P1 four-landmark
-  role probe: if the folder is the source library or the role is ambiguous, stop and ask — write
-  nothing. Record the PowerShell, Git, shell and host-agent versions (P0). See:
-  [prerequisites](consumer-starter-package.md#6-before-you-install-prerequisites). Safe stop: no
-  product or package files have changed.
-2. **P2 — state the mode and the owner's words.** Where: PowerShell 7 in your product folder. Set
-  the owner record and the commit identity:
-  `git config --local aegis.ownerName "<name>"`, `git config --local aegis.ownerEmail "<email>"`,
-  `git config --local user.name "<name>"`, `git config --local user.email "<email>"`. An
-  `agent-commit` identity must differ from the owner; `human-only` still needs a parsable
-  identity. See: [section 8](consumer-starter-package.md#8-the-two-identity-records). Safe stop:
-  yes — only local Git config changes.
-3. **P3 — clone the pinned source into a helper folder.** Where: PowerShell 7. Clone the library
-  into a helper folder outside your product (for example `C:\aegis-install\`) at pin
-  `191dbcd5a6f84ab531df1063093830261f936f09`. See: `git rev-parse HEAD` prints the pin,
-  `HEAD^{tree}` prints `675dd8c6…`, and `git status` is empty. Safe stop: yes — your product
-  folder is untouched.
-4. **P4 + P5 — name the package and run the destination pre-checks.** Where: PowerShell 7. P4 is a
-  definition step: confirm the 53-path package list (section 2.3). P5 checks destination
-  containment, resume-or-refuse and the record path before any write, and stops with the codes in
-  [section 7.2](consumer-starter-package.md#72-exit-codes). See: no package file is written yet.
-  Safe stop: yes.
-5. **P6–P8 — copy, refuse eval material, verify.** Where: PowerShell 7. Save the
-  [harness](consumer-starter-package.md#71-the-published-harness-p2-gate--p5-p9-runnable-as-written)
-  in the helper folder; the single install run below covers P6–P8 and prints five `P8:` lines,
-  then exits 0. Probe the shell first:
-  `$sh = 'C:\Program Files\Git\bin\sh.exe'; & $sh -c 'echo ok'` prints `ok`. Safe stop: yes — CP5.
-6. **P9 — write and read the install record, then start product work.** Where: PowerShell 7.
-  Define `$record = Join-Path $PWD 'docs\consumer-install-record.md'`; run the harness once with
-  `-RecordPath $record` and the absolute `-Sh` path, the explicit `-Mode`, and the owner's
-  `-OwnerAuthorization` words; then open `$record`. See: `rows=53`, `serialized_bytes=6713` and
-  aggregate `889d032d…`, expected for pin `191dbcd5` (see the
-  [evidence record](evidence/consumer-readiness/local-starter-v2.md)). Safe stop: CP6, then
-  CP7 in a new host-agent session on your product folder; no code yet.
+1. **P0 + P1 — open your product folder and prove the role.** Where: PowerShell 7. Set
+   `$ErrorActionPreference = 'Stop'`. If you already have a product folder, run
+   `Set-Location -LiteralPath '<your folder>' -ErrorAction Stop`; if not, run
+   `New-Item -ItemType Directory -Path (Join-Path $HOME 'my-product') -Force`, then
+   `Set-Location -LiteralPath (Join-Path $HOME 'my-product') -ErrorAction Stop` and
+   `if (-not (Test-Path -LiteralPath '.git')) { git init }`. Prove the root: `git rev-parse
+   --show-prefix` prints nothing at the root; if its `.Trim()` is non-empty or
+   `$LASTEXITCODE` is not 0, run `git rev-parse --show-toplevel`, go there, or stop. Record the
+   PowerShell, Git, shell and host-agent versions, and set `$sh` from P0 and check
+   `Test-Path -LiteralPath $sh`. Then run the P1 four-landmark role probe
+   ([section 7 P1](consumer-starter-package.md#p1--prove-the-target-is-a-consumer-repository-not-the-library));
+   if the folder is the source library (exit 40) or the role is ambiguous, stop — move or choose a
+   clean product folder, never delete files to fix it. Safe stop: no product or package files have
+   changed (`git init` creates only `.git\`).
+2. **P2 — state the mode and the owner's words, then set both identities.** Where: PowerShell 7 in
+   your product folder. Save the published P2 block as `install-mode.ps1` in the helper folder and
+   run it: `pwsh -NoProfile -File .\install-mode.ps1 -Tgt $PWD -Mode human-only
+   -OwnerAuthorization '<your words>'`. Then set the owner record and the commit identity:
+   `git config --local aegis.ownerName "<name>"`, `git config --local aegis.ownerEmail "<email>"`,
+   `git config --local user.name "<name>"`, `git config --local user.email "<email>"`. The
+   `agent-commit` identity must differ from the owner; `human-only` still needs a parsable
+   identity. Safe stop: yes — only local Git config changes.
+3. **P3 — clone the pinned source into a helper folder outside your product.** Where: PowerShell 7.
+   `New-Item -ItemType Directory -Force 'C:\aegis-install'`; `git clone
+   https://github.com/ModernNomad-98/Project-Aegis.git 'C:\aegis-install\Project-Aegis'`;
+   `Set-Location -LiteralPath 'C:\aegis-install\Project-Aegis'`; `git switch --detach
+   191dbcd5a6f84ab531df1063093830261f936f09`; then `git rev-parse HEAD` prints the pin,
+   `git rev-parse "HEAD^{tree}"` starts `675dd8c6…`, and `git status --porcelain` prints nothing.
+   Safe stop: yes — your product folder is untouched.
+4. **P4 — name the 53-file package list.** Where: PowerShell 7. Open
+   [section 2](consumer-starter-package.md#2-the-53-files-20-skills-2-startup-files-9-path-guides-and-the-manifest)
+   and confirm the 53 paths the harness carries as `$package`; this is a definition step and writes
+   nothing. Safe stop: yes.
+5. **P5-P9 — one harness run; expect five P8: lines and the P9: line.** Where: PowerShell 7.
+   Define `$src = 'C:\aegis-install\Project-Aegis'` and
+   `$record = Join-Path $PWD 'docs\consumer-install-record.md'`, create
+   `New-Item -ItemType Directory -Force (Split-Path $record)` if `docs` is missing, and run
+   `pwsh -NoProfile -File .\install-starter.ps1 -Src $src -Tgt $PWD -Sh $sh -Mode human-only
+   -OwnerAuthorization '<your words>' -RecordPath $record`. The harness covers P5-P9: destination
+   pre-checks, copy, eval refusal and verification, then the record (the record is optional for the
+   harness; this checklist passes it so CP6 can be checked). See: five `P8:` lines, the `P9:` line,
+   exit 0. Safe stop: yes — CP5.
+6. **P9 — read the install record, then start product work.** Where: PowerShell 7, then a new
+   host-agent session on your product folder. `Open-Item $record` (or `notepad $record`); check
+   `rows=53`, `serialized_bytes=6713` and aggregate `889d032d…` — expected for pin `191dbcd5`
+   (see the [evidence record](evidence/consumer-readiness/local-starter-v2.md)). Then CP6, and CP7
+   in a new host-agent session: Stage 1 requirements only, no code yet.
 
-**What this card does not change.** Only Claude Code (CLI 2.1.311) has a proven tool gate. Codex
-and DeepSeek Harness are instruction only; Gemini and Copilot have no instruction file in this
-repository and are not supported here. Real protection needs the
-[container profile](aegis-enforcement/README.md). macOS is UNKNOWN; Linux is owner-reported MET on
-one Linux container (one run, exact harness not recorded). This card adds no command, no claim and
-no capability; [section 7](consumer-starter-package.md#7-the-install-procedure) is the procedure.
+**This card restates commands from section 7; section 7 is the normative procedure. It adds no new command or claim.**
+
+**Protection scope.** No claim that a hook is installed in your product folder or by this card.
+Only Claude Code CLI 2.1.311 has a proven tool gate, under the qualified L3 container profile;
+instruction-only hosts have no proven tool gate. See
+[aegis-enforcement/README.md](aegis-enforcement/README.md) and the
+[host status table](../README.md#host-status-what-is-shipped-and-what-is-proven).
+
+**Platform.** PowerShell 7 on Windows is the validated scripted platform. **Linux: owner-reported MET on one Linux container**
+(one run; exact harness and commands not recorded; UNVERIFIED here). **macOS: UNKNOWN** (not run).

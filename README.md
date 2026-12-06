@@ -9,37 +9,54 @@ The library does not itself build, deploy or operate an application.
 
 ## Start here
 
-**Before step 1: install Git and check the platform.** Install Git from
+**Before step 1: install Git and PowerShell 7.** Install Git from
 [git-scm.com/downloads](https://git-scm.com/downloads) if `git --version` does not answer. The
-scripted install runs in **PowerShell 7 on Windows**: the published harness is Windows PowerShell 7
-specific. **macOS is UNKNOWN** (not run). **Linux is owner-reported MET on one Linux container**
-(owner exception 18, 2026-12-06; the raw record and log are not in this repository, so it is
-UNVERIFIED here; the exact harness and commands were not recorded). No second-host or
-platform-support claim.
+scripted install uses **PowerShell 7 on Windows**: install it from
+[Microsoft's PowerShell install page](https://learn.microsoft.com/powershell/scripting/install/installing-powershell-on-windows)
+and check that `$PSVersionTable.PSVersion.Major -ge 7` prints `True`. **macOS is UNKNOWN** (not
+run). Linux, macOS and the evidence limits are recorded in the
+[canonical platform block](docs/consumer-starter-package.md#6-before-you-install-prerequisites).
 
-1. **Create or open your product folder.** This is where all product work happens. Use the block
-   that matches your starting point.
+1. **Create or open your product folder.** This is where all product work happens. Run the block
+   for your starting point in PowerShell 7; both stop at the first failure.
 
-   **If you already have a product folder:** open it in PowerShell 7 and check that it is the
-   repository root:
+   **If you already have a product folder:** open it and prove it is the repository root:
 
    ```powershell
-   Set-Location 'C:\path\to\your-product'
-   (git rev-parse --show-toplevel).Trim() -eq (Get-Location).Path
+   $ErrorActionPreference = 'Stop'
+   Set-Location -LiteralPath 'C:\path\to\your-product' -ErrorAction Stop
+   git rev-parse --is-inside-work-tree *> $null
+   if ($LASTEXITCODE -ne 0) { Write-Host 'STOP: this folder is not a Git repository.'; return }
+   $prefix = (git rev-parse --show-prefix).Trim()
+   if ($LASTEXITCODE -ne 0 -or $prefix) {
+       Write-Host 'STOP: not at the repository root. Run git rev-parse --show-toplevel, go there, or stop.'
+       return
+   }
+   Write-Host 'OK: this folder is the repository root.'
    ```
 
    **If you are starting a new one:** create the folder, enter it, and initialise a repository
-   only if it has none:
+   only when it has none:
 
    ```powershell
-   mkdir my-product
-   cd my-product
-   git init
-   (git rev-parse --show-toplevel).Trim() -eq (Get-Location).Path
+   $ErrorActionPreference = 'Stop'
+   $product = Join-Path $HOME 'my-product'
+   New-Item -ItemType Directory -Path $product -Force -ErrorAction Stop | Out-Null
+   Set-Location -LiteralPath $product -ErrorAction Stop
+   if (-not (Test-Path -LiteralPath '.git')) { git init }
+   git rev-parse --is-inside-work-tree *> $null
+   if ($LASTEXITCODE -ne 0) { Write-Host 'STOP: git init did not create a repository.'; return }
+   $prefix = (git rev-parse --show-prefix).Trim()
+   if ($LASTEXITCODE -ne 0 -or $prefix) {
+       Write-Host 'STOP: not at the repository root. Run git rev-parse --show-toplevel, go there, or stop.'
+       return
+   }
+   Write-Host 'OK: this folder is the repository root.'
    ```
 
-   The comparison prints `True` when the folder you are in is the repository root. Safe stop at
-   this point: **no product or package files have changed**.
+   `git rev-parse --show-prefix` prints nothing at the repository root and a relative path below
+   it; the block stops if the prefix is non-empty or Git fails. Safe stop at this point:
+   **no product or package files have changed** (`git init` creates only `.git\`).
    All product-work commands run from this folder; the installer uses a separate helper clone (P3).
 2. **Install the skills into your product folder.** Follow the
    [starter package's install procedure](docs/consumer-starter-package.md#7-the-install-procedure)
@@ -48,19 +65,18 @@ platform-support claim.
    terminals and Aegis. The library's own checkout is for maintenance; the
    [Maintainer reading routes](#maintainer-reading-routes) are separate.
 
-   **Optional: "Help me set up Aegis" — not installed by the starter package.**
-   Say **"Help me set up Aegis"** or **"Help me change my Aegis setup"** to
-   invoke the manual-only [`aegis-setup`](.claude/skills/aegis-setup/SKILL.md)
-   skill. To use it, first copy `.claude/skills/aegis-setup/` (with its
-   `SKILL.md`) from the pinned source into your product folder's
-   `.claude/skills/`; the phrase does nothing until that folder is present. It
-   offers Aegis only, a local helper, an online helper, and help choosing. Only
-   Aegis-only selection can currently be completed and remembered, on tested
-   single-user Windows PowerShell. Local and online helpers remain unavailable;
-   no provider is connected and no token saving is measured. Ordinary project
-   work still starts with `project-orchestrator`. `aegis-setup` is MANUAL-ONLY:
-   it is an optional setup conversation, not an installation route, and a
-   completed starter install does not include it.
+   **After a successful install (CP6): copy the `aegis-setup` skill first, then say "Help me set up Aegis"** or **"Help me change my Aegis setup"**. Copy
+   `.claude/skills/aegis-setup/` (with its `SKILL.md`) from the pinned helper clone into your
+   product folder's `.claude/skills/`; the skill is not available until that folder is present.
+   Then say either phrase to invoke the manual-only
+   [`aegis-setup`](.claude/skills/aegis-setup/SKILL.md) skill. It offers Aegis alone (without a
+   local or online helper), a local helper, an online helper, and help choosing. Only the
+   Aegis-alone selection can currently be completed and remembered, on tested single-user
+   **PowerShell 7 on Windows**. Local and online helpers remain unavailable; no provider is
+   connected and no token saving is measured. Ordinary project work still starts with
+   `project-orchestrator`. `aegis-setup` is MANUAL-ONLY and not installed by the starter package:
+   it is an optional setup conversation, not an installation route, and a completed starter
+   install does not include it.
 
 3. **Describe your task in the right repository.** Open your product folder
    for product work, or this source checkout for Aegis maintenance. For example:
@@ -80,18 +96,18 @@ The first useful task both doors share is a small, fictional local requirements 
 
 ### Host status: what is shipped and what is proven
 
-| Host | Instruction file in this repository | Block-before-tool evidence | Support label |
-| --- | --- | --- | --- |
-| Claude Code (CLI) | `CLAUDE.md`, which imports `AGENTS.md` | `PreToolUse` hook at [docs/aegis-enforcement/README.md](docs/aegis-enforcement/README.md#host-status-matrix): on CLI 2.1.311 the hook denied a protected Write and a Bash call; SessionStart did not block. Container profile qualified; VS Code extension unqualified. | **tool gate proven** (CLI 2.1.311 only) |
-| Codex | `AGENTS.md` | None native: no tested pre-tool hook; the container profile does not apply Aegis tool policy. | `instruction only` |
-| DeepSeek Harness | Reads `AGENTS.md`/`CLAUDE.md` per the [starter page](docs/consumer-starter-package.md#6-before-you-install-prerequisites); not tested. | No row in the enforcement host matrix. | `instruction only` |
-| Gemini | **no instruction file in this repository** (no `GEMINI.md`, no `.gemini`) | The adapter accepts `BeforeTool`, but no Gemini hook is installed; L2 UNKNOWN. | `instruction only` (no file shipped here) |
-| Copilot | **no instruction file in this repository** (no `.github/copilot-instructions.md`) | None. | `instruction only` (no file shipped here) |
-A **status** table, not a supported-host list: only Claude Code has a proven tool gate. Codex and DeepSeek Harness have an instruction file in this repository but no proven gate (instruction only). Gemini and Copilot carry the same `instruction only` support label as plan section 5, but no instruction file is shipped in this repository, so they are **not supported here** — there is nothing for the agent to read.
+| Host | Host-specific instruction file | Generic AGENTS.md / CLAUDE.md | Block-before-tool evidence | Capability label | Supported here? |
+| --- | --- | --- | --- | --- | --- |
+| Claude Code CLI | `CLAUDE.md`, which imports `AGENTS.md` | Yes — reads both | `PreToolUse` hook; the raw denial result is logged in [the enforcement host matrix](docs/aegis-enforcement/README.md#host-status-matrix). On CLI 2.1.311 it denied a protected Write and a Bash call. | `tool gate proven` | **Yes — CLI 2.1.311** |
+| Codex | `AGENTS.md` | Yes — reads it natively | None native: no tested pre-tool hook, and the container profile does not apply Aegis tool policy. | `instruction only` | **Yes — instruction only** |
+| DeepSeek Harness | **no host-specific instruction file** | **documented to read; loading unverified** | No test recorded; no row in the enforcement host matrix. | `instruction only` | **Yes — instruction only, loading unverified** |
+| Gemini | **no host-specific instruction file** | **loading unverified** | The adapter accepts `BeforeTool`, but no Gemini hook is installed; L2 UNKNOWN. | `instruction only` | **No — no proven compatibility** |
+| Copilot | **no host-specific instruction file** | **loading unverified** | None. | `instruction only` | **No — no proven compatibility** |
+A **status** table, not a supported-host list: only Claude Code CLI 2.1.311 has a proven tool gate. Codex and DeepSeek Harness have an instruction file here but no proven gate (`instruction only`); Gemini and Copilot are **not supported here** — no proven compatibility. `SessionStart is not a block-before-tool gate (did not block, as expected)`.
 
 **Rules.** This table is a status table, not a supported-host list. A host is listed as supported only after a native WS6 run shows its agent loaded the routing rules; a label moves to `tool gate proven` only after a native hook denies a protected write and logs the raw result. Which file Gemini, Copilot or DeepSeek Harness actually loads is UNVERIFIED.
 
-**Protection statement (B-025).** Only Claude Code has a proven tool gate (CLI 2.1.311). Codex and DeepSeek Harness are instruction only: their instruction files ask the agent to behave; they do not block a tool call. Gemini and Copilot have no instruction file in this repository and are not supported here. Real protection needs the [container profile](docs/aegis-enforcement/README.md) and the L3 profile pages it names. This statement makes no claim that a hook is installed, that a host is configured, or that a consumer install is protected.
+**Protection statement (B-025).** **No claim that a hook is installed in your product folder or by this README.** For Claude Code **CLI 2.1.311** under the qualified **L3 container profile**, real protection requires that profile and its L3 pages. Instruction-only hosts have **no proven tool gate**. Whether DeepSeek Harness loads its instruction file is **unverified**. See [docs/aegis-enforcement/README.md](docs/aegis-enforcement/README.md).
 
 ### Plain-language approvals (for guided work)
 
@@ -367,7 +383,8 @@ Step 1 creates or opens your product folder; Step 2 installs the skills into it.
 option that matches how you work. The options below
 are the **Claude Code path** (the reference surface): Options 1–5 all run Claude Code, and
 Option 6 is the honest fallback for when you can't run Claude Code at all. **Using a different
-Agent Skills tool** (OpenAI Codex, Cursor, Gemini CLI, …)? Steps 1 and 2 are shared by every tool;
+Agent Skills tool** (OpenAI Codex, Cursor, Gemini CLI, …)? The same files are copied for every tool;
+whether a host reads them is in the [host status table](#host-status-what-is-shipped-and-what-is-proven);
 then skip to [Using Aegis with Codex CLI and other Agent Skills
 tools](#using-aegis-with-codex-cli-and-other-agent-skills-tools) below.
 
@@ -378,26 +395,44 @@ the Windows key, type "terminal", press Enter. On Mac: press Cmd+Space, type "te
 press Enter. If typing `git` in it says the command isn't found, install Git first from
 [https://git-scm.com/downloads](https://git-scm.com/downloads).
 
-**If you already have a product folder:** open it and check that it is the repository root:
+**If you already have a product folder:** open it and prove it is the repository root:
 
 ```powershell
-Set-Location 'C:\path\to\your-product'
-(git rev-parse --show-toplevel).Trim() -eq (Get-Location).Path
+$ErrorActionPreference = 'Stop'
+Set-Location -LiteralPath 'C:\path\to\your-product' -ErrorAction Stop
+git rev-parse --is-inside-work-tree *> $null
+if ($LASTEXITCODE -ne 0) { Write-Host 'STOP: this folder is not a Git repository.'; return }
+$prefix = (git rev-parse --show-prefix).Trim()
+if ($LASTEXITCODE -ne 0 -or $prefix) {
+    Write-Host 'STOP: not at the repository root. Run git rev-parse --show-toplevel, go there, or stop.'
+    return
+}
+Write-Host 'OK: this folder is the repository root.'
 ```
 
 **If you are starting a new one:** create it, enter it, and initialise a repository only if it
 has none:
 
 ```powershell
-mkdir my-product
-cd my-product
-git init
-(git rev-parse --show-toplevel).Trim() -eq (Get-Location).Path
+$ErrorActionPreference = 'Stop'
+$product = Join-Path $HOME 'my-product'
+New-Item -ItemType Directory -Path $product -Force -ErrorAction Stop | Out-Null
+Set-Location -LiteralPath $product -ErrorAction Stop
+if (-not (Test-Path -LiteralPath '.git')) { git init }
+git rev-parse --is-inside-work-tree *> $null
+if ($LASTEXITCODE -ne 0) { Write-Host 'STOP: git init did not create a repository.'; return }
+$prefix = (git rev-parse --show-prefix).Trim()
+if ($LASTEXITCODE -ne 0 -or $prefix) {
+    Write-Host 'STOP: not at the repository root. Run git rev-parse --show-toplevel, go there, or stop.'
+    return
+}
+Write-Host 'OK: this folder is the repository root.'
 ```
 
-The comparison prints `True` when you are at the repository root. Safe stop: no product or
-package files have changed. Every option below opens this folder; none of them opens a copy of
-the Aegis library.
+The check prints `OK: this folder is the repository root.` at the root; it stops if the prefix is
+non-empty or Git fails. Safe stop: no product or package files have changed (`git init` creates
+only `.git\`). Every local option below opens this folder; none of them opens a copy of the Aegis
+library.
 
 **Step 2 — install the skills into your product folder.** Follow the
 [starter package's install procedure](docs/consumer-starter-package.md#7-the-install-procedure)
@@ -405,9 +440,11 @@ the Aegis library.
 [one-page Route B card](docs/consumer-route-b-card.md) if you are new to Git, terminals and
 Aegis. Before you start a project, choose one installation route:
 
-- **Starter package (first product slice).** [docs/consumer-starter-package.md](docs/consumer-starter-package.md) defines the fixed 53-file set (41 skill-directory files for 20 skills, 2 startup files, the nine path guides and the manifest), its dependency ledger, the one Windows PowerShell install procedure with a runnable harness, its fail-closed checks, the owner record it requires, the explicit `human-only`/`agent-commit` install mode, and the commit identity the startup gate checks and requires. The install writes the full 53-file set (20 skill directories / 41 skill-directory files, the two startup files, the nine path guides and the manifest) plus the optional install record at the `-RecordPath` you pass; your repository's other files are outside its scope, and the clone must be an LF checkout (the procedure checks it).
+- **Starter package (first product slice).** [docs/consumer-starter-package.md](docs/consumer-starter-package.md) defines the fixed 53-file set (41 skill-directory files for 20 skills, 2 startup files, the nine path guides and the manifest), its dependency ledger, the one PowerShell 7 on Windows install procedure with a runnable harness, its fail-closed checks, the owner record it requires, the explicit `human-only`/`agent-commit` install mode, and the commit identity the startup gate checks and requires. The install writes the full 53-file set (20 skill directories / 41 skill-directory files, the two startup files, the nine path guides and the manifest) plus the optional install record at the `-RecordPath` you pass; your repository's other files are outside its scope, and the **helper clone of this library** must be an LF checkout (the procedure checks it).
 - **Selected skills (any product slice).** Copy only the skills a slice needs with the allow-list block in [Using the skills in your own project](#using-the-skills-in-your-own-project); this is also how you extend the starter package.
-- **Full source checkout (library maintenance).** Use the library clone described in [Maintainer reading routes](#maintainer-reading-routes).
+- **Maintenance route (not a product installation route).** Use the library clone described in [Maintainer reading routes](#maintainer-reading-routes).
+
+**Updating to a newer pin.** Create a **fresh helper clone at the new pin** and follow the documented reinstall or migration route; **in-place updates are not supported in this revision** (the upgrade step is not shipped). A fresh run against an existing install refuses at exit 22 or 31; do not edit installed files by hand.
 
 *Host facts below checked 2026-09-26 against the official
 [platforms](https://code.claude.com/docs/en/platforms),
@@ -434,7 +471,7 @@ local surface, so pick whichever matches how you work. The current full list is 
    over time; the official page is always current, so we link instead of copying them here.)
 2. From your product folder, run:
 
-   ```bash
+   ```powershell
    claude
    ```
 
@@ -498,7 +535,8 @@ to see a terminal.
 **Option 5 — Claude Code on the Web (zero install).**
 [claude.ai/code](https://claude.ai/code) runs Claude Code in the cloud (Anthropic-managed by
 default) against a GitHub repository — point it at your own product repository (or any
-repository you've copied skills into) and prompt the same way, with nothing installed; it works from a
+repository you've copied skills into) and prompt the same way, with nothing installed. Commit and push
+the files first, because a local Step 2 install is not visible to the web session. It works from a
 browser and the Claude mobile app (iOS and Android). One honest caveat: it works on the
 cloud copy of the repository, not on the files on your machine.
 
@@ -545,7 +583,7 @@ The package's definition, its 53-file selection and the one install procedure ar
 
 Not claimed here: consumer readiness, production readiness, multi-tenant or SaaS readiness, a second host, a hosted deployment, live-model evaluation, or CI-green equality. The setup/control-plane warnings elsewhere on this page still apply.
 
-**Platform status.** The published harness remains Windows PowerShell 7 specific in this revision. **Linux: owner-reported MET on one Linux container** (owner exception 18, 2026-12-06; one install run; the raw record and log are not in this repository, so it is UNVERIFIED here; the exact harness and commands were not recorded). **macOS: UNKNOWN** (not run). No second-host or platform-support claim follows.
+**Platform status.** The published harness is specific to **PowerShell 7 on Windows** in this revision. **Linux: owner-reported MET on one Linux container** (owner exception 18, 2026-12-06; one install run; the raw record and log are not in this repository, so it is UNVERIFIED here; the exact harness and commands were not recorded; one run is not a portability, platform-support or second-host claim). **macOS: UNKNOWN** (not run).
 
 **Do not copy each skill's `evals/` folder.** Every shipped skill carries `evals/evals.json`
 and (usually) `evals/trigger-evals.json`. Those are the skill's **answer keys**: each case
@@ -712,7 +750,7 @@ manifest step in particular has not been run on either platform:
 
 ```sh
 set -eu
-src='/home/you/aegis-install/Project-Aegis/.claude/skills/tdd-engineer'  # swap for the skill you want
+src='/path/to/aegis-install/Project-Aegis/.claude/skills/tdd-engineer'  # swap for the skill you want
 root="/home/you/your-product/.claude/skills"
 dst="$root/$(basename "$src")"
 [ -e "$dst" ] && { echo "refusing to install over an existing path: $dst" >&2; exit 20; }

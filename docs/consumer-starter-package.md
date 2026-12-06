@@ -442,8 +442,8 @@ action and the resolver; a dependency that does not apply to your chosen configu
 same fail-closed vocabulary applies to the governance states in
 [consumer-status-presentation-v1.md](consumer-status-presentation-v1.md).
 
-**Linux install result (owner exception 18, 2026-12-06).** **Linux: owner-reported MET on one
-Linux container** — the owner reports the run passed (owner exception 18, 2026-12-06; one Ubuntu
+**Linux install result (owner exception 18, 2026-12-06).** **Linux: owner-reported MET on one Linux container**
+— the owner reports the run passed (owner exception 18, 2026-12-06; one Ubuntu
 24.04 container, one install run). The raw record and log are **not in this repository**, so it is
 **UNVERIFIED here**, and the **exact harness and commands are not recorded** — this does not imply
 the published Windows harness ran unchanged. **macOS: UNKNOWN** (not run). One container run is not
@@ -456,7 +456,7 @@ It is not restated here.
 
 ## The guided walkthrough
 
-**Who this is for.** This section is the guided walkthrough for the Route B audience — a reader who is new to Git, terminals and Aegis. It changes nothing about the package: it is the same 53-file package, the same [install procedure](#7-the-install-procedure), the same verification and the same authorization rules as the shared steps in [the README's Start here](../README.md#start-here). The only difference is explanation depth — plain-language primers, where each action runs, the expected observable output, and safe stopping points (CP1–CP9). If this section ever tells you to run a different command or check, treat that as a documentation defect, not a second procedure. Route A readers can use it as a checkpoint and expected-output reference. A [one-page version of this route](consumer-route-b-card.md) is available for printing and for keeping beside you.
+**Who this is for.** This section is the guided walkthrough for the Route B audience — a reader who is new to Git, terminals and Aegis. It changes nothing about the package: it is the same 53-file package, the same [install procedure](#7-the-install-procedure), the same verification and the same authorization rules as the shared steps in [the README's Start here](../README.md#start-here). The only difference is explanation depth — plain-language primers, where each action runs, the expected observable output, and safe stopping points (CP1–CP9). If this section ever tells you to run a different command or check, treat that as a documentation defect, not a second procedure. Route A readers can use it as a checkpoint and expected-output reference. A [one-page checklist to use alongside section 7](consumer-route-b-card.md) is available for printing and for keeping beside you.
 
 **Guiding order.** This walkthrough groups the route actions by purpose (S0–S9); that grouping is **not** the order of the install procedure. When you install, run section 7 in its documented order — P0 to P9. The 'Documented action' column says where each action lives in section 7: the role probe is P1, the host record is P0, the install-mode gate is P2, the pinned clone is P3, and the copy/verify/record steps are P5–P9. An S number says when to use a checkpoint; it never means the P steps run in S order.
 
@@ -468,9 +468,9 @@ It is not restated here.
 
 **Where to open the terminal.** Open Windows Terminal and choose PowerShell 7 (or run `pwsh`). You are in PowerShell 7 when the prompt starts with `PS` and `$PSVersionTable.PSVersion` shows 7.x. Copy one command block at a time. `cd` changes the current folder; the prompt shows where you are. Keep any path containing spaces in single quotes.
 
-**Where each action runs.** Reading this page: your app or browser. The pinned source clone and the helper scripts (`install-mode.ps1`, `install-starter.ps1`): a separate helper folder **outside** your product repository (for example `C:\aegis-install\`) — they are not part of your product. The clone and install commands: a PowerShell 7 window on your computer. Product work (the first useful task): a new **host-agent** session opened on your product repository folder — DeepSeek Harness reads `AGENTS.md`/`CLAUDE.md` but has **no proven tool gate** (instruction only).
+**Where each action runs.** Reading this page: your app or browser. The pinned source clone and the helper scripts (`install-mode.ps1`, `install-starter.ps1`): a separate helper folder **outside** your product repository (for example `C:\aegis-install\`) — they are not part of your product. The clone and install commands: a PowerShell 7 window on your computer. Product work (the first useful task): a new **host-agent** session — the host agent is the agent you run in the terminal or chat — opened on your product repository folder; DeepSeek Harness reads `AGENTS.md`/`CLAUDE.md` but has **no proven tool gate** (instruction only).
 
-**Before S1: the product repository must exist.** Create an empty product repository with `git init` (or clone your existing product repository), open PowerShell 7 in that folder, and confirm it is the repository root: `(git rev-parse --show-toplevel).Trim() -eq (Get-Location).Path` prints `True`. The role probe and `git config --local` both operate on that repository; if it does not exist yet, stop and create it first.
+**Before S1: the product repository must exist.** Create an empty product repository with `git init` (or clone your existing product repository), open PowerShell 7 in that folder, and prove it is the repository root: set `$ErrorActionPreference = 'Stop'`, then run `git rev-parse --show-prefix` and check `$LASTEXITCODE` — an empty prefix means you are at the root, and a non-empty prefix means "not at the repository root — run `git rev-parse --show-toplevel`, `Set-Location` there, or stop". The role probe and `git config --local` both operate on that repository; if it does not exist yet, stop and create it first.
 
 **Expected output and safe stops.** Every executable command step below names the observable line(s) that mean success; the reading/verification steps say what you should see instead. A `CPn` marker is a safe stopping point: you may stop there and resume at that step later. Stopping in the middle of a command is not safe — let it finish, or read the refusal message and follow its next action.
 
@@ -529,7 +529,7 @@ The table below groups actions by `S` label; **it is not the execution order**. 
 ### Installation, optional `aegis-setup`, and starting product work are three different things
 
 1. **Installation** is this page's P0–P9 procedure. It writes the 53 package files plus the install record, and its success is the observable output at CP5/CP6; the walkthrough then continues to the first task.
-2. **Optional `aegis-setup` preference selection** is different. `aegis-setup` is a **MANUAL-ONLY** skill: this starter package does **not** install it (section 4.1), and a human must name it explicitly to use it. It exists to discuss Aegis setup preferences (the options described at the README's install step, in its optional "Help me set up Aegis" paragraph); the skill is not installed by the starter package — to use it, copy `.claude/skills/aegis-setup/` (with its `SKILL.md`) from the pinned source into your product folder's `.claude/skills/` first, and the phrase does nothing until that folder is present; it is not an installer, it does not verify or repair an install, and J1 does not require it. A run that does not use it is complete.
+2. **Optional `aegis-setup` preference selection** is different. `aegis-setup` is a **MANUAL-ONLY** skill: this starter package does **not** install it (section 4.1), and a human must name it explicitly to use it. It exists to discuss Aegis setup preferences (the options described at the README's **After a successful install (CP6)** paragraph); the skill is not installed by the starter package — to use it, copy `.claude/skills/aegis-setup/` (with its `SKILL.md`) from the pinned helper clone into your product folder's `.claude/skills/` first, because the skill is not available until that folder is present; then say the phrase. It is not an installer, it does not verify or repair an install, and J1 does not require it. A run that does not use it is complete.
 3. **Starting product work** means opening a new **host-agent** session on your product repository folder — DeepSeek Harness reads `AGENTS.md`/`CLAUDE.md` but has **no proven tool gate** (instruction only) — and running the first useful task below. It is not a fourth installation step.
 
 ### The first useful task — CX-FT1 (described, not executed)
@@ -581,7 +581,7 @@ or rejected: P7 and P8 scope every closure, eval and forbidden-material check to
 the installed paths. A populated product repository is the supported target; a
 `.git`-only repository also works but is not required.
 
-**Platform.** The published harness remains Windows PowerShell 7 specific in this revision: P0
+**Platform.** The published harness is specific to **PowerShell 7 on Windows** in this revision: P0
 resolves a Windows `sh.exe`, P5 uses Windows separators and .NET path APIs, and P8 compares
 Windows paths. The order and the checks are portable in principle. **Linux: owner-reported MET on
 one Linux container** (one run; the exact harness and commands are not recorded; no portability,
@@ -2349,7 +2349,7 @@ a pass.
   package needs a new measurement, not a memory.
 - **Some source-repo links do not resolve in your copy** (section 3), by design: rewriting them
   would change pinned bytes. The install record lists them.
-- **One host is one host.** The measured acceptance evidence covers one Windows
+- **One host is one host.** The measured acceptance evidence covers one PowerShell 7 on Windows
   machine, one slice and J1. **Linux: owner-reported MET on one Linux container** (owner exception
   18, 2026-12-06; one Ubuntu 24.04 container; the raw record and log are not in this repository —
   UNVERIFIED here; the exact harness and commands are not recorded). **macOS: UNKNOWN**
