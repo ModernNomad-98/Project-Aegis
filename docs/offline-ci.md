@@ -17,7 +17,8 @@ inputs; they do not run a live model evaluation.
    `requirements-ci.in` or `requirements-ci.txt`, and `tools-tests-linux` and
    `tools-tests-windows` only when it touches `tools/` or
    `docs/instrumentation/workflow-outcomes-v1.schema.json`, and
-   `local-tool-tests` only when it touches `scripts/` or `tools/`. A later
+   `local-tool-tests` and `local-tool-tests-windows` only when it touches
+   `scripts/`, `tools/` or `.github/workflows/validate-skills.yml`. A later
    push starts new checks; older green results do not cover the new head.
 3. Read the job logs and retained evidence if a check fails. Fix a test or
    environment failure and rerun the new candidate. A documented protected
@@ -30,7 +31,7 @@ inputs; they do not run a live model evaluation.
    have passed. A skipped capability remains unproven.
 
 The `validate-skills` workflow runs on every pull request targeting `main` and
-every push to `main`. Inside it, a path filter decides whether four advisory
+every push to `main`. Inside it, a path filter decides whether five advisory
 jobs run. On a pull request, the `changes` job lists the paths the pull
 request changes against `main` (a three-dot `git diff --name-only` against
 the base branch) and selects:
@@ -39,33 +40,38 @@ the base branch) and selects:
   `requirements-ci.in` or `requirements-ci.txt`;
 - `tools-tests-linux` and `tools-tests-windows` only when it touches
   `tools/` or `docs/instrumentation/workflow-outcomes-v1.schema.json`;
-- `local-tool-tests` only when it touches `scripts/` or `tools/`.
+- `local-tool-tests` and `local-tool-tests-windows` only when it touches
+  `scripts/`, `tools/` or `.github/workflows/validate-skills.yml`.
 
 A job the filter does not select is skipped. A pull request that touches
-none of those inputs skips all four, whatever else it changes — with one
-exception: `docs/instrumentation/workflow-outcomes-v1.schema.json` is a tools
+none of those inputs skips all five, whatever else it changes — with two
+exceptions. `docs/instrumentation/workflow-outcomes-v1.schema.json` is a tools
 input, so a change touching only that file runs `tools-tests-linux` and
-`tools-tests-windows` while `windows-offline-checks` stays skipped. Skills,
-other documentation or `.github/` alone run none of the advisory jobs; a
-change touching `scripts/` runs `local-tool-tests` but neither the Windows
-verification job nor the tools-test jobs. On a push to
-`main` the `changes` job selects all four, so the post-merge run is the
-full suite. `validate-skills` and `gate-guard` have no path filter. The four
-selected jobs need `changes`, so they are also skipped when `changes` itself
-does not succeed; [Reading a failure](#reading-a-failure) says how to tell
-the two apart. Record a skipped job as skipped, not as passed. The existing
-required check names stay `validate-skills` and `gate-guard`; branch
-protection is unchanged.
+`tools-tests-windows` while `windows-offline-checks` stays skipped.
+`.github/workflows/validate-skills.yml` is a local-tools input: a change touching
+only that file runs both local-tool jobs, which is how the workflow's own
+wiring is proved on the pull request that changes it. Skills, other
+documentation and other `.github/` paths run none of the advisory jobs; a change
+touching `scripts/` runs both local-tool jobs but neither the Windows
+verification job nor the tools-test jobs. On a push to `main` the `changes`
+job selects all five, so the post-merge run is the full suite.
+`validate-skills` and `gate-guard` have no path filter. The five selected jobs
+need `changes`, so they are also skipped when `changes` itself does not
+succeed; [Reading a failure](#reading-a-failure) says how to tell the two
+apart. Record a skipped job as skipped, not as passed. The existing required
+check names stay `validate-skills` and `gate-guard`; branch protection is
+unchanged.
 
 | Job | Coverage | Merge role | Timeout |
 | --- | --- | --- | --- |
-| `changes` on Ubuntu | Lists the pull request's changed paths and selects the Windows verification, tools-test and local-tool-test jobs (on a push to `main`, all four); those jobs need it, so they are skipped if it does not succeed | Not registered as required; runs on every pull request and push | 5 minutes |
+| `changes` on Ubuntu | Lists the pull request's changed paths and selects the Windows verification, tools-test and both local-tool jobs (on a push to `main`, all five); those jobs need it, so they are skipped if it does not succeed | Not registered as required; runs on every pull request and push | 5 minutes |
 | `validate-skills` on Ubuntu | CI recorder/guard regressions, validator, audit and link-checker self-tests, skill validation, BER self-check and full suite, PowerShell Core Scenario A acceptance, pull-request-only Developer Certificate of Origin (DCO) check, the Markdown link checker over the repository's own tracked pages (the corpus step, with its 600-path floor), and the pull-request body bound-field check (`Run PR-body bound-field checker self-tests` plus `pr-body-skills-check`) | Existing required check | 15 minutes |
 | `windows-offline-checks` on Windows | Recorder regressions, validator, audit and link-checker self-tests, skill validation, BER self-check and full suite, sequential PowerShell Desktop 5.1 and Core acceptance | Additional visible coverage; not registered as required | 20 minutes |
 | `gate-guard` on Ubuntu | Detect changes to the merge gate and its enforcement surfaces | Existing required check; PR only | 5 minutes |
 | `tools-tests-linux` on Ubuntu | Host-bridge Node callback tests, setup routing-contract suite, delivery-control suite, readability-acceptance suite, usage-contract suite, skill-reachability suite, skill-preservation suite, plan-preservation suite and context-map suite | Isolated from the gates; not registered as required | 15 minutes |
 | `tools-tests-windows` on Windows | The same nine suite groups, plus a read-only ownership diagnostic (token user, default owner, elevation, temp-root owners) recorded before the delivery-control suite | Isolated from the gates; not registered as required | 20 minutes |
-| `local-tool-tests` on Ubuntu | The seven local-tool self-test suites — manifest ancestry (13 tests), evidence pack (16), scaffold (19), run-record (72), adopt (61), guard (93) and Claude adapter (104) — 378 in total. The first three run directly with `python -P -B`; the four Aegis tool suites run `python -m unittest discover` and need `python` on `PATH` and the runner's `git` binary, not a Git work tree | Advisory: path-filtered to a change under `scripts/` or `tools/`; a `.github`-only pull request cannot run it, so the post-merge push run is the binding proof; not registered as required | 10 minutes |
+| `local-tool-tests` on Ubuntu | The seven local-tool self-test suites — manifest ancestry (13 tests), evidence pack (16), scaffold (19), run-record (72), adopt (61), guard (93) and Claude adapter (104) — 378 in total. The first three run directly with `python -P -B`; the four Aegis tool suites run `python -m unittest discover` and need `python` on `PATH` and the runner's `git` binary, not a Git work tree | Advisory: path-filtered to a change under `scripts/`, `tools/` or `.github/workflows/validate-skills.yml`; a pull request touching only other `.github/` paths cannot run it, so there the post-merge push run is the binding proof; not registered as required | 10 minutes |
+| `local-tool-tests-windows` on Windows | The two host-dependent local-tool suites — guard (93 tests) and Claude adapter (104), 197 in total — plus a read-only record of whether the runner can create a file symlink, so the log states which branch of the escape case ran | Advisory: the same `local_tools` selection as `local-tool-tests`, including a change to `.github/workflows/validate-skills.yml`; not registered as required | 10 minutes |
 
 **Update (2026-10-15):** the two `tools-tests-*` rows above now additionally run the readability-acceptance suite (`tools/readability_acceptance/tests`), matching the workflow's `readability-tests` record-check step.
 
@@ -103,6 +109,16 @@ push run on `main` is the binding proof that they execute.
 the context-map suite (`tools/context_map/tests`, 29 tests), matching the
 workflow's `context-map` record-check step (issue #1238).
 
+**Update (2026-12-06):** `local-tool-tests` gains a Windows companion job,
+`local-tool-tests-windows`, which runs the guard (93 tests) and Claude-adapter
+(104 tests) suites on a Windows runner and records whether the runner can
+create a file symlink, so the log states whether the escape case exercised its
+symlink or junction branch. It is advisory, installs nothing, has no secret, and
+is not a required check. The `changes` filter now also selects the two
+local-tool jobs on a change to `.github/workflows/validate-skills.yml`; this
+supersedes the 2026-11-24 note above that a `.github`-only change cannot run the
+job. The Ubuntu `local-tool-tests` job and its 378 tests are unchanged.
+
 The two verification jobs run independently, without cross-platform fail-fast,
 automatic retries, quarantine or `continue-on-error`. A delivery closeout waits
 for each verification job that runs on the head. Record a skipped job as
@@ -138,7 +154,10 @@ with a gate, and the suites are test code, not gate code.
 The four Aegis tool suites (`tools/aegis_run/tests`, `tools/aegis_adopt/tests`,
 `tools/aegis_guard/tests` and `tools/aegis_claude/tests`) also run in
 `local-tool-tests` (added 2026-11-24). They are outside the `gate-guard` set,
-so the same isolation rule applies.
+so the same isolation rule applies. The Windows companion job
+(`local-tool-tests-windows`, added 2026-12-06) runs the guard and
+Claude-adapter suites in that same local-tool posture: advisory, read-only, no
+secret, no gate code and no runner shared with a gate.
 
 The tools jobs use a read-only token, reference no secrets and do not persist
 checkout credentials. `scripts/tests/test_offline_ci.py` checks this layout. The
@@ -660,7 +679,8 @@ pack was written, even when the recorded ancestry result is `FAIL` or
 
 ## Local tool self-tests
 
-Seven self-test suites cover the local tools added for the process-overhead work: three script suites and four Aegis tool suites. They run in the advisory `local-tool-tests` job when a change touches `scripts/` or `tools/`, and that job is path-filtered and not a required check, so also run them by hand before changing those tools or their docs:
+Seven self-test suites cover the local tools added for the process-overhead work: three script suites and four Aegis tool suites. They run in the advisory `local-tool-tests` job when a change touches
+`scripts/`, `tools/` or `.github/workflows/validate-skills.yml`, and that job is path-filtered and not a required check, so also run them by hand before changing those tools or their docs:
 
 - `python -B -P scripts/tests/test_manifest_ancestry.py` — 13 tests for `scripts/check-manifest-ancestry.py`.
 - `python -B -P scripts/tests/test_generate_evidence_pack.py` — 16 tests for `scripts/generate-evidence-pack.py`.
@@ -681,10 +701,41 @@ They need `python` on `PATH` and the runner's `git` binary; they do not need the
 checkout to be a Git work tree. The adapter's 104 tests arrived with PR #1215
 (merge `626d304`), so no later increment is required. All 330 Aegis tool-suite
 tests were measured at `626d304` on Windows 11 / CPython 3.14.7 and Ubuntu
-24.04 / CPython 3.12.3. Because the job is path-filtered to `scripts/` or
-`tools/`, a pull request that changes only `.github/` and documentation cannot
-run these steps at its final head; the post-merge push run on `main` is the
-binding evidence for this wiring.
+24.04 / CPython 3.12.3. Because the job is path-filtered to `scripts/`, `tools/` or
+`.github/workflows/validate-skills.yml`, a pull request that changes only other
+`.github/` paths and documentation cannot run these steps at its final head;
+the post-merge push run on `main` is the binding evidence for that case. A
+pull request that changes the workflow itself now runs both local-tool jobs,
+so a wiring change is proved on its own pull request.
+
+### Windows companion job (added 2026-12-06)
+
+`local-tool-tests-windows` runs the two host-dependent Aegis tool suites on a
+Windows runner:
+
+- `python -m unittest discover -s tools/aegis_guard/tests -v` — 93 tests.
+- `python -m unittest discover -s tools/aegis_claude/tests -v` — 104 tests.
+
+197 tests in total. Measured at the item-2 base on Windows 11 / CPython 3.14.7:
+4.2 s for the guard suite and 30.9 s for the adapter suite, both green.
+
+The job first records which branch of the escape case the runner will take.
+`test_symlink_or_junction_escape_is_denied` creates a file symlink first and
+falls back to `cmd /c mklink /J` only when that fails, so a runner that can create
+symlinks passes the case without reaching the junction branch. The step prints
+`symlink_creation=available|unavailable` and
+`escape_case_branch=symlink; junction_untaken=true` or
+`escape_case_branch=junction; junction_untaken=false`, using a link created
+under the runner's temp directory and removed again. A green guard run with
+`junction_untaken=false` is the full closure. A green run with
+`junction_untaken=true` is a **partial closure**: the symlink branch is proved,
+the junction branch is not, and the record must say so. A skipped case is a
+named unavailable, never a pass.
+
+The Ubuntu `local-tool-tests` job is unchanged and still runs all seven suites
+(378 tests). This job is advisory, installs nothing and is not a required
+check; a hosted run is the only evidence that counts for its own result, and a
+local run is not a substitute.
 
 ## Review packet (machine-readable)
 

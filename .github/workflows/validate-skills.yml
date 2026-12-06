@@ -109,7 +109,12 @@ jobs:
           # derived-artifact-only bump from selecting the advisory job below.
           # The alternative group is written so no literal tree-plus-slash token
           # of the protected gate set appears in this read-only filter step.
-          if grep -Eq '^(scripts|tools)/' "$RUNNER_TEMP/aegis-changed-paths-lanes"; then
+          # A change to this workflow is a local-tools input (Aegis Maturity
+          # Package #3, item 2): a pull request that edits this job's own
+          # definition must run the local-tool suites, or the wiring could not
+          # be proved on the pull request that adds it. Other `.github/` paths
+          # stay unselected.
+          if grep -Eq '^(scripts|tools)/|^\.github/workflows/validate-skills\.yml$' "$RUNNER_TEMP/aegis-changed-paths-lanes"; then
             echo 'local_tools=true' >> "$GITHUB_OUTPUT"
           else
             echo 'local_tools=false' >> "$GITHUB_OUTPUT"
@@ -196,6 +201,75 @@ jobs:
         run: python -m unittest discover -s tools/aegis_guard/tests -v
 
       - name: Run Aegis Claude adapter tests
+        run: python -m unittest discover -s tools/aegis_claude/tests -v
+
+  # Windows companion to `local-tool-tests` (Aegis Maturity Package #3, item 2).
+  # The guard's Windows-only containment case
+  # (tools/aegis_guard/tests/test_aegis_guard.py:892) skips in the Ubuntu job,
+  # and the symlink/junction escape case (:903-930) creates a file symlink
+  # first, so on a runner that can create symlinks its junction branch is never
+  # reached. This job is bounded to the two suites whose behaviour is
+  # host-dependent; it does not widen the local tooling.
+  # Advisory only: not registered as a required check, no secret, no pip
+  # install (both suites import only the standard library), no
+  # `continue-on-error`, and it shares no runner, environment file or PATH with
+  # a gate. It is selected by the same `local_tools` output as
+  # `local-tool-tests`, and the `changes` filter now also selects on a change
+  # to this file, so the job proves itself on the pull request that adds it.
+  local-tool-tests-windows:
+    needs: [changes]
+    if: needs.changes.outputs.local_tools == 'true'
+    runs-on: windows-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
+        with:
+          # The same pinned minor as every other job (decision D60). Both
+          # suites import only the standard library, so nothing is installed.
+          python-version: '3.14'
+
+      # Branch record for the escape case. The test creates a file symlink and
+      # only falls back to `cmd /c mklink /J` when that fails, so a green run on
+      # a symlink-capable runner never exercises the junction branch. Printing
+      # the branch here makes the log state it instead of leaving it inferred.
+      # Read-only: the link is created under the runner temp directory and
+      # removed again; nothing in the checkout is touched.
+      - name: Record symlink privilege for the escape case
+        run: |
+          $probe = Join-Path $env:RUNNER_TEMP "aegis-symlink-probe"
+          New-Item -ItemType Directory -Force -Path $probe | Out-Null
+          $target = Join-Path $probe "target.txt"
+          $link = Join-Path $probe "link.txt"
+          Set-Content -LiteralPath $target -Value "probe" -Encoding ascii
+          $state = "unavailable"
+          try {
+            New-Item -ItemType SymbolicLink -Path $link -Target $target -ErrorAction Stop | Out-Null
+            $state = "available"
+          } catch {
+          }
+          Write-Output "symlink_creation=$state"
+          if ($state -eq "available") {
+            Write-Output "escape_case_branch=symlink; junction_untaken=true"
+          } else {
+            Write-Output "escape_case_branch=junction; junction_untaken=false"
+          }
+          Remove-Item -LiteralPath $probe -Recurse -Force -ErrorAction SilentlyContinue
+
+      # -m unittest needs the checkout root on sys.path, so these runs take no
+      # leading -P, exactly like the same two steps in `local-tool-tests`.
+      - name: Aegis guard tests on Windows
+        run: python -m unittest discover -s tools/aegis_guard/tests -v
+
+      - name: Aegis Claude adapter tests on Windows
         run: python -m unittest discover -s tools/aegis_claude/tests -v
 
   validate-skills:
