@@ -10370,6 +10370,100 @@ def test_skill_reachability():
         assert len(rep.errors) == 1, rep.errors
 
 
+def test_skill_supporting_files():
+    """TECH-05: a local supporting-file link must resolve to a shipped file.
+
+    The cross-skill rule accepts a link inside the skill's own directory without
+    checking carriage, so a missing references/ file was invisible. Pins both
+    sides: missing is rejected; present passes; percent-encoded targets are
+    decoded before resolution; and sibling SKILL.md, repo-root citations and
+    external URLs stay clean (no duplicate cross-skill error). Also proves the
+    shipped tree: every local supporting-file link resolves (baseline 487/0).
+    """
+    tmp = Path(tempfile.mkdtemp(prefix="aegis-support-"))
+    try:
+        skills = tmp / ".claude" / "skills"
+        alpha = skills / "alpha"
+        (alpha / "references").mkdir(parents=True)
+        beta = skills / "beta"
+        beta.mkdir(parents=True)
+        (beta / "SKILL.md").write_text("---\nname: beta\n---\n", encoding="utf-8")
+        body = alpha / "SKILL.md"
+
+        def run(text: str):
+            body.write_text(text, encoding="utf-8")
+            rep = validator.Report()
+            validator.check_skill_supporting_files(rep, skills)
+            return rep
+
+        rep = run("See [evidence](references/missing.md).\n")
+        expect_error(rep, "missing supporting file", "missing local supporting file is rejected")
+        expect_error(rep, "local-supporting-file", "the error names the local-supporting-file class")
+
+        (alpha / "references" / "missing.md").write_text("present\n", encoding="utf-8")
+        expect_clean(run("See [evidence](references/missing.md).\n"), "a present supporting file passes")
+        (alpha / "references" / "missing.md").unlink()
+
+        expect_error(
+            run("See [evidence](%6Deferences/missing.md).\n"),
+            "missing supporting file",
+            "a percent-encoded missing target is rejected (decode before resolve)",
+        )
+        expect_clean(
+            run(
+                "See [beta](../beta/SKILL.md), [docs](../../../docs/x.md) and "
+                "[web](https://example.com/x).\n"
+            ),
+            "sibling SKILL.md, repo-root citation and external URL stay clean",
+        )
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
+    rep = validator.Report()
+    validator.check_skill_supporting_files(rep)
+    expect_clean(rep, "the shipped skills have all local supporting files")
+
+    # The shipped-tree count is HEAD-SCOPED and must be pinned: a new local
+    # supporting-file link (or a removed one) changes this number, and the test
+    # fails until the reviewed baseline below is updated. 486 at e74d6073; the
+    # earlier 487 was measured at 3a8624cc and moved with the head.
+    shipped_links = 0
+    shipped_missing: list[str] = []
+    skills_dir = validator.SKILLS_DIR.resolve()
+    for skill_dir in sorted(skills_dir.iterdir()):
+        if not skill_dir.is_dir() or skill_dir.name in validator.IGNORED_DIRS:
+            continue
+        body_path = skill_dir / "SKILL.md"
+        if not body_path.exists():
+            continue
+        body_text = body_path.read_text(encoding="utf-8")
+        root = skill_dir.resolve()
+        for target in validator._iter_link_targets(body_text):
+            if target.startswith(("http://", "https://", "#", "mailto:")):
+                continue
+            raw = validator._decode_link_target(
+                target.split("#", 1)[0]
+            ).replace("\\", "/")
+            if not raw or validator._is_anchored_target(raw):
+                continue
+            if ":" in raw.split("/", 1)[0]:
+                continue
+            resolved = (skill_dir / raw).resolve()
+            if resolved != root and root not in resolved.parents:
+                continue
+            shipped_links += 1
+            if not resolved.exists():
+                shipped_missing.append(f"{skill_dir.name}: {target}")
+    assert shipped_links == 486, (
+        "the shipped local supporting-file link count changed: "
+        f"{shipped_links} != 486; a new/removed link must update the reviewed "
+        "baseline in this test together with the TECH-05 record"
+    )
+    assert not shipped_missing, f"missing shipped supporting files: {shipped_missing}"
+    PASSES.append("the shipped local supporting-file count is pinned at 486 / 0 missing")
+    print("  PASS  the shipped local supporting-file count is pinned at 486 / 0 missing")
+
+
 TESTS = [
     test_dsr1b_identity_gate_fallback_justification,
     test_dsr1b_identity_gate_owner_semantics,
@@ -10438,6 +10532,7 @@ TESTS = [
     test_config_surface_paths,
     test_docs_paths_links,
     test_no_cross_skill_file_dependencies,
+    test_skill_supporting_files,
     test_no_cross_skill_percent_encoded_traversal,
     test_no_cross_skill_scan_is_linear,
     test_no_cross_skill_scan_keeps_the_link_a_walked_region_hides,

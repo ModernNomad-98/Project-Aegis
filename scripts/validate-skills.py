@@ -1904,6 +1904,59 @@ def check_no_cross_skill_file_dependencies(
             )
 
 
+def check_skill_supporting_files(
+    rep: Report, skills_dir: Path | None = None
+) -> None:
+    """HARD (TECH-05): a local supporting-file link must resolve to a real file.
+
+    `check_no_cross_skill_file_dependencies` accepts a link that stays inside
+    the skill's own directory WITHOUT checking that the target exists; that was
+    the undetected missing supporting file. This rule owns exactly that
+    dependency class: an unanchored relative link that resolves INSIDE the
+    skill's own directory must exist. Cross-skill entrypoints, repo-root
+    citations, external URLs, anchors and sibling links are not this rule's
+    subject (the cross-skill rule owns them).
+
+    The check is carriage/existence only -- it does not inspect content or
+    require a directory type -- and it follows symlinks only as far as the
+    resolved path still lies inside the skill directory.
+    """
+    skills_dir = (skills_dir or SKILLS_DIR).resolve()
+    if not skills_dir.is_dir():
+        return
+    for skill_dir in sorted(skills_dir.iterdir()):
+        if not skill_dir.is_dir() or skill_dir.name in IGNORED_DIRS:
+            continue
+        body_path = skill_dir / "SKILL.md"
+        if not body_path.exists():
+            continue
+        try:
+            body = body_path.read_text(encoding="utf-8")
+        except OSError:
+            continue
+        skill_root = skill_dir.resolve()
+        for target in _iter_link_targets(body):
+            if target.startswith(("http://", "https://", "#", "mailto:")):
+                continue
+            raw = _decode_link_target(target.split("#", 1)[0]).replace("\\", "/")
+            if not raw or _is_anchored_target(raw):
+                continue
+            # A non-anchored scheme (file:/x, ftp://host/x, ~/x) is deliberately
+            # allowed by the cross-skill rule; it is not a local supporting file.
+            if ":" in raw.split("/", 1)[0]:
+                continue
+            resolved = (skill_dir / raw).resolve()
+            if resolved != skill_root and skill_root not in resolved.parents:
+                continue
+            if resolved.exists():
+                continue
+            rep.error(
+                f"[{skill_dir.name}] missing supporting file: '{target}' "
+                f"resolves to '{resolved}' (dependency class: "
+                f"local-supporting-file); the skill package must carry the file"
+            )
+
+
 def check_docs_paths_links(
     rep: Report, paths_dir: Path | None = None, readme: Path | None = None
 ) -> None:
@@ -3949,6 +4002,7 @@ def _run_repo_checks(rep: Report, skills: list[Path], *,
     check_docs_paths_links(rep)                    # HARD
     check_skill_reachability(rep)                  # HARD  (EVG-05)
     check_no_cross_skill_file_dependencies(rep)    # HARD  (standard section 1)
+    check_skill_supporting_files(rep)              # HARD  (TECH-05 local supporting-file dependency)
     check_workflows_sha_pinned(rep)                # HARD
     check_claude_bridge(rep)                       # HARD  (decision D61)
 
