@@ -584,3 +584,14 @@ This policy governs schema interpretation only. Retention, access, encryption
 and deletion are tracked in the [open BER backlog item 009: evidence policy](roadmaps/behavioral-eval-runner-backlog.md).
 Its production controls are not all delivered. Follow the currently applicable
 scoped authorization and handling terms for any real evidence.
+
+## Pilot A dataset 2.0.0 (separate directory, unchanged loader)
+
+A second Pilot A dataset lives at `tools/behavioral_eval_runner/live/pilot-a/cases-v2/` with its own immutable
+manifest and digest (`dataset_version` `2.0.0`). The existing loader reads it unchanged: the eight top-level
+case keys and `schema_version` `1.0.0-ber-live` are untouched, revised rubrics carry `rubric_version` `2.0.0`
+inside the rubric object, and v1's directory, files, digest (`a8424033…`) and verdict stay byte-identical.
+Action-observability dispositions live in a versioned sidecar keyed by case ID + frozen case digest; deterministic
+checks stay **advisory** (outside `deterministic_checks`) unless a known-pass, known-fail and mutation control
+prove the exact fragment. This is an additive data shape only: no loader change, no new case key, no gate,
+no dispatch and no spend.

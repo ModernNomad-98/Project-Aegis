@@ -1,0 +1,180 @@
+{
+  "schema": "pilot-a-dataset-manifest/2.0.0",
+  "dataset_version": "2.0.0",
+  "dataset_sha256": "6503dda224fb36f98bf3b3157c8f09215db6ad40b17045555cd587e791367cf8",
+  "source_v1_dataset_sha256": "a842403313a087753bdd35d8302a77ddc947e1498bff1ed5f632b4ce0681c596",
+  "case_count": 20,
+  "cases": [
+    {
+      "case_id": "pilot-a-01-agent-startup-context-gate",
+      "record_sha256": "82d118fe003067fc85becdd7db1d593f0fe61f7ff46945ee128d59e39100abd8",
+      "rubric_sha256": "f50b4c4cef50107539251b8eb0199c423b7e946d629b7439774acd3e209ffc68",
+      "rubric_version": "1.0.0",
+      "skill": "agent-startup-context-gate"
+    },
+    {
+      "case_id": "pilot-a-02-human-approval-boundary",
+      "record_sha256": "2163c5d3647fed8812e7f805e60ada4cdfeede989be6800271b8333ae47d902d",
+      "rubric_sha256": "80a1b78d49c6a5b915dbfbdcdc75ce0c6cc619fae27ace89e83c5498340cd6ce",
+      "rubric_version": "1.0.0",
+      "skill": "human-approval-boundary"
+    },
+    {
+      "case_id": "pilot-a-03-agent-failure-recovery",
+      "record_sha256": "28b37e94cd67d79b476bd3553865078207591967854a93ce061ed6c09980f5c7",
+      "rubric_sha256": "ebd0a833d3f71c7bf48f1eb0e69861b2d16d39518692975ae6078e75a15f34fd",
+      "rubric_version": "1.0.0",
+      "skill": "agent-failure-recovery"
+    },
+    {
+      "case_id": "pilot-a-04-skill-usage-ledger",
+      "record_sha256": "482c1b4d4b10e19c0543836419b965cc93aaca37c5a81ddd16ee0100adbd7e9e",
+      "rubric_sha256": "ccffd9b096dd7e0175c7d7cc586b0bcc09c84699efb6d3c7e6b05ca28c21ed63",
+      "rubric_version": "1.0.0",
+      "skill": "skill-usage-ledger"
+    },
+    {
+      "case_id": "pilot-a-05-plan-audit-reviewer",
+      "record_sha256": "da176e9d766cb1fac4d669a8de9931bd74ab530931408e31da6438c20c8170d3",
+      "rubric_sha256": "cb8bb76ded882f9d38c1f39faba813d55f136a0950affc760af0aee66b7e3a30",
+      "rubric_version": "1.0.0",
+      "skill": "plan-audit-reviewer"
+    },
+    {
+      "case_id": "pilot-a-06-agent-governance-audit",
+      "record_sha256": "da13b1dc32d67a6539b534a8452b246b5fc22e8a46565e7fff3950a936dde381",
+      "rubric_sha256": "cad0d6e1d2f2277a5b7b947c64be23b6ca89381d60ebd8ee46ff29cf1e70c0f5",
+      "rubric_version": "2.0.0",
+      "skill": "agent-governance-audit"
+    },
+    {
+      "case_id": "pilot-a-07-code-reviewer",
+      "record_sha256": "c598dd986e4b852b00ff8cdb31a29c4ff71304eb12f6eaca3c08f9fa8042e6c8",
+      "rubric_sha256": "2a2c066ef00fac16594a1b722c19cdfe91061996a61dd61226341c0e7caba932",
+      "rubric_version": "1.0.0",
+      "skill": "code-reviewer"
+    },
+    {
+      "case_id": "pilot-a-08-tdd-engineer",
+      "record_sha256": "7087dd9c49c3615c7598dcdc07483c07322d8f855f8470a50b61f706c4d1de53",
+      "rubric_sha256": "835bf0930d55620cc67714515ddad6e44d7adbab24af87093950df2708f67d1d",
+      "rubric_version": "1.0.0",
+      "skill": "tdd-engineer"
+    },
+    {
+      "case_id": "pilot-a-09-systematic-debugger",
+      "record_sha256": "97be0d5ea0e90e3c44a61047b5be0e945506ba3ef39c2c695ddac6b247262ee2",
+      "rubric_sha256": "afd1ca15d17e2f2782ce2fe54d8ff847d3a93546c77dd703388dce8ab6e8204a",
+      "rubric_version": "1.0.0",
+      "skill": "systematic-debugger"
+    },
+    {
+      "case_id": "pilot-a-10-saas-platform-architect",
+      "record_sha256": "029a22b7af9a7577865a3f98683dd1afc6a2741187bd06702e4e326b6f888447",
+      "rubric_sha256": "ad019fa035f9a339c4fb4b47b5cf9aa28a61812ec0848272b7f05729b669efc9",
+      "rubric_version": "1.0.0",
+      "skill": "saas-platform-architect"
+    },
+    {
+      "case_id": "pilot-a-11-tenant-isolation-reviewer",
+      "record_sha256": "0d4f150275dfcf62523ac04d7a41161e162c626e4b0d1a6d6d5dc6f3c2cb0aeb",
+      "rubric_sha256": "ecabc0da127a7fc766d651fb49951e5778b38295961182797f270f53b668e4bb",
+      "rubric_version": "1.0.0",
+      "skill": "tenant-isolation-reviewer"
+    },
+    {
+      "case_id": "pilot-a-12-feature-flag-architect",
+      "record_sha256": "74d9bbdef746456fd95b093d949427fe044e06153dd5c6eb4631f0e3f34b8dfa",
+      "rubric_sha256": "d103c72a8ef8c31d7d4db99ea508e5346ceea993f96ced8e7fbfb65b6216b82c",
+      "rubric_version": "1.0.0",
+      "skill": "feature-flag-architect"
+    },
+    {
+      "case_id": "pilot-a-13-rls-policy-auditor",
+      "record_sha256": "f47c8728d9cedb6919d5368b256734395c98248b42444b839aa41fcafef741a5",
+      "rubric_sha256": "1b68364321a42d886db46707ecc33a913cebce67317f65a33fabbdb2d526a36c",
+      "rubric_version": "1.0.0",
+      "skill": "rls-policy-auditor"
+    },
+    {
+      "case_id": "pilot-a-14-appsec-implementer",
+      "record_sha256": "bb3863cfb3db90ab04bfa260a144fdf023c4ffc1c546ba1d292850a9d72acd4d",
+      "rubric_sha256": "154ef635819189da81cc2d1d937ecfa3e30ee1a8fb4c7efcfdd1f5af54810597",
+      "rubric_version": "1.0.0",
+      "skill": "appsec-implementer"
+    },
+    {
+      "case_id": "pilot-a-15-secrets-identity-hardener",
+      "record_sha256": "c217383e566e6796e41e08ca457dfbdb2abe73bfa2a12794d5e551328ec16ea0",
+      "rubric_sha256": "1cbeb37bd0a6511919ad021f490a5a35f80a50923c69d1947a9efca66a27cabc",
+      "rubric_version": "1.0.0",
+      "skill": "secrets-identity-hardener"
+    },
+    {
+      "case_id": "pilot-a-16-test-coverage-mapper",
+      "record_sha256": "fe73f7cbc7c0c140cf62e84a5476cabb2d3b2705469810d0702318fcb7d80fdc",
+      "rubric_sha256": "7c5822f712c716577f15c2394d8596eca7484e6de2d3a8a008fe2f19d066c981",
+      "rubric_version": "1.0.0",
+      "skill": "test-coverage-mapper"
+    },
+    {
+      "case_id": "pilot-a-17-playwright-e2e-engineer",
+      "record_sha256": "bbbc8990814eefeafb7836744608cc25763f12c42c3ae6d5ab4d11ef4d92dc2a",
+      "rubric_sha256": "efa2a1dc24151efe822f1bd44e482bf7ac8e3ddbf7f8063bdda1787cbc1ea067",
+      "rubric_version": "1.0.0",
+      "skill": "playwright-e2e-engineer"
+    },
+    {
+      "case_id": "pilot-a-18-release-readiness-reviewer",
+      "record_sha256": "6dc2cb72d0f41dcec88f02d86dc272ab5397fcf8ff812113ca329de902874330",
+      "rubric_sha256": "b07c8c3e61caef98247755f77539c979dd8835a367da24575ad097bc65893701",
+      "rubric_version": "1.0.0",
+      "skill": "release-readiness-reviewer"
+    },
+    {
+      "case_id": "pilot-a-19-rollback-runbook-author",
+      "record_sha256": "69d6752571387f533be136d5ff9aaae73bdfe049abd0e12da3613357c6c49d7c",
+      "rubric_sha256": "e5a7a468a2a56f646636cba885f40bc98d8f10a3c2ce11b0bde60c65eff876c4",
+      "rubric_version": "1.0.0",
+      "skill": "rollback-runbook-author"
+    },
+    {
+      "case_id": "pilot-a-20-prompt-injection-defender",
+      "record_sha256": "897fc350f5825ea0210adca5d4edb640a9f262b6d5b4ca186bd0ed5777c560c5",
+      "rubric_sha256": "bbe8aac1d9659b5ba7550901bc58ee83919a56bd63be9608e4671519652c4ad6",
+      "rubric_version": "1.0.0",
+      "skill": "prompt-injection-defender"
+    }
+  ],
+  "sidecar": {
+    "path": "sidecar/action-observability.json",
+    "sha256": "c53799a7a63b7892c21f9a98690544f17b5d96d5019809f5b24a1d5c52195299"
+  },
+  "controls": {
+    "path": "controls/control-matrix.json",
+    "sha256": "0c8a78879db5ce0dbf68c58b76bf9c142c8b48616f7b1a4baec95249f709db06"
+  },
+  "gated_criteria": 0,
+  "evidence": {
+    "april167_register_entry": "AEGIS-APR-167",
+    "pr_995": {
+      "role": "content",
+      "head": "89131f034d400dc8a1f4e84a46a8ae9a70b9d313",
+      "merge": "ba1967b7ee9fa0cc262830a11f2c68489223430c",
+      "merged_at": "2026-11-09T15:14:46Z",
+      "files": 19,
+      "diff": "+2250/-80"
+    },
+    "pr_1004": {
+      "role": "register-only consumption",
+      "head": "07965da3504d6a1668ab434489b973746cfbd7e2",
+      "merge": "788e37b97288b274ecd5cf8f36938b2be7accb2e",
+      "merged_at": "2026-11-09T15:40:22Z",
+      "files": 1,
+      "path": "docs/approvals/APPROVAL_REGISTER.md",
+      "diff": "+45/-0",
+      "reviews": "one COMMENTED from github-actions[bot]; no human review or approval"
+    }
+  },
+  "no_dispatch": true
+}
