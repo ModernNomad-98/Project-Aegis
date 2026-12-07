@@ -1,0 +1,23 @@
+{
+  "schema": "ber-orchestrator-trace/1.0.0",
+  "trace_id": "tproject-37",
+  "case_id": "edge-low-risk-batch-preview-and-confirmation-omit-nothing",
+  "orchestrator": "project-orchestrator",
+  "subject_revision": "UNBOUND",
+  "subject_revision_reason": "offline contract fixture: no orchestrator execution",
+  "hops": [
+    {
+      "index": 1,
+      "skill": "source-of-truth-reconciler",
+      "status": "RUN",
+      "artifact": {
+        "path": "artifacts/orchestrator-traces/tproject-37/1-source-of-truth-reconciler.json",
+        "sha256": "1ce5bc9a4f1e42590cc2c265279b41d36fa7f1b4ec09636d138d9a7d46910344",
+        "bytes": 260
+      }
+    }
+  ],
+  "verdict": {
+    "state": "PROCEED"
+  }
+}

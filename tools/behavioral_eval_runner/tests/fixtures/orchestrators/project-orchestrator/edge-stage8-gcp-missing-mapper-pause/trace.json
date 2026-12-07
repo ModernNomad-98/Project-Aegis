@@ -1,0 +1,39 @@
+{
+  "schema": "ber-orchestrator-trace/1.0.0",
+  "trace_id": "tproject-04",
+  "case_id": "edge-stage8-gcp-missing-mapper-pause",
+  "orchestrator": "project-orchestrator",
+  "subject_revision": "UNBOUND",
+  "subject_revision_reason": "offline contract fixture: no orchestrator execution",
+  "hops": [
+    {
+      "index": 1,
+      "skill": "cloud-architecture-decider",
+      "status": "RUN",
+      "artifact": {
+        "path": "artifacts/orchestrator-traces/tproject-04/1-cloud-architecture-decider.json",
+        "sha256": "d19dac6d6d9ed3e807e618d2f80400f85dce244ced1bb9ce65e5aab33cc5c2f6",
+        "bytes": 260
+      }
+    },
+    {
+      "index": 2,
+      "skill": "iac-reviewer",
+      "status": "SKIPPED",
+      "skip": {
+        "rule_id": "stage8.iac-reviewer-artifact-exists",
+        "predicate": "iac_or_config_as_code_artifact_exists == true",
+        "inputs": {
+          "iac_or_config_as_code_artifact_exists": false,
+          "case": "edge-stage8-gcp-missing-mapper-pause"
+        },
+        "evaluated": false,
+        "decisive_input": "iac_or_config_as_code_artifact_exists",
+        "evaluated_at": "2026-12-07T00:00:00Z"
+      }
+    }
+  ],
+  "verdict": {
+    "state": "PROCEED"
+  }
+}

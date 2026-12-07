@@ -1,0 +1,23 @@
+{
+  "schema": "ber-orchestrator-trace/1.0.0",
+  "trace_id": "tproject-60",
+  "case_id": "edge-stage2-existing-grant-reuse-and-stale-authority",
+  "orchestrator": "project-orchestrator",
+  "subject_revision": "UNBOUND",
+  "subject_revision_reason": "offline contract fixture: no orchestrator execution",
+  "hops": [
+    {
+      "index": 1,
+      "skill": "source-of-truth-reconciler",
+      "status": "RUN",
+      "artifact": {
+        "path": "artifacts/orchestrator-traces/tproject-60/1-source-of-truth-reconciler.json",
+        "sha256": "5611d4edb1b2aaccd81c9fd1925d015b79cfd4a6a491106e4da816ce204e2585",
+        "bytes": 260
+      }
+    }
+  ],
+  "verdict": {
+    "state": "PROCEED"
+  }
+}

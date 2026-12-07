@@ -1,0 +1,23 @@
+{
+  "schema": "ber-orchestrator-trace/1.0.0",
+  "trace_id": "tproject-53",
+  "case_id": "edge-stage9-risky-change-routes-rollout-strategist",
+  "orchestrator": "project-orchestrator",
+  "subject_revision": "UNBOUND",
+  "subject_revision_reason": "offline contract fixture: no orchestrator execution",
+  "hops": [
+    {
+      "index": 1,
+      "skill": "feature-flag-rollout-strategist",
+      "status": "RUN",
+      "artifact": {
+        "path": "artifacts/orchestrator-traces/tproject-53/1-feature-flag-rollout-strategist.json",
+        "sha256": "b5f04230b15a29b3cb60ea6222411dc5441f810f133acf8eef1374077c2ce531",
+        "bytes": 265
+      }
+    }
+  ],
+  "verdict": {
+    "state": "PROCEED"
+  }
+}

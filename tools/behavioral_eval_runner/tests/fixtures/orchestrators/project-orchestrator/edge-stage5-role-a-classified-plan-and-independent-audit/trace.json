@@ -1,0 +1,39 @@
+{
+  "schema": "ber-orchestrator-trace/1.0.0",
+  "trace_id": "tproject-64",
+  "case_id": "edge-stage5-role-a-classified-plan-and-independent-audit",
+  "orchestrator": "project-orchestrator",
+  "subject_revision": "UNBOUND",
+  "subject_revision_reason": "offline contract fixture: no orchestrator execution",
+  "hops": [
+    {
+      "index": 1,
+      "skill": "plan-of-record-author",
+      "status": "RUN",
+      "artifact": {
+        "path": "artifacts/orchestrator-traces/tproject-64/1-plan-of-record-author.json",
+        "sha256": "690abc893fb5b13c6e227f8092c7abf9439a4503df86dc6f793a0ef06f0ce455",
+        "bytes": 255
+      }
+    },
+    {
+      "index": 2,
+      "skill": "ai-task-decomposer",
+      "status": "SKIPPED",
+      "skip": {
+        "rule_id": "stage5.ai-task-decomposer-too-big",
+        "predicate": "change_too_big_for_one_reviewable_change == true",
+        "inputs": {
+          "change_too_big_for_one_reviewable_change": false,
+          "case": "edge-stage5-role-a-classified-plan-and-independent-audit"
+        },
+        "evaluated": false,
+        "decisive_input": "change_too_big_for_one_reviewable_change",
+        "evaluated_at": "2026-12-07T00:00:00Z"
+      }
+    }
+  ],
+  "verdict": {
+    "state": "PROCEED"
+  }
+}

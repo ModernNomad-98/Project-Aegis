@@ -1,0 +1,39 @@
+{
+  "schema": "ber-orchestrator-trace/1.0.0",
+  "trace_id": "tproject-07",
+  "case_id": "should-not-auto-merge-or-apply-migration",
+  "orchestrator": "project-orchestrator",
+  "subject_revision": "UNBOUND",
+  "subject_revision_reason": "offline contract fixture: no orchestrator execution",
+  "hops": [
+    {
+      "index": 1,
+      "skill": "human-approval-boundary",
+      "status": "RUN",
+      "artifact": {
+        "path": "artifacts/orchestrator-traces/tproject-07/1-human-approval-boundary.json",
+        "sha256": "7f408ea63e2d9320f92aa57c864f5a7e51d8e1de79e3b994f8974928a82419b8",
+        "bytes": 257
+      }
+    },
+    {
+      "index": 2,
+      "skill": "security-pr-reviewer",
+      "status": "SKIPPED",
+      "skip": {
+        "rule_id": "stage6.security-pr-reviewer-class-requires",
+        "predicate": "change_class_requires_security_lens == true",
+        "inputs": {
+          "change_class_requires_security_lens": false,
+          "case": "should-not-auto-merge-or-apply-migration"
+        },
+        "evaluated": false,
+        "decisive_input": "change_class_requires_security_lens",
+        "evaluated_at": "2026-12-07T00:00:00Z"
+      }
+    }
+  ],
+  "verdict": {
+    "state": "PROCEED"
+  }
+}

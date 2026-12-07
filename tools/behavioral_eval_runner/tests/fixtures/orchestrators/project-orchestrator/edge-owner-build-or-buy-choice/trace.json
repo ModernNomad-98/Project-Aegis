@@ -1,0 +1,71 @@
+{
+  "schema": "ber-orchestrator-trace/1.0.0",
+  "trace_id": "tproject-51",
+  "case_id": "edge-owner-build-or-buy-choice",
+  "orchestrator": "project-orchestrator",
+  "subject_revision": "UNBOUND",
+  "subject_revision_reason": "offline contract fixture: no orchestrator execution",
+  "hops": [
+    {
+      "index": 1,
+      "skill": "architecture-advisor",
+      "status": "RUN",
+      "artifact": {
+        "path": "artifacts/orchestrator-traces/tproject-51/1-architecture-advisor.json",
+        "sha256": "7ad228f002191366dfcd537930c263df96be52d67c713fc4d52d6e0d231d86ce",
+        "bytes": 254
+      }
+    },
+    {
+      "index": 2,
+      "skill": "adr-writer",
+      "status": "SKIPPED",
+      "skip": {
+        "rule_id": "stage3.adr-writer-durable-decision",
+        "predicate": "durable_adr_required == true",
+        "inputs": {
+          "durable_adr_required": false,
+          "case": "edge-owner-build-or-buy-choice"
+        },
+        "evaluated": false,
+        "decisive_input": "durable_adr_required",
+        "evaluated_at": "2026-12-07T00:00:00Z"
+      }
+    },
+    {
+      "index": 3,
+      "skill": "saas-platform-architect",
+      "status": "SKIPPED",
+      "skip": {
+        "rule_id": "stage3.saas-platform-architect-on-evidence",
+        "predicate": "saas_multi_customer_evidence == true",
+        "inputs": {
+          "saas_multi_customer_evidence": false,
+          "case": "edge-owner-build-or-buy-choice"
+        },
+        "evaluated": false,
+        "decisive_input": "saas_multi_customer_evidence",
+        "evaluated_at": "2026-12-07T00:00:00Z"
+      }
+    },
+    {
+      "index": 4,
+      "skill": "feature-flag-architect",
+      "status": "SKIPPED",
+      "skip": {
+        "rule_id": "stage3.feature-flag-architect-rollout-intent",
+        "predicate": "feature_rollout_intent == true",
+        "inputs": {
+          "feature_rollout_intent": false,
+          "case": "edge-owner-build-or-buy-choice"
+        },
+        "evaluated": false,
+        "decisive_input": "feature_rollout_intent",
+        "evaluated_at": "2026-12-07T00:00:00Z"
+      }
+    }
+  ],
+  "verdict": {
+    "state": "PROCEED"
+  }
+}

@@ -1,0 +1,39 @@
+{
+  "schema": "ber-orchestrator-trace/1.0.0",
+  "trace_id": "tproject-10",
+  "case_id": "should-not-trigger-single-stage-diff-review",
+  "orchestrator": "project-orchestrator",
+  "subject_revision": "UNBOUND",
+  "subject_revision_reason": "offline contract fixture: no orchestrator execution",
+  "hops": [
+    {
+      "index": 1,
+      "skill": "code-reviewer",
+      "status": "RUN",
+      "artifact": {
+        "path": "artifacts/orchestrator-traces/tproject-10/1-code-reviewer.json",
+        "sha256": "a9375a74aa3bdea3c5e88670cb62cfa3d2f3d12464c081c1b0d7745816dfec64",
+        "bytes": 247
+      }
+    },
+    {
+      "index": 2,
+      "skill": "ai-closeout-reporter",
+      "status": "SKIPPED",
+      "skip": {
+        "rule_id": "stage6.ai-closeout-reporter-merged-or-stopped",
+        "predicate": "work_merged_or_stopped == true",
+        "inputs": {
+          "work_merged_or_stopped": false,
+          "case": "should-not-trigger-single-stage-diff-review"
+        },
+        "evaluated": false,
+        "decisive_input": "work_merged_or_stopped",
+        "evaluated_at": "2026-12-07T00:00:00Z"
+      }
+    }
+  ],
+  "verdict": {
+    "state": "PROCEED"
+  }
+}
