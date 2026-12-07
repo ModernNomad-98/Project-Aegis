@@ -722,24 +722,54 @@ def _session_recovery(reason: str) -> str:
     return "repair policy P"
 
 
-def _doctor_trust_problem(
-    session_aegis: Path, trusted_aegis: Path, repo: Path
-) -> str | None:
-    """Return one sanitized description of an untrusted hook checkout."""
+def _doctor_hooks_problem(
+    parsed_hooks: list[tuple[str, ParsedHook]],
+    multiple_refs: list[tuple[str, int]],
+    trusted_aegis: Path,
+    repo: Path,
+) -> tuple[str, str] | None:
+    """Describe every untrusted or ambiguous configured hook.
+
+    The second value is the recovery kind: "install" for a vendored,
+    inside-repository, multi-hook or mixed-policy configuration, and "doctor"
+    for exactly one different-but-trusted checkout.
+    """
 
     problems: list[str] = []
-    if not _same_path(session_aegis, trusted_aegis):
+    inside_repo = False
+    other_checkouts: set[str] = set()
+    policies: set[str] = set()
+    for event, count in multiple_refs:
         problems.append(
-            "the configured hook checkout "
-            f"{_session_text(str(session_aegis))} is not the running Aegis "
-            f"checkout {_session_text(str(trusted_aegis))}"
+            f"the {event} event has {count} Aegis Claude hooks; expected one"
         )
-    if _is_inside_path(session_aegis, repo):
-        problems.append(
-            "the configured hook checkout "
-            f"{_session_text(str(session_aegis))} is inside the repository"
-        )
-    return "; ".join(problems) if problems else None
+    trusted_shown = _session_text(str(trusted_aegis))
+    for event, parsed in parsed_hooks:
+        shown = _session_text(str(parsed.aegis_path))
+        policies.add(str(parsed.policy))
+        if _is_inside_path(parsed.aegis_path, repo):
+            inside_repo = True
+            problems.append(
+                f"the {event} hook checkout {shown} is inside the repository"
+            )
+        elif not _same_path(parsed.aegis_path, trusted_aegis):
+            other_checkouts.add(str(parsed.aegis_path))
+            problems.append(
+                f"the {event} hook checkout {shown} is not the running Aegis "
+                f"checkout {trusted_shown}"
+            )
+    if len(policies) > 1:
+        problems.append("the configured hooks name different policies")
+    if not problems:
+        return None
+    if (
+        inside_repo
+        or multiple_refs
+        or len(other_checkouts) > 1
+        or len(policies) > 1
+    ):
+        return "; ".join(problems), "install"
+    return "; ".join(problems), "doctor"
 
 
 def _run_session_check(
@@ -814,49 +844,48 @@ def doctor(repo_raw: str) -> int:
     reported_guards: set[Path] = set()
     reported_hooks: set[Path] = set()
     reported_policies: set[Path] = set()
-    session_aegis: Path | None = None
-    session_policy: Path | None = None
+    parsed_hooks: list[tuple[str, ParsedHook]] = []
+    multiple_refs: list[tuple[str, int]] = []
     for event in ("SessionStart", "PreToolUse"):
         refs = _collect_our_refs(settings, event)
         if not refs:
             fail(f"hook[{event}]: no command containing {HOOK_MODULE}")
             continue
         if len(refs) > 1:
-            _warn(f"hook[{event}]: {len(refs)} Aegis Claude hooks; expected one")
-        ref = refs[0]
-        if event == "PreToolUse" and ref.matcher != ".*":
-            fail(
-                f"hook[PreToolUse]: matcher is {ref.matcher!r}; expected '.*'"
-            )
-        if event == "SessionStart" and ref.matcher is not None:
-            _warn("hook[SessionStart]: a matcher is present but unused")
-        try:
-            parsed = _parse_hook_command(ref.command)
-        except AdapterError as exc:
-            fail(f"hook[{event}]: {exc}")
-            continue
-        session_aegis = parsed.aegis_path
-        session_policy = parsed.policy
-        if not _same_path(parsed.repo, repo):
-            fail(f"hook[{event}]: --repo {parsed.repo} does not match {repo}")
-        guard_main = parsed.aegis_path / GUARD_MAIN_REL
-        if not guard_main.is_file():
-            fail(f"guard: missing {guard_main}")
-        elif guard_main not in reported_guards:
-            reported_guards.add(guard_main)
-            _say(f"OK   guard: {guard_main}")
-        hook_module = parsed.aegis_path / HOOK_MODULE_REL
-        if not hook_module.is_file():
-            fail(f"hook: missing {hook_module}")
-        elif hook_module not in reported_hooks:
-            reported_hooks.add(hook_module)
-            _say(f"OK   hook module: {hook_module}")
-        policy_problem = _policy_problem(parsed.policy)
-        if policy_problem is not None:
-            fail(f"policy: {policy_problem}")
-        elif parsed.policy not in reported_policies:
-            reported_policies.add(parsed.policy)
-            _say(f"OK   policy: {parsed.policy}")
+            multiple_refs.append((event, len(refs)))
+        for ref in refs:
+            if event == "PreToolUse" and ref.matcher != ".*":
+                fail(
+                    f"hook[PreToolUse]: matcher is {ref.matcher!r}; expected '.*'"
+                )
+            if event == "SessionStart" and ref.matcher is not None:
+                _warn("hook[SessionStart]: a matcher is present but unused")
+            try:
+                parsed = _parse_hook_command(ref.command)
+            except AdapterError as exc:
+                fail(f"hook[{event}]: {exc}")
+                continue
+            parsed_hooks.append((event, parsed))
+            if not _same_path(parsed.repo, repo):
+                fail(f"hook[{event}]: --repo {parsed.repo} does not match {repo}")
+            guard_main = parsed.aegis_path / GUARD_MAIN_REL
+            if not guard_main.is_file():
+                fail(f"guard: missing {guard_main}")
+            elif guard_main not in reported_guards:
+                reported_guards.add(guard_main)
+                _say(f"OK   guard: {guard_main}")
+            hook_module = parsed.aegis_path / HOOK_MODULE_REL
+            if not hook_module.is_file():
+                fail(f"hook: missing {hook_module}")
+            elif hook_module not in reported_hooks:
+                reported_hooks.add(hook_module)
+                _say(f"OK   hook module: {hook_module}")
+            policy_problem = _policy_problem(parsed.policy)
+            if policy_problem is not None:
+                fail(f"policy: {policy_problem}")
+            elif parsed.policy not in reported_policies:
+                reported_policies.add(parsed.policy)
+                _say(f"OK   policy: {parsed.policy}")
 
     _warn(
         "SessionStart: advisory and may be ignored; observed Claude Code "
@@ -870,7 +899,33 @@ def doctor(repo_raw: str) -> int:
         )
         return EXIT_FAIL
 
-    if session_aegis is None or session_policy is None:
+    trusted_aegis = Path(__file__).resolve().parents[2]
+    hooks_problem = _doctor_hooks_problem(
+        parsed_hooks, multiple_refs, trusted_aegis, repo
+    )
+    if hooks_problem is not None:
+        problem, recovery_kind = hooks_problem
+        _fail("session prerequisite could not be evaluated: " + problem)
+        if recovery_kind == "install":
+            print(
+                f"{TOOL_NAME}: recovery: run python -m tools.aegis_claude install "
+                "--repo R --aegis-path A --policy P --force (A is the trusted "
+                "checkout this doctor is running from) so the hook names the "
+                "trusted checkout, then re-run doctor; run it outside the guarded "
+                "session (doctor never runs setup or repair)"
+            )
+        else:
+            print(
+                f"{TOOL_NAME}: recovery: run doctor from the checkout the hook names "
+                "(PYTHONPATH=A python -P -m tools.aegis_claude doctor --repo R); "
+                "run it outside the guarded session (doctor never runs setup or repair)"
+            )
+        print(
+            f"{TOOL_NAME}: configuration valid; session prerequisite not satisfied"
+        )
+        return EXIT_FAIL
+
+    if not parsed_hooks:
         _fail(
             "session prerequisite could not be evaluated: no Aegis hook "
             "command identified the checkout and policy"
@@ -880,19 +935,8 @@ def doctor(repo_raw: str) -> int:
         )
         return EXIT_FAIL
 
-    trusted_aegis = Path(__file__).resolve().parents[2]
-    trust_problem = _doctor_trust_problem(session_aegis, trusted_aegis, repo)
-    if trust_problem is not None:
-        _fail("session prerequisite could not be evaluated: " + trust_problem)
-        print(
-            f"{TOOL_NAME}: recovery: run doctor from the checkout the hook names "
-            "(PYTHONPATH=A python -P -m tools.aegis_claude doctor --repo R); "
-            "run it outside the guarded session (doctor never runs setup or repair)"
-        )
-        print(
-            f"{TOOL_NAME}: configuration valid; session prerequisite not satisfied"
-        )
-        return EXIT_FAIL
+    session_aegis = parsed_hooks[0][1].aegis_path
+    session_policy = parsed_hooks[0][1].policy
 
     try:
         returncode, stdout, stderr = _run_session_check(

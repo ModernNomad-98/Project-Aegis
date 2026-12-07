@@ -258,15 +258,21 @@ anything and does not retry a failed session check. It always warns that
 <code>SessionStart</code> is advisory and may be ignored; it names the observed
 Claude Code 2.1.311 behavior and states that L1 is UNRUN.
 
-Doctor does not start the session check when the hook names a different
-checkout, or one inside the repository: it prints a
-<code>FAIL session prerequisite could not be evaluated</code> line naming the
-mismatch, one <code>aegis_claude: recovery:</code> line, prints
+Doctor evaluates every Aegis hook in both events. It does not start the session
+check when any hook names a different checkout or one inside the repository,
+an event has more than one Aegis hook, or the hooks name different policies: it
+prints a <code>FAIL session prerequisite could not be evaluated</code> line
+naming the offending event and checkout, one
+<code>aegis_claude: recovery:</code> line, prints
 <code>configuration valid; session prerequisite not satisfied</code>, exits
-<code>1</code> and starts no session or guard process. Run doctor from the
-checkout the hook names. This is a recorded narrowing of the plan's SC-08
-("run the parsed checkout"): the trusted checkout is the running one, never a
-checkout the repository can supply.
+<code>1</code> and starts no session or guard process. For a vendored or
+inside-repository hook the recovery runs the trusted install
+<code>python -m tools.aegis_claude install --repo R --aegis-path A --policy P --force</code>
+(A is the running checkout; <code>--force</code> replaces the settings-named
+hook), then re-run doctor; when the only difference is one different-but-trusted
+checkout, it advises running doctor from that checkout. This is a recorded
+narrowing of the plan's SC-08 ("run the parsed checkout"): the trusted checkout
+is the running one, never a checkout the repository can supply.
 
 The adapter's test suite covers install merge, foreign-hook preservation,
 idempotence, backups, forced replacement, uninstall, the default policy,

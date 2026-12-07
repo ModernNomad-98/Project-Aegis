@@ -641,10 +641,11 @@ class DoctorTests(AdapterTestCase):
             if "aegis_claude: recovery:" in line
         ]
         self.assertEqual(len(recovery), 1, text)
-        self.assertIn("run doctor from the checkout the hook names", recovery[0])
-        self.assertIn(
-            "PYTHONPATH=A python -P -m tools.aegis_claude doctor --repo R",
-            recovery[0],
+        self.assertIn("python -m tools.aegis_claude install", recovery[0])
+        self.assertIn("--repo R --aegis-path A", recovery[0])
+        self.assertIn("--force", recovery[0])
+        self.assertNotIn(
+            "run doctor from the checkout the hook names", recovery[0]
         )
         self.assertFalse(sentinel.exists())
 
@@ -663,18 +664,109 @@ class DoctorTests(AdapterTestCase):
         self.assertIn(
             "configuration valid; session prerequisite not satisfied", text
         )
-        self.assertEqual(text.count("aegis_claude: recovery:"), 1)
+        recovery = [
+            line
+            for line in text.splitlines()
+            if "aegis_claude: recovery:" in line
+        ]
+        self.assertEqual(len(recovery), 1, text)
+        self.assertIn("run doctor from the checkout the hook names", recovery[0])
+        self.assertNotIn("tools.aegis_claude install", recovery[0])
         self.assertFalse(sentinel.exists())
+
+    def test_doctor_refuses_vendored_session_start_with_trusted_pretooluse(
+        self,
+    ) -> None:
+        sentinel = self.repo / "DOCTOR_EXECUTED.txt"
+        fake = self.fake_checkout(self.repo / "vendor", sentinel)
+        self.adopt()
+        self.write_default_policy()
+        trusted = cli.build_hook_command(self.aegis, self.repo, self.policy)
+        vendored = cli.build_hook_command(fake, self.repo, self.policy)
+        write_json(
+            self.settings,
+            {
+                "hooks": {
+                    "SessionStart": [
+                        {"hooks": [{"type": "command", "command": vendored}]}
+                    ],
+                    "PreToolUse": [
+                        {
+                            "matcher": ".*",
+                            "hooks": [{"type": "command", "command": trusted}],
+                        }
+                    ],
+                }
+            },
+        )
+
+        code, out, err = self.doctor()
+        self.assertEqual(code, 1)
+        text = out + err
+        self.assertIn("session prerequisite could not be evaluated", text)
+        self.assertIn("SessionStart hook checkout", text)
+        self.assertIn("inside the repository", text)
+        recovery = [
+            line
+            for line in text.splitlines()
+            if "aegis_claude: recovery:" in line
+        ]
+        self.assertEqual(len(recovery), 1, text)
+        self.assertIn("python -m tools.aegis_claude install", recovery[0])
+        self.assertFalse(sentinel.exists())
+
+    def test_doctor_refuses_multiple_hooks_in_one_event(self) -> None:
+        self.adopt()
+        self.write_default_policy()
+        command = cli.build_hook_command(self.aegis, self.repo, self.policy)
+        write_json(
+            self.settings,
+            {
+                "hooks": {
+                    "SessionStart": [
+                        {"hooks": [{"type": "command", "command": command}]}
+                    ],
+                    "PreToolUse": [
+                        {
+                            "matcher": ".*",
+                            "hooks": [{"type": "command", "command": command}],
+                        },
+                        {
+                            "matcher": ".*",
+                            "hooks": [{"type": "command", "command": command}],
+                        },
+                    ],
+                }
+            },
+        )
+
+        code, out, err = self.doctor()
+        self.assertEqual(code, 1)
+        text = out + err
+        self.assertIn("session prerequisite could not be evaluated", text)
+        self.assertIn(
+            "the PreToolUse event has 2 Aegis Claude hooks; expected one", text
+        )
+        self.assertEqual(text.count("aegis_claude: recovery:"), 1)
+        self.assertIn("python -m tools.aegis_claude install", text)
+        self.assertNotIn("OK   session prerequisite", text)
 
     def test_doctor_trust_problem_strips_control_characters(self) -> None:
         hostile = Path("C:/repo/vendor/" + "\x1b" + "x" * 800)
-        problem = cli._doctor_trust_problem(
-            hostile, Path("C:/aegis"), Path("C:/repo")
+        parsed = cli.ParsedHook(
+            aegis_path=hostile,
+            repo=Path("C:/repo"),
+            policy=Path("C:/repo/.aegis/policy.json"),
         )
-        self.assertIsNotNone(problem)
+        result = cli._doctor_hooks_problem(
+            [("SessionStart", parsed)], [], Path("C:/aegis"), Path("C:/repo")
+        )
+        self.assertIsNotNone(result)
+        problem, recovery = result
+        self.assertEqual(recovery, "install")
         self.assertNotIn("\x1b", problem)
-        self.assertIn("is not the running Aegis checkout", problem)
         self.assertIn("is inside the repository", problem)
+        self.assertIn("SessionStart hook checkout", problem)
         self.assertIn("...", problem)
         self.assertLessEqual(len(problem), 1200)
 
