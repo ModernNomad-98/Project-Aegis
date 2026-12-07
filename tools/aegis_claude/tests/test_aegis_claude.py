@@ -628,6 +628,7 @@ class DoctorTests(AdapterTestCase):
                 self.assertEqual(code, 1)
                 self.assertIn("session prerequisite could not be evaluated", text)
                 self.assertIn("aegis_claude: recovery:", text)
+                self.assertEqual(text.count("aegis_claude: recovery:"), 1)
                 self.assertIn(
                     "configuration valid; session prerequisite not satisfied", text
                 )
@@ -721,6 +722,39 @@ class HookTests(AdapterTestCase):
             "tool_input": {"file_path": "src/app.py"},
             "cwd": str(self.repo),
         }
+
+    def hook_main(self, payload: dict) -> tuple[int, str]:
+        """Run hook.main in-process with stdin replaced by one payload."""
+
+        from unittest import mock
+
+        from tools.aegis_claude import hook as hook_module
+
+        stderr = io.StringIO()
+        with mock.patch.object(hook_module, "_read_payload", return_value=payload):
+            with contextlib.redirect_stderr(stderr):
+                code = hook_module.main(
+                    [
+                        "--repo",
+                        str(self.repo),
+                        "--policy",
+                        str(self.policy),
+                    ]
+                )
+        return code, stderr.getvalue()
+
+    def assert_session_failure_lines(
+        self, code: int, stderr: str, cause: str
+    ) -> None:
+        self.assertEqual(code, 2)
+        lines = [
+            line for line in stderr.splitlines() if line.startswith("aegis_claude:")
+        ]
+        self.assertEqual(len(lines), 2, stderr)
+        self.assertTrue(lines[0].startswith("aegis_claude: blocked:"), stderr)
+        self.assertIn(cause, lines[0])
+        self.assertTrue(lines[1].startswith("aegis_claude: recovery:"), stderr)
+        self.assertEqual(stderr.count("aegis_claude: recovery:"), 1)
 
     def test_session_start_present(self) -> None:
         self.prepare()
@@ -1678,7 +1712,9 @@ class HookTests(AdapterTestCase):
                 self.assertEqual(result.returncode, 0, result.stderr)
                 self.assertEqual(result.stdout, "")
 
-    def test_session_runner_timeout_fails_closed(self) -> None:
+    def test_hook_main_session_timeout_prints_blocked_and_one_recovery(
+        self,
+    ) -> None:
         from unittest import mock
 
         from tools.aegis_claude import hook as hook_module
@@ -1689,13 +1725,12 @@ class HookTests(AdapterTestCase):
             "run",
             side_effect=subprocess.TimeoutExpired(cmd="aegis_guard", timeout=1),
         ):
-            with self.assertRaises(hook_module.HookError) as caught:
-                hook_module.run(self._read_payload(), self.repo, self.policy)
-        message = str(caught.exception)
-        self.assertIn("timed out", message)
-        self.assertIn("recovery:", message)
+            code, stderr = self.hook_main(self._read_payload())
+        self.assert_session_failure_lines(code, stderr, "timed out")
 
-    def test_session_runner_spawn_error_fails_closed(self) -> None:
+    def test_hook_main_session_spawn_error_prints_blocked_and_one_recovery(
+        self,
+    ) -> None:
         from unittest import mock
 
         from tools.aegis_claude import hook as hook_module
@@ -1706,11 +1741,40 @@ class HookTests(AdapterTestCase):
             "run",
             side_effect=OSError("simulated spawn failure"),
         ):
-            with self.assertRaises(hook_module.HookError) as caught:
+            code, stderr = self.hook_main(self._read_payload())
+        self.assert_session_failure_lines(code, stderr, "cannot run aegis_guard")
+
+    def test_session_runner_failure_remains_a_hook_error(self) -> None:
+        # A-ROWS B-13/B-14: the probe expects run() to raise HookError.
+
+        from unittest import mock
+
+        from tools.aegis_claude import hook as hook_module
+
+        self.prepare()
+        with mock.patch.object(
+            hook_module.subprocess,
+            "run",
+            side_effect=subprocess.TimeoutExpired(cmd="aegis_guard", timeout=1),
+        ):
+            with self.assertRaises(hook_module.SessionRunnerError) as caught:
                 hook_module.run(self._read_payload(), self.repo, self.policy)
-        message = str(caught.exception)
-        self.assertIn("cannot run aegis_guard", message)
-        self.assertIn("recovery:", message)
+        self.assertIsInstance(caught.exception, hook_module.HookError)
+        self.assertIn("timed out", str(caught.exception))
+
+    def test_hook_main_unexpected_exception_fails_closed(self) -> None:
+        from unittest import mock
+
+        from tools.aegis_claude import hook as hook_module
+
+        self.prepare()
+        with mock.patch.object(
+            hook_module, "run", side_effect=TypeError("unexpected type")
+        ):
+            code, stderr = self.hook_main(self._read_payload())
+        self.assertEqual(code, 2)
+        self.assertIn("unexpected hook error", stderr)
+        self.assertIn("unexpected type", stderr)
 
     def test_fake_executor_does_not_run_when_session_missing(self) -> None:
         self.write_default_policy()

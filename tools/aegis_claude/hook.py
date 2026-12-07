@@ -50,6 +50,17 @@ class HookError(Exception):
     """A malformed event or an environment problem. The hook exits 2."""
 
 
+class SessionRunnerError(HookError):
+    """A session check could not run.
+
+    main() prints the documented blocked line and one recovery line for it.
+    """
+
+    def __init__(self, reason: str) -> None:
+        super().__init__(reason)
+        self.reason = reason
+
+
 def _object_pairs(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
     result: dict[str, Any] = {}
     for key, value in pairs:
@@ -251,13 +262,9 @@ def _session_problem(repo: Path, policy: Path) -> str | None:
     try:
         returncode, stdout, stderr = _run_session(repo, policy)
     except HookError as exc:
-        # A timeout or spawn failure is fail-closed too; keep the cause and the
-        # one owner-run recovery line in the single message main prints.
-        reason = str(exc)
-        recovery = _session_recovery(reason, repo, policy)
-        raise HookError(
-            f"{reason}; recovery: {recovery}; run it outside the guarded session"
-        ) from None
+        # A timeout or spawn failure is fail-closed too. main() prints the
+        # documented blocked line and exactly one recovery line for it.
+        raise SessionRunnerError(str(exc)) from None
     if returncode == 0:
         return None
     return _guard_reason(stdout, stderr, returncode)
@@ -378,10 +385,13 @@ def main(argv: Sequence[str] | None = None) -> int:
         policy = _policy_path(namespace.policy)
         payload = _read_payload()
         return run(payload, repo, policy)
+    except SessionRunnerError as exc:
+        return _block_session(repo, policy, exc.reason)
     except HookError as exc:
         print(f"aegis_claude: {exc}", file=sys.stderr)
         return EXIT_BLOCK
-    except (OSError, ValueError, RuntimeError) as exc:
+    except Exception as exc:
+        # Fail closed on any unexpected exception, not only the known types.
         print(f"aegis_claude: unexpected hook error: {exc}", file=sys.stderr)
         return EXIT_BLOCK
 
