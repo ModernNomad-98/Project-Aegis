@@ -267,18 +267,19 @@ offending event and checkout, one <code>aegis_claude: recovery:</code> line,
 prints <code>configuration valid; session prerequisite not satisfied</code>,
 exits <code>1</code> and starts no session or guard process.
 
-For a mixed configuration the recovery installs from the trusted running
-checkout so every hook names it
+For any hook configuration that does not name the running checkout — including
+a uniform set of hooks naming one different-but-trusted external checkout — the
+recovery installs from the trusted running checkout so every hook names it
 (<code>python -m tools.aegis_claude install --repo R --aegis-path A --policy P --force</code>;
-<code>--force</code> replaces the settings-named hooks), then re-run doctor —
-never run doctor from the other checkout. When the running checkout is inside
-the repository, doctor never suggests installing from it; it directs the
-operator to an independently trusted checkout outside the repository, runs the
-install from that external checkout, and re-runs doctor from it. Only a uniform
-set of hooks naming one different-but-trusted external checkout gets the
-advice to run doctor from that checkout. This is a recorded narrowing of the
-plan's SC-08 ("run the parsed checkout"): the trusted checkout is the
-independent external one, never a checkout the repository can supply.
+<code>--force</code> replaces the settings-named hooks), then re-run doctor.
+Doctor never advises running doctor from a settings-named checkout: that would
+let the configuration under test choose the validator that judges it. When the
+running checkout is inside the repository, doctor never suggests installing
+from it; it directs the operator to an independently trusted checkout outside
+the repository, runs the install from that external checkout, and re-runs
+doctor from it. This is a recorded narrowing of the plan's SC-08 ("run the
+parsed checkout"): the trusted checkout is the independent external one, never
+a checkout the repository can supply.
 
 The adapter's test suite covers install merge, foreign-hook preservation,
 idempotence, backups, forced replacement, uninstall, the default policy,

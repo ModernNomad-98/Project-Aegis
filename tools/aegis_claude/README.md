@@ -345,23 +345,22 @@ offending event and checkout (sanitized), one
 <code>configuration valid; session prerequisite not satisfied</code> and exits
 <code>1</code> without starting any session or guard process.
 
-For a mixed configuration (two external checkouts, several hooks in one event,
-or a policy mismatch) the recovery installs from the trusted running checkout so
-every hook names it:
+For any hook configuration that does not name the running checkout — mixed
+external checkouts, a uniform set of hooks naming one different-but-trusted
+checkout, several hooks in one event, or a policy mismatch — the recovery
+installs from the trusted running checkout so every hook names it:
 <code>python -m tools.aegis_claude install --repo R --aegis-path A --policy P --force</code>
 (A is the trusted checkout doctor is running from; <code>--force</code> replaces
-the settings-named Aegis hooks), then re-run doctor — never run doctor from the
-other checkout, which would only move the mismatch back and forth. When the
-running checkout itself is inside the repository, doctor never suggests
-installing from it (install rejects an in-repository checkout): it directs the
-operator to an independently trusted Aegis checkout outside the repository,
-runs the same install from that external checkout, and re-runs doctor from it.
-Only when every hook uniformly names one different-but-trusted checkout outside
-the repository does doctor advise running doctor from that checkout
-(<code>PYTHONPATH=A python -P -m tools.aegis_claude doctor --repo R</code>).
-This narrows the plan's SC-08 wording ("run the parsed checkout"): the trusted
-checkout is the independent external one, never a checkout the repository can
-supply.
+the settings-named Aegis hooks), then re-run doctor. Doctor never advises
+running doctor from a settings-named checkout: that would let the configuration
+under test choose the validator that judges it, and moving between checkouts
+would only move the mismatch back and forth. When the running checkout itself
+is inside the repository, doctor never suggests installing from it (install
+rejects an in-repository checkout): it directs the operator to an independently
+trusted Aegis checkout outside the repository, runs the same install from that
+external checkout, and re-runs doctor from it. This narrows the plan's SC-08
+wording ("run the parsed checkout"): the trusted checkout is the independent
+external one, never a checkout the repository can supply.
 
 ## Tests
 

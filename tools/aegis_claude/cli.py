@@ -733,13 +733,16 @@ def _doctor_hooks_problem(
     The second value is the recovery kind:
 
     * "install_trusted" - install from the trusted running checkout so every
-      hook names it (mixed checkouts, multi-hook events, policy mismatch, or a
-      vendored/inside-repository hook while the running checkout is external).
+      hook names it (any hook that does not name the running checkout,
+      including a uniform set of hooks naming one different-but-trusted
+      checkout, a multi-hook event, or a policy mismatch).
     * "install_external" - the running checkout is inside the repository, so
       the operator must install from an independently trusted external
       checkout and re-run doctor from it.
-    * "doctor" - every hook uniformly names one different-but-trusted external
-      checkout; running doctor from that checkout is stable.
+
+    Doctor never tells the operator to run doctor from a settings-named
+    checkout: that would let the configuration under test choose the validator
+    that judges it.
     """
 
     problems: list[str] = []
@@ -749,8 +752,6 @@ def _doctor_hooks_problem(
         problems.append(
             f"the running Aegis checkout {trusted_shown} is inside the repository"
         )
-    inside_hooks = False
-    other_checkouts: set[str] = set()
     policies: set[str] = set()
     for event, count in multiple_refs:
         problems.append(
@@ -760,12 +761,10 @@ def _doctor_hooks_problem(
         shown = _session_text(str(parsed.aegis_path))
         policies.add(str(parsed.policy))
         if _is_inside_path(parsed.aegis_path, repo):
-            inside_hooks = True
             problems.append(
                 f"the {event} hook checkout {shown} is inside the repository"
             )
         elif not _same_path(parsed.aegis_path, trusted_aegis):
-            other_checkouts.add(str(parsed.aegis_path))
             problems.append(
                 f"the {event} hook checkout {shown} is not the running Aegis "
                 f"checkout {trusted_shown}"
@@ -776,18 +775,6 @@ def _doctor_hooks_problem(
         return None
     if inside_running:
         return "; ".join(problems), "install_external"
-    uniform_other = (
-        not multiple_refs
-        and not inside_hooks
-        and len(other_checkouts) == 1
-        and len(policies) <= 1
-        and all(
-            not _same_path(parsed.aegis_path, trusted_aegis)
-            for _, parsed in parsed_hooks
-        )
-    )
-    if uniform_other:
-        return "; ".join(problems), "doctor"
     return "; ".join(problems), "install_trusted"
 
 
@@ -934,19 +921,13 @@ def doctor(repo_raw: str) -> int:
                 "repository), then re-run doctor from A; run it outside the guarded "
                 "session (doctor never runs setup or repair)"
             )
-        elif recovery_kind == "install_trusted":
+        else:
             print(
                 f"{TOOL_NAME}: recovery: run python -m tools.aegis_claude install "
                 "--repo R --aegis-path A --policy P --force (A is the trusted "
                 "checkout this doctor is running from) so every hook names the "
                 "trusted checkout, then re-run doctor; run it outside the guarded "
                 "session (doctor never runs setup or repair)"
-            )
-        else:
-            print(
-                f"{TOOL_NAME}: recovery: run doctor from the checkout the hook names "
-                "(PYTHONPATH=A python -P -m tools.aegis_claude doctor --repo R); "
-                "run it outside the guarded session (doctor never runs setup or repair)"
             )
         print(
             f"{TOOL_NAME}: configuration valid; session prerequisite not satisfied"

@@ -670,8 +670,20 @@ class DoctorTests(AdapterTestCase):
             if "aegis_claude: recovery:" in line
         ]
         self.assertEqual(len(recovery), 1, text)
-        self.assertIn("run doctor from the checkout the hook names", recovery[0])
-        self.assertNotIn("tools.aegis_claude install", recovery[0])
+        self.assertIn("python -m tools.aegis_claude install", recovery[0])
+        self.assertIn("--repo R --aegis-path A", recovery[0])
+        self.assertIn("--force", recovery[0])
+        self.assertIn(
+            "A is the trusted checkout this doctor is running from", recovery[0]
+        )
+        self.assertIn("every hook names the trusted checkout", recovery[0])
+        self.assertNotIn(
+            "run doctor from the checkout the hook names", recovery[0]
+        )
+        self.assertNotIn(
+            "PYTHONPATH=A python -P -m tools.aegis_claude doctor", recovery[0]
+        )
+        self.assertNotIn(str(fake.resolve()), recovery[0])
         self.assertFalse(sentinel.exists())
 
     def test_doctor_refuses_vendored_session_start_with_trusted_pretooluse(
