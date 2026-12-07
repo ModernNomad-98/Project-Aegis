@@ -230,6 +230,26 @@ A missing marker, malformed marker, wrong schema, missing file or escaping file
 exits 10. A missing or malformed policy exits 3. The adoption format is
 documented in [Aegis Adopt](../aegis-adopt/README.md).
 
+The Claude adapter evaluates this same <code>session</code> command before
+every supported <code>PreToolUse</code> (<code>PreToolUse</code>,
+<code>preToolUse</code> and <code>BeforeTool</code>) and in
+<code>SessionStart</code>; the validator is reused unchanged. Only session exit
+<code>0</code> continues to the per-tool <code>check</code>. Every other
+outcome, including a subprocess timeout or spawn failure, blocks, and no error
+becomes an allow. The session check is repeated on every call and is not
+cached. The adapter's <code>doctor</code> runs the same command once, when every
+configured Aegis hook names the running checkout, the running checkout is
+outside the repository, and no event has more than one Aegis hook, and
+distinguishes an invalid configuration from a valid configuration whose session
+prerequisite is missing, invalid or could not be evaluated; that is a
+diagnostic, not a second gate, and doctor never repairs anything. For a marker
+problem the adapter prints one recovery line with both shell forms:
+<code>PYTHONPATH=A python -P -m tools.aegis_adopt adopt --repo R --aegis-path A</code>
+(POSIX) or
+<code>$env:PYTHONPATH=A; python -P -m tools.aegis_adopt adopt --repo R --aegis-path A</code>
+(PowerShell), run outside the guarded session. The host status matrix and the
+L1 UNRUN result below are unchanged: this is a policy check, not containment.
+
 ## Host status matrix
 
 The versions below are the recorded host matrix for this work. Aegis Guard does
@@ -282,7 +302,10 @@ no Aegis tool-gate result proven).
 
 - **L2 tool gate; L1 UNRUN**: the PreToolUse hook blocked tool calls on the
   observed host, but the SessionStart hook did not block the session. Only the
-  per-tool layer is effective; do not claim a session gate.
+  per-tool layer is effective; do not claim a session gate. The per-tool layer
+  now also requires the policy's session prerequisites before it evaluates the
+  tool call; that is part of the same local policy check, not a new host
+  enforcement claim.
 - **L2 partial — UI-observed; raw hook exit codes/JSON not logged; L3 UNRUN;
   uncontained**: the host was exercised and its UI showed tool outcomes
   consistent with a hook, but no raw hook exit code or JSON was logged, so a
@@ -364,14 +387,22 @@ secret pattern and network rule, non-adjacent git/npm/npx/pip/pip3/uv
 subcommands, shell metacharacters, redirects, parentheses, shell wrappers,
 backslash/quote/dollar escapes, quote and variable concatenation, and the
 session marker and required files. The adapter suite adds install/uninstall,
-hook mapping, protected-path, and non-default policy-path cases. Neither suite
-makes a network call. The guard imports no `subprocess`, `socket` or HTTP
+hook mapping, protected-path, non-default policy-path and session-prerequisite
+cases: a missing, malformed and wrong-schema marker, a missing required file,
+traversal, junction/symlink escape, marker removal between calls, policy parse
+failure, runner timeout and spawn failure, all three event aliases, positive
+controls, a fake-executor observer, a bypass-once drill, and doctor's three
+states. Neither suite makes a network call. The guard imports no `subprocess`, `socket` or HTTP
 client; the only `subprocess` use is a Windows-only `mklink /J` test fixture
 for the junction case.
 
 ## Provenance
 
-Drafted by DeepSeek (DeepSeek Harness) on 2026-11-22. Claude CLI 2.1.311 was
+Drafted by DeepSeek (DeepSeek Harness) on 2026-11-22. Updated 2026-12-06 by
+DeepSeek Harness (configured route <code>deepseek-flash</code>; serving model
+DeepSeek-V4.1-Flash) to record that the session check is evaluated before every
+supported PreToolUse and by doctor; the host status matrix and the
+no-enforcement claim are unchanged. Claude CLI 2.1.311 was
 executed live on Windows for the L2/L1 evidence. The two container rows were
 live launches: Claude 2.1.311 comes from its image tag, and Codex `codex-cli`
 0.171.0 comes from the recorded image/L3 profile, not from Aegis Guard detection. Cursor 3.24.18 and Codex VS Code 26.51120.41243 on VS Code 1.147.0
