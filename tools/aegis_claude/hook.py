@@ -132,32 +132,52 @@ def _policy_path(raw: str | None) -> Path:
         raise HookError(f"cannot resolve policy path {raw}: {exc}") from None
 
 
-def _session_recovery(reason: str, repo: Path, policy: Path) -> str:
-    """Return the one owner-run recovery action for a session denial.
+def _session_text(value: str, limit: int = 500) -> str:
+    """Strip C0/C1 control characters from one stderr fragment."""
 
+    stripped = "".join(
+        character
+        for character in value
+        if not (ord(character) < 0x20 or 0x7F <= ord(character) <= 0x9F)
+    )
+    collapsed = " ".join(stripped.split())
+    if len(collapsed) > limit:
+        collapsed = collapsed[: limit - 3] + "..."
+    return collapsed
+
+
+def _session_recovery(reason: str) -> str:
+    """Return the one safe owner-run recovery action for a session denial.
+
+    The line names the plan's placeholders (R for the repository, A for the
+    Aegis checkout, P for the policy). It never interpolates a raw path, so a
+    path with spaces or shell metacharacters cannot reach the command. The
+    printed command sets PYTHONPATH and uses -P, so it runs from any directory.
     The hook only prints this line; it never runs setup or repair.
     """
 
+    reason = _session_text(reason)
     lowered = reason.lower()
     if "timed out" in lowered or "cannot run aegis_guard" in lowered:
         return "confirm the Aegis checkout and Python used by the hook are available"
     if "missing session file:" in lowered:
-        name = reason.split(":", 1)[1].strip() if ":" in reason else "the named file"
-        return f"restore the required session file {name}"
+        name = reason.split(":", 1)[1].strip() if ":" in reason else "F"
+        return f"restore the required session file {_session_text(name, 120)}"
     if "session marker" in lowered:
         return (
-            f"run python -m {ADOPT_MODULE} adopt --repo {repo} "
-            f"--aegis-path {AEGIS_ROOT}"
+            f"run PYTHONPATH=A python -P -m {ADOPT_MODULE} adopt "
+            "--repo R --aegis-path A from any directory"
         )
     if "session file" in lowered:
-        return f"repair the required_session_files entries in {policy}"
-    return f"repair {policy}"
+        return "repair the required_session_files entries in policy P"
+    return "repair policy P"
 
 
-def _block_session(repo: Path, policy: Path, reason: str) -> int:
+def _block_session(reason: str) -> int:
+    reason = _session_text(reason)
     print(f"aegis_claude: blocked: {reason}", file=sys.stderr)
     print(
-        f"aegis_claude: recovery: {_session_recovery(reason, repo, policy)}; "
+        f"aegis_claude: recovery: {_session_recovery(reason)}; "
         "run it outside the guarded session (the hook never runs setup or repair)",
         file=sys.stderr,
     )
@@ -305,7 +325,7 @@ def _session_start(repo: Path, policy: Path) -> int:
 
     problem = _session_problem(repo, policy)
     if problem is not None:
-        return _block_session(repo, policy, problem)
+        return _block_session(problem)
     return EXIT_ALLOW
 
 
@@ -321,7 +341,7 @@ def _pre_tool_use(payload: dict[str, Any], repo: Path, policy: Path) -> int:
 
     problem = _session_problem(repo, policy)
     if problem is not None:
-        return _block_session(repo, policy, problem)
+        return _block_session(problem)
 
     returncode, stdout, stderr = _run_guard(
         repo, policy, tool, tool_input, cwd
@@ -386,7 +406,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         payload = _read_payload()
         return run(payload, repo, policy)
     except SessionRunnerError as exc:
-        return _block_session(repo, policy, exc.reason)
+        return _block_session(exc.reason)
     except HookError as exc:
         print(f"aegis_claude: {exc}", file=sys.stderr)
         return EXIT_BLOCK

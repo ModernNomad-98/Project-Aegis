@@ -611,6 +611,29 @@ class DoctorTests(AdapterTestCase):
         self.assertNotIn("session prerequisite could not be evaluated", out)
         self.assertNotIn("doctor passed", out)
 
+    def test_doctor_recovery_uses_placeholders_for_hostile_path(self) -> None:
+        hostile = self.root / "repo with space &;()'^![]"
+        hostile.mkdir()
+        self.repo = hostile
+        self.settings = hostile / ".claude" / "settings.json"
+        self.policy = hostile / ".aegis" / "policy.json"
+        self.marker = hostile / ".aegis" / "project.json"
+        self.assertEqual(self.install()[0], 0)
+
+        code, out, err = self.doctor()
+        self.assertEqual(code, 1)
+        text = out + err
+        recovery = [
+            line
+            for line in text.splitlines()
+            if "aegis_claude: recovery:" in line
+        ]
+        self.assertEqual(len(recovery), 1, text)
+        self.assertIn("PYTHONPATH=A", recovery[0])
+        self.assertIn("--repo R --aegis-path A", recovery[0])
+        self.assertNotIn(str(hostile), recovery[0])
+        self.assertEqual(text.count("aegis_claude: recovery:"), 1)
+
     def test_doctor_session_runner_failure_fails_closed(self) -> None:
         from unittest import mock
 
@@ -1762,6 +1785,83 @@ class HookTests(AdapterTestCase):
         self.assertIsInstance(caught.exception, hook_module.HookError)
         self.assertIn("timed out", str(caught.exception))
 
+    def test_session_recovery_uses_placeholders_for_hostile_path(self) -> None:
+        hostile = self.root / "repo with space &;()'^![]"
+        hostile.mkdir()
+        self.repo = hostile
+        self.policy = hostile / ".aegis" / "policy.json"
+        self.marker = hostile / ".aegis" / "project.json"
+        self.adopt()
+        self.write_default_policy()
+        self.marker.unlink()
+
+        code, stderr = self.hook_main(self._read_payload())
+        self.assertEqual(code, 2)
+        recovery = [
+            line
+            for line in stderr.splitlines()
+            if line.startswith("aegis_claude: recovery:")
+        ]
+        self.assertEqual(len(recovery), 1, stderr)
+        line = recovery[0]
+        self.assertIn("PYTHONPATH=A", line)
+        self.assertIn("python -P -m tools.aegis_adopt adopt", line)
+        self.assertIn("--repo R --aegis-path A", line)
+        self.assertIn("from any directory", line)
+        self.assertNotIn(str(hostile), line)
+        self.assertNotIn(hostile.name, stderr)
+        self.assertEqual(stderr.count("aegis_claude: recovery:"), 1)
+
+        # The printed command shape is launchable from a neutral directory:
+        # -P plus PYTHONPATH resolves the module without a cd.
+        env = os.environ.copy()
+        env["PYTHONPATH"] = str(self.aegis)
+        env["PYTHONDONTWRITEBYTECODE"] = "1"
+        probe = subprocess.run(
+            [
+                sys.executable,
+                "-P",
+                "-m",
+                "tools.aegis_adopt",
+                "adopt",
+                "--help",
+            ],
+            cwd=str(self.root),
+            env=env,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            timeout=60,
+            check=False,
+        )
+        self.assertEqual(probe.returncode, 0, probe.stderr)
+
+    def test_session_recovery_strips_control_characters(self) -> None:
+        self.adopt()
+        self.write_default_policy()
+        policy = cli.default_policy()
+        policy["required_session_files"] = [
+            ".aegis/project.json",
+            ".aegis/odd\x01\x9bname.md",
+        ]
+        write_json(self.policy, policy)
+        self._write_read_target()
+
+        code, stderr = self.hook_main(self._read_payload())
+        self.assertEqual(code, 2)
+        self.assertEqual(stderr.count("aegis_claude: recovery:"), 1)
+        self.assertIn("missing session file", stderr)
+        for character in stderr:
+            self.assertFalse(
+                ord(character) < 0x20 and character not in "\n",
+                "control character in stderr",
+            )
+            self.assertFalse(
+                0x7F <= ord(character) <= 0x9F,
+                "C1 control character in stderr",
+            )
+
     def test_hook_main_unexpected_exception_fails_closed(self) -> None:
         from unittest import mock
 
@@ -1810,7 +1910,7 @@ class HookTests(AdapterTestCase):
         anchor = (
             "    problem = _session_problem(repo, policy)\n"
             "    if problem is not None:\n"
-            "        return _block_session(repo, policy, problem)\n\n"
+            "        return _block_session(problem)\n\n"
             "    returncode, stdout, stderr = _run_guard("
         )
         self.assertIn(anchor, source)

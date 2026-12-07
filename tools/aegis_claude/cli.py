@@ -675,11 +675,31 @@ def _session_reason(stdout: str, stderr: str, returncode: int) -> str:
     return f"aegis_guard session exited {returncode}"
 
 
-def _session_recovery(
-    reason: str, repo: Path, policy: Path, aegis_path: Path
-) -> str:
-    """Return the one owner-run recovery action for a session denial."""
+def _session_text(value: str, limit: int = 500) -> str:
+    """Strip C0/C1 control characters from one stderr fragment."""
 
+    stripped = "".join(
+        character
+        for character in value
+        if not (ord(character) < 0x20 or 0x7F <= ord(character) <= 0x9F)
+    )
+    collapsed = " ".join(stripped.split())
+    if len(collapsed) > limit:
+        collapsed = collapsed[: limit - 3] + "..."
+    return collapsed
+
+
+def _session_recovery(reason: str) -> str:
+    """Return one safe owner-run recovery action for a session denial.
+
+    The line names the plan's placeholders (R for the repository, A for the
+    Aegis checkout, P for the policy) and never interpolates a raw path, so a
+    path with spaces or shell metacharacters cannot reach the command. The
+    printed command sets PYTHONPATH and uses -P, so it runs from any directory.
+    Doctor only prints this line; it never runs setup or repair.
+    """
+
+    reason = _session_text(reason)
     lowered = reason.lower()
     if "timed out" in lowered or "cannot run" in lowered:
         return "confirm the Aegis checkout and Python used by the hook are available"
@@ -687,17 +707,17 @@ def _session_recovery(
         name = (
             reason.split(":", 1)[1].strip()
             if ":" in reason
-            else "the named file"
+            else "F"
         )
-        return f"restore the required session file {name}"
+        return f"restore the required session file {_session_text(name, 120)}"
     if "session marker" in lowered:
         return (
-            f"run python -m {ADOPT_MODULE} adopt --repo {repo} "
-            f"--aegis-path {aegis_path}"
+            f"run PYTHONPATH=A python -P -m {ADOPT_MODULE} adopt "
+            "--repo R --aegis-path A from any directory"
         )
     if "session file" in lowered:
-        return f"repair the required_session_files entries in {policy}"
-    return f"repair {policy}"
+        return "repair the required_session_files entries in policy P"
+    return "repair policy P"
 
 
 def _run_session_check(
@@ -843,11 +863,9 @@ def doctor(repo_raw: str) -> int:
             repo, session_aegis, session_policy
         )
     except AdapterError as exc:
-        reason = str(exc)
+        reason = _session_text(str(exc))
         _fail(f"session prerequisite could not be evaluated: {reason}")
-        recovery = _session_recovery(
-            reason, repo, session_policy, session_aegis
-        )
+        recovery = _session_recovery(reason)
         print(
             f"{TOOL_NAME}: recovery: {recovery}; run it outside the guarded "
             "session (doctor never runs setup or repair)"
@@ -857,14 +875,14 @@ def doctor(repo_raw: str) -> int:
         )
         return EXIT_FAIL
 
-    reason = _session_reason(stdout, stderr, returncode)
+    reason = _session_text(_session_reason(stdout, stderr, returncode))
     if returncode == 0:
         _say(f"OK   session prerequisite: {reason}")
         print(f"{TOOL_NAME}: configuration valid; session prerequisites satisfied")
         return EXIT_OK
 
     _fail(f"session prerequisite: {reason}")
-    recovery = _session_recovery(reason, repo, session_policy, session_aegis)
+    recovery = _session_recovery(reason)
     print(
         f"{TOOL_NAME}: recovery: {recovery}; run it outside the guarded session "
         "(doctor never runs setup or repair)"
