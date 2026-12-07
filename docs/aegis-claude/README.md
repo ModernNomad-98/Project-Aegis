@@ -260,19 +260,25 @@ Claude Code 2.1.311 behavior and states that L1 is UNRUN.
 
 Doctor evaluates every Aegis hook in both events. It does not start the session
 check when any hook names a different checkout or one inside the repository,
-an event has more than one Aegis hook, or the hooks name different policies: it
-prints a <code>FAIL session prerequisite could not be evaluated</code> line
-naming the offending event and checkout, one
-<code>aegis_claude: recovery:</code> line, prints
-<code>configuration valid; session prerequisite not satisfied</code>, exits
-<code>1</code> and starts no session or guard process. For a vendored or
-inside-repository hook the recovery runs the trusted install
-<code>python -m tools.aegis_claude install --repo R --aegis-path A --policy P --force</code>
-(A is the running checkout; <code>--force</code> replaces the settings-named
-hook), then re-run doctor; when the only difference is one different-but-trusted
-checkout, it advises running doctor from that checkout. This is a recorded
-narrowing of the plan's SC-08 ("run the parsed checkout"): the trusted checkout
-is the running one, never a checkout the repository can supply.
+the running checkout is itself inside the repository, an event has more than one
+Aegis hook, or the hooks name different policies: it prints a
+<code>FAIL session prerequisite could not be evaluated</code> line naming the
+offending event and checkout, one <code>aegis_claude: recovery:</code> line,
+prints <code>configuration valid; session prerequisite not satisfied</code>,
+exits <code>1</code> and starts no session or guard process.
+
+For a mixed configuration the recovery installs from the trusted running
+checkout so every hook names it
+(<code>python -m tools.aegis_claude install --repo R --aegis-path A --policy P --force</code>;
+<code>--force</code> replaces the settings-named hooks), then re-run doctor —
+never run doctor from the other checkout. When the running checkout is inside
+the repository, doctor never suggests installing from it; it directs the
+operator to an independently trusted checkout outside the repository, runs the
+install from that external checkout, and re-runs doctor from it. Only a uniform
+set of hooks naming one different-but-trusted external checkout gets the
+advice to run doctor from that checkout. This is a recorded narrowing of the
+plan's SC-08 ("run the parsed checkout"): the trusted checkout is the
+independent external one, never a checkout the repository can supply.
 
 The adapter's test suite covers install merge, foreign-hook preservation,
 idempotence, backups, forced replacement, uninstall, the default policy,

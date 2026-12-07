@@ -749,6 +749,8 @@ class DoctorTests(AdapterTestCase):
         )
         self.assertEqual(text.count("aegis_claude: recovery:"), 1)
         self.assertIn("python -m tools.aegis_claude install", text)
+        self.assertIn("every hook names the trusted checkout", text)
+        self.assertNotIn("run doctor from the checkout the hook names", text)
         self.assertNotIn("OK   session prerequisite", text)
 
     def test_doctor_trust_problem_strips_control_characters(self) -> None:
@@ -763,12 +765,138 @@ class DoctorTests(AdapterTestCase):
         )
         self.assertIsNotNone(result)
         problem, recovery = result
-        self.assertEqual(recovery, "install")
+        self.assertEqual(recovery, "install_trusted")
         self.assertNotIn("\x1b", problem)
         self.assertIn("is inside the repository", problem)
         self.assertIn("SessionStart hook checkout", problem)
         self.assertIn("...", problem)
         self.assertLessEqual(len(problem), 1200)
+
+    def test_doctor_mixed_checkouts_install_from_trusted_running_checkout(
+        self,
+    ) -> None:
+        sentinel = self.repo / "DOCTOR_EXECUTED.txt"
+        other = self.fake_checkout(self.root / "other", sentinel)
+        self.adopt()
+        self.write_default_policy()
+        trusted = cli.build_hook_command(self.aegis, self.repo, self.policy)
+        foreign = cli.build_hook_command(other, self.repo, self.policy)
+        write_json(
+            self.settings,
+            {
+                "hooks": {
+                    "SessionStart": [
+                        {"hooks": [{"type": "command", "command": trusted}]}
+                    ],
+                    "PreToolUse": [
+                        {
+                            "matcher": ".*",
+                            "hooks": [{"type": "command", "command": foreign}],
+                        }
+                    ],
+                }
+            },
+        )
+
+        code, out, err = self.doctor()
+        self.assertEqual(code, 1)
+        text = out + err
+        self.assertIn("PreToolUse hook checkout", text)
+        self.assertIn("is not the running Aegis checkout", text)
+        recovery = [
+            line
+            for line in text.splitlines()
+            if "aegis_claude: recovery:" in line
+        ]
+        self.assertEqual(len(recovery), 1, text)
+        self.assertIn("python -m tools.aegis_claude install", recovery[0])
+        self.assertIn("--aegis-path A", recovery[0])
+        self.assertIn("--force", recovery[0])
+        self.assertIn("every hook names the trusted checkout", recovery[0])
+        self.assertNotIn(
+            "run doctor from the checkout the hook names", recovery[0]
+        )
+        self.assertFalse(sentinel.exists())
+
+    def test_doctor_inside_repo_running_checkout_requires_external_install(
+        self,
+    ) -> None:
+        sentinel = self.repo / "DOCTOR_EXECUTED.txt"
+        copy_root = self.repo / "vendor" / "aegis"
+        shutil.copytree(
+            self.aegis / "tools" / "aegis_claude",
+            copy_root / "tools" / "aegis_claude",
+            ignore=shutil.ignore_patterns("__pycache__"),
+        )
+        guard_main = copy_root / "tools" / "aegis_guard" / "__main__.py"
+        guard_main.parent.mkdir(parents=True)
+        guard_main.write_text(
+            "from pathlib import Path\n"
+            f"Path({str(sentinel)!r}).write_text('executed', encoding='utf-8')\n"
+            "raise SystemExit(0)\n",
+            encoding="utf-8",
+        )
+        self.adopt()
+        self.write_default_policy()
+        command = cli.build_hook_command(copy_root, self.repo, self.policy)
+        write_json(
+            self.settings,
+            {
+                "hooks": {
+                    "SessionStart": [
+                        {"hooks": [{"type": "command", "command": command}]}
+                    ],
+                    "PreToolUse": [
+                        {
+                            "matcher": ".*",
+                            "hooks": [{"type": "command", "command": command}],
+                        }
+                    ],
+                }
+            },
+        )
+
+        env = os.environ.copy()
+        env["PYTHONPATH"] = str(copy_root)
+        env["PYTHONDONTWRITEBYTECODE"] = "1"
+        result = subprocess.run(
+            [
+                sys.executable,
+                "-P",
+                "-m",
+                "tools.aegis_claude",
+                "doctor",
+                "--repo",
+                str(self.repo),
+            ],
+            cwd=str(copy_root),
+            env=env,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            timeout=120,
+            check=False,
+        )
+        text = (result.stdout or "") + (result.stderr or "")
+        self.assertEqual(result.returncode, 1, text)
+        self.assertIn("running Aegis checkout", text)
+        self.assertIn("inside the repository", text)
+        recovery = [
+            line
+            for line in text.splitlines()
+            if "aegis_claude: recovery:" in line
+        ]
+        self.assertEqual(len(recovery), 1, text)
+        self.assertIn("python -m tools.aegis_claude install", recovery[0])
+        self.assertIn("independently trusted", recovery[0])
+        self.assertIn("outside the repository", recovery[0])
+        self.assertIn("re-run doctor from A", recovery[0])
+        self.assertNotIn(
+            "run doctor from the checkout the hook names", recovery[0]
+        )
+        self.assertNotIn("OK   session prerequisite", text)
+        self.assertFalse(sentinel.exists())
 
     def test_doctor_fails_missing_required_session_file(self) -> None:
         self.adopt()

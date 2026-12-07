@@ -238,8 +238,9 @@ every supported <code>PreToolUse</code> (<code>PreToolUse</code>,
 outcome, including a subprocess timeout or spawn failure, blocks, and no error
 becomes an allow. The session check is repeated on every call and is not
 cached. The adapter's <code>doctor</code> runs the same command once, when every
-configured Aegis hook names the running checkout and no event has more than one
-Aegis hook, and distinguishes an invalid configuration from a valid configuration whose session
+configured Aegis hook names the running checkout, the running checkout is
+outside the repository, and no event has more than one Aegis hook, and
+distinguishes an invalid configuration from a valid configuration whose session
 prerequisite is missing, invalid or could not be evaluated; that is a
 diagnostic, not a second gate, and doctor never repairs anything. For a marker
 problem the adapter prints one recovery line with both shell forms:

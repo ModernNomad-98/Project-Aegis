@@ -730,25 +730,37 @@ def _doctor_hooks_problem(
 ) -> tuple[str, str] | None:
     """Describe every untrusted or ambiguous configured hook.
 
-    The second value is the recovery kind: "install" for a vendored,
-    inside-repository, multi-hook or mixed-policy configuration, and "doctor"
-    for exactly one different-but-trusted checkout.
+    The second value is the recovery kind:
+
+    * "install_trusted" - install from the trusted running checkout so every
+      hook names it (mixed checkouts, multi-hook events, policy mismatch, or a
+      vendored/inside-repository hook while the running checkout is external).
+    * "install_external" - the running checkout is inside the repository, so
+      the operator must install from an independently trusted external
+      checkout and re-run doctor from it.
+    * "doctor" - every hook uniformly names one different-but-trusted external
+      checkout; running doctor from that checkout is stable.
     """
 
     problems: list[str] = []
-    inside_repo = False
+    trusted_shown = _session_text(str(trusted_aegis))
+    inside_running = _is_inside_path(trusted_aegis, repo)
+    if inside_running:
+        problems.append(
+            f"the running Aegis checkout {trusted_shown} is inside the repository"
+        )
+    inside_hooks = False
     other_checkouts: set[str] = set()
     policies: set[str] = set()
     for event, count in multiple_refs:
         problems.append(
             f"the {event} event has {count} Aegis Claude hooks; expected one"
         )
-    trusted_shown = _session_text(str(trusted_aegis))
     for event, parsed in parsed_hooks:
         shown = _session_text(str(parsed.aegis_path))
         policies.add(str(parsed.policy))
         if _is_inside_path(parsed.aegis_path, repo):
-            inside_repo = True
+            inside_hooks = True
             problems.append(
                 f"the {event} hook checkout {shown} is inside the repository"
             )
@@ -762,14 +774,21 @@ def _doctor_hooks_problem(
         problems.append("the configured hooks name different policies")
     if not problems:
         return None
-    if (
-        inside_repo
-        or multiple_refs
-        or len(other_checkouts) > 1
-        or len(policies) > 1
-    ):
-        return "; ".join(problems), "install"
-    return "; ".join(problems), "doctor"
+    if inside_running:
+        return "; ".join(problems), "install_external"
+    uniform_other = (
+        not multiple_refs
+        and not inside_hooks
+        and len(other_checkouts) == 1
+        and len(policies) <= 1
+        and all(
+            not _same_path(parsed.aegis_path, trusted_aegis)
+            for _, parsed in parsed_hooks
+        )
+    )
+    if uniform_other:
+        return "; ".join(problems), "doctor"
+    return "; ".join(problems), "install_trusted"
 
 
 def _run_session_check(
@@ -906,11 +925,20 @@ def doctor(repo_raw: str) -> int:
     if hooks_problem is not None:
         problem, recovery_kind = hooks_problem
         _fail("session prerequisite could not be evaluated: " + problem)
-        if recovery_kind == "install":
+        if recovery_kind == "install_external":
+            print(
+                f"{TOOL_NAME}: recovery: run python -m tools.aegis_claude install "
+                "--repo R --aegis-path A --policy P --force from an independently "
+                "trusted Aegis checkout outside the repository (A is that external "
+                "checkout; this doctor is running from a checkout inside the "
+                "repository), then re-run doctor from A; run it outside the guarded "
+                "session (doctor never runs setup or repair)"
+            )
+        elif recovery_kind == "install_trusted":
             print(
                 f"{TOOL_NAME}: recovery: run python -m tools.aegis_claude install "
                 "--repo R --aegis-path A --policy P --force (A is the trusted "
-                "checkout this doctor is running from) so the hook names the "
+                "checkout this doctor is running from) so every hook names the "
                 "trusted checkout, then re-run doctor; run it outside the guarded "
                 "session (doctor never runs setup or repair)"
             )
