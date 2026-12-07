@@ -42,6 +42,11 @@ STATES = ["frozen", "awaiting review", "budget exhausted", "blocked",
           "residual accepted", "evidence reused"]
 STATE_NAMES = {"frozen", "awaiting review", "budget exhausted", "blocked",
                "residual accepted", "evidence reused"}
+# E2/E4 C3/C4 accepted the presentation page as docs-only; PROPOSED remains
+# valid for a page that has not been accepted.
+PRESENTATION_STATUSES = ("PROPOSED", "accepted docs-only")
+# E2/E4 C2 replaced the old four-state list with this canonical five-state order.
+PREREQUISITE_STATES = ["MET", "UNMET", "UNKNOWN", "NOT APPLICABLE", "UNRUN"]
 CLAIM_IDS = [f"CL-{n:02d}" for n in range(1, 15)]
 EXIT_CODES = {1, 20, 21, 22, 23, 24, 25, 30, 31, 32, 40, 41, 42, 43}
 CONFORMANT_LINE = ("CONFORMANT: 8 CS, 6 states, 12 bounded claims + 2 meta, "
@@ -199,8 +204,9 @@ def check_presentation(lines: list[str], findings: Findings) -> tuple[int, int]:
                 findings.add(PRESENTATION, line_number,
                              "rule 5 does not contain 'No delivery or conformance claim'")
     first = "\n".join(lines[:4])
-    if "PROPOSED" not in first:
-        findings.fail(PRESENTATION, "the document status is not PROPOSED")
+    if not any(status in first for status in PRESENTATION_STATUSES):
+        findings.fail(PRESENTATION,
+                      "the document status is neither PROPOSED nor accepted docs-only")
     if "no renderer" not in first:
         findings.fail(PRESENTATION, "the status does not state that no renderer exists")
     return state_count, len(rules)
@@ -250,12 +256,13 @@ def check_starter(lines: list[str], findings: Findings) -> dict[str, int]:
     text = "\n".join(lines[index] for index in indexes)
     state_order = []
     for index in indexes:
-        match = re.match(r"^- \*\*(MET|UNMET|UNRUN|UNKNOWN)\*\*", lines[index])
+        match = re.match(r"^- \*\*(.+?)\*\*", lines[index])
         if match:
             state_order.append(match.group(1))
-    if state_order != ["MET", "UNMET", "UNRUN", "UNKNOWN"]:
+    if state_order != PREREQUISITE_STATES:
         findings.add(STARTER, indexes[0] + 1,
-                     f"the four states are {state_order}, expected MET, UNMET, UNRUN, UNKNOWN")
+                     f"the prerequisite states are {state_order}, expected "
+                     + ", ".join(PREREQUISITE_STATES))
     readiness = []
     for index in indexes:
         match = re.match(r"^\|\s*(\d)\s*\|", lines[index])
@@ -337,8 +344,10 @@ def check_cross_document(documents: dict[str, list[str]], findings: Findings) ->
     if "consumer UI not delivered" not in matrix:
         findings.fail(MATRIX, "the matrix no longer states that the consumer UI is not delivered")
     presentation = "\n".join(documents[PRESENTATION][:4])
-    if "PROPOSED" not in presentation:
-        findings.fail(PRESENTATION, "the presentation document is not marked PROPOSED")
+    if not any(status in presentation for status in PRESENTATION_STATUSES):
+        findings.fail(PRESENTATION,
+                      "the presentation document is neither PROPOSED nor marked "
+                      "accepted docs-only")
 
 
 def run(root: Path) -> tuple[int, list[str], str]:
