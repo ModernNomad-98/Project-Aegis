@@ -1,0 +1,83 @@
+# Route B — the one-page install checklist
+
+**Use this card if** you are new to Git, terminals and Aegis. It is a checklist to use alongside
+the starter package's [guided walkthrough](consumer-starter-package.md#the-guided-walkthrough);
+[section 7](consumer-starter-package.md#7-the-install-procedure) is the normative procedure, and
+these six steps follow its P0-P9 order. Run every step in the same PowerShell 7 window; two long
+blocks (the P2 gate and the harness) are copied out of section 7 first. Where each action runs:
+PowerShell 7 on your computer, except the product-work session in step 6. Start at
+[README Start here](../README.md#start-here); hosts are in the
+[host status table](../README.md#host-status-what-is-shipped-and-what-is-proven).
+
+1. **P0 + P1 — open your product folder and prove the role.** Where: PowerShell 7. Set
+   `$ErrorActionPreference = 'Stop'`. If you already have a product folder, run
+   `$product = '<your product folder>'` and
+   `Set-Location -LiteralPath $product -ErrorAction Stop`; if not, run
+   `$product = Join-Path $HOME 'my-product'`,
+   `New-Item -ItemType Directory -Path $product -Force`, then
+   `Set-Location -LiteralPath $product -ErrorAction Stop` and
+   `if (-not (Test-Path -LiteralPath '.git')) { git init }`; check `$LASTEXITCODE` after it.
+   Prove the root:
+   `$prefix = "$(git rev-parse --show-prefix)"`; if `$LASTEXITCODE` is not 0, run
+   `git rev-parse --show-toplevel`, go there, or stop; if `$prefix.Trim()` is non-empty you are
+   below the root, so go to the root or stop. Record the PowerShell, Git, shell and host-agent
+   versions, set `$sh` from P0, and check `Test-Path -LiteralPath $sh`; see
+   [section 6 prerequisites](consumer-starter-package.md#6-before-you-install-prerequisites).
+   Then run the P1
+   four-landmark role probe
+   ([section 7 P1](consumer-starter-package.md#p1--prove-the-target-is-a-consumer-repository-not-the-library));
+   if the folder is the source library (exit 40) or the role is ambiguous, stop — move or choose a
+   clean product folder, never delete files to fix it. Safe stop: no product or package files have
+   changed (`git init` creates only `.git\`).
+2. **P2 — state the mode and the owner's words, then set both identities.** Where: PowerShell 7 in
+   your product folder. Create the helper folder with
+   `New-Item -ItemType Directory -Force 'C:\aegis-install'`, save the published P2 block there as
+   `install-mode.ps1`, and run it: `pwsh -NoProfile -File 'C:\aegis-install\install-mode.ps1' -Tgt $PWD -Mode human-only
+   -OwnerAuthorization '<your words>'`. Then set the owner record and the commit identity:
+   `git config --local aegis.ownerName "<name>"`, `git config --local aegis.ownerEmail "<email>"`,
+   `git config --local user.name "<name>"`, `git config --local user.email "<email>"`; check
+   `$LASTEXITCODE` after each command. The `agent-commit` identity must differ from the owner;
+   `human-only` still needs a parsable identity. See
+   [section 8](consumer-starter-package.md#8-the-two-identity-records). Safe stop: yes — only local
+   Git config changes.
+3. **P3 — clone the pinned source into a helper folder outside your product.** Where: PowerShell 7.
+   `New-Item -ItemType Directory -Force 'C:\aegis-install'`; `git clone
+   https://github.com/ModernNomad-98/Project-Aegis.git 'C:\aegis-install\Project-Aegis'`;
+   `Set-Location -LiteralPath 'C:\aegis-install\Project-Aegis'`; `git switch --detach
+   191dbcd5a6f84ab531df1063093830261f936f09`; then `git rev-parse HEAD` prints the pin,
+   `git rev-parse "HEAD^{tree}"` starts `675dd8c6…`, and `git status --porcelain` prints nothing.
+   Check `$LASTEXITCODE` after each command. Safe stop: yes — your product folder is untouched.
+4. **P4 — name the 53-file package list.** Where: PowerShell 7. Open
+   [section 2](consumer-starter-package.md#2-the-53-files-20-skills-2-startup-files-9-path-guides-and-the-manifest)
+   and confirm the 53 paths the harness carries as `$package`; this is a definition step and writes
+   nothing. Safe stop: yes.
+5. **P5-P9 — one harness run; expect five P8: lines and the P9: line.** Where: PowerShell 7, back in
+   your product folder. Save the published [harness (section 7.1)](consumer-starter-package.md#71-the-published-harness-p2-gate--p5-p9-runnable-as-written) as
+   `C:\aegis-install\install-starter.ps1`. Define `$src = 'C:\aegis-install\Project-Aegis'`,
+   run `Set-Location -LiteralPath $product`, define
+   `$record = Join-Path $PWD 'docs\consumer-install-record.md'`, and run
+   `New-Item -ItemType Directory -Force (Split-Path $record)` if `docs` is missing. Run
+   `pwsh -NoProfile -File 'C:\aegis-install\install-starter.ps1' -Src $src -Tgt $PWD -Sh $sh -Mode human-only
+   -OwnerAuthorization '<your words>' -RecordPath $record`. The harness covers P5-P9: destination
+   pre-checks, copy, eval refusal and verification, then the record (the record is optional for the
+   harness; this checklist passes it so CP6 can be checked). See: five `P8:` lines, the `P9:` line,
+   exit 0. If the harness exits non-zero, stop and use
+   [section 7.2](consumer-starter-package.md#72-exit-codes). Safe stop: yes — CP5.
+6. **P9 — read the install record, then start product work.** Where: PowerShell 7, then a new
+   host-agent session on your product folder. `notepad $record`; check `rows=53`,
+   `serialized_bytes=6713` and the full aggregate
+   `889d032df9956736b79b0fb52ef245361c31de1eb3d61d5ed14b2e3681b3d0a2` — expected for pin
+   `191dbcd5` ([section 9.2](consumer-starter-package.md#92-the-aggregate-algorithm)). Then CP6,
+   and CP7 in a new
+   host-agent session: Stage 1 requirements only, no code yet.
+
+**This card restates commands from section 7; section 7 is the normative procedure. It adds no new command or claim.**
+
+**Protection scope.** No claim that a hook is installed in your product folder or by this card.
+Only Claude Code CLI 2.1.311 has a proven tool gate, under the qualified L3 container profile;
+instruction-only hosts have no proven tool gate. See
+[aegis-enforcement/README.md](aegis-enforcement/README.md) and the
+[host status table](../README.md#host-status-what-is-shipped-and-what-is-proven).
+
+**Platform.** PowerShell 7 on Windows is the validated scripted platform. **Linux: owner-reported MET on one Linux container**
+(one run; exact harness and commands not recorded; UNVERIFIED here). **macOS: UNKNOWN** (not run).
