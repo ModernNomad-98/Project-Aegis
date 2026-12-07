@@ -2,7 +2,7 @@
 
 **Status:** design-first page for **WS5, Native install - staged upgrade and recovery**, of the Aegis non-technical-user fix plan v2. **Base:** main b9c091631bc95a694d5a02baf778152270fd6321, tree d563d277266dad183dd3778e119be96efd5161f5. **Scope:** this page, plus the WS5 acceptance rows that are recorded outside the repository at _A/evidence/ws5-native-2026-12-07/A-ROWS.json. **It adds no code, no verb, no installer, no updater and no capability.** No install target, stage, activation, rollback or upgrade is executed by this page. The whole contract is **UNRUN** (see section 13).
 
-**Revision 2 - Stage F corrections.** This revision corrects F-01, F-02 and F-03 from the Stage F review at `81f0ffdb`, under the owner's decision MONITOR 7477745216 (O-WS5-1 and O-WS5-2, 2026-12-07T09:31:58Z). F-01 makes this page subordinate to WS0-R2 (#1313), not its superseding authority (section 1). F-02 defines the conversion-artifact state and its ordering against drift preservation (sections 5.1, 6, 9 and 11). F-03 extends the collision gate to every stage-diff status, path-type, parent-path and Windows case-only collisions (sections 7, 9 and 11). The three owner acceptance sentences are unchanged.
+**Revision history.** Revision 2 - Stage F corrections (F-01, F-02, F-03) at the review of `81f0ffdb` (owner decision MONITOR 7477745216). Revision 3 - Stage D corrections (R-1 to R-9 and L-2) at the re-audit of `9006a0dc`: strict exit handling for the gate commands, an atomic proof-checked restore, a distinct new record path, exact parent-component checks, conversion-neutral activation with raw-blob verification, non-destructive rollback, a repository lock and expected-old-ref activation, a host case probe, and the AR-2 mechanism aligned with section 6. The three owner acceptance sentences are unchanged.
 
 **Reading key.** *Role A* is the Project Aegis source library; *Role B* is a consumer/product repository that copies Aegis files into its workspace. **UNRUN** means not executed, with the exact remaining action named; it is never a pass. **Native install** is the install or upgrade a consumer runs on their own host through the shipped install scripts; this page describes its **staged upgrade** and its **recovery**, not the read-only verifier, and it is subordinate to the lifecycle design (section 1). **Live installation** is the committed package, receipt and branch the consumer actually uses. **Stage** is the separate branch and worktree where the new package is built and verified before it reaches the live installation. **Activation** is the git fast-forward that moves the live branch to the verified stage head; it is not an installer copy. **Old receipt** is the consumer install record written by the prior install. **Preflight** is the installer's P5 destination pre-check set, or the equivalent per-path byte comparison the upgrade uses before activation. **A/M path** is a path whose status is A (added) or M (modified) in the stage diff. **Converting checkout** is a checkout that applies CRLF/EOL conversion to the bytes it writes (core.autocrlf or .gitattributes); it is not a byte-preserving restore.
 
@@ -119,28 +119,30 @@ Create a new branch from the live installation's pre-upgrade commit and check it
 
 ### 5.3 Install in the stage
 
-Run P5-P9 with the new pinned source and a new record path, **in the stage only**. The stage destinations are empty after the stage-clear commit, so 20/22/31 compare only stage-local content with the new source. Ordinary version differences are not refusals. The old receipt is not edited.
+Run P5-P9 with the new pinned source and a new record path, **in the stage only**. The stage destinations are empty after the stage-clear commit, so 20/22/31 compare only stage-local content with the new source. Ordinary version differences are not refusals. The old receipt is not edited. The **new record path must differ from the old receipt path** and **must not overwrite any existing live path outside the declared package set**; the stage diff must not modify the old receipt path.
 
 ### 5.4 Verify the staged target before activation
 
-Run the read-only verifier against the stage: every new path, the new receipt rows and aggregate, and the stage diff from the pre-upgrade commit. The stage diff must touch only declared package paths plus the new record path. Any finding stops the upgrade. The live installation is unchanged, and a partial stage is never activated.
+Run the read-only verifier against the stage: every new path, the new receipt rows and aggregate, and the stage diff from the pre-upgrade commit. The stage diff must touch only declared package paths plus the new record path, and it must not list the old receipt path. A new record path equal to the old receipt path, or any live path overwritten outside the declared package set, is refused. Any finding stops the upgrade. The live installation is unchanged, and a partial stage is never activated.
 
 ### 5.5 Activate by fast-forward
 
-Activation requires all of the following:
+Activation requires all of the following, and all of them are revalidated immediately before the ref update:
 
 1. The live branch is at the pre-upgrade commit.
 2. The H3 collision gate in section 7 is clean on every stage-diff path - every A/M path and every D/T/R/C path - in both worktrees.
 3. The old receipt is at its preflight hash.
-4. The stage verification in section 5.4 is clean.
-5. The stage head is a descendant of the pre-upgrade commit, so a fast-forward is possible.
-6. The pre-upgrade commit is recorded under a retained ref.
+4. The stage verification in section 5.4 is clean, and the raw blob bytes of every declared package path in the **stage-install commit** equal that path's stage receipt row (a clean-filtered blob is not accepted as proof).
+5. **Conversion settings are corrected and verified**: core.autocrlf and the relevant .gitattributes eol rules are set so activation writes the package bytes without conversion, and a scratch round-trip on the host shows an LF file stays LF.
+6. The stage head is a descendant of the pre-upgrade commit, so a fast-forward is possible.
+7. The pre-upgrade commit is recorded under a retained ref, and the retained ref creation is verified.
+8. A **repository lock** is held for the activation, and the expected old value of the live branch ref is recorded.
 
-Record the retained ref, then **activate by fast-forward**: move the live branch to the stage head with git merge --ff-only (or an equivalent fast-forward that refuses a non-descendant). Never force. Activation runs no installer copy. The package is already committed on the stage branch.
+Record the retained ref, take the repository lock, then **activate by fast-forward**: move the live branch to the stage head with an atomic compare-and-swap that names the expected old ref (git update-ref refs/heads/LIVE STAGE_HEAD EXPECTED_OLD, or an equivalent atomic ref update that refuses a non-descendant or a changed old value). Never force. Immediately before the update, revalidate the live HEAD, the old receipt hash and the clean live worktree; a changed value refuses and does not retry. Activation runs no installer copy; the package is already committed on the stage branch.
 
 ### 5.6 Verify after activation, or recover
 
-Re-run the read-only verifier against the new receipt after activation. On failure, roll back the live branch to the pre-upgrade commit (or revert the activation if later commits exist) and verify the old receipt. No package file is hand-edited in any recovery step.
+Re-run the read-only verifier against the new receipt after activation, and compare the **raw worktree bytes** of every declared package path with the new receipt rows; converted post-activation bytes are a verification failure even when the ref moved. On failure, roll back **non-destructively**: require a clean live worktree for the declared package paths or take a byte-preserving backup of them and of any untracked content the rollback touches; never use git reset --hard; keep untracked and ignored consumer content; restore the pre-upgrade tree from the retained ref; on a shared or published branch use git revert of the activation instead of rewriting history. Then verify the old receipt. No package file is hand-edited in any recovery step.
 
 ### 5.7 Interruption and recovery states
 
@@ -148,8 +150,8 @@ Re-run the read-only verifier against the new receipt after activation. On failu
 | --- | --- | --- |
 | Stage copy interrupted | a partial package copy in the stage worktree; the live installation and its receipt are untouched | discard the stage and retry; never resume the partial stage into the live tree |
 | Stage verification fails | a complete or partial stage; the live installation is unchanged | discard the stage; fix the source or the stage; never activate a stage that has a finding |
-| Activation interrupted | the live branch ref at the pre-upgrade commit or the stage head; the live worktree may be partially updated by git | re-read the ref and status; complete the fast-forward or restore the pre-upgrade tree from the retained ref; no installer copy is involved |
-| Post-activation verification fails | the live branch at the stage head; the old receipt and the retained ref still exist | roll back to the pre-upgrade commit (or revert) and verify the old receipt; stop and escalate if byte identity cannot be restored |
+| Activation interrupted | the live branch ref at the pre-upgrade commit or the stage head - the ref update is atomic, so never a third state; the old receipt is present and unchanged; the live worktree may be partially updated: some declared package paths and possibly the new record path hold stage bytes, the rest hold pre-upgrade bytes, no file outside the two trees is invented or deleted, and untracked or ignored consumer content is untouched | re-read the ref; if it is at the stage head run the post-activation verification, otherwise restore the pre-upgrade tree from the retained ref without reset --hard; retry under the repository lock; no installer copy is involved |
+| Post-activation verification fails | the live branch at the stage head; the old receipt and the retained ref still exist; the worktree may hold stage bytes | roll back non-destructively as section 5.6 says: clean worktree or backup, no reset --hard, untracked content retained, git revert on a shared branch; verify the old receipt; stop and escalate if byte identity cannot be restored |
 | Converting checkout before the preflight | converted worktree bytes; the preflight cannot pass | classify each affected path as a conversion artifact or drift; restore only a proven conversion artifact from the blob bytes and repeat the preflight (section 6); drift stops the upgrade |
 | Collision in either worktree | the live installation is unchanged; the upgrade is refused | every stage-diff path is gated, including D/T/R/C, path-type, parent-path and case-only conflicts; name the path and content class; the consumer decides what to do with the content; never overwrite it |
 
@@ -161,27 +163,31 @@ A checkout run under a converting setting (core.autocrlf true, or an eol attribu
 
 ### 6.2 Restore the affected paths from the blob bytes
 
-Identify the affected paths from the preflight findings or the old-receipt byte comparison. Before writing, classify each affected path under section 5.1, and require all of the following or stop: the path is a declared package path; its old receipt row matches the raw SHA-256 of the pre-upgrade blob; and its worktree bytes differ from that receipt row only by the conversion. A path that fails any condition is **drift**, not a conversion artifact: it is preserved and the upgrade stops. Restore only a proven conversion artifact, from the pre-upgrade commit:
+Identify the affected paths from the preflight findings or the old-receipt byte comparison. Before writing, classify each affected path under section 5.1, and require all of the following or stop: the path is a declared package path; its old receipt row matches the raw SHA-256 of the pre-upgrade blob; and its worktree bytes differ from that receipt row only by the conversion. A path that fails any condition is **drift**, not a conversion artifact: it is preserved and the upgrade stops.
 
-1. **git cat-file path.** Read the blob and write it with a byte-preserving redirect. On Windows, a raw redirect through cmd is byte-preserving; a text-mode redirect is not guaranteed to be. On a POSIX shell the ordinary > redirect writes the command's stdout bytes, which is byte-preserving; that path was not probed here.
-   ~~~
-   git cat-file blob PRE_UPGRADE_COMMIT:PATH
-   ~~~
-   Write that output to PATH without changing its bytes.
-2. **Clean-index path.** With the index holding the pre-upgrade blob and the corrected setting in place, write the path from the clean index:
-   ~~~
-   git checkout-index --force -- PATH
-   ~~~
+**Restore atomically, and never write the blob directly over the live path.** For each proven conversion artifact:
 
-Never use a converting checkout for this restore: git checkout -- PATH and git restore PATH apply the same conversion machinery and can re-write converted bytes. The scratch probe in captures/GIT-PROBE.txt shows a converting checkout converting LF to CRLF, the corrected setting leaving the converted bytes in place, and both byte-preserving methods restoring the blob bytes.
+1. **lstat first.** lstat the target and every ancestor. Refuse a symlink at the target or any ancestor, a non-regular target (directory, device or other special file), and a path whose resolved location is outside the worktree root; the resolved location must stay under the live worktree.
+2. **Obtain the blob bytes into a temporary file in the same directory as the target** (same filesystem, so the rename is atomic). Either byte-preserving source is acceptable:
+   - **git cat-file path.** Read the blob and write its stdout to the temporary file. On Windows, a raw redirect through cmd is byte-preserving; a text-mode redirect is not guaranteed to be. On a POSIX shell the ordinary > redirect writes the command's stdout bytes, which is byte-preserving; that path was not probed here.
+     ~~~
+     git cat-file blob PRE_UPGRADE_COMMIT:PATH
+     ~~~
+   - **Clean-index path.** With a clean index holding the pre-upgrade blob for the path and the corrected setting in place, materialize the path into a temporary directory beside the target (a clean index, and a setting that does not convert, are preconditions):
+     ~~~
+     git checkout-index --prefix=<temp-dir>/ --force -- PATH
+     ~~~
+     and use that file as the temporary file.
+3. **Verify the temporary file's raw SHA-256 against the old receipt row.** Do not rely on git hash-object alone as a byte check: it applies the clean filter, so it can report the blob identity for a converted worktree file.
+4. **Rename the temporary file over the target**, atomically, in the same directory.
 
-Verify the restore with the **raw bytes** of the file: the SHA-256 of the file must equal the old receipt row (or the blob's raw bytes). Do not rely on git hash-object alone as a byte check: it applies the clean filter, so it can report the blob identity for a converted worktree file. A restored path whose raw SHA-256 does not equal the old receipt row is not a conversion artifact after all: stop, treat its bytes as drift and do not retry with a converting checkout.
+On a failed write, a failed temporary-file verification, a refused lstat, or a failed rename, **the original bytes stay untouched and the restore is retryable from the blob**; a failed write is **not** drift. Only a completed rename whose raw bytes do not equal the old receipt row is a conversion-artifact mismatch: that path is not a conversion artifact after all, it is drift, and the upgrade stops (section 6.3). Never use a converting checkout for this restore: git checkout -- PATH and git restore PATH apply the same conversion machinery and can re-write converted bytes. The scratch probe in captures/GIT-PROBE.txt shows a converting checkout converting LF to CRLF, the corrected setting leaving the converted bytes in place, and both byte-preserving methods restoring the blob bytes.
 
 If the blob's raw bytes at the pre-upgrade commit do not match the old receipt row - for example because a conversion was committed before or after the receipt was written - the path is not a conversion artifact. Its receipt-row/blob identity cannot be proven, so the upgrade stops and escalates, and it never rewrites history to make the bytes fit.
 
 ### 6.3 Repeat the preflight
 
-After the restore, **repeat the preflight**: re-run the same per-path P5 destination pre-checks or the old-receipt byte comparison against the restored paths. Only a clean preflight proceeds. The restore is not a repair: it touches only the affected paths, it does not overwrite unrelated consumer content, and it does not change the pinned source. A restored path that still differs after the restore is drift: the upgrade stops and does not restore it again.
+After the restore, **repeat the preflight**: re-run the same per-path P5 destination pre-checks or the old-receipt byte comparison against the restored paths. Only a clean preflight proceeds. The restore is not a repair: it touches only the affected paths, it does not overwrite unrelated consumer content, and it does not change the pinned source. A restored path that still differs after the restore is drift: the upgrade stops and does not restore it again. A failed write or a failed temporary verification is not a restored path: the original bytes are kept and the restore is retried from the blob.
 
 ### 6.4 The uncorrectable-setting fallback
 
@@ -189,7 +195,7 @@ If the converting setting cannot be corrected on the host (for example a policy 
 
 ### 6.5 What this section does not do
 
-It adds no repair verb, no force flag and no history rewrite. It does not overwrite general drift, delete foreign content or hand-edit a package file. Its one write is the proven conversion-artifact restore in section 6.2: it replaces converted worktree bytes of a declared package path whose old receipt row and pre-upgrade blob agree, and it writes nothing for any other path. It then repeats the existing preflight.
+It adds no repair verb, no force flag and no history rewrite. It does not overwrite general drift, delete foreign content or hand-edit a package file. Its one write is the proven conversion-artifact restore in section 6.2: it replaces converted worktree bytes of a declared package path whose old receipt row and pre-upgrade blob agree, by temporary file, verification and atomic rename, and it writes nothing for any other path. It then repeats the existing preflight.
 
 ## 7. H3 - collision refusal in either worktree
 
@@ -209,13 +215,13 @@ For every stage-diff path, before the three per-path commands, check the classes
 
 - **Status refusal.** A D or T row refuses by name before activation: a D row would delete a live path (the profile-shrink refusal in section 5.1) and a T row would replace a file with a directory, a directory with a file, or swap a symlink. An R or C row, or any other status, also refuses. The upgrade does not "resolve" a status change.
 - **Path-type change.** Compare the tree mode of each path that exists on both sides: git ls-tree PRE_UPGRADE_COMMIT -- PATH and git ls-tree STAGE_INSTALL_COMMIT -- PATH. A mode difference between a file (100644), an executable file (100755), a symlink (120000) and a directory (040000) is a path-type change and refuses; a path absent on one side is already covered by its A or D status.
-- **Parent-path collisions.** For each stage path, check every parent component, shallowest first: a stage path dir/file cannot activate if the live worktree has a file, symlink, untracked file or ignored file named dir. Apply the same three per-path commands to each parent component P - git diff --quiet HEAD -- P, git diff --cached --quiet HEAD -- P and git status --porcelain=v1 --untracked-files=all --ignored -- P - and check the component's object type with git cat-file -t HEAD:P. Any content at a component, or a non-tree type (blob or commit) where the stage needs a directory, refuses; a tree, or a component that does not exist yet, is permitted - activation creates a new directory and a missing component is not itself a collision.
-- **Windows case-only collisions.** On a case-insensitive host (core.ignorecase true is the signal), build the stage path list, the live path list and the worktree inventories of both worktrees from git ls-tree -r --name-only, git ls-files --cached and git status --porcelain=v1 --untracked-files=all --ignored, then case-fold every path with Unicode simple case folding, not a locale collation. If a stage path case-folds equal to a different live path, or two stage paths differ only by case, refuse: Windows would write one over the other, and a case-only rename is a refusal there, not a rename.
+- **Parent-path collisions (exact component).** For each stage path, check each parent component P, shallowest first, at the exact component only - never the whole subtree behind it. Check the tracked object type with git cat-file -t HEAD:P and the worktree entry with lstat(P): a blob (file or symlink) or a commit where the stage needs a directory refuses; a tree, or a missing component, is permitted. lstat must report a real directory (not a symlink) whenever P exists in the worktree. Read git status --porcelain=v1 --untracked-files=all --ignored for the parent and filter the rows to the exact path field equal to P, so untracked or ignored content exactly at P refuses while an unrelated file deeper in the subtree neither passes nor blocks the gate. Separately, check the exact stage path on disk: lstat(PATH) must not be a directory (including an empty untracked directory), a symlink or another non-regular entry where the stage writes a file.
+- **Case-only collisions (host probe, fail closed).** Determine case sensitivity from the actual filesystem, not from core.ignorecase alone: on a Windows or macOS-like host run the case-fold check regardless of the setting; elsewhere probe by creating a uniquely named temporary file in the worktree and testing whether its upper-case and lower-case variants resolve to the same file, then removing both. An inconclusive probe is treated as case-insensitive. Build the stage path list, the live path list and the worktree inventories of both worktrees from git ls-tree -r --name-only, git ls-files --cached and git status --porcelain=v1 --untracked-files=all --ignored, case-fold every path with Unicode simple case folding (not a locale collation), and refuse if a stage path case-folds equal to a different live path or two stage paths differ only by case.
 - **Both worktrees.** Run every check above in the live worktree and in the stage worktree, the stage checks against the stage HEAD.
 
 ### 7.3 The three commands on every A/M path
 
-For **every A/M path**, in the **live worktree**, require all three of the following to be empty:
+For **every A/M path**, in the **live worktree**, run the three commands and apply the strict exit rules in section 7.4. Every command must complete with the stated exit code and **no stderr output**; any stderr refuses.
 
 ~~~
 git diff --quiet HEAD -- PATH
@@ -223,17 +229,17 @@ git diff --cached --quiet HEAD -- PATH
 git status --porcelain=v1 --untracked-files=all --ignored -- PATH
 ~~~
 
-The same three commands, with the same --ignored discipline, run in the **stage worktree** against the stage HEAD. The shorter form git status --porcelain --untracked-files=all --ignored -- PATH is the same machine-readable format. Every D, T, R or C path is in the set but is refused by section 7.2 instead of being cleared here: the gate never treats a missing command as a pass.
+The same three commands, with the same strict rules and the same --ignored discipline, run in the **stage worktree** against the stage HEAD. The shorter form git status --porcelain --untracked-files=all --ignored -- PATH is the same machine-readable format. Every D, T, R or C path is in the set but is refused by section 7.2 instead of being cleared here: the gate never treats a missing, failed or partly read command as a pass.
 
 ### 7.4 How to read the result
 
-- git diff --quiet HEAD -- PATH exits 0 when the worktree has no unstaged difference for that path, and 1 when it does. A non-zero exit means **content is present** and the gate must refuse. An exit greater than 1 is an error and is also a refusal, never a clean result.
-- git diff --cached --quiet HEAD -- PATH exits 0 when the index has no staged difference for that path, and 1 when it does. A staged change is content and must refuse.
-- git status --porcelain=v1 --untracked-files=all --ignored -- PATH prints a row for untracked content (??) and for ignored content (!!), and **exits 0 even when it prints**. Test the output, not the exit code. Any output is a collision.
+- git diff --quiet HEAD -- PATH: exit 0 means no unstaged difference for that path; exit 1 means content is present and refuses; any exit greater than 1 is an error and refuses. Any stderr output also refuses.
+- git diff --cached --quiet HEAD -- PATH: exit 0 means no staged difference; exit 1 means a staged change and refuses; any exit greater than 1 refuses. Any stderr output also refuses.
+- git status --porcelain=v1 --untracked-files=all --ignored -- PATH: clean only when exit is 0, stdout is empty and stderr is empty. A row for untracked content (??) or ignored content (!!) is a collision. A non-zero exit, or any stderr, refuses even when stdout is empty: a failed status command must never read as clean.
 - --untracked-files=all is required: the default collapses an untracked directory to one entry and can hide the file that collides.
 - --ignored is required: the default omits ignored content. Without it, an ignored consumer file at a new-only destination is invisible to the gate and could be silently overwritten.
 - A path absent from a worktree (a D row) is not cleared: its status refuses it (section 7.2).
-- Any output at a parent component, any different tree mode, and any case-fold match also refuses, even when the three per-path commands are empty (section 7.2).
+- Any output at a parent component, any different tree mode, and any case-fold match also refuses, even when the three per-path commands are clean (section 7.2).
 
 ### 7.5 Refuse on any content in either worktree
 
@@ -241,7 +247,7 @@ The upgrade **refuses** on any content at an A/M path, and on every D, T, R or C
 
 ### 7.6 When the gate runs
 
-The gate runs **before activation**, after the stage-install commit exists and before the fast-forward. It is additive to, not a replacement for, the old-receipt comparison (section 5.1) and the stage verification (section 5.4). A gate failure stops the upgrade; the stage is discarded and the live installation is unchanged.
+The gate runs **before activation**, after the stage-install commit exists and before the fast-forward, and it is **re-run immediately before the ref update under the repository lock** (section 5.5). The activation compares the live HEAD with the value the gate checked (expected-old-ref); a changed live HEAD, receipt hash or worktree state since the gate refuses the activation and retries nothing. It is additive to, not a replacement for, the old-receipt comparison (section 5.1) and the stage verification (section 5.4). A gate failure stops the upgrade; the stage is discarded and the live installation is unchanged.
 
 ### 7.7 Refusals
 
@@ -249,19 +255,21 @@ The gate runs **before activation**, after the stage-install commit exists and b
 | --- | --- | --- |
 | Activate while an A/M path has an unstaged edit in the live worktree | git diff --quiet returns 1; refuse and name the path | the live installation and its receipt |
 | Activate while an A/M path has a staged edit in the live worktree | git diff --cached --quiet returns 1; refuse and name the path | the live installation and its receipt |
-| Activate while an A/M path is untracked in either worktree | git status shows ??; refuse and name the path | the content and the live installation |
-| Activate while an A/M path is ignored in either worktree | git status --ignored shows !!; refuse and name the path | the ignored content and the live installation |
+| Activate while an A/M path is untracked in either worktree | git status shows ?? and exits 0; refuse and name the path | the content and the live installation |
+| Activate while an A/M path is ignored in either worktree | git status --ignored shows !! and exits 0; refuse and name the path | the ignored content and the live installation |
+| Activate while a gate command fails or writes stderr | any non-zero status exit, any stderr, or a diff exit greater than 1 refuses | the live installation and its receipt |
+| Activate while the live HEAD, receipt or worktree changed after the gate | the expected-old-ref comparison fails under the repository lock; no fast-forward | the live installation and its receipt |
 | Activate while the stage worktree has an ignored temp file at an A/M path | the same three commands in the stage worktree; refuse | the live installation and the stage content |
 | Activate while a stage-diff path is D, T, R or C | the status and the path are named; refuse before the fast-forward | the live installation and its receipt |
 | Activate while a path changes tree mode (file, executable, symlink or directory) | git ls-tree shows different modes at the same path; refuse | the live tree and its content |
 | Activate while a parent component is a file, symlink, untracked or ignored in either worktree | any output or a non-tree type at the component refuses; the component is named | the content and the live installation |
-| Activate while two paths differ only by case on a case-insensitive host | the case-fold comparison names both paths; refuse | the content and the live installation |
+| Activate while two paths differ only by case on a case-insensitive host (or where the host probe is inconclusive) | the case-fold comparison names both paths; refuse | the content and the live installation |
 
 ## 8. Record path (M1), receipt-less installs (M2) and retention wording (L1)
 
 ### 8.1 M1 - the new record path must be non-ignored, tracked and in the stage-install commit
 
-The new record path must be **non-ignored**, **tracked**, and **present in the stage-install commit**. Before staging, check that the path is not ignored (git check-ignore -q PATH exits non-zero for a non-ignored path). After the install, check that it is tracked and present in the stage-install commit (git ls-files --error-unmatch PATH and git cat-file -e STAGE_INSTALL_COMMIT:PATH). An ignored or untracked record path is refused before staging: a record that activation would not carry is not a record.
+The new record path must be **non-ignored**, **tracked**, and **present in the stage-install commit**, must **differ from the old receipt path**, and must **not overwrite any existing live path outside the declared package set**. Before staging: require the path to differ from the old receipt path; require it not to exist on the live branch outside the declared package set; and test it with git check-ignore -q -- PATH - exit 0 means ignored and refuses, exit 1 means not ignored and continues, any exit greater than 1 is an error and refuses, and any stderr refuses. After the install: check that it is tracked and present in the stage-install commit (git ls-files --error-unmatch -- PATH and git cat-file -e STAGE_INSTALL_COMMIT:PATH), and check that the stage diff does not list the old receipt path. An ignored record path is refused before staging; an untracked, absent or old-receipt-modifying record path is refused after the install: a record that activation would not carry is not a record.
 
 ### 8.2 M2 - a receipt-less installation cannot be upgraded
 
@@ -274,7 +282,7 @@ The old branch itself is not what is retained. The **old branch head/commit reta
 ## 9. Preservation invariants
 
 - **PI-N1 (live installation untouched before activation).** No P5-P9 copy runs in the live worktree; the live installation and its old receipt are unchanged until the fast-forward.
-- **PI-N2 (old receipt retained).** The old receipt is byte-unchanged after activation; the new receipt is written at a new path in the stage.
+- **PI-N2 (old receipt retained).** The old receipt is byte-unchanged after activation; the new receipt is written at a new path in the stage that differs from the old receipt path, and the stage diff does not modify the old receipt path.
 - **PI-N3 (partial stage never activated).** A stage with a finding or an incomplete package is discarded; it is never fast-forwarded.
 - **PI-N4 (activation is a fast-forward).** Activation runs no installer copy, no force and no in-place package overwrite; the package is already committed on the stage branch.
 - **PI-N5 (drift preserved; conversion artifact defined).** A differing, absent, non-file or unlisted file is drift, except a declared package path classified in section 5.1 as a conversion artifact, whose old receipt row and pre-upgrade blob raw bytes agree and whose worktree bytes differ only by the conversion. Drift is named and never overwritten, deleted or repaired; the conversion-artifact restore is the one narrow exception and is limited by PI-N6.
@@ -312,6 +320,10 @@ A crash is not a lifecycle transition. The question for each state is only: what
 | Stage verification finding | the file and the finding class are named; the stage is discarded | the live installation and its receipt |
 | H3 collision in either worktree | the path, the worktree and the content class (unstaged, staged, untracked, ignored, parent-blocked, case-only) are named; the upgrade refuses | the content, the live installation and its receipt |
 | New record path ignored or untracked | the path is named; the upgrade refuses before staging | the live installation |
+| New record path equals the old receipt path or would overwrite a live path outside the declared package set | the path and the collision are named; the upgrade refuses before staging | the live installation and the old receipt |
+| Restore target is a symlink, a non-regular file, or resolves outside the worktree | lstat of the target or an ancestor fails the check; the original bytes stay and the upgrade stops | the original bytes and the live installation |
+| Restore write, temporary verification or rename fails | the temporary file is removed, the original bytes are kept, and the restore is retried from the blob | the original bytes |
+| Gate or activation precondition changes between the check and the ref update | the expected-old-ref comparison fails under the repository lock; no fast-forward | the live installation and its receipt |
 | Activation precondition fails (live branch moved, receipt changed, stage not a descendant) | the failed precondition is named; no fast-forward | the live installation and its receipt |
 | Converting setting cannot be corrected | the affected paths and the setting are named; the upgrade stops and escalates | the live installation; no converted upgrade |
 | Receipt-less installation | the missing receipt is named; the documented limitation and fallback apply | the live installation |
@@ -323,10 +335,10 @@ The three WS5 acceptance rows are stated here and executed from the WS5 package 
 | Row | Owner condition (exact) | Mechanism (separate expansion) |
 | --- | --- | --- |
 | AR-1 | distinguish an interrupted initial install from a staged upgrade and record what can remain in each | H1: OP-1 in the live target can leave a partial package copy, a possibly truncated file and no receipt; OP-4 runs P5-P9 only in the disposable stage, the live installation and receipt are untouched before activation, a partial stage is discarded, and activation is a git fast-forward. |
-| AR-2 | restore affected paths from blob bytes and repeat preflight | H2: restore the affected paths from the pre-upgrade blob with git cat-file or from a clean index under the corrected setting, never a converting checkout; verify raw bytes and repeat the preflight. |
+| AR-2 | restore affected paths from blob bytes and repeat preflight | H2: classify a path as a conversion artifact only when its old receipt row equals the pre-upgrade blob raw bytes and the worktree differs only by the conversion; restore only a proven conversion artifact from the blob bytes (git cat-file, or a clean index under the corrected setting), never a converting checkout; write by temporary file, verify the raw SHA-256 against the receipt row, rename atomically, and repeat the preflight; any path that cannot be proven is drift and is preserved. |
 | AR-3 | refuse a collision in either worktree, including ignored or untracked content | H3: derive every stage-diff path with git diff --name-status --no-renames PRE..STAGE - every A/M path and every D/T/R/C path. Refuse D, T, R and C by name, compare git ls-tree modes for a path-type change, check every parent component, and check Windows case-only collisions. For each A/M path require empty git diff --quiet HEAD -- PATH, git diff --cached --quiet HEAD -- PATH and git status --porcelain --untracked-files=all --ignored -- PATH in both the live and stage worktrees; refuse on any content, including ignored or untracked content. |
 
-These rows carry the owner's exact three sentences from #910 issuecomment-7475659498; the H1/H2/H3 tags and the mechanism clauses are the stated expansion in the separate column and in sections 4, 6 and 7. The design note is _A/evidence/ws0-r2-upgrade-2026-12-06/DESIGN-RESOLUTION-H1H3.md; its H1, H2 and H3 sections are the source of the expansion. Revision 2 rewrote the AR-3 mechanism after Stage F finding F-03 to cover every stage-diff status and the path-type, parent-path and case-only classes; the owner sentence in the criterion column is not edited. The Stage A package (A-ROWS.json) is unchanged and continues to execute its closure against this page.
+These rows carry the owner's exact three sentences from #910 issuecomment-7475659498; the H1/H2/H3 tags and the mechanism clauses are the stated expansion in the separate column and in sections 4, 6 and 7. The design note is _A/evidence/ws0-r2-upgrade-2026-12-06/DESIGN-RESOLUTION-H1H3.md; its H1, H2 and H3 sections are the source of the expansion. Revision 2 rewrote the AR-3 mechanism after Stage F finding F-03 to cover every stage-diff status and the path-type, parent-path and case-only classes; the owner sentence in the criterion column is not edited. Revision 3 aligned the AR-2 mechanism with section 6 and with the A-ROWS R3 AR-2 (conversion-artifact classification, receipt/blob verification, only a proven conversion artifact); the owner sentences are unchanged in both revisions. The Stage A package (A-ROWS.json) is not edited by this page; the planner rebinds it to this head.
 
 ## 13. UNRUN register
 
@@ -337,7 +349,9 @@ These rows carry the owner's exact three sentences from #910 issuecomment-747565
 - The H2 mechanism is probed in a scratch repository only (captures/GIT-PROBE.txt); no consumer worktree is restored.
 - The H3 commands are probed in a scratch repository only; no collision gate is run against a live or stage worktree.
 - The revised H2 conversion-artifact classification and the revised H3 gate are documentary; no conversion-artifact restore and no extended collision gate has been run against a live or stage worktree.
-- The revision 2 text has not been re-reviewed; Stage D, E and F re-run at its head.
+- The revision 2 and revision 3 text has not been re-reviewed; Stage D, E and F re-run at this head.
+- The atomic-restore procedure, the repository lock and expected-old-ref activation, the host case probe and the record-path distinctness check are documentary; none has been executed against a live or stage worktree.
+- The A-ROWS evidence package is rebound by the planner to this head; this page does not edit the package.
 - No Windows, macOS or Linux native run is executed; the design claims no host-specific result.
 - The WS0-R2 correction is parked and selected first; this page is subordinate to it and is not the superseding authority (section 1). It adopts the H1/H2/H3 conditions but does not claim the lifecycle page is corrected on main.
 - The re-pin is not run; it is a later WS5 stage, gated by PLAN.md section 8.
@@ -359,6 +373,8 @@ These rows carry the owner's exact three sentences from #910 issuecomment-747565
 | scripts/consumer-install/install-mode.ps1 and scripts/consumer-install/install-starter.ps1 | The WS4 shipped install scripts; not on main at this base (WS4 PR #1314), so named in text, not linked. |
 | _A/evidence/ws5-native-2026-12-07/A-ROWS.json | The WS5 acceptance rows AR-1, AR-2 and AR-3, with executable closures. |
 
+**Reviewability limitation (accepted).** The WS5 evidence package - PLAN.md, A-ROWS.json, plan-binding.json and the captures including GIT-PROBE.txt - lives outside the repository under _A/evidence/ws5-native-2026-12-07/, so a reviewer of the published branch cannot fetch it. This page records the paths and the sha256 values it relies on (for example the design note above), which lets a reviewer holding the package verify them; without the package those references are documentary and the page's own statements stand alone. This is an accepted limitation of this revision, not a claim that the evidence is publicly retrievable; moving the package into the repository or adding immutable links is a separate decision.
+
 ## 15. Change discipline
 
 - **No new verb and no code.** This page documents the staged upgrade; it does not implement it. A later implementation needs its own plan, tests, audit, validation and review, and the owner's grant where a protected path is touched.
@@ -369,5 +385,7 @@ These rows carry the owner's exact three sentences from #910 issuecomment-747565
 - **No in-place claim survives.** The page does not say the old install remains intact until the new record is written, does not say the upgrade is an in-place replace, and does not use the receipt-is-the-only-non-additive-write claim; the old sentence appears only as a base fact in the F1 row, marked false for the staged upgrade.
 - **The page is subordinate, not authority.** WS0-R2 (#1313) is selected first; while the lifecycle design conflicts, this page does not govern and its contract is deferred (section 1).
 - **Only a proven conversion artifact is written.** The H2 restore is limited to a declared package path whose old receipt row and pre-upgrade blob agree; general drift is never overwritten (section 6).
-- **The collision gate covers every stage-diff status.** D/T/R/C as well as A/M, with path-type, parent-path and Windows case-only collisions, in both worktrees (section 7).
+- **The collision gate covers every stage-diff status.** D/T/R/C as well as A/M, with path-type, exact parent-path and case-only collisions, in both worktrees, and every gate command is read by its exit code and stderr, not its stdout alone (section 7).
+- **The restore is atomic and proof-checked.** The H2 restore writes a temporary file, verifies the raw SHA-256 against the receipt row and renames atomically; a failed write keeps the original bytes and is retried, never treated as drift (section 6.2).
+- **The record path is distinct.** The new record path differs from the old receipt path, and the stage diff never modifies the old receipt (sections 5.3, 5.4 and 8.1).
 - **A moved base voids the line anchors.** Re-read the base facts and re-run the closures at the implementation head.
