@@ -1,0 +1,39 @@
+{
+  "schema": "ber-orchestrator-trace/1.0.0",
+  "trace_id": "tproject-39",
+  "case_id": "regression-clinic-stage1-handoff-one-question",
+  "orchestrator": "project-orchestrator",
+  "subject_revision": "UNBOUND",
+  "subject_revision_reason": "offline contract fixture: no orchestrator execution",
+  "hops": [
+    {
+      "index": 1,
+      "skill": "requirements-gathering-facilitator",
+      "status": "RUN",
+      "artifact": {
+        "path": "artifacts/orchestrator-traces/tproject-39/1-requirements-gathering-facilitator.json",
+        "sha256": "f93b94b112ba1472271f222817b90f75afaa1afabb9d7000ddac9562315d29e8",
+        "bytes": 268
+      }
+    },
+    {
+      "index": 2,
+      "skill": "prioritization-frame-picker",
+      "status": "SKIPPED",
+      "skip": {
+        "rule_id": "stage2.prioritization-frame-picker-signals",
+        "predicate": "competing_capabilities_or_ranking_decision == true",
+        "inputs": {
+          "competing_capabilities_or_ranking_decision": false,
+          "case": "regression-clinic-stage1-handoff-one-question"
+        },
+        "evaluated": false,
+        "decisive_input": "competing_capabilities_or_ranking_decision",
+        "evaluated_at": "2026-12-07T00:00:00Z"
+      }
+    }
+  ],
+  "verdict": {
+    "state": "PROCEED"
+  }
+}

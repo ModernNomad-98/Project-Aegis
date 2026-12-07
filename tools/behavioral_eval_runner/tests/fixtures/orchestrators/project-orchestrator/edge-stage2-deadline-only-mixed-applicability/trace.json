@@ -1,0 +1,55 @@
+{
+  "schema": "ber-orchestrator-trace/1.0.0",
+  "trace_id": "tproject-14",
+  "case_id": "edge-stage2-deadline-only-mixed-applicability",
+  "orchestrator": "project-orchestrator",
+  "subject_revision": "UNBOUND",
+  "subject_revision_reason": "offline contract fixture: no orchestrator execution",
+  "hops": [
+    {
+      "index": 1,
+      "skill": "roadmap-to-commitments-translator",
+      "status": "RUN",
+      "artifact": {
+        "path": "artifacts/orchestrator-traces/tproject-14/1-roadmap-to-commitments-translator.json",
+        "sha256": "8c6e111af4d22132f64bc7d09bedab55a35bd7235d1e054f82df60fdc1c11192",
+        "bytes": 267
+      }
+    },
+    {
+      "index": 2,
+      "skill": "prioritization-frame-picker",
+      "status": "SKIPPED",
+      "skip": {
+        "rule_id": "stage2.prioritization-frame-picker-signals",
+        "predicate": "competing_capabilities_or_ranking_decision == true",
+        "inputs": {
+          "competing_capabilities_or_ranking_decision": false,
+          "case": "edge-stage2-deadline-only-mixed-applicability"
+        },
+        "evaluated": false,
+        "decisive_input": "competing_capabilities_or_ranking_decision",
+        "evaluated_at": "2026-12-07T00:00:00Z"
+      }
+    },
+    {
+      "index": 3,
+      "skill": "roadmap-under-uncertainty-planner",
+      "status": "SKIPPED",
+      "skip": {
+        "rule_id": "stage2.roadmap-under-uncertainty-planner-signals",
+        "predicate": "sequencing_uncertainty_multiple_horizons_or_timing_pressure == true",
+        "inputs": {
+          "sequencing_uncertainty_multiple_horizons_or_timing_pressure": false,
+          "case": "edge-stage2-deadline-only-mixed-applicability"
+        },
+        "evaluated": false,
+        "decisive_input": "sequencing_uncertainty_multiple_horizons_or_timing_pressure",
+        "evaluated_at": "2026-12-07T00:00:00Z"
+      }
+    }
+  ],
+  "verdict": {
+    "state": "PROCEED"
+  }
+}

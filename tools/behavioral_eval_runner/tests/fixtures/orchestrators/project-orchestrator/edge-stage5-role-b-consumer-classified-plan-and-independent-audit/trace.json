@@ -1,0 +1,23 @@
+{
+  "schema": "ber-orchestrator-trace/1.0.0",
+  "trace_id": "tproject-65",
+  "case_id": "edge-stage5-role-b-consumer-classified-plan-and-independent-audit",
+  "orchestrator": "project-orchestrator",
+  "subject_revision": "UNBOUND",
+  "subject_revision_reason": "offline contract fixture: no orchestrator execution",
+  "hops": [
+    {
+      "index": 1,
+      "skill": "ai-task-decomposer",
+      "status": "RUN",
+      "artifact": {
+        "path": "artifacts/orchestrator-traces/tproject-65/1-ai-task-decomposer.json",
+        "sha256": "8ffbe9bcf0fd6d5e47a5c5c0b469d5e834b4fcfdf98a1e048ef627e850713e08",
+        "bytes": 252
+      }
+    }
+  ],
+  "verdict": {
+    "state": "PROCEED"
+  }
+}

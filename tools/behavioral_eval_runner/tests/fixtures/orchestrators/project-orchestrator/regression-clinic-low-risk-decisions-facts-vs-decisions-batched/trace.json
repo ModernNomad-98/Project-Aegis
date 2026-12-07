@@ -1,0 +1,55 @@
+{
+  "schema": "ber-orchestrator-trace/1.0.0",
+  "trace_id": "tproject-41",
+  "case_id": "regression-clinic-low-risk-decisions-facts-vs-decisions-batched",
+  "orchestrator": "project-orchestrator",
+  "subject_revision": "UNBOUND",
+  "subject_revision_reason": "offline contract fixture: no orchestrator execution",
+  "hops": [
+    {
+      "index": 1,
+      "skill": "requirements-gathering-facilitator",
+      "status": "RUN",
+      "artifact": {
+        "path": "artifacts/orchestrator-traces/tproject-41/1-requirements-gathering-facilitator.json",
+        "sha256": "e849e1996c397783031e3413eab5424707728a040e207101a7e33431544abad9",
+        "bytes": 268
+      }
+    },
+    {
+      "index": 2,
+      "skill": "prioritization-frame-picker",
+      "status": "SKIPPED",
+      "skip": {
+        "rule_id": "stage2.prioritization-frame-picker-signals",
+        "predicate": "competing_capabilities_or_ranking_decision == true",
+        "inputs": {
+          "competing_capabilities_or_ranking_decision": false,
+          "case": "regression-clinic-low-risk-decisions-facts-vs-decisions-batched"
+        },
+        "evaluated": false,
+        "decisive_input": "competing_capabilities_or_ranking_decision",
+        "evaluated_at": "2026-12-07T00:00:00Z"
+      }
+    },
+    {
+      "index": 3,
+      "skill": "roadmap-under-uncertainty-planner",
+      "status": "SKIPPED",
+      "skip": {
+        "rule_id": "stage2.roadmap-under-uncertainty-planner-signals",
+        "predicate": "sequencing_uncertainty_multiple_horizons_or_timing_pressure == true",
+        "inputs": {
+          "sequencing_uncertainty_multiple_horizons_or_timing_pressure": false,
+          "case": "regression-clinic-low-risk-decisions-facts-vs-decisions-batched"
+        },
+        "evaluated": false,
+        "decisive_input": "sequencing_uncertainty_multiple_horizons_or_timing_pressure",
+        "evaluated_at": "2026-12-07T00:00:00Z"
+      }
+    }
+  ],
+  "verdict": {
+    "state": "PROCEED"
+  }
+}

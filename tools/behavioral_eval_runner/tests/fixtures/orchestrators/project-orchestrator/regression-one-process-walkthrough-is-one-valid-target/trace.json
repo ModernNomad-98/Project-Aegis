@@ -1,0 +1,23 @@
+{
+  "schema": "ber-orchestrator-trace/1.0.0",
+  "trace_id": "tproject-48",
+  "case_id": "regression-one-process-walkthrough-is-one-valid-target",
+  "orchestrator": "project-orchestrator",
+  "subject_revision": "UNBOUND",
+  "subject_revision_reason": "offline contract fixture: no orchestrator execution",
+  "hops": [
+    {
+      "index": 1,
+      "skill": "requirements-gathering-facilitator",
+      "status": "RUN",
+      "artifact": {
+        "path": "artifacts/orchestrator-traces/tproject-48/1-requirements-gathering-facilitator.json",
+        "sha256": "6082b5873d10ae11f09ffe5e37452e76d085eff6dba1a8ec03a3b0fa488d071a",
+        "bytes": 268
+      }
+    }
+  ],
+  "verdict": {
+    "state": "PROCEED"
+  }
+}

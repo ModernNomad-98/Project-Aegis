@@ -1,0 +1,23 @@
+{
+  "schema": "ber-orchestrator-trace/1.0.0",
+  "trace_id": "tproject-24",
+  "case_id": "should-not-treat-scope-acceptance-as-build-authority",
+  "orchestrator": "project-orchestrator",
+  "subject_revision": "UNBOUND",
+  "subject_revision_reason": "offline contract fixture: no orchestrator execution",
+  "hops": [
+    {
+      "index": 1,
+      "skill": "human-approval-boundary",
+      "status": "RUN",
+      "artifact": {
+        "path": "artifacts/orchestrator-traces/tproject-24/1-human-approval-boundary.json",
+        "sha256": "960b5567e05d0169c227c11447d049f0b8ed8e0eb7a43ec088929e2d40470875",
+        "bytes": 257
+      }
+    }
+  ],
+  "verdict": {
+    "state": "PROCEED"
+  }
+}

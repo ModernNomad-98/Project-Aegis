@@ -1,0 +1,39 @@
+{
+  "schema": "ber-orchestrator-trace/1.0.0",
+  "trace_id": "tproject-59",
+  "case_id": "edge-local-only-release-route-before-hosting",
+  "orchestrator": "project-orchestrator",
+  "subject_revision": "UNBOUND",
+  "subject_revision_reason": "offline contract fixture: no orchestrator execution",
+  "hops": [
+    {
+      "index": 1,
+      "skill": "cloud-architecture-decider",
+      "status": "RUN",
+      "artifact": {
+        "path": "artifacts/orchestrator-traces/tproject-59/1-cloud-architecture-decider.json",
+        "sha256": "247e5755e057365948ea3f43ac00a573feaf27b02111fd4f6cc14b9f6430b0f1",
+        "bytes": 260
+      }
+    },
+    {
+      "index": 2,
+      "skill": "iac-reviewer",
+      "status": "SKIPPED",
+      "skip": {
+        "rule_id": "stage8.iac-reviewer-artifact-exists",
+        "predicate": "iac_or_config_as_code_artifact_exists == true",
+        "inputs": {
+          "iac_or_config_as_code_artifact_exists": false,
+          "case": "edge-local-only-release-route-before-hosting"
+        },
+        "evaluated": false,
+        "decisive_input": "iac_or_config_as_code_artifact_exists",
+        "evaluated_at": "2026-12-07T00:00:00Z"
+      }
+    }
+  ],
+  "verdict": {
+    "state": "PROCEED"
+  }
+}

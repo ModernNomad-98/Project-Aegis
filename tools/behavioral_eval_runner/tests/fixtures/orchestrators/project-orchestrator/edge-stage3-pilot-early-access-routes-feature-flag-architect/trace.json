@@ -1,0 +1,55 @@
+{
+  "schema": "ber-orchestrator-trace/1.0.0",
+  "trace_id": "tproject-52",
+  "case_id": "edge-stage3-pilot-early-access-routes-feature-flag-architect",
+  "orchestrator": "project-orchestrator",
+  "subject_revision": "UNBOUND",
+  "subject_revision_reason": "offline contract fixture: no orchestrator execution",
+  "hops": [
+    {
+      "index": 1,
+      "skill": "feature-flag-architect",
+      "status": "RUN",
+      "artifact": {
+        "path": "artifacts/orchestrator-traces/tproject-52/1-feature-flag-architect.json",
+        "sha256": "0adbec1b8bfe8673d682cf25300ee511bf54c3d07abb38d324a4d980f9a5fa11",
+        "bytes": 256
+      }
+    },
+    {
+      "index": 2,
+      "skill": "architecture-advisor",
+      "status": "SKIPPED",
+      "skip": {
+        "rule_id": "stage3.architecture-advisor-open-paradigm",
+        "predicate": "open_architecture_paradigm_decision == true",
+        "inputs": {
+          "open_architecture_paradigm_decision": false,
+          "case": "edge-stage3-pilot-early-access-routes-feature-flag-architect"
+        },
+        "evaluated": false,
+        "decisive_input": "open_architecture_paradigm_decision",
+        "evaluated_at": "2026-12-07T00:00:00Z"
+      }
+    },
+    {
+      "index": 3,
+      "skill": "iac-reviewer",
+      "status": "SKIPPED",
+      "skip": {
+        "rule_id": "stage8.iac-reviewer-artifact-exists",
+        "predicate": "iac_or_config_as_code_artifact_exists == true",
+        "inputs": {
+          "iac_or_config_as_code_artifact_exists": false,
+          "case": "edge-stage3-pilot-early-access-routes-feature-flag-architect"
+        },
+        "evaluated": false,
+        "decisive_input": "iac_or_config_as_code_artifact_exists",
+        "evaluated_at": "2026-12-07T00:00:00Z"
+      }
+    }
+  ],
+  "verdict": {
+    "state": "PROCEED"
+  }
+}
