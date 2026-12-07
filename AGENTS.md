@@ -215,6 +215,16 @@ and candidate govern.
    repository's owner says where the backlog is. The reviewer or the owner
    decides the class, never the author of the change. Where the repository's
    own merge conditions ask more for a finding, they govern.
+
+   A pre-publication review under item 5 is triaged under this item before
+   the candidate is published. A blocking finding delays publication; the
+   finding is fixed and re-checked before that candidate is published.
+   Publishing the candidate and reviewing it later does not answer it. A
+   non-blocking finding goes to the backlog and does not delay publication.
+   The class is decided by what the finding is, never by its label, exactly as
+   the paragraph above decides it; this paragraph adds no class and lowers no
+   threshold.
+
 3. **Keep the same reviewer.** The agent that reviewed a stage re-reviews the
    later rounds of that stage on the same change. A new reviewer is assigned,
    and the reason recorded, only when that agent is unavailable, has edited
@@ -227,31 +237,62 @@ and candidate govern.
 4. **Text outside the tracked files.** An edit that changes no tracked file,
    such as a pull request description, voids only the verdicts the
    repository's rules bind to that text and restarts no review of the tracked
-   files. Draft such text once, review it once and send it once. The one
-   wording change that sequence allows is this: grammar and wording remarks on
-   it are fixed together in one edit, once, and that edit voids verdicts
-   exactly as the first sentence says; a wording remark that remains goes to
-   the backlog and the change proceeds to its next stage. A statement that is
-   false is not a wording remark. An edit the process itself requires, such as
-   adding a reviewer's own record, is not counted. A wording remark found at
-   the final review is fixed only in an edit the process requires before the
-   verdict is posted; no wording edit is made after the verdict. Proceeding is
-   not merging: every merge condition still applies. A further round needs a
-   blocking finding.
-5. **One local review before publishing, and it is advice.** A local review
-   before publishing is a review by a separate agent that is not one of the
-   stages; the plan audit, the implementation audit and validation are
-   required stages, not this review. In the Project Aegis source library (Role
-   A) it is required once per change: at the final candidate only (the
-   candidate that goes to the final review), covering the commit and the pull
-   request description together. Elsewhere it is optional and is run at most
-   once per candidate. Its result is advice, not a verdict, and the local
-   review is not a merge condition: its findings are triaged under item 2, it
-   never stands in for a review the process requires to be posted or recorded,
-   and it is not repeated to chase a clean result. When a blocking finding
-   moves the candidate after it was run, it may be run once more, at the new
-   final candidate; that run is optional and is the last, and a candidate that
-   moves again proceeds without another local review.
+   files. The pull request body is assembled complete once, before its first
+   send: every section the process requires, every bound field, every skills
+   row authored by the stages that have run, each row's source record, and
+   every receipt the process requires at that point. Its one local review is
+   the pre-publication review item 5 requires: that review reads the commit
+   and this body once, and the body is not reviewed again merely because it
+   was assembled. The body is sent once. A later stage's row, a new head's
+   fields, or another receipt the process requires is added as a
+   process-required edit, not a re-draft. After the first send only two kinds
+   of edit are made: a statement that is false is corrected, and an edit the
+   process itself requires is made. No other correction, rewording, reordering
+   or re-drafting is made; a grammar, wording or readability remark that
+   remains goes to the backlog and the change proceeds to its next stage. A
+   false statement is not a wording remark. The two late wording allowances
+   are withdrawn: the one post-send wording edit, and the final-review wording
+   remark fixed by a process-required edit. A process-required edit remains
+   allowed, but it may not be made to carry a wording remark. A body-only
+   correction under this item is made at the unchanged head and is re-checked
+   by the reviewer that raised the body-only finding, or that reviewer's
+   recorded replacement; it is recorded as a body-only correction under
+   item 7, not as a new round or candidate. A body edit that voids a
+   bound-field verdict still voids it; the verdict is re-taken at the same
+   head under the repository's bound-field rule, and that re-take is not a new
+   round or candidate. Proceeding is not merging: every merge condition still
+   applies. A further code round needs a blocking finding.
+5. **Independent review before publishing, and the recorded local review.**
+   A local review before publishing is a review by a separate agent that is
+   not one of the stages; the plan audit, the implementation audit and
+   validation are required stages, not this review. In the Project Aegis
+   source library (Role A) two reviews are owed. First, a pre-publication
+   review is required before any candidate head is published, not only at the
+   final candidate: the reviewer reads the frozen commit and the complete pull
+   request body that will be published with it, adversarially, and reports
+   what could make either false or unsafe. The reviewer is not the author,
+   holds no stage, and does not merge it; the same reviewer may review
+   successive candidates, and a replacement is recorded with its reason. Its
+   findings are triaged under item 2 before publication: a blocking finding
+   delays the push; it is fixed and re-checked before that candidate is
+   published, and a non-blocking finding goes to the backlog. Its record names
+   the reviewer, the candidate, the body's byte count and hash, and each
+   finding's disposition. Second, the recorded local review remains required
+   once per change at the final candidate only (the candidate that goes to the
+   final review), covering the commit and the pull request description
+   together. Its result is advice, not a verdict, and the local review is not
+   a merge condition: its findings are triaged under item 2, it never stands
+   in for a review the process requires to be posted or recorded, and it is
+   not repeated to chase a clean result. When a blocking finding moves the
+   candidate after it was run, it may be run once more, at the new final
+   candidate; that run is optional and is the last, and a candidate that moves
+   again proceeds without another local review. At the final candidate, one
+   review may serve as both only if it is run before that head is published,
+   covers the commit and the body, and its record says it is the recorded
+   local review; otherwise both are owed. "At the final candidate only"
+   governs the recorded local review; it does not limit the pre-publication
+   review to the final candidate. Elsewhere the pre-publication review is
+   optional and is the local review, run at most once per candidate.
 6. **Checks: classify before any re-run.** A stage runs the checks it is
    required to run and never cites another stage's or another agent's run in
    their place. The one thing a stage may cite for a check it would otherwise
@@ -282,20 +323,28 @@ and candidate govern.
 7. **Limits that stop the work.** Before a work item starts, the agent states
    its estimated wall time to the coordinator, or to the human owner where
    there is no coordinator. There are three limits, each counted on one
-   change. The round limit, counted per stage: the same stage returns a third
-   non-accepting verdict. The candidate limit, counted across all stages: a
-   fourth candidate head would be published, whatever moved the head. The time
-   limit, counted per work item: a work item's measured wall time passes its
-   stated wall-time estimate. At a limit, work on that stage stops (for the
-   time limit, the stage the work item belongs to), and the record of the
-   rounds so far, the open findings and the options go to the human owner.
-   Where the owner has already recorded what happens at that limit, follow
-   that record; otherwise ask the owner, and that stage waits for the answer.
-   In the Project Aegis source library (Role A) the owner's record for the
-   round limit and the candidate limit is the operating-mode policy in
-   `docs/approvals/OPERATING-MODE-2026-11-18.md`, while it is in force; this
-   rule does not restate it, and this rule names no owner record for the time
-   limit. Reaching a limit never accepts, merges, skips or lowers anything.
+   change. The round limit, counted per stage and counting code rounds only:
+   the same stage returns a third non-accepting verdict in a code round. A
+   code round is a round other than a body-only correction under item 4; a
+   body-only correction at an unchanged head is not a code round and does not
+   increment this limit. A non-accepting verdict whose only required change is
+   that correction is recorded as a body-only disposition, not as a
+   non-accepting verdict for this limit. The candidate limit, counted across
+   all stages: a fourth candidate head would be published, whatever moved the
+   head; a body-only correction at an unchanged head publishes no head and
+   does not increment this limit. The time limit, counted per work item: a
+   work item's measured wall time passes its stated wall-time estimate. At a
+   limit, work on that stage stops (for the time limit, the stage the work
+   item belongs to), and the record of the rounds so far, the body-only
+   corrections recorded under item 4, the open findings and the options go to
+   the human owner. Where the owner has already recorded what happens at that
+   limit, follow that record; otherwise ask the owner, and that stage waits
+   for the answer. In the Project Aegis source library (Role A) the owner's
+   record for the round limit and the candidate limit is the operating-mode
+   policy in `docs/approvals/OPERATING-MODE-2026-11-18.md`, while it is in
+   force; this rule does not restate it, and this rule names no owner record
+   for the time limit. Reaching a limit never accepts, merges, skips or lowers
+   anything.
 8. **Show the cost.** For each round, a stage records its measured start and
    finish time, the round's number within that stage and the candidate the
    round covered, in the record the stage already produces. The final report
@@ -304,7 +353,7 @@ and candidate govern.
    sent to the backlog, and each limit reached with the owner's answer or the
    owner's record that was followed. This cost record adds no receipt row and
    no bound field; adding it to a pull request description is an edit the
-   process requires under item 4, not the one wording edit. The coordinator,
+   process requires under item 4, not a wording edit. The coordinator,
    or the single agent where there is no coordinator, checks the limits at
    every handoff.
 
