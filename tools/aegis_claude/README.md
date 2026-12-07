@@ -308,8 +308,8 @@ refused without a write.
   carries the expected fields.
 
 After the configuration checks, doctor runs the same read-only Guard session
-command as the hook, once, with the parsed checkout and policy — but only when
-that checkout is the checkout doctor is running from and is not inside the
+command as the hook, once, with the trusted running checkout and policy — only
+when that checkout is the checkout doctor is running from and is not inside the
 repository. It distinguishes three outcomes:
 
 | State | Exit | Output |
