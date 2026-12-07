@@ -946,7 +946,7 @@ def doctor(repo_raw: str) -> int:
         )
         return EXIT_FAIL
 
-    session_aegis = parsed_hooks[0][1].aegis_path
+    session_aegis = trusted_aegis
     session_policy = parsed_hooks[0][1].policy
 
     try:

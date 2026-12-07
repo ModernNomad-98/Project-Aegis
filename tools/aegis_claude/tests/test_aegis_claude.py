@@ -955,6 +955,61 @@ class DoctorTests(AdapterTestCase):
         self.assertNotIn("OK   session prerequisite", text)
         self.assertFalse(sentinel.exists())
 
+    def test_doctor_session_check_uses_trusted_checkout_for_settings_alias(
+        self,
+    ) -> None:
+        from unittest import mock
+
+        alias = self.root / "aegis-alias"
+        if os.name == "nt":
+            made = (
+                subprocess.run(
+                    ["cmd", "/c", "mklink", "/J", str(alias), str(self.aegis)],
+                    capture_output=True,
+                    text=True,
+                    check=False,
+                ).returncode
+                == 0
+            )
+        else:
+            try:
+                alias.symlink_to(self.aegis, target_is_directory=True)
+                made = True
+            except OSError:
+                made = False
+        if not made:
+            self.skipTest("checkout alias unavailable")
+        self.assertEqual(self.install()[0], 0)
+
+        parsed = cli.ParsedHook(
+            aegis_path=alias, repo=self.repo, policy=self.policy
+        )
+        captured: dict[str, Path] = {}
+
+        def fake_session_check(
+            repo: Path, aegis_path: Path, policy: Path
+        ) -> tuple[int, str, str]:
+            captured["repo"] = repo
+            captured["aegis"] = aegis_path
+            captured["policy"] = policy
+            return (
+                0,
+                '{"decision": "allow", "reason": "session requirements satisfied"}',
+                "",
+            )
+
+        with mock.patch.object(cli, "_parse_hook_command", return_value=parsed):
+            with mock.patch.object(
+                cli, "_run_session_check", side_effect=fake_session_check
+            ):
+                code, out, err = self.doctor()
+        self.assertEqual(code, 0, out + err)
+        trusted = Path(cli.__file__).resolve().parents[2]
+        self.assertEqual(captured["aegis"], trusted)
+        self.assertEqual(str(captured["aegis"]), str(trusted))
+        self.assertTrue(cli._same_path(captured["repo"], self.repo))
+        self.assertEqual(captured["policy"], self.policy)
+
     def test_doctor_fails_missing_required_session_file(self) -> None:
         self.adopt()
         self.assertEqual(self.install()[0], 0)
