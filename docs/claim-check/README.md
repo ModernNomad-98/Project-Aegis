@@ -64,13 +64,18 @@ reference; the procedure reports them and the reviewer judges.
   "out_of_scope": {"matches": 0, "paths": 0, "refs": ["path:line"]},
   "outcome": "CONTRADICTED | SUPPORTED_ZERO | SCOPED_ZERO_SCOPE_SUSPECT",
   "reviewer": "<who read the call sites>",
-  "body_sha256": "<full PR-body sha256 from scripts/build-review-packet.py, when the claim is quoted in a PR body>"
+  "body_sha256": "<body.sha256 from scripts/build-review-packet.py, when the claim is quoted in a PR body>"
 }
 ```
 
 The Stage F digest covers witness, skills and security only. It does **not** cover a claims
-section, so bind a quoted claim to the full body bytes with the sha256 from
-scripts/build-review-packet.py and recheck it before relying on the result.
+section, so bind a quoted claim to the full body bytes with `body.sha256` from
+`scripts/build-review-packet.py` and recheck it before relying on the result.
+
+The packet is now schema `aegis.review-packet/2`. Its `body.sha256` is unchanged and remains
+the full-body digest used above. The added `check_evidence` record identifies the checks input
+and envelope by byte hash and records candidate-binding provenance; it is byte identity only,
+not authentication, and it is not a substitute for the body digest.
 
 ## Worked example A — the historical claim
 

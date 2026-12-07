@@ -741,15 +741,18 @@ local run is not a substitute.
 
 `scripts/build-review-packet.py` records the mechanical facts of one pull
 request as JSON: the base and head commits, the optional PR number, the body's
-size and bound-fields hash, and every reported check run with the required
-checks resolved. It is offline and deterministic, and it is a reviewer aid,
-not a gate: nothing runs it automatically.
+size and bound-fields hash, every reported check run with the required checks
+resolved, and — in schema `aegis.review-packet/2` — a `check_evidence` record
+that says whether the check evidence is bound to the requested candidate. It is
+offline and deterministic, and it is a reviewer aid, not a gate: nothing runs it
+automatically.
 
 ```text
 python -P scripts/build-review-packet.py --body body.md \
     --head 0123456789abcdef0123456789abcdef01234567 \
     --base f37fd8f43b1a974d8700014246c0466a837f88c9 \
-    --checks checks.json --pr 123 --out ../review-packet.json
+    --checks checks.json --check-envelope envelope.json \
+    --pr 123 --out ../review-packet.json
 ```
 
 `--checks` is required, so a packet can never assert an assumed check state.
@@ -757,45 +760,125 @@ python -P scripts/build-review-packet.py --body body.md \
 `gate-guard` and `validate-skills` (passing it replaces the default list).
 `--pr` is optional and must be a positive integer. An existing `--out` is
 refused unless `--force` is given, and its parent directory must exist.
+`--check-envelope` is optional and names a separately captured envelope.
 
 `--checks` accepts a JSON list of check-run objects or the `gh api` shape
-`{"check_runs": [...]}`. Each object has a string `name`, and `status` and
-`conclusion` values that are strings or null.
+`{"total_count": N, "check_runs": [...]}`. Each object has a string `name`,
+`status` and `conclusion` values that are strings or null, and may supply the
+check-run provenance `head_sha`, `id` and `app` (`app.id` and
+`app.slug`). Supplied provenance is validated; absent provenance is recorded
+as null and is never invented.
 
-The packet uses schema `aegis.review-packet/1` and these fields:
+The optional envelope is the caller's assertion about the capture:
 
-- `pr`, `head`, `base` — the pull request number (or null) and the two
-  40-character lowercase hexadecimal commit ids.
+```json
+{
+  "schema": "aegis.check-evidence-envelope/1",
+  "repository": {"full_name": "ModernNomad-98/Project-Aegis", "id": 147000001},
+  "candidate_head": "0123456789abcdef0123456789abcdef01234567",
+  "capture": {"complete": true},
+  "expected_producers": {
+    "gate-guard": {"app_id": 15368, "slug": "github-actions"},
+    "validate-skills": {"app_id": 15368, "slug": "github-actions"}
+  }
+}
+```
+
+`repository`, `capture` and `expected_producers` may be null or absent to
+record that the fact is unknown. An omitted producer name remains unknown for
+that name, so a required name absent from the map is `UNVERIFIED`, not bound.
+A malformed envelope (non-object JSON, wrong schema, missing or invalid candidate
+head, malformed repository, capture or producer map) is an input error.
+
+The packet uses schema `aegis.review-packet/2`. Every v1 top-level key is
+retained with its v1 meaning: `pr`, `head`, `base`, body facts and checks.
+The fields are:
+
 - `body` — `bytes`, `lines`, `sha256` and `bound_fields` (`hash16`,
   `sha256`, `method`, `tool`, `version`), the five bound-field values
-  reused from `scripts/ci/bound_fields_hash.py`'s `report(text)`.
-- `checks.entries` — every check-run entry as `name`, `status`,
-  `conclusion` and the derived booleans `is_success` and `is_failure`.
-- `checks.required` — one record per required name with `name`, `present`
-  and `success`.
-- `checks.all_required_success` — true only when every required name is
-  present and successful.
+  reused from `scripts/ci/bound_fields_hash.py`'s `report(text)`. These
+  values and their keys are byte-for-byte the v1 shape.
+- `checks.entries` — every check-run entry, in input order, retaining
+  `name`, `status`, `conclusion`, `is_success` and `is_failure`, plus
+  `head_sha`, `run_id`, `app_id`, `app_slug`, `candidate_bound_success`,
+  `identity` and `reason`. Duplicates are all preserved.
+- `checks.required` — one record per required name with the v1 `name`,
+  `present` and `success`, plus `candidate_bound_success`, `identity` and
+  `reason`.
+- `checks.all_required_success` — the v1 raw aggregate: true only when every
+  required name is present and every entry for it has conclusion `success`.
+- `checks.all_required_candidate_bound_success` — true only when the aggregate
+  identity is `CANDIDATE_BOUND`.
 - `checks.failures`, `checks.skipped`, `checks.cancelled` — unique, sorted
-  name lists.
+  name lists, unchanged.
+- `check_evidence` — `source` (`bytes`, `sha256` of the checks input),
+  `envelope` (`bytes`, `sha256` of the envelope, or null), `repository`,
+  `candidate_head`, `capture` (`complete`, `declared_total`,
+  `supplied_entries`), the aggregate `identity` and `reason`, and a
+  `digest_scope` sentence.
+
+Identity is tri-state, and every record uses exactly one value:
+
+- `CANDIDATE_BOUND` — every required name is present, every entry for it
+  names the exact requested `--head` and the envelope's expected producer for
+  that name, every conclusion is `success`, and the envelope declares this
+  candidate, a known repository and a complete capture.
+- `NOT_CANDIDATE_BOUND` — a known contradiction: a different or mixed head, a
+  different producer, an incomplete capture, or a non-success conclusion.
+- `UNVERIFIED` — no envelope (unless a self-contradictory checks input is
+  already known), or missing/unknown provenance such as a missing head or app,
+  an unknown repository, or an unknown expected producer. Unknown is never
+  promoted to success.
+
+Precedence is conservative: any `NOT_CANDIDATE_BOUND` defeats the aggregate,
+otherwise any `UNVERIFIED` makes it `UNVERIFIED`; only an all-bound packet
+is `CANDIDATE_BOUND`. A known contradiction is still evaluated when another
+provenance fact is missing; an unknown verdict never hides a contradiction. A
+duplicate name is bound only when every entry for it
+is bound to the same expected producer and the same candidate head; one entry
+from a different app defeats the name. The aggregate is over the required
+names; a non-required entry is annotated but does not change
+`check_evidence.identity`. `app.id` is authoritative; `app.slug` is compared
+only when both the entry and the expected producer supply it. The `reason`
+field is a stable code
+(`MATCH`, `HEAD_MISMATCH`, `APP_MISMATCH`, `CAPTURE_INCOMPLETE`,
+`CONCLUSION_NOT_SUCCESS`, `ENVELOPE_MISSING`, `HEAD_MISSING`, and so on),
+not free text.
+
+A legacy v1-shaped checks input is still accepted and displayed. Without
+`--check-envelope`, or without the provenance a check entry needs, its
+`check_evidence.identity` is normally `UNVERIFIED`; the exception is a
+self-contradictory checks input (for example a declared `total_count` that
+differs from the supplied entries), which is `NOT_CANDIDATE_BOUND` even
+without an envelope. A known contradiction is determined from the available
+facts, not hidden by a missing envelope. The raw
+`checks.all_required_success` is retained, but the entry is never promoted
+to candidate-bound success. The packet never rewrites a raw `conclusion` or
+`status` to reflect an identity verdict.
 
 Only the literal conclusion `success` is a success. A null conclusion is
 recorded as `pending`; `neutral`, `stale`, `queued`, `in_progress`,
 `cancelled`, `skipped` and any unlisted conclusion are not success.
-`failure`, `timed_out`, `action_required` and `startup_failure` are the
-failure conclusions. Duplicate names are all kept, and a name counts as a
-success only when every entry for it is `success`; one non-success duplicate
-fails the name. A required name that is missing fails
-`all_required_success`.
+`failure`, `timed_out`, `action_required` and `startup_failure` are
+the failure conclusions. A required name that is missing fails both aggregates.
 
 A body must be strict UTF-8 and contain the three bound-field sentinels
 (witness, skills, security); an invalid or unterminated body is an input
 error. Errors print one line and exit 2; success exits 0.
 
+`check_evidence` records byte identity and provenance; it is **not
+authentication**, a signature, or proof that GitHub produced a run. The
+envelope is the caller's assertion: the packet proves the supplied checks are
+consistent with it, not that the assertion is true, and an envelope from the
+same untrusted source as the checks is consistency evidence only. There is no
+network call, signature check or credential.
+
 Two runs with the same inputs produce byte-identical output: there are no
-timestamps, run ids or absolute paths, keys are sorted, and the file uses LF.
+generated timestamps or absolute paths; an input check-run `id` is copied as
+`run_id` but no new id is generated. Keys are sorted, and the file uses LF.
 The builder makes no network calls and starts no subprocesses; it imports the
 bound-fields module in-process and writes nothing except `--out`.
 
-The suite `scripts/tests/test_build_review_packet.py` covers the packet shape
-and these rules; run it with
+The suite `scripts/tests/test_build_review_packet.py` covers the packet shape,
+the v1 compatibility facts and these identity rules; run it with
 `python -B -P scripts/tests/test_build_review_packet.py`.
