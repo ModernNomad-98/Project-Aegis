@@ -722,6 +722,26 @@ def _session_recovery(reason: str) -> str:
     return "repair policy P"
 
 
+def _doctor_trust_problem(
+    session_aegis: Path, trusted_aegis: Path, repo: Path
+) -> str | None:
+    """Return one sanitized description of an untrusted hook checkout."""
+
+    problems: list[str] = []
+    if not _same_path(session_aegis, trusted_aegis):
+        problems.append(
+            "the configured hook checkout "
+            f"{_session_text(str(session_aegis))} is not the running Aegis "
+            f"checkout {_session_text(str(trusted_aegis))}"
+        )
+    if _is_inside_path(session_aegis, repo):
+        problems.append(
+            "the configured hook checkout "
+            f"{_session_text(str(session_aegis))} is inside the repository"
+        )
+    return "; ".join(problems) if problems else None
+
+
 def _run_session_check(
     repo: Path, aegis_path: Path, policy: Path
 ) -> tuple[int, str, str]:
@@ -861,20 +881,13 @@ def doctor(repo_raw: str) -> int:
         return EXIT_FAIL
 
     trusted_aegis = Path(__file__).resolve().parents[2]
-    mismatches: list[str] = []
-    if not _same_path(session_aegis, trusted_aegis):
-        mismatches.append(
-            f"the configured hook checkout {session_aegis} is not the running "
-            f"Aegis checkout {trusted_aegis}"
-        )
-    if _is_inside_path(session_aegis, repo):
-        mismatches.append(
-            f"the configured hook checkout {session_aegis} is inside the repository"
-        )
-    if mismatches:
-        _fail(
-            "session prerequisite could not be evaluated: "
-            + "; ".join(mismatches)
+    trust_problem = _doctor_trust_problem(session_aegis, trusted_aegis, repo)
+    if trust_problem is not None:
+        _fail("session prerequisite could not be evaluated: " + trust_problem)
+        print(
+            f"{TOOL_NAME}: recovery: run doctor from the checkout the hook names "
+            "(PYTHONPATH=A python -P -m tools.aegis_claude doctor --repo R); "
+            "run it outside the guarded session (doctor never runs setup or repair)"
         )
         print(
             f"{TOOL_NAME}: configuration valid; session prerequisite not satisfied"

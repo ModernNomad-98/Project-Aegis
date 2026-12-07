@@ -635,6 +635,17 @@ class DoctorTests(AdapterTestCase):
         self.assertIn(
             "configuration valid; session prerequisite not satisfied", text
         )
+        recovery = [
+            line
+            for line in text.splitlines()
+            if "aegis_claude: recovery:" in line
+        ]
+        self.assertEqual(len(recovery), 1, text)
+        self.assertIn("run doctor from the checkout the hook names", recovery[0])
+        self.assertIn(
+            "PYTHONPATH=A python -P -m tools.aegis_claude doctor --repo R",
+            recovery[0],
+        )
         self.assertFalse(sentinel.exists())
 
     def test_doctor_does_not_spawn_different_checkout(self) -> None:
@@ -652,7 +663,20 @@ class DoctorTests(AdapterTestCase):
         self.assertIn(
             "configuration valid; session prerequisite not satisfied", text
         )
+        self.assertEqual(text.count("aegis_claude: recovery:"), 1)
         self.assertFalse(sentinel.exists())
+
+    def test_doctor_trust_problem_strips_control_characters(self) -> None:
+        hostile = Path("C:/repo/vendor/" + "\x1b" + "x" * 800)
+        problem = cli._doctor_trust_problem(
+            hostile, Path("C:/aegis"), Path("C:/repo")
+        )
+        self.assertIsNotNone(problem)
+        self.assertNotIn("\x1b", problem)
+        self.assertIn("is not the running Aegis checkout", problem)
+        self.assertIn("is inside the repository", problem)
+        self.assertIn("...", problem)
+        self.assertLessEqual(len(problem), 1200)
 
     def test_doctor_fails_missing_required_session_file(self) -> None:
         self.adopt()

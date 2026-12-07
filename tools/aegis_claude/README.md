@@ -337,7 +337,7 @@ hook command is the checkout doctor is running from
 repository. If the hook names another checkout, including a repository-vendored
 one, doctor prints a
 <code>FAIL session prerequisite could not be evaluated</code> line naming the
-mismatch, prints
+mismatch, one <code>aegis_claude: recovery:</code> line, prints
 <code>configuration valid; session prerequisite not satisfied</code> and exits
 <code>1</code> without starting any session or guard process. Run doctor from
 the checkout the hook names, for example

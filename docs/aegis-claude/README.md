@@ -261,7 +261,7 @@ Claude Code 2.1.311 behavior and states that L1 is UNRUN.
 Doctor does not start the session check when the hook names a different
 checkout, or one inside the repository: it prints a
 <code>FAIL session prerequisite could not be evaluated</code> line naming the
-mismatch, prints
+mismatch, one <code>aegis_claude: recovery:</code> line, prints
 <code>configuration valid; session prerequisite not satisfied</code>, exits
 <code>1</code> and starts no session or guard process. Run doctor from the
 checkout the hook names. This is a recorded narrowing of the plan's SC-08
