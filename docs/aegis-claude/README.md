@@ -243,7 +243,9 @@ hook events, the <code>PreToolUse</code> matcher, the command's
 <code>--repo</code> and <code>--policy</code>, the policy schema and fields,
 and the presence of the guard and hook modules in the named Aegis checkout.
 After the configuration checks, doctor runs the same read-only Guard session
-command once and reports one of three states: configuration invalid (exit
+command once — but only when the named checkout is the checkout doctor is
+running from and is not inside the repository — and reports one of three
+states: configuration invalid (exit
 <code>1</code>, the existing <code>FAIL</code> lines); configuration valid but
 the session prerequisite is missing, invalid or could not be evaluated (exit
 <code>1</code>, a <code>FAIL session prerequisite...</code> line, one
@@ -255,6 +257,16 @@ never prints <code>doctor passed</code> or <code>ready</code>, never repairs
 anything and does not retry a failed session check. It always warns that
 <code>SessionStart</code> is advisory and may be ignored; it names the observed
 Claude Code 2.1.311 behavior and states that L1 is UNRUN.
+
+Doctor does not start the session check when the hook names a different
+checkout, or one inside the repository: it prints a
+<code>FAIL session prerequisite could not be evaluated</code> line naming the
+mismatch, prints
+<code>configuration valid; session prerequisite not satisfied</code>, exits
+<code>1</code> and starts no session or guard process. Run doctor from the
+checkout the hook names. This is a recorded narrowing of the plan's SC-08
+("run the parsed checkout"): the trusted checkout is the running one, never a
+checkout the repository can supply.
 
 The adapter's test suite covers install merge, foreign-hook preservation,
 idempotence, backups, forced replacement, uninstall, the default policy,

@@ -860,6 +860,27 @@ def doctor(repo_raw: str) -> int:
         )
         return EXIT_FAIL
 
+    trusted_aegis = Path(__file__).resolve().parents[2]
+    mismatches: list[str] = []
+    if not _same_path(session_aegis, trusted_aegis):
+        mismatches.append(
+            f"the configured hook checkout {session_aegis} is not the running "
+            f"Aegis checkout {trusted_aegis}"
+        )
+    if _is_inside_path(session_aegis, repo):
+        mismatches.append(
+            f"the configured hook checkout {session_aegis} is inside the repository"
+        )
+    if mismatches:
+        _fail(
+            "session prerequisite could not be evaluated: "
+            + "; ".join(mismatches)
+        )
+        print(
+            f"{TOOL_NAME}: configuration valid; session prerequisite not satisfied"
+        )
+        return EXIT_FAIL
+
     try:
         returncode, stdout, stderr = _run_session_check(
             repo, session_aegis, session_policy

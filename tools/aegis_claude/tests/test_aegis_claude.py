@@ -483,6 +483,43 @@ class UninstallTests(AdapterTestCase):
 
 
 class DoctorTests(AdapterTestCase):
+    def fake_checkout(self, base: Path, sentinel: Path) -> Path:
+        """Create an untrusted checkout whose guard records execution."""
+
+        fake = base / "fake-aegis"
+        guard_main = fake / "tools" / "aegis_guard" / "__main__.py"
+        guard_main.parent.mkdir(parents=True)
+        guard_main.write_text(
+            "from pathlib import Path\n"
+            f"Path({str(sentinel)!r}).write_text('executed', encoding='utf-8')\n"
+            "raise SystemExit(0)\n",
+            encoding="utf-8",
+        )
+        hook_module = fake / "tools" / "aegis_claude" / "hook.py"
+        hook_module.parent.mkdir(parents=True)
+        hook_module.write_text("# hook\n", encoding="utf-8")
+        return fake
+
+    def settings_for_checkout(self, aegis: Path) -> None:
+        self.write_default_policy()
+        command = cli.build_hook_command(aegis, self.repo, self.policy)
+        write_json(
+            self.settings,
+            {
+                "hooks": {
+                    "SessionStart": [
+                        {"hooks": [{"type": "command", "command": command}]}
+                    ],
+                    "PreToolUse": [
+                        {
+                            "matcher": ".*",
+                            "hooks": [{"type": "command", "command": command}],
+                        }
+                    ],
+                }
+            },
+        )
+
     def test_doctor_healthy_after_install(self) -> None:
         self.adopt()
         self.assertEqual(self.install()[0], 0)
@@ -583,6 +620,39 @@ class DoctorTests(AdapterTestCase):
         self.assertEqual(out.count("aegis_claude: recovery:"), 1)
         self.assertNotIn("doctor passed", out)
         self.assertNotIn("ready", out.lower())
+
+    def test_doctor_does_not_spawn_repo_vendored_checkout(self) -> None:
+        sentinel = self.repo / "DOCTOR_EXECUTED.txt"
+        fake = self.fake_checkout(self.repo / "vendor", sentinel)
+        self.adopt()
+        self.settings_for_checkout(fake)
+
+        code, out, err = self.doctor()
+        self.assertEqual(code, 1)
+        text = out + err
+        self.assertIn("session prerequisite could not be evaluated", text)
+        self.assertIn("is inside the repository", text)
+        self.assertIn(
+            "configuration valid; session prerequisite not satisfied", text
+        )
+        self.assertFalse(sentinel.exists())
+
+    def test_doctor_does_not_spawn_different_checkout(self) -> None:
+        sentinel = self.repo / "DOCTOR_EXECUTED.txt"
+        fake = self.fake_checkout(self.root / "other", sentinel)
+        self.adopt()
+        self.settings_for_checkout(fake)
+
+        code, out, err = self.doctor()
+        self.assertEqual(code, 1)
+        text = out + err
+        self.assertIn("session prerequisite could not be evaluated", text)
+        self.assertIn("is not the running Aegis checkout", text)
+        self.assertIn(str(fake.resolve()), text)
+        self.assertIn(
+            "configuration valid; session prerequisite not satisfied", text
+        )
+        self.assertFalse(sentinel.exists())
 
     def test_doctor_fails_missing_required_session_file(self) -> None:
         self.adopt()

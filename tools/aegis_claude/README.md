@@ -308,8 +308,9 @@ refused without a write.
   carries the expected fields.
 
 After the configuration checks, doctor runs the same read-only Guard session
-command as the hook, once, with the parsed checkout and policy. It distinguishes
-three outcomes:
+command as the hook, once, with the parsed checkout and policy — but only when
+that checkout is the checkout doctor is running from and is not inside the
+repository. It distinguishes three outcomes:
 
 | State | Exit | Output |
 | --- | --- | --- |
@@ -329,6 +330,20 @@ aegis_claude: recovery: run "PYTHONPATH=A python -P -m tools.aegis_adopt adopt -
 Doctor also always prints a warning that <code>SessionStart</code> is advisory
 and may be ignored, names the observed Claude Code 2.1.311 behavior, and states
 that L1 is UNRUN.
+
+Doctor only starts the session check when the checkout named by the installed
+hook command is the checkout doctor is running from
+(<code>Path(__file__).resolve().parents[2]</code>) and is not inside the
+repository. If the hook names another checkout, including a repository-vendored
+one, doctor prints a
+<code>FAIL session prerequisite could not be evaluated</code> line naming the
+mismatch, prints
+<code>configuration valid; session prerequisite not satisfied</code> and exits
+<code>1</code> without starting any session or guard process. Run doctor from
+the checkout the hook names, for example
+<code>PYTHONPATH=A python -m tools.aegis_claude doctor --repo R</code>. This
+narrows the plan's SC-08 wording ("run the parsed checkout"): the trusted
+checkout is the running one, never a checkout the repository can supply.
 
 ## Tests
 
