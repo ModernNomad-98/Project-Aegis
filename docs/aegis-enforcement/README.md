@@ -278,6 +278,13 @@ smoke test; uncontained), Cursor 3.24.18 (L2 partial — UI-observed; raw hook
 exit codes/JSON not logged; L3 UNRUN; uncontained), Gemini 0.70.0 (L2 UNKNOWN —
 no Aegis tool-gate result proven).
 
+**Host qualification (WS6).** The dated record for the Claude CLI, Cursor and
+Gemini CLI host sessions is
+[host-qualification-2026-12-07](../evidence/consumer-readiness/host-qualification-2026-12-07.md).
+It is **UNRUN**: no host session has run, no one-run grant is recorded, and every
+label above is unchanged. Nothing on that page is a qualification, a protection
+claim or a containment claim.
+
 ### Status definitions
 
 - **L2 tool gate; L1 UNRUN**: the PreToolUse hook blocked tool calls on the
