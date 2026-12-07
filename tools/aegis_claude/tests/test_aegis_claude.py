@@ -641,7 +641,15 @@ class DoctorTests(AdapterTestCase):
             if "aegis_claude: recovery:" in line
         ]
         self.assertEqual(len(recovery), 1, text)
-        self.assertIn("python -m tools.aegis_claude install", recovery[0])
+        self.assertIn(
+            "PYTHONPATH=A python -P -m tools.aegis_claude install "
+            "--repo R --aegis-path A --policy P --force",
+            recovery[0],
+        )
+        self.assertIn(
+            "run from A (the trusted checkout this doctor is running from)",
+            recovery[0],
+        )
         self.assertIn("--repo R --aegis-path A", recovery[0])
         self.assertIn("--force", recovery[0])
         self.assertNotIn(
@@ -670,12 +678,17 @@ class DoctorTests(AdapterTestCase):
             if "aegis_claude: recovery:" in line
         ]
         self.assertEqual(len(recovery), 1, text)
-        self.assertIn("python -m tools.aegis_claude install", recovery[0])
+        self.assertIn(
+            "PYTHONPATH=A python -P -m tools.aegis_claude install "
+            "--repo R --aegis-path A --policy P --force",
+            recovery[0],
+        )
+        self.assertIn(
+            "run from A (the trusted checkout this doctor is running from)",
+            recovery[0],
+        )
         self.assertIn("--repo R --aegis-path A", recovery[0])
         self.assertIn("--force", recovery[0])
-        self.assertIn(
-            "A is the trusted checkout this doctor is running from", recovery[0]
-        )
         self.assertIn("every hook names the trusted checkout", recovery[0])
         self.assertNotIn(
             "run doctor from the checkout the hook names", recovery[0]
@@ -724,7 +737,15 @@ class DoctorTests(AdapterTestCase):
             if "aegis_claude: recovery:" in line
         ]
         self.assertEqual(len(recovery), 1, text)
-        self.assertIn("python -m tools.aegis_claude install", recovery[0])
+        self.assertIn(
+            "PYTHONPATH=A python -P -m tools.aegis_claude install "
+            "--repo R --aegis-path A --policy P --force",
+            recovery[0],
+        )
+        self.assertIn(
+            "run from A (the trusted checkout this doctor is running from)",
+            recovery[0],
+        )
         self.assertFalse(sentinel.exists())
 
     def test_doctor_refuses_multiple_hooks_in_one_event(self) -> None:
@@ -760,7 +781,14 @@ class DoctorTests(AdapterTestCase):
             "the PreToolUse event has 2 Aegis Claude hooks; expected one", text
         )
         self.assertEqual(text.count("aegis_claude: recovery:"), 1)
-        self.assertIn("python -m tools.aegis_claude install", text)
+        self.assertIn(
+            "PYTHONPATH=A python -P -m tools.aegis_claude install "
+            "--repo R --aegis-path A --policy P --force",
+            text,
+        )
+        self.assertIn(
+            "run from A (the trusted checkout this doctor is running from)", text
+        )
         self.assertIn("every hook names the trusted checkout", text)
         self.assertNotIn("run doctor from the checkout the hook names", text)
         self.assertNotIn("OK   session prerequisite", text)
@@ -821,7 +849,15 @@ class DoctorTests(AdapterTestCase):
             if "aegis_claude: recovery:" in line
         ]
         self.assertEqual(len(recovery), 1, text)
-        self.assertIn("python -m tools.aegis_claude install", recovery[0])
+        self.assertIn(
+            "PYTHONPATH=A python -P -m tools.aegis_claude install "
+            "--repo R --aegis-path A --policy P --force",
+            recovery[0],
+        )
+        self.assertIn(
+            "run from A (the trusted checkout this doctor is running from)",
+            recovery[0],
+        )
         self.assertIn("--aegis-path A", recovery[0])
         self.assertIn("--force", recovery[0])
         self.assertIn("every hook names the trusted checkout", recovery[0])
@@ -900,7 +936,16 @@ class DoctorTests(AdapterTestCase):
             if "aegis_claude: recovery:" in line
         ]
         self.assertEqual(len(recovery), 1, text)
-        self.assertIn("python -m tools.aegis_claude install", recovery[0])
+        self.assertIn(
+            "PYTHONPATH=A python -P -m tools.aegis_claude install "
+            "--repo R --aegis-path A --policy P --force",
+            recovery[0],
+        )
+        self.assertIn(
+            "run from A (an independently trusted Aegis checkout outside the "
+            "repository",
+            recovery[0],
+        )
         self.assertIn("independently trusted", recovery[0])
         self.assertIn("outside the repository", recovery[0])
         self.assertIn("re-run doctor from A", recovery[0])

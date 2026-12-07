@@ -269,8 +269,10 @@ exits <code>1</code> and starts no session or guard process.
 
 For any hook configuration that does not name the running checkout — including
 a uniform set of hooks naming one different-but-trusted external checkout — the
-recovery installs from the trusted running checkout so every hook names it
-(<code>python -m tools.aegis_claude install --repo R --aegis-path A --policy P --force</code>;
+recovery installs from the trusted running checkout so every hook names it. Run
+it from A and pin the interpreter to A
+(<code>PYTHONPATH=A python -P -m tools.aegis_claude install --repo R --aegis-path A --policy P --force</code>;
+<code>PYTHONPATH=A</code> and <code>--aegis-path A</code> pin the install to A;
 <code>--force</code> replaces the settings-named hooks), then re-run doctor.
 Doctor never advises running doctor from a settings-named checkout: that would
 let the configuration under test choose the validator that judges it. When the

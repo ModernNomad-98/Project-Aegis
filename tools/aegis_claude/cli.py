@@ -914,20 +914,22 @@ def doctor(repo_raw: str) -> int:
         _fail("session prerequisite could not be evaluated: " + problem)
         if recovery_kind == "install_external":
             print(
-                f"{TOOL_NAME}: recovery: run python -m tools.aegis_claude install "
-                "--repo R --aegis-path A --policy P --force from an independently "
-                "trusted Aegis checkout outside the repository (A is that external "
-                "checkout; this doctor is running from a checkout inside the "
-                "repository), then re-run doctor from A; run it outside the guarded "
-                "session (doctor never runs setup or repair)"
+                f"{TOOL_NAME}: recovery: run from A (an independently trusted "
+                "Aegis checkout outside the repository; this doctor is running "
+                "from a checkout inside the repository): PYTHONPATH=A python -P "
+                f"-m tools.aegis_claude install --repo R --aegis-path A --policy "
+                "P --force so every hook names the external checkout A, then "
+                "re-run doctor from A; run it outside the guarded session "
+                "(doctor never runs setup or repair)"
             )
         else:
             print(
-                f"{TOOL_NAME}: recovery: run python -m tools.aegis_claude install "
-                "--repo R --aegis-path A --policy P --force (A is the trusted "
-                "checkout this doctor is running from) so every hook names the "
-                "trusted checkout, then re-run doctor; run it outside the guarded "
-                "session (doctor never runs setup or repair)"
+                f"{TOOL_NAME}: recovery: run from A (the trusted checkout this "
+                "doctor is running from): PYTHONPATH=A python -P -m "
+                "tools.aegis_claude install --repo R --aegis-path A --policy P "
+                "--force so every hook names the trusted checkout, then re-run "
+                "doctor; run it outside the guarded session (doctor never runs "
+                "setup or repair)"
             )
         print(
             f"{TOOL_NAME}: configuration valid; session prerequisite not satisfied"

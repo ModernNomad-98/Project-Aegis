@@ -348,10 +348,12 @@ offending event and checkout (sanitized), one
 For any hook configuration that does not name the running checkout — mixed
 external checkouts, a uniform set of hooks naming one different-but-trusted
 checkout, several hooks in one event, or a policy mismatch — the recovery
-installs from the trusted running checkout so every hook names it:
-<code>python -m tools.aegis_claude install --repo R --aegis-path A --policy P --force</code>
-(A is the trusted checkout doctor is running from; <code>--force</code> replaces
-the settings-named Aegis hooks), then re-run doctor. Doctor never advises
+installs from the trusted running checkout so every hook names it. Run it from A
+and pin the interpreter to A:
+<code>PYTHONPATH=A python -P -m tools.aegis_claude install --repo R --aegis-path A --policy P --force</code>
+(A is the trusted checkout doctor is running from; <code>PYTHONPATH=A</code>
+and <code>--aegis-path A</code> pin the install to it; <code>--force</code>
+replaces the settings-named Aegis hooks), then re-run doctor. Doctor never advises
 running doctor from a settings-named checkout: that would let the configuration
 under test choose the validator that judges it, and moving between checkouts
 would only move the mismatch back and forth. When the running checkout itself
