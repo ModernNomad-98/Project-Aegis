@@ -240,9 +240,13 @@ becomes an allow. The session check is repeated on every call and is not
 cached. The adapter's <code>doctor</code> runs the same command once and
 distinguishes an invalid configuration from a valid configuration whose session
 prerequisite is missing, invalid or could not be evaluated; that is a
-diagnostic, not a second gate, and doctor never repairs anything. The host
-status matrix and the L1 UNRUN result below are unchanged: this is a policy
-check, not containment.
+diagnostic, not a second gate, and doctor never repairs anything. For a marker
+problem the adapter prints one recovery line with both shell forms:
+<code>PYTHONPATH=A python -P -m tools.aegis_adopt adopt --repo R --aegis-path A</code>
+(POSIX) or
+<code>$env:PYTHONPATH=A; python -P -m tools.aegis_adopt adopt --repo R --aegis-path A</code>
+(PowerShell), run outside the guarded session. The host status matrix and the
+L1 UNRUN result below are unchanged: this is a policy check, not containment.
 
 ## Host status matrix
 

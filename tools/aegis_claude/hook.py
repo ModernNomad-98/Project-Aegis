@@ -165,8 +165,10 @@ def _session_recovery(reason: str) -> str:
         return f"restore the required session file {_session_text(name, 120)}"
     if "session marker" in lowered:
         return (
-            f"run PYTHONPATH=A python -P -m {ADOPT_MODULE} adopt "
-            "--repo R --aegis-path A from any directory"
+            f'run "PYTHONPATH=A python -P -m {ADOPT_MODULE} adopt '
+            '--repo R --aegis-path A" (POSIX) or '
+            f'"$env:PYTHONPATH=A; python -P -m {ADOPT_MODULE} adopt '
+            '--repo R --aegis-path A" (PowerShell) from any directory'
         )
     if "session file" in lowered:
         return "repair the required_session_files entries in policy P"

@@ -204,10 +204,14 @@ other outcome, a timeout or a spawn failure prints one cause and one
 <code>2</code>. It writes nothing to standard output.
 
 The recovery line names one owner-run action performed outside the guarded
-session: <code>python -m tools.aegis_adopt adopt --repo R --aegis-path A</code>
-for a marker problem, restoring the named file for a missing required file, or
-repairing <code>P</code> and its <code>required_session_files</code> entries for
-a policy problem. The hook never runs setup or repair.
+session. For a marker problem it prints both shell forms:
+<code>PYTHONPATH=A python -P -m tools.aegis_adopt adopt --repo R --aegis-path A</code>
+(POSIX) and
+<code>$env:PYTHONPATH=A; python -P -m tools.aegis_adopt adopt --repo R --aegis-path A</code>
+(PowerShell), either of which runs from any directory. For a missing required
+file it says to restore the named file; for a policy problem it names policy
+<code>P</code> and its <code>required_session_files</code> entries. The hook
+never runs setup or repair.
 
 **This hook is advisory on Claude Code 2.1.311.** A hook exit of <code>2</code>
 did not stop that host from starting the session; the session continued without
@@ -319,7 +323,7 @@ success; doctor does not retry. It never prints <code>doctor passed</code> or
 recovery line is the same owner-run action the hook prints, for example:
 
 ~~~text
-aegis_claude: recovery: run python -m tools.aegis_adopt adopt --repo R --aegis-path A; run it outside the guarded session (doctor never runs setup or repair)
+aegis_claude: recovery: run "PYTHONPATH=A python -P -m tools.aegis_adopt adopt --repo R --aegis-path A" (POSIX) or "$env:PYTHONPATH=A; python -P -m tools.aegis_adopt adopt --repo R --aegis-path A" (PowerShell) from any directory; run it outside the guarded session (doctor never runs setup or repair)
 ~~~
 
 Doctor also always prints a warning that <code>SessionStart</code> is advisory

@@ -6,6 +6,7 @@ import contextlib
 import io
 import json
 import os
+import shlex
 import shutil
 import subprocess
 import sys
@@ -630,6 +631,7 @@ class DoctorTests(AdapterTestCase):
         ]
         self.assertEqual(len(recovery), 1, text)
         self.assertIn("PYTHONPATH=A", recovery[0])
+        self.assertIn("$env:PYTHONPATH=A", recovery[0])
         self.assertIn("--repo R --aegis-path A", recovery[0])
         self.assertNotIn(str(hostile), recovery[0])
         self.assertEqual(text.count("aegis_claude: recovery:"), 1)
@@ -1807,35 +1809,55 @@ class HookTests(AdapterTestCase):
         self.assertIn("PYTHONPATH=A", line)
         self.assertIn("python -P -m tools.aegis_adopt adopt", line)
         self.assertIn("--repo R --aegis-path A", line)
+        self.assertIn('"$env:PYTHONPATH=A; python -P -m tools.aegis_adopt adopt', line)
+        self.assertIn("(POSIX)", line)
+        self.assertIn("(PowerShell)", line)
         self.assertIn("from any directory", line)
         self.assertNotIn(str(hostile), line)
         self.assertNotIn(hostile.name, stderr)
         self.assertEqual(stderr.count("aegis_claude: recovery:"), 1)
 
-        # The printed command shape is launchable from a neutral directory:
-        # -P plus PYTHONPATH resolves the module without a cd.
+        # Execute the printed host-shell form from a neutral directory,
+        # substituting the documented placeholders A and R with real paths.
+        target = self.root / "adopt-target"
+        target.mkdir()
         env = os.environ.copy()
-        env["PYTHONPATH"] = str(self.aegis)
         env["PYTHONDONTWRITEBYTECODE"] = "1"
+        if os.name == "nt":
+            quoted_checkout = "'" + str(self.aegis).replace("'", "''") + "'"
+            quoted_target = "'" + str(target).replace("'", "''") + "'"
+            command = (
+                "$env:PYTHONPATH="
+                + quoted_checkout
+                + "; python -P -m tools.aegis_adopt adopt --repo "
+                + quoted_target
+                + " --aegis-path "
+                + quoted_checkout
+            )
+            shell = ["pwsh", "-NoProfile", "-NonInteractive", "-Command", command]
+        else:
+            command = (
+                "PYTHONPATH="
+                + shlex.quote(str(self.aegis))
+                + " python -P -m tools.aegis_adopt adopt --repo "
+                + shlex.quote(str(target))
+                + " --aegis-path "
+                + shlex.quote(str(self.aegis))
+            )
+            shell = ["sh", "-c", command]
         probe = subprocess.run(
-            [
-                sys.executable,
-                "-P",
-                "-m",
-                "tools.aegis_adopt",
-                "adopt",
-                "--help",
-            ],
+            shell,
             cwd=str(self.root),
             env=env,
             capture_output=True,
             text=True,
             encoding="utf-8",
             errors="replace",
-            timeout=60,
+            timeout=120,
             check=False,
         )
         self.assertEqual(probe.returncode, 0, probe.stderr)
+        self.assertTrue((target / ".aegis" / "project.json").is_file())
 
     def test_session_recovery_strips_control_characters(self) -> None:
         self.adopt()
