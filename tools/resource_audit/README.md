@@ -16,6 +16,16 @@ after a path grant. Until then, the closeout gate is the only enforcement: a raw
 cleanup command carrying `--prune`, with no permit is a hard-stop rule breach
 and the closeout cannot pass while it stands.
 
+**Permit v5 (schema `aegis.cleanup-permit/2`).** A supplied approver name is
+not an identity. The permit must carry a verifiable issuer (GitHub login plus
+the immutable issue/PR comment URL and numeric comment ID), a unique nonce,
+`one_use: true`, `created_at`, an `expiry`, and the absolute intended
+`checkout`. The hook and the guard bind the permit to that checkout and resolve
+relative paths against it, record the permit's `permit_id`/`nonce` in the checkout's
+append-only one-use ledger immediately before execution, and re-read the exact
+target identity immediately before execution so a replaced container or volume
+denies.
+
 ## Why the hard stop exists
 
 On 2026-12-09 a lane ran `supabase stop --workdir . --no-backup` after
@@ -32,40 +42,67 @@ executes only with a valid permit, and re-reads the inventory and re-checks the
 exact command immediately before execution.
 
 ```text
-python tools/resource_audit/cleanup_guard.py inventory --target <target> --prefix <prefix> --lane <lane>
+python tools/resource_audit/cleanup_guard.py inventory --target <target> \
+  --prefix <prefix> --lane <lane> --checkout <absolute-checkout> [--config <config.toml>]
 
 python tools/resource_audit/cleanup_guard.py permit --target <target> \
-  --resources <id1,id2> --volumes|--no-volumes --approver <coordinator> \
+  --resources <id1,id2> --volumes|--no-volumes --checkout <absolute-checkout> \
+  --issuer-login <github-login> --issuer-record-url <comment-url> \
+  [--issuer-record-id <comment-id>] [--nonce <unique>] \
   --expiry <ISO-8601> [--prefix <prefix>] [--lane <lane>] [--out permit.json]
 
-python tools/resource_audit/cleanup_guard.py run --permit permit.json \
-  --command "<exact command>" [--prefix <prefix>] [--lane <lane>] \
-  [--config <config.toml>] [--snapshot-dir <dir>] [--ledger <ledger.jsonl>] [--dry-run]
+python tools/resource_audit/cleanup_guard.py run --permit <permit.json> \
+  --command "<exact command>" --checkout <absolute-checkout> \
+  [--prefix <prefix>] [--lane <lane>] [--config <config.toml>] \
+  [--snapshot-dir <dir>] [--ledger <ledger.json>] [--dry-run]
 
-python tools/resource_audit/cleanup_guard.py audit --permit permit.json \
-  --before <before.json> --after <after.json> [--ledger <ledger.jsonl>]
+python tools/resource_audit/cleanup_guard.py audit --permit <permit.json> \
+  --before <before.json> --after <after.json> [--checkout <absolute-checkout>] \
+  [--ledger <ledger.json>]
 ```
 
-If a permit omits `project_prefix`/`lane`, `permit` writes it with a warning and
-`run` refuses until both are supplied; the permit alone is never enough.
+`--checkout` must be absolute. A relative `--permit`, `--config` or `--ledger`
+path resolves against it, never against the current working directory. The
+default ledger is `<checkout>/.aegis/cleanup-ledger.json`. If a permit omits
+`project_prefix`/`lane`, `permit` writes it with a warning and `run` refuses
+until both are supplied; the permit alone is never enough.
 
 ## What `run` checks
 
-1. **Explicit target.** `supabase stop` must name `--project-id`; `docker rm`
+1. **Verifiable issuer identity.** The permit's `issuer.login` must be a
+   GitHub login and `issuer.record_url` must be an immutable
+   `https://github.com/<owner>/<repo>/{issues|pull}/<n>#issuecomment-<id>` link
+   whose numeric comment ID equals `issuer.record_id`. A missing or placeholder
+   issuer, a non-comment URL, a zero or mismatched ID, or a bare approver name
+   denies before any inventory read.
+2. **One-use and no replay.** `permit.permit_id` and `permit.nonce` are looked
+   up in the append-only ledger before inventory. A second use, a reused nonce
+   or an expired permit denies. On an allowed run the reservation is appended
+   immediately before the executor call; a crash after the claim burns the
+   permit rather than permitting a retry.
+3. **Checkout binding.** The permit names an absolute `checkout` that must
+   exist and must equal the guard's explicit `--checkout`. A relative
+   `--permit`, `--config` or `--ledger` resolves against that checkout. A
+   permit issued for one checkout is denied in another.
+4. **Explicit target.** `supabase stop` must name `--project-id`; `docker rm`
    and `docker volume rm` must name exact IDs; `docker compose down` must name
    `--project-name`/`-p`. A target that would come from `config.toml`, an
    environment variable or a default is denied.
-2. **Target-filtered pre-cleanup inventory.** Every row must match the approved
+5. **Target-filtered pre-cleanup inventory.** Every row must match the approved
    app prefix and lane. Only a row carrying all three required labels is
    `owned`; an unlabelled or partially labelled row is `UNKNOWN` and retained.
    `foreign`, `shared` and `UNKNOWN` rows deny the call. The permit's exact
    resource list must exist in that inventory.
-3. **Cleanup permit.** The coordinator, target ID, exact resource IDs, a JSON
-   boolean `volumes`, and a future expiry are validated.
-4. **Volumes preserved by default.** `--no-backup`, `-v`, `volume rm` and
+6. **Object replacement.** The exact target identity is re-read immediately
+   before execution. A same-name container with a different ID, a volume whose
+   identity changed, or any target row whose identity hash changed between the
+   two reads denies; the executor is not called.
+7. **Cleanup permit.** The target ID, exact resource IDs, a JSON boolean
+   `volumes`, `created_at`, and a future expiry are validated.
+8. **Volumes preserved by default.** `--no-backup`, `-v`, `volume rm` and
    `compose down -v` require `permit.volumes=true`; without it the stop may
    proceed only with volumes preserved.
-5. **Before/after proof.** The ledger records both snapshots and the diff. Only
+9. **Before/after proof.** The ledger records both snapshots and the diff. Only
    resources the permit names may disappear; a changed identity, an unexpected
    appearance, an undeclared disappearance, or an exact-ID resource that did not
    disappear fails the run.
@@ -133,32 +170,39 @@ denies it.
 ### Hook command
 
 ```text
-python -P -B tools/resource_audit/cleanup_hook.py \
-  --prefix <prefix> --lane <lane> \
-  --permit <permit.json> [--config <config.toml>]
+python -P -B <absolute-checkout>/tools/resource_audit/cleanup_hook.py \
+  --checkout <absolute-checkout> --prefix <prefix> --lane <lane> \
+  --permit .aegis/cleanup-permit.json \
+  [--ledger .aegis/cleanup-ledger.json] [--config <config.toml>]
 ```
 
+`--checkout` is required for a destructive call and must be absolute. The hook
+resolves a relative `--permit`, `--config` or `--ledger` against it, never
+against the working directory; the resolved path must stay inside the checkout.
 `--prefix` and `--lane` are the approved policy. The hook also accepts their
 values from the permit when the command line omits them; if neither source is
 complete, a destructive call is denied. `--permit` is required for a destructive
-call: without it the hook denies, because no cleanup can be proven. `--config`
-is optional and is used only to detect the configured default target; it never
-chooses a target. A relative `--permit` or `--config` path resolves against the
-hook's working directory, so the registration command should use absolute paths.
+call: without it the hook denies, because no cleanup can be proven. `--ledger`
+defaults to `<checkout>/.aegis/cleanup-ledger.json`. `--config` is optional and
+is used only to detect the configured default target; it never chooses a target.
 
-The hook never executes the proposed command. It reads the permit and, when
-`--permit` points at a valid file, performs the read-only `docker ps -a` and
-`docker volume ls` inventory through `cleanup_guard.SubprocessRunner`. Tests
-inject fixture inventory rows and never start Docker or Supabase.
+The hook never executes the proposed command. It reads the permit, checks the
+issuer identity, checkout, expiry and replay state before inventory, performs the
+read-only `docker ps -a` and `docker volume ls` inventory through
+`cleanup_guard.SubprocessRunner`, re-reads the exact target identity immediately
+before allowing, and appends the permit's `permit_id`/`nonce` to the one-use
+ledger immediately before the host executes the command. Tests inject fixture
+inventory rows and never start Docker or Supabase.
 
 ### Registration (example; gate-guarded install)
 
 This PR does **not** install the entry: `.claude/settings.json` is a gate-guarded
 path and requires the owner's path grant. The template entry is provided in
 `tools/resource_audit/settings.example.json`; the owner or adapter installer
-copies it after that grant and replaces the `<checkout>`, `<prefix>`, `<lane>`
-and `<permit.json>` placeholders. Use absolute paths: a relative `--permit` or
-`--config` path resolves against the hook's working directory.
+copies it after that grant and replaces the `<absolute-checkout>`, `<prefix>`,
+`<lane>` and permit paths. Every path in the example is absolute and includes
+the explicit `--checkout`: the command must never resolve the hook or the permit
+against whatever working directory the host happens to use.
 
 ```json
 {
@@ -169,7 +213,7 @@ and `<permit.json>` placeholders. Use absolute paths: a relative `--permit` or
         "hooks": [
           {
             "type": "command",
-            "command": "python -P -B \"<checkout>/tools/resource_audit/cleanup_hook.py\" --prefix <prefix> --lane <lane> --permit \"<permit.json>\""
+            "command": "python -P -B \"<absolute-checkout>/tools/resource_audit/cleanup_hook.py\" --checkout \"<absolute-checkout>\" --prefix <prefix> --lane <lane> --permit \"<absolute-checkout>/.aegis/cleanup-permit.json\" --ledger \"<absolute-checkout>/.aegis/cleanup-ledger.json\""
           }
         ]
       }
@@ -178,11 +222,11 @@ and `<permit.json>` placeholders. Use absolute paths: a relative `--permit` or
 }
 ```
 
-Add `--config "<repo>/supabase/config.toml"` only when that file exists; a
-missing config file makes a destructive call deny. Quote any path that contains
-whitespace. **Without this entry in the effective settings — for the source
-checkout or a consumer — the PreToolUse hook does not run and the closeout gate
-remains the only enforcement.**
+Add `--config "<absolute-checkout>/supabase/config.toml"` only when that file
+exists; a missing config file makes a destructive call deny. Quote any path that
+contains whitespace. **Without this entry in the effective settings — for the
+source checkout or a consumer — the PreToolUse hook does not run and the closeout
+gate remains the only enforcement.**
 
 ### Deny contract
 
@@ -207,33 +251,82 @@ the hook denies.
 
 ### What the hook requires
 
-1. **Explicit immutable target.** `supabase stop` must name `--project-id`;
+1. **Verifiable issuer identity.** `issuer.login` plus an immutable
+   `#issuecomment-<id>` URL whose numeric ID equals `issuer.record_id`. A
+   missing or placeholder issuer, a bare approver name, or a mismatched record
+   denies before inventory.
+2. **One-use permit and no replay.** The permit's `permit_id` and `nonce` must
+   not already appear in the checkout's append-only ledger; an expired permit
+   denies. A second use, a reused nonce or a permit already consumed denies.
+3. **Checkout binding.** `--checkout` is required, absolute, and must equal the
+   permit's `checkout`. A relative `--permit`, `--config` or `--ledger` resolves
+   against the checkout and must stay inside it.
+4. **Explicit immutable target.** `supabase stop` must name `--project-id`;
    `docker rm`, `docker container rm` and `docker volume rm` must name exact
    IDs; `docker compose down` must name `--project-name`/`-p`. A target that
    would come from `supabase/config.toml`, an environment variable or a default
    is denied.
-2. **Target-filtered pre-cleanup inventory.** Every row must match the approved
+5. **Target-filtered pre-cleanup inventory.** Every row must match the approved
    prefix and lane. Any foreign, shared or UNKNOWN row denies.
-3. **Valid cleanup permit.** The permit must name the coordinator, the target,
-   the exact resource IDs, a JSON boolean `volumes`, and a future expiry.
-4. **Volumes preserved by default.** `--no-backup`, `--volumes`, `-v` on
+6. **Object replacement.** The hook reads the target inventory twice and compares
+   the exact identities. A same-name container with a different ID, a volume
+   whose identity changed, or any target row whose identity hash changed between
+   the reads denies before the host executes the command.
+7. **Volumes preserved by default.** `--no-backup`, `--volumes`, `-v` on
    `docker rm`, `volume rm` and `compose down -v` require
    `permit.volumes=true`.
-5. **Prove or deny.** An unreadable inventory, a missing permit, a malformed
+8. **Prove or deny.** An unreadable inventory, a missing permit, a malformed
    event or a target that does not match the policy denies before execution.
 
-## Permit fields
+## Permit fields (schema `aegis.cleanup-permit/2`)
 
 | Field | Meaning |
 | --- | --- |
-| `permit_id` | Stable ID for the ledger row |
-| `approver` | The coordinator; `self`, `lane` and `unknown` are rejected |
+| `schema` | Must be `aegis.cleanup-permit/2`; a v1 permit is rejected |
+| `permit_id` | Stable ID for the ledger row; placeholders are rejected |
+| `nonce` | Unique 16-128 character token; one-use and checked for replay |
+| `one_use` | Must be the JSON boolean `true`; a reusable permit is rejected |
+| `issuer.login` | GitHub login that issued the approval |
+| `issuer.record_url` | Immutable GitHub issue or pull-request comment link with a `#issuecomment-<id>` anchor |
+| `issuer.record_id` | Numeric comment ID; must equal the ID in `record_url` |
+| `approver` | Optional display label only; an approver name is not an identity |
+| `checkout` | Absolute intended checkout; must exist and match `--checkout` |
 | `target` | Explicit `<prefix>-<lane>[-<purpose>]` project ID |
 | `resources` | Exact container/volume IDs; no wildcards |
 | `volumes` | JSON boolean; must be explicit |
+| `created_at` | ISO-8601 issue instant; a future value is denied |
 | `expiry` | ISO-8601 instant; an expired permit is denied |
 | `project_prefix`, `lane` | Approved policy for the target |
 | `command` | Optional exact-command binding; a mismatch denies the run |
+
+## One-use permit ledger
+
+The default ledger is `<checkout>/.aegis/cleanup-ledger.json`. Every row is
+hash-chained: it carries `previous_record_sha256` and `record_sha256`, so a
+deleted, reordered or edited row fails the next read and the guard denies rather
+than treating the ledger as empty. A `permit-use` row records the
+`permit_id`, `nonce`, issuer, checkout, target, resources, volume policy,
+command and timestamp. The guard appends that reservation after the final
+identity re-read and immediately before the executor call; the hook appends it
+immediately before it allows the host to execute. A second use of the same
+`permit_id`, or a different permit with the same `nonce`, denies. A denied or
+dry-run attempt does not consume the permit.
+
+## Checkout binding and object replacement
+
+The permit is bound to one absolute checkout. Both the guard and the hook
+resolve a relative `--permit`, `--config` or `--ledger` against `--checkout`;
+the hook additionally requires those paths to stay inside the checkout and, when
+the checkout contains `tools/resource_audit/cleanup_hook.py`, requires the
+running hook to be that file. A permit issued for another checkout denies.
+
+Immediately before execution both layers re-read the target inventory and
+compare exact identities. The permitted container or volume ID must still exist
+with the same name, labels and status; a same-name container replaced by a new
+ID, a volume whose identity changed, or any target row whose identity hash
+changed denies. The executor is not called when the object changed. This closes
+the window between inventory and execution where a container can be recreated
+under the same name.
 
 ## Inventory statuses
 
@@ -253,9 +346,11 @@ volume's Docker identifier.
 ## Good example
 
 1. Before touching `config.toml`, inventory the lane stack:
-   `inventory --target waypoint-pm-563-p16qa --prefix waypoint-pm --lane 563-p16qa`.
+   `inventory --target waypoint-pm-563-p16qa --prefix waypoint-pm --lane 563-p16qa --checkout <absolute-checkout>`.
 2. Record the returned exact IDs, then ask the coordinator for a permit with
-   `--no-volumes`.
+   `--no-volumes`, the absolute `--checkout`, the issuer login and the
+   immutable comment URL that records the approval. The permit gets a unique
+   nonce, `one_use: true`, `created_at` and an expiry.
 3. Stop with volumes preserved: `supabase stop --project-id
    waypoint-pm-563-p16qa` (no `--no-backup`).
 4. Only for a separately approved volume deletion, issue a second permit with
@@ -264,6 +359,11 @@ volume's Docker identifier.
    `docker volume rm <exact-id>...`.
 5. Keep the ledger and the `before.json`/`after.json` snapshots as the proof.
 
+## Docker plan v2 decisions (D1-D7)
+
+The plan v2 decisions and how v5 resolves each are recorded in
+[Docker plan v2 decisions D1-D7 and how cleanup v5 resolves them](../../docs/design/cleanup-v5-d1-d7-mapping.md).
+
 ## Validation
 
 ```text
@@ -271,11 +371,15 @@ python -m unittest discover -s tools/resource_audit/tests -p 'test_*.py' -v
 python -P -B scripts/validate-skills.py
 ```
 
-The test suite covers the seven guard acceptance cases, the three-required-label
-rule (full labels owned; project+lane, missing owner and missing item UNKNOWN
-with cleanup denied and no execution), unlabelled rows retained as UNKNOWN,
-foreign/unknown/shared/changed fixtures, hard denials, permit expiry, the
-ledger and the guard CLI. It also covers the hook's eight owner cases, the
+The suite is 124 tests (57 guard + 67 hook) at the v5 head. It covers the seven
+guard acceptance cases, the three-required-label rule (full labels owned;
+project+lane, missing owner and missing item UNKNOWN with cleanup denied and no
+execution), unlabelled rows retained as UNKNOWN, foreign/unknown/shared/changed
+fixtures, hard denials, permit expiry, the one-use ledger (second use, reused
+nonce and hash-chain integrity), issuer missing/placeholder/mismatched record,
+checkout binding from a different working directory, object replacement (same
+name different ID and a replaced volume), the ledger and the guard CLI. It also
+covers the hook's eight owner cases, the
 literal allow/deny exit contract through a real subprocess, malformed input,
 unknown tool shapes, the hardened shell spellings (environment assignments
 including `+=` and array forms, negation, parentheses, `eval`, here-strings,
@@ -296,6 +400,15 @@ Docker or Supabase.
   A row with no `aegis.*` label, or missing any of `aegis.project`,
   `aegis.item` and `aegis.owner`, is `UNKNOWN` and retained; there is no
   deletable `cli-named` fallback.
+- The issuer record is verified structurally (GitHub comment URL shape and
+  matching numeric comment ID), not fetched over the network. A reader or the
+  closeout stage must still open the record to confirm the approval. The check
+  runs with no network access by design.
+- The one-use ledger is local and append-only with a hash chain. It detects an
+  edited, reordered or removed row on the next read, but a user who can delete
+  the whole file can reset it; the project cleanup ledger and the closeout
+  review remain the independent record. The claim is appended before execution,
+  so a crash after the claim burns the permit rather than allowing a retry.
 - This change implements the phase-2 PreToolUse hook but does not register it in
   any effective Claude Code settings file. Until the registration step above is
   performed, the closeout gate remains the only enforcement. The change does not

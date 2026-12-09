@@ -201,12 +201,18 @@ not independently verified it. Evidence path:
 **Cleanup guard is the only permitted path (reference).**
 `tools/resource_audit/cleanup_guard.py` is the only permitted way to perform a
 destructive cleanup under this rule. Its commands are `inventory --target`,
-`permit --target --resources --volumes --approver --expiry`, `run --permit`
-(which re-validates the exact command and inventory immediately before
-execution) and `audit`; `inventory` and `audit` are read-only by default and
-`run` executes only under a valid permit. The guard never chooses a target from
+`permit --target --resources --volumes --checkout --issuer-login
+--issuer-record-url --expiry`, `run --permit --checkout` (which re-validates
+the exact command, the checkout binding, the one-use ledger and the exact object
+identity immediately before execution) and `audit`; `inventory` and `audit`
+are read-only by default and `run` executes only under a valid, unexpired,
+one-use permit. A permit must carry a verifiable issuer (a GitHub login plus an
+immutable issue/PR comment URL and numeric comment ID), a unique nonce,
+`one_use: true`, the absolute intended checkout, `created_at` and an expiry; an
+approver name alone is not an identity. The guard never chooses a target from
 configuration, requires the explicit `--project-id` or exact IDs, inventories
-before and after, and writes the ledger.
+before and after, records the permit use in the checkout's append-only ledger
+immediately before execution, and writes the ledger.
 Good example: inventory the lane stack before touching `config.toml`; run
 `supabase stop --project-id <prefix>-<lane>-<purpose>` with volumes preserved;
 delete volumes only under a separate permit that sets `volumes=true` and names

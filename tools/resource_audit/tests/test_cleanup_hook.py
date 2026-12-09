@@ -5,11 +5,14 @@ Docker, Supabase, the cleanup guard executor or the proposed command.
 """
 
 import contextlib
+import dataclasses
 import importlib.util
 import io
 import json
+import shutil
 import subprocess
 import sys
+import tempfile
 import unittest
 from datetime import datetime, timezone
 from pathlib import Path
@@ -80,6 +83,9 @@ class HookCase(unittest.TestCase):
         command=None,
         raw_stdin=None,
         permit_name="permit_lane_volumes.json",
+        permit_data=None,
+        permit_overrides=None,
+        bind_checkout=True,
         inventory_name="inventory_lane.json",
         inventory_override=_UNSET,
         prefix="waypoint-pm",
@@ -87,14 +93,89 @@ class HookCase(unittest.TestCase):
         extra_args=(),
         permit_loader=None,
         runner=None,
+        reread=None,
+        checkout=None,
+        ledger=None,
     ):
-        argv = []
+        if checkout is None:
+            with tempfile.TemporaryDirectory() as tmp:
+                return self._run_hook_at(
+                    Path(tmp),
+                    command=command,
+                    raw_stdin=raw_stdin,
+                    permit_name=permit_name,
+                    permit_data=permit_data,
+                    permit_overrides=permit_overrides,
+                    bind_checkout=bind_checkout,
+                    inventory_name=inventory_name,
+                    inventory_override=inventory_override,
+                    prefix=prefix,
+                    lane=lane,
+                    extra_args=extra_args,
+                    permit_loader=permit_loader,
+                    runner=runner,
+                    reread=reread,
+                    ledger=ledger,
+                )
+        return self._run_hook_at(
+            checkout,
+            command=command,
+            raw_stdin=raw_stdin,
+            permit_name=permit_name,
+            permit_data=permit_data,
+            permit_overrides=permit_overrides,
+            bind_checkout=bind_checkout,
+            inventory_name=inventory_name,
+            inventory_override=inventory_override,
+            prefix=prefix,
+            lane=lane,
+            extra_args=extra_args,
+            permit_loader=permit_loader,
+            runner=runner,
+            reread=reread,
+            ledger=ledger,
+        )
+
+    def _run_hook_at(
+        self,
+        checkout,
+        *,
+        command,
+        raw_stdin,
+        permit_name,
+        permit_data,
+        permit_overrides,
+        bind_checkout,
+        inventory_name,
+        inventory_override,
+        prefix,
+        lane,
+        extra_args,
+        permit_loader,
+        runner,
+        reread,
+        ledger,
+    ):
+        checkout = Path(checkout)
+        argv = ["--checkout", str(checkout)]
         if prefix is not None:
             argv.extend(["--prefix", prefix])
         if lane is not None:
             argv.extend(["--lane", lane])
-        if permit_name is not None:
-            argv.extend(["--permit", str(FIXTURES / permit_name)])
+        if permit_name is not None or permit_data is not None:
+            if permit_data is not None:
+                data = dict(permit_data)
+            else:
+                data = fixture(permit_name)
+                data.update(permit_overrides or {})
+            if bind_checkout:
+                data["checkout"] = str(checkout)
+            destination = checkout / ".aegis" / "cleanup-permit.json"
+            destination.parent.mkdir(parents=True, exist_ok=True)
+            destination.write_text(json.dumps(data), encoding="utf-8")
+            argv.extend(["--permit", ".aegis/cleanup-permit.json"])
+        if ledger is not None:
+            argv.extend(["--ledger", str(ledger)])
         argv.extend(extra_args)
         if raw_stdin is None:
             raw_stdin = json.dumps(bash_payload(command))
@@ -113,6 +194,7 @@ class HookCase(unittest.TestCase):
                 permit_loader=permit_loader,
                 runner=runner,
                 now=NOW,
+                reread=reread,
             )
         return code, stdout.getvalue(), stderr.getvalue()
 
@@ -271,10 +353,9 @@ class HookShapeAndBypassCases(HookCase):
         self.assert_denied(code, out, err, "no cleanup permit")
 
     def test_expired_permit_is_denied(self):
-        def expired_loader(_path):
-            data = fixture("permit_lane_volumes.json")
-            data["expiry"] = "2026-12-09T17:00:00Z"
-            return cg.Permit.from_mapping(data)
+        def expired_loader(path):
+            loaded = cg.load_permit(path)
+            return dataclasses.replace(loaded, expiry="2026-12-09T17:00:00Z")
 
         code, out, err = self.run_hook(
             command="supabase stop --project-id " + TARGET + " --no-backup",
@@ -346,9 +427,13 @@ class HookShapeAndBypassCases(HookCase):
                 runner=runner,
             )
         self.assert_allowed(code, out, err)
-        self.assertEqual(len(calls), 2)
-        self.assertEqual(calls[0][:2], ["docker", "ps"])
-        self.assertEqual(calls[1][:3], ["docker", "volume", "ls"])
+        # Two read-only reads: the check inventory and the immediate
+        # pre-execution re-read that proves the object identity is unchanged.
+        self.assertEqual(len(calls), 4)
+        for index in (0, 2):
+            self.assertEqual(calls[index][:2], ["docker", "ps"])
+        for index in (1, 3):
+            self.assertEqual(calls[index][:3], ["docker", "volume", "ls"])
 
     def test_unknown_hook_argument_is_denied(self):
         code, out, err = self.run_hook(
@@ -650,6 +735,262 @@ class HookExitContractCases(HookCase):
         self.assertEqual(completed.returncode, 0)
         self.assertEqual(completed.stdout, b"")
         self.assertEqual(completed.stderr, b"")
+
+
+class HookPermitIdentityCases(HookCase):
+    """Issuer identity, one-use, checkout binding and object replacement."""
+
+    def issue_command(self):
+        return "supabase stop --project-id " + TARGET + " --no-backup"
+
+    def test_missing_issuer_is_denied(self):
+        data = fixture("permit_lane_volumes.json")
+        data.pop("issuer")
+        code, out, err = self.run_hook(command=self.issue_command(), permit_data=data)
+        self.assert_denied(code, out, err, "issuer")
+
+    def test_placeholder_issuer_login_is_denied(self):
+        data = fixture("permit_lane_volumes.json")
+        data["issuer"] = dict(data["issuer"], login="<login>")
+        code, out, err = self.run_hook(command=self.issue_command(), permit_data=data)
+        self.assert_denied(code, out, err, "not a verifiable github login")
+
+    def test_placeholder_issuer_record_url_is_denied(self):
+        data = fixture("permit_lane_volumes.json")
+        data["issuer"] = dict(data["issuer"], record_url="<record-url>")
+        code, out, err = self.run_hook(command=self.issue_command(), permit_data=data)
+        self.assert_denied(code, out, err, "immutable")
+
+    def test_zero_issuer_record_id_is_denied(self):
+        data = fixture("permit_lane_volumes.json")
+        data["issuer"] = dict(data["issuer"], record_id=0)
+        code, out, err = self.run_hook(command=self.issue_command(), permit_data=data)
+        self.assert_denied(code, out, err, "positive numeric comment id")
+
+    def test_one_use_false_is_denied(self):
+        data = fixture("permit_lane_volumes.json")
+        data["one_use"] = False
+        code, out, err = self.run_hook(command=self.issue_command(), permit_data=data)
+        self.assert_denied(code, out, err, "one_use must be the json boolean true")
+
+    def test_placeholder_nonce_is_denied(self):
+        data = fixture("permit_lane_volumes.json")
+        data["nonce"] = "<nonce>"
+        code, out, err = self.run_hook(command=self.issue_command(), permit_data=data)
+        self.assert_denied(code, out, err, "not a unique")
+
+    def test_missing_created_at_is_denied(self):
+        data = fixture("permit_lane_volumes.json")
+        data.pop("created_at")
+        code, out, err = self.run_hook(command=self.issue_command(), permit_data=data)
+        self.assert_denied(code, out, err, "created_at is required")
+
+    def test_v1_permit_is_denied(self):
+        data = fixture("permit_lane_volumes.json")
+        data["schema"] = "aegis.cleanup-permit/1"
+        code, out, err = self.run_hook(command=self.issue_command(), permit_data=data)
+        self.assert_denied(code, out, err, "v1 permit")
+
+    def test_expired_permit_is_denied_before_inventory(self):
+        data = fixture("permit_lane_volumes.json")
+        data["expiry"] = "2026-12-09T17:00:00Z"
+        calls = []
+
+        def runner(argv):
+            calls.append(list(argv))
+            raise AssertionError("a bad permit must deny before inventory")
+
+        code, out, err = self.run_hook(
+            command=self.issue_command(),
+            permit_data=data,
+            inventory_override=None,
+            runner=runner,
+        )
+        self.assert_denied(code, out, err, "permit expired")
+        self.assertEqual(calls, [])
+
+    def test_wrong_checkout_is_denied(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            named = Path(tmp) / "named-checkout"
+            intended = Path(tmp) / "intended-checkout"
+            named.mkdir()
+            intended.mkdir()
+            data = fixture("permit_lane_volumes.json")
+            data["checkout"] = str(named)
+            code, out, err = self.run_hook(
+                command=self.issue_command(),
+                permit_data=data,
+                bind_checkout=False,
+                checkout=intended,
+            )
+        self.assert_denied(code, out, err, "does not match the intended checkout")
+
+    def test_replayed_permit_is_denied(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            checkout = Path(tmp)
+            first = self.run_hook(
+                command="docker rm aaaaaaaaaaaa",
+                permit_name="permit_container.json",
+                checkout=checkout,
+            )
+            self.assert_allowed(*first)
+            second = self.run_hook(
+                command="docker rm aaaaaaaaaaaa",
+                permit_name="permit_container.json",
+                checkout=checkout,
+            )
+        self.assert_denied(*second, "already used")
+
+    def test_compliant_control_reserves_the_permit_and_allows(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            checkout = Path(tmp)
+            code, out, err = self.run_hook(
+                command="docker rm aaaaaaaaaaaa",
+                permit_name="permit_container.json",
+                checkout=checkout,
+                reread=lambda: inventory("inventory_lane.json"),
+            )
+            self.assert_allowed(code, out, err)
+            ledger = checkout / ".aegis" / "cleanup-ledger.json"
+            self.assertTrue(ledger.is_file())
+            records = [
+                json.loads(line)
+                for line in ledger.read_text(encoding="utf-8").splitlines()
+            ]
+        self.assertEqual(len(records), 1)
+        self.assertEqual(records[0]["action"], "permit-use")
+        self.assertEqual(records[0]["permit_id"], "CP-TEST-CONTAINER")
+        self.assertEqual(records[0]["source"], "pretooluse-hook")
+
+    def test_same_name_different_id_replacement_is_denied(self):
+        code, out, err = self.run_hook(
+            command="docker rm aaaaaaaaaaaa",
+            permit_name="permit_container.json",
+            reread=lambda: inventory("inventory_replaced_same_name.json"),
+        )
+        self.assert_denied(code, out, err, "replaced")
+
+    def test_replaced_volume_identity_is_denied(self):
+        code, out, err = self.run_hook(
+            command=self.issue_command(),
+            permit_name="permit_lane_volumes.json",
+            reread=lambda: inventory("inventory_volume_replaced.json"),
+        )
+        self.assert_denied(code, out, err, "changed identity")
+
+    def test_missing_checkout_is_denied(self):
+        stdout = io.StringIO()
+        stderr = io.StringIO()
+        with contextlib.redirect_stdout(stdout), contextlib.redirect_stderr(stderr):
+            code = ch.main(
+                [
+                    "--permit", str(FIXTURES / "permit_container.json"),
+                    "--prefix", "waypoint-pm",
+                    "--lane", "563-p16qa",
+                ],
+                stdin=io.StringIO(json.dumps(bash_payload("docker rm aaaaaaaaaaaa"))),
+                inventory=inventory("inventory_lane.json"),
+                now=NOW,
+            )
+        payload = self.assert_denied(code, stdout.getvalue(), stderr.getvalue())
+        self.assertIn("--checkout is required", payload["error"])
+
+    def test_relative_checkout_is_denied(self):
+        stdout = io.StringIO()
+        stderr = io.StringIO()
+        with contextlib.redirect_stdout(stdout), contextlib.redirect_stderr(stderr):
+            code = ch.main(
+                [
+                    "--checkout", "relative/checkout",
+                    "--permit", str(FIXTURES / "permit_container.json"),
+                    "--prefix", "waypoint-pm",
+                    "--lane", "563-p16qa",
+                ],
+                stdin=io.StringIO(json.dumps(bash_payload("docker rm aaaaaaaaaaaa"))),
+                inventory=inventory("inventory_lane.json"),
+                now=NOW,
+            )
+        payload = self.assert_denied(code, stdout.getvalue(), stderr.getvalue())
+        self.assertIn("must be an absolute path", payload["error"])
+
+    def test_permit_outside_checkout_is_denied(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            checkout = Path(tmp) / "checkout"
+            checkout.mkdir()
+            outside = Path(tmp) / "outside"
+            outside.mkdir()
+            data = fixture("permit_container.json")
+            data["checkout"] = str(checkout)
+            permit_path = outside / "permit.json"
+            permit_path.write_text(json.dumps(data), encoding="utf-8")
+            stdout = io.StringIO()
+            stderr = io.StringIO()
+            with contextlib.redirect_stdout(stdout), contextlib.redirect_stderr(stderr):
+                code = ch.main(
+                    [
+                        "--checkout", str(checkout),
+                        "--permit", str(permit_path),
+                        "--prefix", "waypoint-pm",
+                        "--lane", "563-p16qa",
+                    ],
+                    stdin=io.StringIO(json.dumps(bash_payload("docker rm aaaaaaaaaaaa"))),
+                    inventory=inventory("inventory_lane.json"),
+                    now=NOW,
+                )
+            payload = self.assert_denied(code, stdout.getvalue(), stderr.getvalue())
+        self.assertIn("outside --checkout", payload["error"])
+
+
+class HookDifferentCwdCases(HookCase):
+    """The hook and permit are bound to --checkout, not the working directory."""
+
+    def test_hook_and_permit_resolve_against_checkout_from_another_cwd(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            checkout = Path(tmp) / "checkout"
+            (checkout / "tools" / "resource_audit").mkdir(parents=True)
+            for name in ("cleanup_guard.py", "cleanup_hook.py"):
+                shutil.copy2(ROOT / name, checkout / "tools" / "resource_audit" / name)
+            (checkout / ".aegis").mkdir()
+            data = fixture("permit_container.json")
+            data["checkout"] = str(checkout)
+            (checkout / ".aegis" / "cleanup-permit.json").write_text(
+                json.dumps(data), encoding="utf-8"
+            )
+            elsewhere = Path(tmp) / "elsewhere"
+            elsewhere.mkdir()
+            saved_path = list(sys.path)
+            copied_hook = _load(
+                "cleanup_hook_checkout",
+                checkout / "tools" / "resource_audit" / "cleanup_hook.py",
+            )
+            sys.path[:] = saved_path
+            stdout = io.StringIO()
+            stderr = io.StringIO()
+            with contextlib.chdir(elsewhere), contextlib.redirect_stdout(
+                stdout
+            ), contextlib.redirect_stderr(stderr):
+                code = copied_hook.main(
+                    [
+                        "--checkout", str(checkout),
+                        "--permit", ".aegis/cleanup-permit.json",
+                        "--prefix", "waypoint-pm",
+                        "--lane", "563-p16qa",
+                    ],
+                    stdin=io.StringIO(
+                        json.dumps(bash_payload("docker rm aaaaaaaaaaaa"))
+                    ),
+                    inventory=inventory("inventory_lane.json"),
+                    now=NOW,
+                )
+            self.assertEqual(code, 0)
+            self.assertEqual(stdout.getvalue(), "")
+            self.assertEqual(stderr.getvalue(), "")
+            self.assertFalse((elsewhere / ".aegis").exists())
+            ledger = checkout / ".aegis" / "cleanup-ledger.json"
+            self.assertTrue(ledger.is_file())
+            record = json.loads(ledger.read_text(encoding="utf-8").splitlines()[0])
+            self.assertEqual(record["permit_id"], "CP-TEST-CONTAINER")
+            self.assertEqual(cg.checkout_key(record["checkout"]), cg.checkout_key(checkout))
 
 
 if __name__ == "__main__":

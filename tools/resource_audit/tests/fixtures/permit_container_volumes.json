@@ -1,8 +1,16 @@
 {
-  "schema": "aegis.cleanup-permit/1",
+  "schema": "aegis.cleanup-permit/2",
   "rule_id": "AEGIS-DESTRUCTIVE-CLEANUP-001",
   "permit_id": "CP-TEST-CONTAINER-VOLUMES",
+  "nonce": "nonce-container-volumes-000002",
+  "one_use": true,
+  "issuer": {
+    "login": "ModernNomad-98",
+    "record_url": "https://github.com/ModernNomad-98/Project-Aegis/issues/910#issuecomment-7564937071",
+    "record_id": 7564937071
+  },
   "approver": "coordinator",
+  "checkout": "<absolute-checkout>",
   "target": "waypoint-pm-563-p16qa",
   "resources": [
     "aaaaaaaaaaaa"

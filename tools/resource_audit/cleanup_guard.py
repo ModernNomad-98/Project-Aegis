@@ -21,18 +21,21 @@ import hashlib
 import json
 import os
 import re
+import secrets
 import shlex
 import subprocess
 import sys
 from dataclasses import dataclass, field
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Callable, Iterable, Mapping, Sequence
 
 RULE_ID = "AEGIS-DESTRUCTIVE-CLEANUP-001"
-LEDGER_SCHEMA = "aegis.cleanup-ledger/1"
+LEDGER_SCHEMA = "aegis.cleanup-ledger/2"
 SNAPSHOT_SCHEMA = "aegis.cleanup-snapshot/1"
-PERMIT_SCHEMA = "aegis.cleanup-permit/1"
+PERMIT_SCHEMA = "aegis.cleanup-permit/2"
+DEFAULT_LEDGER_PATH = Path(".aegis") / "cleanup-ledger.json"
+GENESIS_RECORD_HASH = "0" * 64
 
 ALLOWED_STATUSES = frozenset({"owned"})
 REQUIRED_LABELS = ("aegis.project", "aegis.item", "aegis.owner")
@@ -42,6 +45,22 @@ SHELL_META_RE = re.compile(r"[;&|\x60$<>\n\r]")
 SLUG_RE = re.compile(r"^[a-z0-9]+(?:-[a-z0-9]+)*$")
 CONTAINER_ID_RE = re.compile(r"^[0-9a-f]{12,64}$")
 VOLUME_FLAGS = frozenset({"--no-backup", "--volumes", "-v"})
+
+# A GitHub login is the verifiable issuer handle. The record URL is an
+# immutable issue/PR comment link: the numeric comment ID is the stable part,
+# and it must match issuer.record_id exactly.
+GITHUB_LOGIN_RE = re.compile(r"^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})$")
+ISSUER_RECORD_RE = re.compile(
+    r"^https://github\.com/(?P<owner>[A-Za-z0-9_.-]+)/(?P<repo>[A-Za-z0-9_.-]+)/"
+    r"(?:issues|pull)/(?P<number>[1-9][0-9]*)#issuecomment-(?P<comment>[1-9][0-9]*)$"
+)
+NONCE_RE = re.compile(r"^[A-Za-z0-9._~-]{16,128}$")
+PLACEHOLDER_RE = re.compile(
+    r"[<>]|placeholder|changeme|change-me|your[-_ ]?name|not-a-grant|"
+    r"(?<![A-Za-z0-9])(?:example|todo|tbd)(?![A-Za-z0-9])",
+    re.IGNORECASE,
+)
+PLACEHOLDER_ROLE_VALUES = frozenset({"self", "lane", "agent", "unknown", "none"})
 
 Runner = Callable[[Sequence[str]], str]
 Executor = Callable[[Sequence[str]], int]
@@ -128,23 +147,40 @@ class Policy:
 
 @dataclass(frozen=True)
 class Permit:
-    """A coordinator approval for one cleanup target and exact resource list."""
+    """A permit v2: a one-use, issuer-bound approval for one checkout.
+
+    'approver' is a human-readable display label only. The authorization is
+    the issuer identity: a GitHub login plus the immutable issue/PR comment
+    URL and numeric comment ID that record the approval.
+    """
 
     permit_id: str
-    approver: str
     target: str
     resources: tuple[str, ...]
     volumes: bool
     expiry: str
+    issuer_login: str = ""
+    issuer_record_url: str = ""
+    issuer_record_id: int = 0
+    nonce: str = ""
+    one_use: bool = False
+    checkout: str = ""
     project_prefix: str = ""
     lane: str = ""
     command: str | None = None
-    created_at: str | None = None
+    created_at: str = ""
+    approver: str = ""
 
     @classmethod
     def from_mapping(cls, data: Mapping[str, Any]) -> "Permit":
         if not isinstance(data, Mapping):
             raise PermitError("permit must be a JSON object")
+        schema = data.get("schema")
+        if schema != PERMIT_SCHEMA:
+            raise PermitError(
+                f"permit.schema must be {PERMIT_SCHEMA!r}; a v1 permit cannot "
+                "establish the issuer identity, one-use nonce or checkout binding"
+            )
         resources = data.get("resources", [])
         if isinstance(resources, str):
             resources = [resources]
@@ -154,28 +190,75 @@ class Permit:
         if not isinstance(volumes, bool):
             raise PermitError("permit.volumes must be a JSON boolean")
         target = data.get("target")
-        approver = data.get("approver")
         expiry = data.get("expiry")
         if not isinstance(target, str) or not target.strip():
             raise PermitError("permit.target must be a non-empty string")
-        if not isinstance(approver, str) or not approver.strip():
-            raise PermitError("permit.approver must be a non-empty string")
         if not isinstance(expiry, str) or not expiry.strip():
             raise PermitError("permit.expiry must be an ISO-8601 instant")
         permit_id = data.get("permit_id") or data.get("id") or ""
         if not isinstance(permit_id, str) or not permit_id.strip():
             raise PermitError("permit.permit_id must be a non-empty string")
+
+        issuer = data.get("issuer")
+        if not isinstance(issuer, Mapping):
+            raise PermitError(
+                "permit.issuer must be an object with 'login', 'record_url' "
+                "and 'record_id'; an approver name alone is not an identity"
+            )
+        login = issuer.get("login")
+        if not isinstance(login, str):
+            raise PermitError("permit.issuer.login must be a GitHub login string")
+        record_url = issuer.get("record_url")
+        if not isinstance(record_url, str):
+            raise PermitError("permit.issuer.record_url must be an immutable GitHub comment URL")
+        record_id = issuer.get("record_id")
+        if isinstance(record_id, bool) or not isinstance(record_id, (int, str)):
+            raise PermitError("permit.issuer.record_id must be the numeric comment ID")
+        if isinstance(record_id, str):
+            text = record_id.strip()
+            if not text.isdigit():
+                raise PermitError("permit.issuer.record_id must be the numeric comment ID")
+            record_id = int(text)
+        else:
+            record_id = int(record_id)
+
+        nonce = data.get("nonce")
+        if not isinstance(nonce, str):
+            raise PermitError("permit.nonce must be a string")
+        one_use = data.get("one_use")
+        if not isinstance(one_use, bool):
+            raise PermitError("permit.one_use must be the JSON boolean true")
+        checkout = data.get("checkout")
+        if not isinstance(checkout, str):
+            raise PermitError("permit.checkout must be an absolute path string")
+        created_at = data.get("created_at")
+        if created_at is None:
+            created_at = ""
+        elif not isinstance(created_at, str):
+            raise PermitError("permit.created_at must be an ISO-8601 instant")
+        approver = data.get("approver")
+        if approver is None:
+            approver = ""
+        elif not isinstance(approver, str):
+            raise PermitError("permit.approver must be a string when present")
+
         return cls(
             permit_id=permit_id.strip(),
-            approver=approver.strip(),
             target=target.strip(),
             resources=tuple(str(item).strip() for item in resources),
             volumes=volumes,
             expiry=expiry.strip(),
+            issuer_login=login.strip(),
+            issuer_record_url=record_url.strip(),
+            issuer_record_id=record_id,
+            nonce=nonce.strip(),
+            one_use=one_use,
+            checkout=checkout.strip(),
             project_prefix=str(data.get("project_prefix") or "").strip().lower(),
             lane=str(data.get("lane") or "").strip().lower(),
             command=str(data["command"]) if data.get("command") else None,
-            created_at=str(data["created_at"]) if data.get("created_at") else None,
+            created_at=created_at.strip(),
+            approver=approver.strip(),
         )
 
     def to_dict(self) -> dict[str, Any]:
@@ -183,7 +266,15 @@ class Permit:
             "schema": PERMIT_SCHEMA,
             "rule_id": RULE_ID,
             "permit_id": self.permit_id,
+            "nonce": self.nonce,
+            "one_use": self.one_use,
+            "issuer": {
+                "login": self.issuer_login,
+                "record_url": self.issuer_record_url,
+                "record_id": self.issuer_record_id,
+            },
             "approver": self.approver,
+            "checkout": self.checkout,
             "target": self.target,
             "resources": list(self.resources),
             "volumes": self.volumes,
@@ -235,6 +326,82 @@ def target_matches(target: str, policy: Policy) -> bool:
     return text == expected or text.startswith(expected + "-")
 
 
+def _is_placeholder(value: str) -> bool:
+    text = str(value).strip()
+    return not text or bool(PLACEHOLDER_RE.search(text))
+
+
+def checkout_key(value: "str | Path") -> str:
+    """Canonical comparison key for a checkout path (case-folded on Windows)."""
+
+    try:
+        return os.path.normcase(
+            os.path.realpath(os.path.abspath(os.path.expanduser(str(value))))
+        )
+    except (OSError, ValueError):
+        return ""
+
+
+def checkout_errors(permit: Permit, checkout: "str | Path | None" = None) -> list[str]:
+    """Validate the permit's checkout and, when supplied, the intended checkout.
+
+    The permit must name an existing absolute checkout. A permit is bound to
+    that checkout: an operator running from a different directory must pass the
+    matching --checkout explicitly, and a mismatched value denies.
+    """
+
+    errors: list[str] = []
+    named = permit.checkout.strip()
+    if not named:
+        errors.append(
+            "permit.checkout is required: name the absolute intended checkout"
+        )
+        named_path: Path | None = None
+    else:
+        try:
+            named_path = Path(named)
+            named_is_absolute = named_path.is_absolute()
+        except (OSError, ValueError):
+            named_path = None
+            named_is_absolute = False
+        named_is_directory = False
+        if named_is_absolute and named_path is not None:
+            try:
+                named_is_directory = named_path.is_dir()
+            except (OSError, ValueError):
+                named_is_directory = False
+        if not named_is_absolute:
+            errors.append(
+                f"permit.checkout {named!r} must be an absolute path, not a "
+                "working-directory-relative one"
+            )
+            named_path = None
+        elif not named_is_directory:
+            errors.append(
+                f"permit.checkout {named!r} does not exist as a directory"
+            )
+    if checkout is not None:
+        intended = str(checkout).strip()
+        try:
+            intended_path = Path(intended)
+            intended_is_absolute = intended_path.is_absolute()
+        except (OSError, ValueError):
+            intended_is_absolute = False
+            intended_path = Path(".")
+        if not intended:
+            errors.append("the intended checkout path is empty")
+        elif not intended_is_absolute:
+            errors.append(
+                f"the intended checkout {intended!r} must be an absolute path"
+            )
+        elif named_path is not None and checkout_key(named_path) != checkout_key(intended_path):
+            errors.append(
+                f"permit.checkout {named!r} does not match the intended checkout "
+                f"{intended!r}; a permit is bound to one checkout"
+            )
+    return errors
+
+
 def validate_permit(
     permit: Permit,
     policy: Policy,
@@ -244,10 +411,78 @@ def validate_permit(
     errors: list[str] = []
     if not permit.permit_id.strip():
         errors.append("permit_id is required")
-    if not permit.approver.strip():
-        errors.append("approver is required: the coordinator must approve the cleanup")
-    elif permit.approver.strip().lower() in {"self", "lane", "agent", "unknown", "none"}:
-        errors.append("approver must name the coordinator, not the lane or an unknown value")
+    elif _is_placeholder(permit.permit_id):
+        errors.append(f"permit_id {permit.permit_id!r} is a placeholder, not a real permit")
+
+    if permit.approver.strip().lower() in PLACEHOLDER_ROLE_VALUES:
+        errors.append(
+            "approver names the lane or an unknown role; approver is a display "
+            "label only and the issuer identity below is what authorizes"
+        )
+
+    login = permit.issuer_login.strip()
+    if not login:
+        errors.append(
+            "issuer.login is required: an approver name is not a verifiable identity"
+        )
+    elif _is_placeholder(login) or not GITHUB_LOGIN_RE.fullmatch(login):
+        errors.append(
+            f"issuer.login {permit.issuer_login!r} is not a verifiable GitHub login"
+        )
+
+    record_url = permit.issuer_record_url.strip()
+    record_match = ISSUER_RECORD_RE.fullmatch(record_url) if record_url else None
+    if not record_url:
+        errors.append(
+            "issuer.record_url is required: link the immutable issue/PR comment "
+            "that records the approval"
+        )
+    elif _is_placeholder(record_url) or record_match is None:
+        errors.append(
+            f"issuer.record_url {permit.issuer_record_url!r} must be an immutable "
+            "https://github.com/<owner>/<repo>/issues/<n>#issuecomment-<id> "
+            "or /pull/<n>#issuecomment-<id> URL"
+        )
+    else:
+        if permit.issuer_record_id <= 0:
+            errors.append(
+                "issuer.record_id must be the positive numeric comment ID"
+            )
+        elif int(record_match.group("comment")) != permit.issuer_record_id:
+            errors.append(
+                "issuer.record_id must equal the comment ID in issuer.record_url"
+            )
+
+    nonce = permit.nonce.strip()
+    if not nonce:
+        errors.append("nonce is required: a one-use permit needs a unique nonce")
+    elif _is_placeholder(nonce) or not NONCE_RE.fullmatch(nonce):
+        errors.append(
+            f"nonce {permit.nonce!r} is not a unique 16-128 character token"
+        )
+
+    if permit.one_use is not True:
+        errors.append(
+            "permit.one_use must be the JSON boolean true; a reusable permit is "
+            "not accepted"
+        )
+
+    errors.extend(checkout_errors(permit))
+
+    created: datetime | None = None
+    if not permit.created_at.strip():
+        errors.append("created_at is required: record when the permit was issued")
+    else:
+        try:
+            created = parse_instant(permit.created_at)
+        except (TypeError, ValueError):
+            errors.append(
+                f"created_at {permit.created_at!r} is not an ISO-8601 instant"
+            )
+        else:
+            if created > now + timedelta(minutes=5):
+                errors.append(f"created_at {permit.created_at!r} is in the future")
+
     if require_target_policy:
         if not target_matches(permit.target, policy):
             errors.append(
@@ -276,6 +511,7 @@ def validate_permit(
             errors.append(f"resources contains whitespace in {resource!r}")
     if not isinstance(permit.volumes, bool):
         errors.append("volumes must be an explicit boolean")
+    expiry: datetime | None = None
     try:
         expiry = parse_instant(permit.expiry)
     except (TypeError, ValueError):
@@ -283,11 +519,8 @@ def validate_permit(
     else:
         if expiry <= now:
             errors.append(f"permit expired at {permit.expiry}")
-    if permit.created_at:
-        try:
-            parse_instant(permit.created_at)
-        except (TypeError, ValueError):
-            errors.append(f"created_at {permit.created_at!r} is not an ISO-8601 instant")
+        if created is not None and expiry <= created:
+            errors.append("expiry must be after created_at")
     return errors
 
 
@@ -832,12 +1065,239 @@ def read_snapshot(path: "str | Path") -> tuple[Resource, ...]:
     return tuple(sorted((Resource.from_dict(item) for item in payload), key=lambda item: (item.kind, item.id)))
 
 
-def write_ledger(path: "str | Path", record: Mapping[str, Any]) -> Path:
+def default_ledger_path(checkout: "str | Path") -> Path:
+    """The default append-only permit-use ledger for a checkout."""
+
+    return Path(checkout) / DEFAULT_LEDGER_PATH
+
+
+def _ledger_record_digest(record: Mapping[str, Any]) -> str:
+    payload = {key: value for key, value in record.items() if key != "record_sha256"}
+    encoded = json.dumps(payload, sort_keys=True, separators=(",", ":"))
+    return hashlib.sha256(encoded.encode("utf-8")).hexdigest()
+
+
+def read_ledger(path: "str | Path") -> tuple[dict[str, Any], ...]:
+    """Read and verify the append-only ledger chain.
+
+    A missing file is an empty ledger. A malformed row, a missing hash, a
+    changed hash or a broken previous-hash link raises PermitError: a ledger
+    that cannot be verified must deny, never be treated as empty.
+    """
+
+    source = Path(path)
+    try:
+        text = source.read_text(encoding="utf-8")
+    except FileNotFoundError:
+        return ()
+    except OSError as exc:
+        raise PermitError(f"cannot read the permit ledger {source}: {exc}") from exc
+    records: list[dict[str, Any]] = []
+    for number, line in enumerate(text.splitlines(), 1):
+        if not line.strip():
+            continue
+        try:
+            parsed = json.loads(line)
+        except json.JSONDecodeError as exc:
+            raise PermitError(
+                f"permit ledger row {number} is not JSON: {exc}"
+            ) from exc
+        if not isinstance(parsed, Mapping):
+            raise PermitError(f"permit ledger row {number} is not a JSON object")
+        record = dict(parsed)
+        stored = record.get("record_sha256")
+        if not isinstance(stored, str) or len(stored) != 64:
+            raise PermitError(f"permit ledger row {number} has no integrity hash")
+        if _ledger_record_digest(record) != stored:
+            raise PermitError(
+                f"permit ledger row {number} failed its integrity check"
+            )
+        records.append(record)
+    previous = GENESIS_RECORD_HASH
+    for number, record in enumerate(records, 1):
+        if record.get("previous_record_sha256") != previous:
+            raise PermitError(
+                f"permit ledger row {number} breaks the append-only hash chain"
+            )
+        previous = str(record["record_sha256"])
+    return tuple(records)
+
+
+def append_ledger(path: "str | Path", record: Mapping[str, Any]) -> Path:
+    """Append one hash-chained record; the chain makes reordering detectable."""
+
     destination = Path(path)
+    records = read_ledger(destination)
+    previous = records[-1]["record_sha256"] if records else GENESIS_RECORD_HASH
+    payload = dict(record)
+    payload["previous_record_sha256"] = previous
+    payload["record_sha256"] = _ledger_record_digest(payload)
     destination.parent.mkdir(parents=True, exist_ok=True)
     with destination.open("a", encoding="utf-8", newline="\n") as handle:
-        handle.write(json.dumps(record, sort_keys=True, separators=(",", ":")) + "\n")
+        handle.write(json.dumps(payload, sort_keys=True, separators=(",", ":")) + "\n")
     return destination
+
+
+def write_ledger(path: "str | Path", record: Mapping[str, Any]) -> Path:
+    """Backward-compatible name for append_ledger."""
+
+    return append_ledger(path, record)
+
+
+def permit_use_errors(path: "str | Path", permit: Permit) -> list[str]:
+    """Deny a permit whose permit_id or nonce already has a consumption row."""
+
+    try:
+        records = read_ledger(path)
+    except PermitError as exc:
+        return [str(exc)]
+    errors: list[str] = []
+    for number, record in enumerate(records, 1):
+        if record.get("action") != "permit-use":
+            continue
+        used_permit = record.get("permit_id")
+        used_nonce = record.get("nonce")
+        when = record.get("recorded_at") or "an earlier record"
+        if used_permit == permit.permit_id:
+            errors.append(
+                f"permit {permit.permit_id!r} was already used at {when} "
+                f"(ledger row {number}); a permit is one-use"
+            )
+        elif used_nonce == permit.nonce:
+            errors.append(
+                f"permit nonce {permit.nonce!r} was already used at {when} "
+                f"(ledger row {number}); a nonce is one-use"
+            )
+    return errors
+
+
+def reserve_permit(
+    path: "str | Path",
+    permit: Permit,
+    command: str,
+    checkout: "str | Path",
+    now: datetime,
+    source: str = "cleanup_guard",
+) -> Path:
+    """Record the permit's permit_id and nonce immediately before execution.
+
+    The reservation is the one-use claim. It is appended before the side
+    effect, so a crash after the claim burns the permit instead of allowing a
+    second attempt.
+    """
+
+    errors = permit_use_errors(path, permit)
+    if errors:
+        raise PermitError("; ".join(errors))
+    if permit.one_use is not True:
+        raise PermitError("permit.one_use must be true before it can be consumed")
+    try:
+        expiry = parse_instant(permit.expiry)
+    except (TypeError, ValueError) as exc:
+        raise PermitError(f"permit.expiry is not an ISO-8601 instant: {exc}") from exc
+    if expiry <= now:
+        raise PermitError(f"permit expired at {permit.expiry}")
+    record = {
+        "schema": LEDGER_SCHEMA,
+        "rule_id": RULE_ID,
+        "action": "permit-use",
+        "status": "consumed",
+        "recorded_at": now.isoformat(),
+        "permit_id": permit.permit_id,
+        "nonce": permit.nonce,
+        "issuer": {
+            "login": permit.issuer_login,
+            "record_url": permit.issuer_record_url,
+            "record_id": permit.issuer_record_id,
+        },
+        "approver": permit.approver,
+        "target": permit.target,
+        "resources": list(permit.resources),
+        "volumes": permit.volumes,
+        "checkout": str(checkout),
+        "command": command,
+        "permit_created_at": permit.created_at,
+        "expiry": permit.expiry,
+        "source": source,
+    }
+    return append_ledger(path, record)
+
+
+def replacement_errors(
+    before: Sequence["Resource"],
+    after: Sequence["Resource"],
+    permit: Permit | None = None,
+) -> tuple[str, ...]:
+    """Detect an object replaced or changed between two inventory reads.
+
+    A container can be replaced by a new container with the same name and a
+    different ID, and a volume name can survive while its identity changes.
+    Either denies: the permit and inventory described the earlier object, not
+    the one the executor is about to touch.
+    """
+
+    errors: list[str] = []
+    before_by_id = {resource.id: resource for resource in before}
+    after_by_id = {resource.id: resource for resource in after}
+    permit_ids = tuple(permit.resources) if permit is not None else ()
+    for resource_id in permit_ids:
+        old = before_by_id.get(resource_id)
+        if old is None:
+            continue
+        new = after_by_id.get(resource_id)
+        if new is None:
+            same_name = [
+                resource
+                for resource in after
+                if resource.kind == old.kind and resource.name == old.name
+            ]
+            if same_name:
+                replacements = ", ".join(
+                    f"{resource.id} (same name, different ID)"
+                    for resource in same_name
+                )
+                errors.append(
+                    f"{old.kind} {old.name!r} was replaced between inventory and "
+                    f"execution: {old.id} -> {replacements}"
+                )
+            else:
+                errors.append(
+                    f"{old.kind} {resource_id} disappeared between inventory and "
+                    "execution; the permitted object is no longer the same object"
+                )
+        elif new.identity() != old.identity():
+            errors.append(
+                f"{old.kind} {resource_id} changed identity between inventory and "
+                "execution; the permitted object is no longer the same object"
+            )
+    before_by_key: dict[tuple[str, str], list[Resource]] = {}
+    after_by_key: dict[tuple[str, str], list[Resource]] = {}
+    for resource in before:
+        before_by_key.setdefault((resource.kind, resource.name), []).append(resource)
+    for resource in after:
+        after_by_key.setdefault((resource.kind, resource.name), []).append(resource)
+    for key, olds in before_by_key.items():
+        news = after_by_key.get(key, [])
+        old_ids = {resource.id for resource in olds}
+        new_ids = {resource.id for resource in news}
+        if old_ids and new_ids and old_ids != new_ids:
+            for old in olds:
+                for new in news:
+                    if old.id != new.id:
+                        errors.append(
+                            f"{old.kind} {old.name!r} was replaced between inventory "
+                            f"and execution: {old.id} -> {new.id} (same name, "
+                            "different ID)"
+                        )
+    for resource_id in set(before_by_id) & set(after_by_id):
+        old = before_by_id[resource_id]
+        new = after_by_id[resource_id]
+        if old.identity() != new.identity():
+            errors.append(
+                f"{old.kind} {resource_id} changed identity between inventory and "
+                "execution"
+            )
+    return tuple(dict.fromkeys(errors))
 
 
 @dataclass(frozen=True)
@@ -869,10 +1329,12 @@ class Guard:
         runner: Runner,
         executor: Executor | None = None,
         now: Callable[[], datetime] | None = None,
+        checkout: "str | Path | None" = None,
     ) -> None:
         self.runner = runner
         self.executor = executor
         self.now = now or utc_now
+        self.checkout = Path(checkout) if checkout is not None else None
 
     def inventory(self, target: str, policy: Policy) -> tuple[Resource, ...]:
         rows: list[dict[str, Any]] = []
@@ -890,12 +1352,26 @@ class Guard:
         )
         return build_inventory(rows, target, policy)
 
+    def _static_errors(
+        self,
+        permit: Permit,
+        policy: Policy,
+        ledger_path: "str | Path | None" = None,
+    ) -> list[str]:
+        errors = policy_errors(policy)
+        errors.extend(validate_permit(permit, policy, self.now()))
+        errors.extend(checkout_errors(permit, self.checkout))
+        if ledger_path is not None:
+            errors.extend(permit_use_errors(ledger_path, permit))
+        return errors
+
     def check(
         self,
         command: "str | Sequence[str]",
         permit: Permit,
         policy: Policy,
         inventory: Sequence[Resource] | None = None,
+        ledger_path: "str | Path | None" = None,
     ) -> Verdict:
         plan = classify_command(command)
         if inventory is None:
@@ -906,8 +1382,7 @@ class Guard:
         volume_reasons: list[str] = []
         stop_allowed = False
 
-        hard_reasons.extend(policy_errors(policy))
-        hard_reasons.extend(validate_permit(permit, policy, self.now()))
+        hard_reasons.extend(self._static_errors(permit, policy, ledger_path))
 
         if plan.parse_error:
             hard_reasons.append(plan.parse_error)
@@ -1033,15 +1508,22 @@ class Guard:
         elif plan.verb == "volume-rm":
             volume_reasons.append("volume removal requires permit.volumes=true")
 
-        reasons = hard_reasons + volume_reasons
+        reasons = tuple(dict.fromkeys(hard_reasons + volume_reasons))
         return Verdict(
             allowed=not reasons,
-            reasons=tuple(reasons),
+            reasons=reasons,
             stop_allowed=stop_allowed and not hard_reasons,
             volume_deletion_allowed=volume_deletion_allowed and not reasons,
             plan=plan,
             inventory=resources,
         )
+
+    def _ledger_path(self, ledger_path: "str | Path | None") -> Path | None:
+        if ledger_path is not None:
+            return Path(ledger_path)
+        if self.checkout is not None:
+            return default_ledger_path(self.checkout)
+        return None
 
     def run(
         self,
@@ -1052,20 +1534,43 @@ class Guard:
         snapshot_dir: "str | Path | None" = None,
         ledger_path: "str | Path | None" = None,
     ) -> RunResult:
-        before = self.inventory(permit.target, policy)
-        verdict = self.check(command, permit, policy, inventory=before)
-        if not verdict.allowed:
-            self._ledger(ledger_path, command, permit, verdict, None, False, None)
-            return RunResult(False, False, None, verdict, None, str(ledger_path) if ledger_path else None)
+        ledger = self._ledger_path(ledger_path)
+        ledger_text = str(ledger) if ledger is not None else None
+        plan = classify_command(command)
 
-        # Re-read the inventory and re-check the exact command immediately before
-        # execution; a permit issued earlier does not authorise a changed world.
-        before = self.inventory(permit.target, policy)
-        verdict = self.check(command, permit, policy, inventory=before)
-        if not verdict.allowed:
-            self._ledger(ledger_path, command, permit, verdict, None, False, None)
-            return RunResult(False, False, None, verdict, None, str(ledger_path) if ledger_path else None)
+        # Static permit fields, the checkout binding and a replayed permit are
+        # checked before the first inventory read, so a bad permit never even
+        # reaches Docker.
+        pre_errors = self._static_errors(permit, policy, ledger)
+        if pre_errors:
+            verdict = Verdict(False, tuple(dict.fromkeys(pre_errors)), plan=plan)
+            self._ledger(ledger, command, permit, verdict, None, False, None)
+            return RunResult(False, False, None, verdict, None, ledger_text)
 
+        before = self.inventory(permit.target, policy)
+        verdict = self.check(command, permit, policy, inventory=before, ledger_path=ledger)
+        if not verdict.allowed:
+            self._ledger(ledger, command, permit, verdict, None, False, None)
+            return RunResult(False, False, None, verdict, None, ledger_text)
+
+        # Re-read the exact target identity and re-check the exact command
+        # immediately before execution; a permit issued earlier does not
+        # authorise a replaced or changed object.
+        immediate = self.inventory(permit.target, policy)
+        immediate_verdict = self.check(
+            command, permit, policy, inventory=immediate, ledger_path=ledger
+        )
+        replacement = replacement_errors(before, immediate, permit)
+        if not immediate_verdict.allowed or replacement:
+            reasons = tuple(
+                dict.fromkeys(immediate_verdict.reasons + replacement)
+            )
+            verdict = Verdict(False, reasons, plan=immediate_verdict.plan)
+            self._ledger(ledger, command, permit, verdict, None, False, None)
+            return RunResult(False, False, None, verdict, None, ledger_text)
+
+        before = immediate
+        verdict = immediate_verdict
         if snapshot_dir is not None:
             write_snapshot(Path(snapshot_dir) / "before.json", before)
         if dry_run:
@@ -1076,6 +1581,27 @@ class Guard:
         argv, error = split_command(command)
         if error:
             raise RuntimeError(error)
+        if ledger is None:
+            reason = (
+                "a one-use permit requires the append-only ledger: pass "
+                "--ledger or --checkout so the permit claim is recorded "
+                "immediately before execution"
+            )
+            denied = Verdict(False, (reason,), plan=verdict.plan, inventory=before)
+            return RunResult(False, False, None, denied, None, None)
+        try:
+            reserve_permit(
+                ledger,
+                permit,
+                command,
+                self.checkout if self.checkout is not None else permit.checkout,
+                self.now(),
+            )
+        except PermitError as exc:
+            denied = Verdict(False, (str(exc),), plan=verdict.plan, inventory=before)
+            self._ledger(ledger, command, permit, denied, None, False, None)
+            return RunResult(False, False, None, denied, None, ledger_text)
+
         exit_code = self.executor(argv)
         after = self.inventory(permit.target, policy)
         required = (
@@ -1088,14 +1614,14 @@ class Guard:
         )
         if snapshot_dir is not None:
             write_snapshot(Path(snapshot_dir) / "after.json", after)
-        self._ledger(ledger_path, command, permit, verdict, diff, True, exit_code)
+        self._ledger(ledger, command, permit, verdict, diff, True, exit_code)
         return RunResult(
             allowed=diff.ok and exit_code == 0,
             executed=True,
             exit_code=exit_code,
             verdict=verdict,
             diff=diff,
-            ledger_path=str(ledger_path) if ledger_path else None,
+            ledger_path=ledger_text,
         )
 
     def _ledger(
@@ -1113,9 +1639,17 @@ class Guard:
         record = {
             "schema": LEDGER_SCHEMA,
             "rule_id": RULE_ID,
+            "action": "cleanup-run",
             "recorded_at": self.now().isoformat(),
             "permit_id": permit.permit_id,
+            "nonce": permit.nonce,
+            "issuer": {
+                "login": permit.issuer_login,
+                "record_url": permit.issuer_record_url,
+                "record_id": permit.issuer_record_id,
+            },
             "approver": permit.approver,
+            "checkout": permit.checkout,
             "target": permit.target,
             "command": command,
             "declared_resources": list(permit.resources),
@@ -1174,12 +1708,31 @@ def read_config_default(path: "str | Path") -> str | None:
     return str(value) if value else None
 
 
-def _policy_from_args(args: argparse.Namespace, permit: Permit | None = None) -> Policy:
+def _checkout_from_args(args: argparse.Namespace) -> Path:
+    value = getattr(args, "checkout", None)
+    path = Path(value) if value else Path.cwd()
+    if not path.is_absolute():
+        raise PermitError(f"--checkout {str(path)!r} must be an absolute path")
+    return path
+
+
+def _resolve_path(value: "str | Path", checkout: "str | Path") -> Path:
+    path = Path(value)
+    if not path.is_absolute():
+        path = Path(checkout) / path
+    return path
+
+
+def _policy_from_args(
+    args: argparse.Namespace,
+    permit: Permit | None = None,
+    config_path: "str | Path | None" = None,
+) -> Policy:
     prefix = args.prefix or (permit.project_prefix if permit else "")
     lane = args.lane or (permit.lane if permit else "")
     config_default = getattr(args, "config_default", None)
-    if getattr(args, "config", None):
-        config_default = read_config_default(args.config)
+    if config_path:
+        config_default = read_config_default(config_path)
     return Policy(prefix, lane, config_default)
 
 
@@ -1187,17 +1740,29 @@ def _permit_from_args(args: argparse.Namespace, now: datetime) -> Permit:
     resources: list[str] = []
     for value in args.resources or []:
         resources.extend(item.strip() for item in value.split(",") if item.strip())
+    checkout = _checkout_from_args(args)
+    record_url = args.issuer_record_url or ""
+    record_id = args.issuer_record_id
+    if record_id is None:
+        match = ISSUER_RECORD_RE.fullmatch(record_url.strip())
+        record_id = int(match.group("comment")) if match else 0
     return Permit(
         permit_id=args.permit_id or f"CP-{now.strftime('%Y%m%dT%H%M%SZ')}",
-        approver=args.approver or "",
         target=args.target,
         resources=tuple(resources),
         volumes=args.volumes,  # None is rejected by validate_permit
         expiry=args.expiry or "",
+        issuer_login=args.issuer_login or "",
+        issuer_record_url=record_url,
+        issuer_record_id=record_id,
+        nonce=args.nonce or secrets.token_hex(16),
+        one_use=True,
+        checkout=str(checkout),
         project_prefix=args.prefix or "",
         lane=args.lane or "",
         command=args.command,
         created_at=now.isoformat(),
+        approver=args.approver or "",
     )
 
 
@@ -1219,13 +1784,19 @@ def build_parser() -> argparse.ArgumentParser:
     inventory.add_argument("--target", required=True, help="explicit project ID or Compose project")
     inventory.add_argument("--prefix", help="approved app prefix")
     inventory.add_argument("--lane", help="approved lane")
+    inventory.add_argument("--checkout", help="absolute intended checkout; resolves --config (default: cwd)")
     inventory.add_argument("--config", help="config.toml to detect a configured default (never used as a target)")
 
-    permit = subparsers.add_parser("permit", help="write a coordinator cleanup permit")
+    permit = subparsers.add_parser("permit", help="write a one-use, issuer-bound cleanup permit")
     permit.add_argument("--target", required=True)
     permit.add_argument("--resources", action="append", default=[], help="exact ID; repeat or comma-separate")
     permit.add_argument("--volumes", action=argparse.BooleanOptionalAction, default=None, help="volumes allowed (required)")
-    permit.add_argument("--approver", required=True, help="coordinator approving the cleanup")
+    permit.add_argument("--checkout", help="absolute intended checkout the permit is bound to (default: cwd)")
+    permit.add_argument("--issuer-login", required=True, help="GitHub login that issued the approval")
+    permit.add_argument("--issuer-record-url", required=True, help="immutable issue/PR comment URL recording the approval")
+    permit.add_argument("--issuer-record-id", type=int, help="numeric comment ID (parsed from the URL when omitted)")
+    permit.add_argument("--nonce", help="one-use nonce (generated when omitted)")
+    permit.add_argument("--approver", help="optional display label; an approver name is not an identity")
     permit.add_argument("--expiry", required=True, help="ISO-8601 expiry instant")
     permit.add_argument("--prefix", help="approved app prefix")
     permit.add_argument("--lane", help="approved lane")
@@ -1235,20 +1806,22 @@ def build_parser() -> argparse.ArgumentParser:
     permit.add_argument("--force", action="store_true", help="overwrite an existing permit file")
 
     run = subparsers.add_parser("run", help="re-validate and execute one permitted cleanup")
-    run.add_argument("--permit", required=True, help="permit JSON file")
+    run.add_argument("--permit", required=True, help="permit JSON file, resolved against --checkout when relative")
     run.add_argument("--command", required=True, help="exact command to execute")
     run.add_argument("--prefix", help="override/complete the permit prefix")
     run.add_argument("--lane", help="override/complete the permit lane")
+    run.add_argument("--checkout", help="absolute intended checkout the permit is bound to (default: cwd)")
     run.add_argument("--config", help="config.toml; only its default target is detected, never used as a target")
     run.add_argument("--config-default", help="explicit configured default target, for detection")
     run.add_argument("--snapshot-dir", help="write before.json and after.json here")
-    run.add_argument("--ledger", default="cleanup-ledger.jsonl", help="append-only ledger path")
+    run.add_argument("--ledger", help="append-only ledger (default: <checkout>/.aegis/cleanup-ledger.json)")
     run.add_argument("--dry-run", action="store_true", help="validate only; execute nothing")
 
     audit = subparsers.add_parser("audit", help="read-only before/after proof check")
     audit.add_argument("--permit", required=True)
     audit.add_argument("--before", required=True, help="before snapshot JSON")
     audit.add_argument("--after", required=True, help="after snapshot JSON")
+    audit.add_argument("--checkout", help="absolute intended checkout the permit is bound to (default: cwd)")
     audit.add_argument("--ledger", help="optional append-only ledger path for the audit record")
 
     return parser
@@ -1265,9 +1838,11 @@ def main(
     current = now or utc_now()
     active_runner = runner or SubprocessRunner()
     try:
+        checkout = _checkout_from_args(args)
         if args.action == "inventory":
-            policy = _policy_from_args(args)
-            guard = Guard(active_runner, executor, now=lambda: current)
+            config_path = _resolve_path(args.config, checkout) if args.config else None
+            policy = _policy_from_args(args, config_path=config_path)
+            guard = Guard(active_runner, executor, now=lambda: current, checkout=checkout)
             resources = guard.inventory(args.target, policy)
             _print({
                 "rule_id": RULE_ID,
@@ -1289,6 +1864,8 @@ def main(
             errors = validate_permit(
                 permit, policy, current, require_target_policy=complete_policy
             )
+            errors.extend(checkout_errors(permit))
+            errors = list(dict.fromkeys(errors))
             if not complete_policy:
                 print(
                     "permit: project_prefix/lane are not recorded; run will require "
@@ -1316,28 +1893,46 @@ def main(
             return 0
 
         if args.action == "run":
-            permit = load_permit(args.permit)
-            policy = _policy_from_args(args, permit)
-            guard = Guard(active_runner, executor or SubprocessExecutor(), now=lambda: current)
+            permit_path = _resolve_path(args.permit, checkout)
+            permit = load_permit(permit_path)
+            config_path = _resolve_path(args.config, checkout) if args.config else None
+            policy = _policy_from_args(args, permit, config_path=config_path)
+            ledger = _resolve_path(args.ledger, checkout) if args.ledger else None
+            guard = Guard(
+                active_runner,
+                executor or SubprocessExecutor(),
+                now=lambda: current,
+                checkout=checkout,
+            )
             result = guard.run(
                 args.command,
                 permit,
                 policy,
                 dry_run=args.dry_run,
                 snapshot_dir=args.snapshot_dir,
-                ledger_path=args.ledger,
+                ledger_path=ledger,
             )
             _print(result.to_dict())
             return 0 if result.allowed else 2
 
         if args.action == "audit":
-            permit = load_permit(args.permit)
-            guard = Guard(active_runner, executor, now=lambda: current)
+            permit_path = _resolve_path(args.permit, checkout)
+            permit = load_permit(permit_path)
+            binding_errors = checkout_errors(permit, checkout)
+            if binding_errors:
+                _print({
+                    "rule_id": RULE_ID,
+                    "action": "audit",
+                    "allowed": False,
+                    "errors": binding_errors,
+                })
+                return 2
+            guard = Guard(active_runner, executor, now=lambda: current, checkout=checkout)
             before = read_snapshot(args.before)
             after = read_snapshot(args.after)
             diff = guard.audit(permit, before, after)
             if args.ledger:
-                write_ledger(args.ledger, {
+                write_ledger(_resolve_path(args.ledger, checkout), {
                     "schema": LEDGER_SCHEMA,
                     "rule_id": RULE_ID,
                     "recorded_at": current.isoformat(),

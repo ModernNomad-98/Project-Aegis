@@ -849,6 +849,66 @@ def build_policy(
     return cg.Policy(resolved_prefix, resolved_lane, config_default)
 
 
+def _checkout_path(value: str | None) -> Path:
+    """Resolve the explicit absolute --checkout, never the working directory."""
+
+    if value is None or not str(value).strip():
+        raise HookDenied(
+            "--checkout is required for a destructive cleanup: name the "
+            "absolute intended checkout"
+        )
+    text = str(value).strip()
+    path = Path(text)
+    if not path.is_absolute():
+        raise HookDenied(
+            f"--checkout {text!r} must be an absolute path; a relative value "
+            "would resolve against the current working directory"
+        )
+    try:
+        resolved = path.resolve(strict=True)
+    except OSError as exc:
+        raise HookDenied(f"--checkout {text!r} cannot be resolved: {exc}") from None
+    if not resolved.is_dir():
+        raise HookDenied(f"--checkout {text!r} is not a directory")
+    return resolved
+
+
+def _resolve_under_checkout(checkout: Path, value: str, label: str) -> Path:
+    """Resolve a hook, permit, config or ledger path inside the checkout."""
+
+    path = Path(value)
+    if not path.is_absolute():
+        path = checkout / path
+    try:
+        resolved = path.resolve()
+    except OSError as exc:
+        raise HookDenied(f"{label} {value!r} cannot be resolved: {exc}") from None
+    if not resolved.is_relative_to(checkout):
+        raise HookDenied(
+            f"{label} {value!r} resolves outside --checkout {str(checkout)!r}; "
+            "the hook only accepts the checkout's own files"
+        )
+    return resolved
+
+
+def _check_hook_location(checkout: Path) -> None:
+    """When the checkout carries its own hook, refuse a different hook file."""
+
+    expected = checkout / "tools" / "resource_audit" / "cleanup_hook.py"
+    try:
+        has_expected = expected.is_file()
+    except OSError:
+        has_expected = False
+    if not has_expected:
+        return
+    running = Path(__file__).resolve()
+    if expected.resolve() != running:
+        raise HookDenied(
+            f"the running hook {str(running)!r} is not the hook in --checkout "
+            f"{str(checkout)!r}; refusing a cross-checkout hook"
+        )
+
+
 def _evaluate_inspection(
     inspection: Inspection,
     *,
@@ -857,6 +917,9 @@ def _evaluate_inspection(
     inventory: Sequence[cg.Resource] | None,
     runner: Callable[[Sequence[str]], str] | None,
     now: datetime | None,
+    checkout: Path | None = None,
+    ledger_path: "str | Path | None" = None,
+    reread: Callable[[], Sequence[cg.Resource]] | None = None,
 ) -> Decision:
     if inspection.unsafe:
         return Decision(
@@ -884,32 +947,76 @@ def _evaluate_inspection(
         return Decision(
             False, (reason,), inspection.tool_name, inspection.target, inspection.plan
         )
-    policy_errors = cg.policy_errors(policy)
-    if policy_errors:
+
+    current = now or cg.utc_now()
+    static_errors = cg.policy_errors(policy)
+    static_errors.extend(cg.validate_permit(permit, policy, current))
+    static_errors.extend(cg.checkout_errors(permit, checkout))
+    if ledger_path is not None:
+        static_errors.extend(cg.permit_use_errors(ledger_path, permit))
+    static_errors = list(dict.fromkeys(static_errors))
+    if static_errors:
         return Decision(
             False,
-            tuple(policy_errors),
+            tuple(static_errors),
             inspection.tool_name,
-            inspection.target,
+            permit.target,
             inspection.plan,
         )
 
-    current = now or cg.utc_now()
     guard = cg.Guard(
         runner or cg.SubprocessRunner(),
         executor=None,
         now=lambda: current,
+        checkout=checkout,
     )
     try:
         resources = inventory
         if resources is None:
             resources = guard.inventory(permit.target, policy)
+        resources = tuple(resources)
         verdict = guard.check(
             inspection.command or "",
             permit,
             policy,
             inventory=resources,
+            ledger_path=ledger_path,
         )
+        if verdict.allowed:
+            if reread is not None:
+                immediate = tuple(reread())
+            elif inventory is not None:
+                immediate = resources
+            else:
+                immediate = guard.inventory(permit.target, policy)
+            replacement = cg.replacement_errors(resources, immediate, permit)
+            if replacement:
+                return Decision(
+                    False,
+                    replacement,
+                    inspection.tool_name,
+                    permit.target,
+                    inspection.plan,
+                    verdict,
+                )
+            if immediate is not resources:
+                immediate_verdict = guard.check(
+                    inspection.command or "",
+                    permit,
+                    policy,
+                    inventory=immediate,
+                    ledger_path=ledger_path,
+                )
+                if not immediate_verdict.allowed:
+                    return Decision(
+                        False,
+                        immediate_verdict.reasons,
+                        inspection.tool_name,
+                        permit.target,
+                        inspection.plan,
+                        immediate_verdict,
+                    )
+                verdict = immediate_verdict
     except (cg.PermitError, cg.InventoryError, OSError, RuntimeError, ValueError) as exc:
         detail = str(exc).strip() or type(exc).__name__
         reason = f"cannot prove the cleanup target, inventory or permit: {detail}"
@@ -940,8 +1047,11 @@ def evaluate(
     inventory: Sequence[cg.Resource] | None = None,
     runner: Callable[[Sequence[str]], str] | None = None,
     now: datetime | None = None,
+    checkout: Path | None = None,
+    ledger_path: "str | Path | None" = None,
+    reread: Callable[[], Sequence[cg.Resource]] | None = None,
 ) -> Decision:
-    """Evaluate one payload without touching a real daemon."""
+    """Evaluate one payload without touching a real daemon or consuming a permit."""
 
     try:
         inspection = inspect(payload)
@@ -954,6 +1064,9 @@ def evaluate(
         inventory=inventory,
         runner=runner,
         now=now,
+        checkout=checkout,
+        ledger_path=ledger_path,
+        reread=reread,
     )
 
 
@@ -963,6 +1076,8 @@ class Options:
     lane: str | None = None
     permit: str | None = None
     config: str | None = None
+    checkout: str | None = None
+    ledger: str | None = None
 
 
 _OPTION_FIELDS = {
@@ -970,6 +1085,8 @@ _OPTION_FIELDS = {
     "--lane": "lane",
     "--permit": "permit",
     "--config": "config",
+    "--checkout": "checkout",
+    "--ledger": "ledger",
 }
 
 
@@ -1043,6 +1160,7 @@ def main(
     permit_loader: Callable[[str], cg.Permit] | None = None,
     runner: Callable[[Sequence[str]], str] | None = None,
     now: datetime | None = None,
+    reread: Callable[[], Sequence[cg.Resource]] | None = None,
 ) -> int:
     """Run the hook. The keyword-only injections exist for hermetic tests."""
 
@@ -1052,25 +1170,73 @@ def main(
         inspection = inspect(payload)
         if not inspection.destructive and not inspection.unsafe:
             return EXIT_ALLOW
+        if inspection.unsafe:
+            return _write_deny(
+                deny_payload(
+                    inspection.unsafe,
+                    tool_name=inspection.tool_name,
+                    target=inspection.target,
+                )
+            )
+        if not options.permit:
+            return _write_deny(
+                deny_payload(
+                    "no cleanup permit is configured; a destructive cleanup "
+                    "requires an approved permit file",
+                    tool_name=inspection.tool_name,
+                    target=inspection.target,
+                )
+            )
 
-        permit = None
-        if options.permit:
-            loader = permit_loader or cg.load_permit
-            permit = loader(options.permit)
-        policy = (
-            build_policy(options.prefix, options.lane, permit, options.config)
-            if permit is not None
+        checkout = _checkout_path(options.checkout)
+        _check_hook_location(checkout)
+        permit_path = _resolve_under_checkout(checkout, options.permit, "--permit")
+        loader = permit_loader or cg.load_permit
+        permit = loader(permit_path)
+        config_path = (
+            _resolve_under_checkout(checkout, options.config, "--config")
+            if options.config
             else None
         )
+        ledger_path = (
+            _resolve_under_checkout(checkout, options.ledger, "--ledger")
+            if options.ledger
+            else checkout / cg.DEFAULT_LEDGER_PATH
+        )
+        policy = build_policy(options.prefix, options.lane, permit, config_path)
+        current = now or cg.utc_now()
         decision = _evaluate_inspection(
             inspection,
             policy=policy,
             permit=permit,
             inventory=inventory,
             runner=runner,
-            now=now,
+            now=current,
+            checkout=checkout,
+            ledger_path=ledger_path,
+            reread=reread,
         )
         if decision.allowed:
+            # One-use: append the permit_id and nonce immediately before the
+            # host executes the command. The hook never executes it itself.
+            try:
+                cg.reserve_permit(
+                    ledger_path,
+                    permit,
+                    inspection.command or "",
+                    checkout,
+                    current,
+                    source="pretooluse-hook",
+                )
+            except (cg.PermitError, OSError, ValueError) as exc:
+                return _write_deny(
+                    deny_payload(
+                        "the one-use permit could not be recorded immediately "
+                        f"before execution: {exc}",
+                        tool_name=inspection.tool_name,
+                        target=permit.target,
+                    )
+                )
             return EXIT_ALLOW
         reason = decision.reasons[0] if decision.reasons else "cleanup denied"
         return _write_deny(
