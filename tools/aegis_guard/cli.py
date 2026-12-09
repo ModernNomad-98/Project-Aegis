@@ -368,6 +368,26 @@ def _resolve_target(base: Path, raw: str) -> Path:
     candidate = Path(normalized)
     if not candidate.is_absolute():
         candidate = base / candidate
+    if os.name == "nt":
+        # Windows resolves a "name:stream" component against the resolved
+        # base, not against the unresolved parent.  Resolve the base so a
+        # symlink or junction used as the stream base cannot name a target
+        # outside the repository while containment sees the in-repo spelling,
+        # then re-attach the stream suffix.
+        folded_name = _strip_alternate_data_stream(candidate.name)
+        if folded_name != candidate.name:
+            suffix = candidate.name[len(folded_name):]
+            try:
+                folded_base = candidate.with_name(folded_name).resolve(
+                    strict=False
+                )
+            except (OSError, RuntimeError, ValueError) as exc:
+                raise GuardError(f"cannot resolve path {raw}: {exc}") from None
+            if not folded_base.is_absolute():
+                raise GuardError(
+                    f"cannot resolve path {raw}: stream base is not absolute"
+                )
+            return Path(str(folded_base) + suffix)
     try:
         return candidate.resolve(strict=True)
     except FileNotFoundError:
@@ -483,6 +503,59 @@ def _normalize_denied_glob(raw_pattern: str) -> str:
     return pattern.rstrip("/")
 
 
+def _strip_alternate_data_stream(part: str) -> str:
+    """Return the base name a Windows final path component names.
+
+    Windows opens ``.env:$DATA``, ``.env::$DATA`` and ``.env:secret`` as
+    alternate data streams of ``.env``.  The host hook ports strip the same
+    suffix from the final component before matching, so the JSON guard must
+    inspect the base name too; otherwise the same file is protected under one
+    spelling and writable under another.
+
+    The caller passes one final path component, never a whole path, so the
+    first colon always starts the stream suffix.  A one-character name such as
+    ``a`` is an ordinary file name, and ``a:$DATA`` names its stream, so
+    treating the colon at index 1 as a drive-letter separator hid those base
+    names from the fold.
+    """
+
+    index = part.find(":")
+    if index < 0:
+        return part
+    return part[:index]
+
+
+def _stream_folded_path(target: Path) -> Path | None:
+    """Return the Windows base path of an alternate-data-stream spelling.
+
+    Only Windows has alternate data streams.  Elsewhere a colon is an ordinary
+    filename character, so folding there would deny legitimate files such as
+    ``notes.txt:2026``; those paths are left alone.
+    """
+
+    if os.name != "nt":
+        return None
+    base = _strip_alternate_data_stream(target.name)
+    if not base or base == target.name:
+        return None
+    try:
+        return target.with_name(base)
+    except ValueError:
+        return None
+
+
+def _stream_spellings(path: Path) -> tuple[Path, ...]:
+    """Return the literal path and, on Windows, its stream-folded base.
+
+    Both sides of the active-policy comparison use this helper so a stream
+    spelling on either side names the same file as the literal spelling on the
+    other side.
+    """
+
+    folded = _stream_folded_path(path)
+    return (path,) if folded is None else (path, folded)
+
+
 def _denied_path_pattern(
     target: Path, repo: Path, patterns: tuple[str, ...]
 ) -> str | None:
@@ -494,6 +567,18 @@ def _denied_path_pattern(
         except ValueError:
             pass
     candidates.append(target.as_posix())
+    # The stream-folded spelling is an ADDITIONAL candidate, never a
+    # replacement: every pattern that matched the literal spelling still
+    # matches, so the fold cannot turn an existing deny into an allow.
+    folded = _stream_folded_path(target)
+    if folded is not None:
+        if _is_within(folded, repo):
+            try:
+                relative = os.path.relpath(str(folded), str(repo))
+                candidates.append(relative.replace("\\", "/"))
+            except ValueError:
+                pass
+        candidates.append(folded.as_posix())
     for raw_pattern in patterns:
         pattern = _normalize_denied_glob(raw_pattern)
         if not pattern:
@@ -701,11 +786,20 @@ def _path_problem(
     if _has_traversal(raw):
         return f"path traversal rejected for {key}: {raw}"
     target = _resolve_target(cwd, raw)
-    if _path_identity(target) == _path_identity(protected_policy) or (
-        protected_identity is not None
-        and _file_identity(target) == protected_identity
-    ):
-        return f"policy file is protected from {key}: {raw}"
+    # A Windows stream spelling names the same file.  The ports fold it for
+    # the active-policy comparison as well as for the fixed-name checks, so
+    # compare the folded base spellings instead of only the literal ones.  The
+    # protected policy side folds too, so the comparison is symmetric.
+    policy_spellings = _stream_spellings(protected_policy)
+    for candidate in _stream_spellings(target):
+        if any(
+            _path_identity(candidate) == _path_identity(protected)
+            for protected in policy_spellings
+        ) or (
+            protected_identity is not None
+            and _file_identity(candidate) == protected_identity
+        ):
+            return f"policy file is protected from {key}: {raw}"
     if not _is_within(target, repo):
         return f"path outside repository for {key}: {raw}"
     roots = tuple(_resolve_target(repo, root) for root in policy.allowed_roots)
