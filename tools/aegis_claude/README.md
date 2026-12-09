@@ -202,6 +202,21 @@ writing or validating the generated file itself removes that file and exits
 <code>1</code>. After editing the policy, run <code>install</code> to
 regenerate the pair; the hooks and <code>uninstall</code> do not read it.
 
+### Opt-in hook ports
+
+The generated line file has a second consumer that this adapter does not
+install: the hook ports in [`tools/aegis_hooks`](../aegis_hooks/README.md).
+They evaluate the three shared rules - protected paths, the exact-command
+allow list, and the unconditional `git push` / `git merge` denial - and nothing
+else. <code>install</code> never registers them, and they are not part of the
+<code>tools.aegis_claude.hook</code> entry this adapter writes; registering a
+port is a separate manual settings edit described in that README.
+
+Use a port only where the adapter's own hook cannot run - for example a shell
+that is not Python - and treat it as a narrower predicate, not as a
+replacement. The ports are L2 policy checks: not an operating-system sandbox,
+and not containment.
+
 ## Hook behavior
 
 The hook reads one JSON object from standard input. Malformed input, an
