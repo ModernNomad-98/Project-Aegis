@@ -26,6 +26,7 @@ LC_ALL=C
 export LC_ALL
 set -u
 set -f
+umask 077
 
 VERSION_TOKEN='aegis-policy-line/1'
 MAX_STDIN_BYTES=8388608
@@ -133,7 +134,12 @@ AEGIS_TMP=$(mktemp -d "${TMPDIR:-/tmp}/aegis_guard.XXXXXX" 2>/dev/null) || {
 trap cleanup_aegis_tmp 0 1 2 15
 PAYLOAD_FILE=$AEGIS_TMP/stdin.json
 
-head -c $((MAX_STDIN_BYTES + 1)) > "$PAYLOAD_FILE" 2>/dev/null
+# noclobber makes this an exclusive create: the 0700 mktemp directory already
+# limits access, and set -C additionally refuses a same-user pre-planted file or
+# symlink in the window between mktemp -d and the write.
+if ! ( set -C; head -c $((MAX_STDIN_BYTES + 1)) > "$PAYLOAD_FILE" ) 2>/dev/null; then
+    write_error 'aegis_guard: cannot create private stdin spool'
+fi
 payload_bytes=$(wc -c < "$PAYLOAD_FILE" | tr -d ' \t')
 case "$payload_bytes" in
     ''|*[!0-9]*) write_error 'aegis_guard: hook input could not be read' ;;
@@ -490,8 +496,8 @@ fi
 # this one byte-identical copy, so a file swapped between opens cannot produce a
 # decision from one content and a policy_sha256 from another.
 POLICY_FILE=$AEGIS_TMP/policy.lines
-if ! cat < "$LINES_PATH" > "$POLICY_FILE" 2>/dev/null; then
-    write_error "aegis_guard: line policy unreadable: $LINES_PATH"
+if ! ( set -C; cat < "$LINES_PATH" > "$POLICY_FILE" ) 2>/dev/null; then
+    write_error "aegis_guard: cannot create private line-policy spool: $LINES_PATH"
 fi
 if [ ! -s "$POLICY_FILE" ]; then
     write_error 'aegis_guard: line policy is an empty file'
@@ -599,31 +605,86 @@ fi
 # unavailable or the resolver does not produce an absolute path; the callers
 # turn that into the port's typed blocking error.  It deliberately has no
 # lexical fallback.
+# realpath(1) is not portable: GNU coreutils has -e/-m, while macOS and
+# FreeBSD accept only -q.  Detect the GNU spelling once.  The BSD fallback uses
+# plain realpath for existing paths (it follows symlinks) and cd + pwd -P on the
+# deepest existing ancestor for a path that does not exist yet.
+REALPATH_GNU=0
+if command -v realpath >/dev/null 2>&1; then
+    if realpath -e -- / >/dev/null 2>&1 &&
+        realpath -m -- "/.aegis_guard_probe_$$" >/dev/null 2>&1; then
+        REALPATH_GNU=1
+    fi
+fi
 RP_RESOLVED=''
 resolve_path() {
     RP_RESOLVED=''
     if ! command -v realpath >/dev/null 2>&1; then
         return 1
     fi
-    if [ -e "$1" ] || [ -L "$1" ]; then
-        # Existing target: strict physical resolution.  GNU realpath -e fails
-        # on a symlink loop; realpath -m can return rc 0 with the unresolved
-        # spelling, which must never be trusted as a resolved path.
-        if ! RP_RESOLVED=$(realpath -e -- "$1" 2>/dev/null); then
+    if [ "$REALPATH_GNU" -eq 1 ]; then
+        if [ -e "$1" ] || [ -L "$1" ]; then
+            # Existing target: strict physical resolution.  GNU realpath -e
+            # fails on a symlink loop; realpath -m can return rc 0 with the
+            # unresolved spelling, which must never be trusted.
+            if ! RP_RESOLVED=$(realpath -e -- "$1" 2>/dev/null); then
+                RP_RESOLVED=''
+                return 1
+            fi
+        else
+            # Non-existent target (a Write may create it).  Verify the deepest
+            # existing ancestor physically, then let -m resolve the remainder.
+            rp_probe=$1
+            case "$rp_probe" in
+                /*) ;;
+                [A-Za-z]:/*) ;;
+                *) rp_probe=$PWD/$rp_probe ;;
+            esac
+            while [ ! -e "$rp_probe" ] && [ ! -L "$rp_probe" ]; do
+                case "$rp_probe" in
+                    */*)
+                        rp_parent=${rp_probe%/*}
+                        if [ -z "$rp_parent" ]; then rp_parent=/; fi
+                        ;;
+                    *) rp_parent='' ;;
+                esac
+                if [ -z "$rp_parent" ] || [ "$rp_parent" = "$rp_probe" ]; then
+                    rp_parent=''
+                    break
+                fi
+                rp_probe=$rp_parent
+            done
+            case "$rp_probe" in
+                [A-Za-z]:|[A-Za-z]:/) rp_probe='' ;;
+            esac
+            if [ -n "$rp_probe" ]; then
+                if ! realpath -e -- "$rp_probe" >/dev/null 2>&1; then
+                    RP_RESOLVED=''
+                    return 1
+                fi
+            fi
+            if ! RP_RESOLVED=$(realpath -m -- "$1" 2>/dev/null); then
+                RP_RESOLVED=''
+                return 1
+            fi
+        fi
+    elif [ -e "$1" ] || [ -L "$1" ]; then
+        # BSD/macOS: plain realpath resolves an existing path and follows
+        # symlinks; it fails on a loop or a broken link, which is the desired
+        # fail-closed answer.
+        if ! RP_RESOLVED=$(realpath "$1" 2>/dev/null); then
             RP_RESOLVED=''
             return 1
         fi
     else
-        # Non-existent target (a Write may create it).  Verify the deepest
-        # existing ancestor physically, then let -m resolve the remainder.
-        # This catches a loop or broken link in any existing parent without
-        # requiring the final component to exist.
-        rp_probe=$1
-        case "$rp_probe" in
+        # BSD/macOS: resolve the deepest existing ancestor physically and keep
+        # the remaining lexical suffix.  cd fails on a loop/broken ancestor.
+        rp_abs=$1
+        case "$rp_abs" in
             /*) ;;
-            [A-Za-z]:/*) ;;
-            *) rp_probe=$PWD/$rp_probe ;;
+            *) rp_abs=$PWD/$rp_abs ;;
         esac
+        rp_probe=$rp_abs
         while [ ! -e "$rp_probe" ] && [ ! -L "$rp_probe" ]; do
             case "$rp_probe" in
                 */*)
@@ -638,18 +699,20 @@ resolve_path() {
             fi
             rp_probe=$rp_parent
         done
-        case "$rp_probe" in
-            [A-Za-z]:|[A-Za-z]:/) rp_probe='' ;;
-        esac
-        if [ -n "$rp_probe" ]; then
-            if ! realpath -e -- "$rp_probe" >/dev/null 2>&1; then
-                RP_RESOLVED=''
-                return 1
-            fi
-        fi
-        if ! RP_RESOLVED=$(realpath -m -- "$1" 2>/dev/null); then
+        if [ -z "$rp_probe" ]; then
             RP_RESOLVED=''
             return 1
+        fi
+        if ! rp_ancestor=$(cd "$rp_probe" 2>/dev/null && pwd -P); then
+            RP_RESOLVED=''
+            return 1
+        fi
+        rp_remainder=${rp_abs#"$rp_probe"}
+        rp_remainder=${rp_remainder#/}
+        if [ -n "$rp_remainder" ]; then
+            RP_RESOLVED=$rp_ancestor/$rp_remainder
+        else
+            RP_RESOLVED=$rp_ancestor
         fi
     fi
     case "$RP_RESOLVED" in

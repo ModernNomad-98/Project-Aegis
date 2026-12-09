@@ -36,7 +36,7 @@ $VersionToken = 'aegis-policy-line/1'
 $ProtectedConstants = @('.aegis/', '.claude/settings*.json', '.env')
 $MaxStdinBytes = 8 * 1024 * 1024
 $PathKeys = @('path', 'file_path', 'notebook_path')
-$script:ActivePolicyIdentityUnavailable = $false
+$script:ActivePolicyComparablePath = ''
 $WindowsSuffixes = @('.exe', '.cmd', '.bat', '.com', '.ps1')
 $ScriptArguments = @($args)
 
@@ -74,9 +74,6 @@ function Write-ErrorObject([string]$Message) {
 }
 
 function Write-DecisionObject([string]$Decision, [string]$Reason, [string]$Digest) {
-    if ($script:ActivePolicyIdentityUnavailable) {
-        $Reason = $Reason + '; active-policy identity unavailable: hard-link protection degraded'
-    }
     $line = ([ordered]@{
         decision = $Decision
         reason = $Reason
@@ -318,19 +315,35 @@ function Resolve-HostPath([string]$Path) {
     foreach ($part in $parts) {
         $candidate = [System.IO.Path]::Combine($accumulated, $part)
         $attributes = $null
-        try { $attributes = [System.IO.File]::GetAttributes($candidate) }
-        catch { $attributes = $null }
+        try {
+            $attributes = [System.IO.File]::GetAttributes($candidate)
+        }
+        catch [System.IO.FileNotFoundException] {
+            $attributes = $null
+        }
+        catch [System.IO.DirectoryNotFoundException] {
+            $attributes = $null
+        }
+        catch {
+            # A loop, permission failure, or other resolution error must not
+            # leave an unresolved spelling in place; only "does not exist" may
+            # continue to the lexical remainder.
+            Write-ErrorObject ("aegis_guard: cannot resolve path component: " + $candidate)
+        }
         if ($null -ne $attributes -and
             (($attributes -band [System.IO.FileAttributes]::ReparsePoint) -ne 0)) {
             try {
                 $item = Get-Item -LiteralPath $candidate -Force
                 $target = $item.ResolveLinkTarget($true)
-                if ($null -ne $target) {
-                    $candidate = [System.IO.Path]::GetFullPath($target.FullName)
+                if ($null -eq $target) {
+                    Write-ErrorObject ("aegis_guard: cannot resolve reparse point: " + $candidate)
                 }
+                $candidate = [System.IO.Path]::GetFullPath($target.FullName)
             }
             catch {
-                # Leave the unresolved name in place; it is still a real path.
+                # A reparse point that cannot be resolved must fail closed; an
+                # unresolved junction/symlink spelling is not a physical path.
+                Write-ErrorObject ("aegis_guard: cannot resolve reparse point: " + $candidate)
             }
         }
         $accumulated = $candidate
@@ -345,6 +358,60 @@ function Strip-AlternateDataStream([string]$Part) {
         return $Part.Substring(0, $index)
     }
     return $Part
+}
+
+function ConvertTo-ComparablePath([string]$Path) {
+    # Normalise a Windows spelling for comparison with the active policy:
+    # remove the \\?\ and \\.\ prefixes, strip a default/named stream from
+    # the final component, trim the Windows-insignificant trailing dots/spaces,
+    # and expand 8.3 short names through Get-Item's long FullName.  A path that
+    # does not exist is returned in its normalised lexical form.
+    if ([string]::IsNullOrEmpty($Path)) { return '' }
+    $value = $Path
+    $changed = $true
+    while ($changed) {
+        $changed = $false
+        if ($value.StartsWith('\\?\UNC\', [StringComparison]::OrdinalIgnoreCase)) {
+            $value = '\\' + $value.Substring(8)
+            $changed = $true
+        }
+        elseif ($value.StartsWith('\\?\', [StringComparison]::OrdinalIgnoreCase)) {
+            $value = $value.Substring(4)
+            $changed = $true
+        }
+        elseif ($value.StartsWith('\\.\', [StringComparison]::OrdinalIgnoreCase)) {
+            $value = $value.Substring(4)
+            $changed = $true
+        }
+    }
+    try {
+        $full = [System.IO.Path]::GetFullPath($value)
+    }
+    catch {
+        return $value
+    }
+    $root = [System.IO.Path]::GetPathRoot($full)
+    if ([string]::IsNullOrEmpty($root)) { return $full }
+    $rest = $full.Substring($root.Length)
+    $separators = [char[]]@([System.IO.Path]::DirectorySeparatorChar, [System.IO.Path]::AltDirectorySeparatorChar)
+    $parts = @($rest.Split($separators) | Where-Object { $_.Length -gt 0 })
+    if ($parts.Length -eq 0) { return [System.IO.Path]::GetFullPath($root) }
+    $leaf = Strip-AlternateDataStream ([string]$parts[$parts.Length - 1])
+    $leaf = $leaf.TrimEnd([char[]]@(' ', '.'))
+    if ($leaf.Length -eq 0) { $leaf = [string]$parts[$parts.Length - 1] }
+    $parts[$parts.Length - 1] = $leaf
+    $joined = $parts -join [string][System.IO.Path]::DirectorySeparatorChar
+    $normalized = [System.IO.Path]::Combine($root, $joined)
+    try {
+        $item = Get-Item -LiteralPath $normalized -Force -ErrorAction Stop
+        if ($null -ne $item) {
+            return [System.IO.Path]::GetFullPath($item.FullName)
+        }
+    }
+    catch {
+        # Non-existent target: the normalised lexical path is the best name.
+    }
+    return $normalized
 }
 
 # ---------------------------------------------------------------------------
@@ -444,8 +511,8 @@ function Get-TargetParts([string]$Raw, [string]$Cwd, [string]$Repo) {
 function Get-FileIdentity([string]$Path) {
     # Host file identity for an existing file.  Two names for the same object,
     # including a hard link, return the same value.  $null means the identity
-    # could not be established; that degrades only the hard-link sub-case and
-    # is surfaced in the decision reason, never as a decision-blocking error.
+    # could not be established; callers must treat that as fail-closed for the
+    # active policy and for any existing target they cannot identify.
     if (-not [System.IO.File]::Exists($Path)) { return $null }
     $identity = $null
     if ($IsWindows) {
@@ -519,14 +586,22 @@ function Get-ProtectedProblem([string]$Raw, [string]$Key, [string]$Cwd, [string]
     # --lines location outside the fixed protected names (config/policy.lines)
     # and a hard link to it are both denied.
     $target = [string]$resolved.target
-    if ($script:ActivePolicyPath.Length -gt 0 -and
-        [StringComparer]::OrdinalIgnoreCase.Equals($target, $script:ActivePolicyPath)) {
+    $targetComparable = ConvertTo-ComparablePath $target
+    if ($script:ActivePolicyComparablePath.Length -gt 0 -and
+        [StringComparer]::OrdinalIgnoreCase.Equals($targetComparable, $script:ActivePolicyComparablePath)) {
         return ("protected path 'active line policy' for {0}: {1}" -f $Key, $Raw)
     }
-    $identity = Get-FileIdentity $target
-    if ($null -ne $identity -and $null -ne $script:ActivePolicyIdentity -and
-        [string]::Equals($identity, $script:ActivePolicyIdentity, [StringComparison]::Ordinal)) {
-        return ("protected path 'active line policy' for {0}: {1}" -f $Key, $Raw)
+    if ([System.IO.File]::Exists($targetComparable)) {
+        $identity = Get-FileIdentity $targetComparable
+        if ($null -eq $identity) {
+            # Do not let an identity failure skip the comparison: an existing
+            # target that cannot be identified might be the active policy by a
+            # hard link, so this is fail-closed and names the argument.
+            return ("active line policy identity could not be checked for {0}: {1}" -f $Key, $Raw)
+        }
+        if ([string]::Equals($identity, $script:ActivePolicyIdentity, [StringComparison]::Ordinal)) {
+            return ("protected path 'active line policy' for {0}: {1}" -f $Key, $Raw)
+        }
     }
     return $null
 }
@@ -683,7 +758,13 @@ function Invoke-GuardPort {
         Write-ErrorObject ("aegis_guard: cannot resolve line policy: " + $arguments['lines'])
     }
     $script:ActivePolicyIdentity = Get-FileIdentity $script:ActivePolicyPath
-    $script:ActivePolicyIdentityUnavailable = ($null -eq $script:ActivePolicyIdentity)
+    if ($null -eq $script:ActivePolicyIdentity) {
+        # The active policy is authorization data.  Without its identity the
+        # port cannot rule out a hard-link alias, so this is a blocking typed
+        # error (the sh port behaves the same way); no decision is produced.
+        Write-ErrorObject ("aegis_guard: cannot establish line-policy file identity: " + $arguments['lines'])
+    }
+    $script:ActivePolicyComparablePath = ConvertTo-ComparablePath $script:ActivePolicyPath
 
     $event = $null
     if ($payload.ContainsKey('hook_event_name')) { $event = $payload['hook_event_name'] }
