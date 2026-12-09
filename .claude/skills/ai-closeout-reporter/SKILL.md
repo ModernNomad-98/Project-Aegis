@@ -46,6 +46,12 @@ visible, never discovered later by surprise.
    validators).
 4. Parked or out-of-scope items recorded during the work.
 5. Approvals granted during the task, and their scope.
+6. **Local resources the task created.** Every Docker container the task created,
+   with its `<prefix>-<item>` name and its `aegis.project`, `aegis.item` and
+   `aegis.owner` labels; every scratch file or directory created or removed;
+   and the cleanup ledger in `docs/project-state.md`. A container or scratch
+   item whose name, labels, owner or merge state cannot be established is
+   recorded as UNKNOWN, not omitted.
 
 ## Workflow
 
@@ -66,25 +72,32 @@ visible, never discovered later by surprise.
      by reason, never a bare total.
    - When a local preflight ran (a local copy of the CI checks, from `local-ci-mirror-preflight` *(manual-only)*),
      include its evidence block in section 4 as recorded, not paraphrased.
-6. Build the per-deliverable trace in section 5: one row per deliverable from
+6. **Report local resources.** List every Docker container the task created
+   with its `<prefix>-<item>` name and its `aegis.project`, `aegis.item` and
+   `aegis.owner` labels; every scratch path created and removed; the audit
+   performed before any deletion (ownership, merge, dependencies, uncommitted
+   work, evidence); and the cleanup-ledger path in `docs/project-state.md`.
+   Report a deletion without a pre-deletion ledger row as a rule breach. If
+   nothing was created, write "None."
+7. Build the per-deliverable trace in section 5: one row per deliverable from
    step 1, naming the request item, the files that serve it, the check that
    proves it, and the evidence item. Each evidence item carries its
    provenance: the command and its exit code, or the CI run link, tied to the
    exact head commit SHA. Migration proof and known skips are rows, not
    prose. A deliverable with no proving check reads "not verified" and also
    appears under "Skipped validation"; it is never marked done.
-7. State risks and known gaps. Write an unqualified "complete" / "verified
+8. State risks and known gaps. Write an unqualified "complete" / "verified
    complete" only after every recorded gap is closed; otherwise qualify the
    claim and name the open gaps.
-8. Recommend the next action. When a phase is finished, add a
+9. Recommend the next action. When a phase is finished, add a
    completion-baseline anchor: "<work> is complete; do not treat as pending",
    pinned to immutable evidence (merged PR number, merge commit SHA — the
    Secure Hash Algorithm identifier of the merge commit — and
    applied-migration identifier) so later sessions do not re-open or redo it.
    Anchor only merged or applied facts, never open-PR state.
-9. Run the Validation Checklist, then deliver the report as the final message
-   (or as a file if asked), following
-   [assets/closeout-template.md](assets/closeout-template.md).
+10. Run the Validation Checklist, then deliver the report as the final message
+    (or as a file if asked), following
+    [assets/closeout-template.md](assets/closeout-template.md).
 
 
 ## Live read-back for every GitHub/remote-change claim
@@ -158,6 +171,12 @@ CLOSEOUT REPORT
 8. Next actions / handoff — incl. completion-baseline anchor when a phase ends
 ```
 
+**Local resources item (required in section 5).** Section 5 also reports
+containers created (name and the three `aegis.*` labels), scratch created or
+removed, the audit performed before any deletion, and the cleanup-ledger path.
+A deletion with no pre-deletion ledger row is a rule breach, and a resource
+whose owner, merge state or dependency is UNKNOWN is listed as retained.
+
 ## Validation Checklist
 
 - [ ] Section 2 present even when empty — "None." written explicitly.
@@ -185,6 +204,10 @@ CLOSEOUT REPORT
       review comments/threads with `original_commit_id` where exposed, conversation comments,
       review-workflow/check annotations where exposed); a missing page/cursor/review is recorded as
       NOT clean, and no pass/clean/complete review state is claimed from a partial read.
+- [ ] Section 5 reports local resources: containers created with `<prefix>-<item>`
+      names and the three `aegis.*` labels, scratch created/removed, the audit
+      performed before any deletion, and the cleanup-ledger path; UNKNOWN items
+      are listed as retained.
 
 ## Gotchas
 

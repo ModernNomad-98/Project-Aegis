@@ -134,12 +134,19 @@ new superseding entry.
 
 **B. Mutable current projection (refresh at approved checkpoints — rule 3):**
 
+- **Project identity** — the project's one lower-case prefix, today.
 - **Current product summary** — what the product is, today.
 - **Current approved scope** — what v1 will and will not do, today.
 - **Current users/roles** — who uses it, today.
 - **Current success definition** — what "done enough" means, today.
+- **Local resources** — containers, labels, scratch and the cleanup ledger,
+  today.
 - **Open questions** — what still needs the user, today.
 - **Next recommended action** — when it is not simply the latest snapshot's.
+
+The **Local resources** section carries the cleanup ledger: it is a projection
+and adds no fourth immutable entry type. The project prefix changes only by a
+DECISION in the decision log.
 
 Each mutable section is marked **"Current projection — refresh from
 authoritative recorded decisions and accepted artifacts."** It is re-derived
@@ -228,6 +235,13 @@ types exactly as defined above.
 
 <!-- MUTABLE PROJECTION — refresh from the authoritative records above at approved checkpoints; never contradicts them -->
 
+## Project identity — projection (refresh from records)
+
+> Current projection — refresh from authoritative recorded decisions and accepted artifacts.
+
+- Project prefix (`project_prefix`): `<one-lower-case-slug — the app/project
+  name>` (changed only by a dated DECISION in the decision log)
+
 ## Current product summary — projection (refresh from records)
 
 > Current projection — refresh from authoritative recorded decisions and accepted artifacts.
@@ -256,6 +270,42 @@ types exactly as defined above.
 > Current projection — refresh from authoritative recorded decisions and accepted artifacts.
 
 - <the observable outcome that means v1 worked, derived from the accepted spec>
+
+## Local resources — projection and cleanup ledger (refresh from records)
+
+> Current projection — refresh from authoritative recorded decisions and accepted artifacts.
+> This is the cleanup ledger. It is a projection and adds no fourth immutable
+> entry type; a deletion needs its audit row here, recorded BEFORE the delete.
+
+**Containers**
+
+| Item | Container name | `aegis.project` | `aegis.item` | `aegis.owner` | Status | Cleanup |
+|------|----------------|-----------------|--------------|---------------|--------|---------|
+| (none recorded) | — | — | — | — | — | — |
+
+**Scratch outside the repository**
+
+| Item | Path (`<prefix>-<item>-*`) | Owner | Cleanup |
+|------|----------------------------|-------|---------|
+| (none recorded) | — | — | — |
+
+**Recorded exceptions — the tool could not set a name or labels (UNKNOWN until audited)**
+
+| Item | Tool | Why it could not name or label | Exact container ID or path |
+|------|------|-------------------------------|----------------------------|
+| (none recorded) | — | — | — |
+
+**Cleanup ledger — one row per deletion; record the audit before the delete**
+
+| Date | Item | Exact IDs deleted | Owner | Merge evidence | Dependencies | Uncommitted work | Evidence | By |
+|------|------|-------------------|-------|----------------|--------------|------------------|----------|----|
+| (none recorded) | — | — | — | — | — | — | — | — |
+
+**UNKNOWN retained — never deleted while any audit field is UNKNOWN**
+
+| Date | Item | Exact ID or path | UNKNOWN field | Retained because |
+|------|------|------------------|---------------|------------------|
+| (none recorded) | — | — | — | — |
 
 ## Open questions — projection (refresh from records)
 
