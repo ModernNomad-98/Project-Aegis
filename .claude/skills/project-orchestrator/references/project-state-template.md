@@ -147,7 +147,10 @@ new superseding entry.
 The **Local resources** section carries the cleanup ledger: it is a projection
 and adds no fourth immutable entry type. The project prefix changes only by a
 DECISION in the decision log. The audit is a read-only inventory by default;
-cleanup is a separate, explicit action, and completion alone retains.
+cleanup is a separate, explicit action, and completion alone retains. A
+destructive cleanup is a hard stop under `AEGIS-DESTRUCTIVE-CLEANUP-001`: it
+needs the permit, target-filtered inventory and before/after proof recorded in
+this section before the call.
 
 Each mutable section is marked **"Current projection — refresh from
 authoritative recorded decisions and accepted artifacts."** It is re-derived
@@ -281,9 +284,30 @@ types exactly as defined above.
 > action. Completion alone retains: delete only after the work is completed AND
 > the change is merged to the default branch.
 
+> **Destructive cleanup hard stop (`AEGIS-DESTRUCTIVE-CLEANUP-001`, not
+> advisory).** A destructive cleanup may only target resources identified by
+> an explicit immutable project ID and resource list, verified against a
+> pre-cleanup inventory and approved by the coordinator. It covers `supabase
+> stop`, `docker rm`, `docker volume rm`, `docker system prune`, `docker
+> volume prune`, `docker compose down -v`, and any `--no-backup` /
+> `--volumes` / `-v` / `--prune`. Configuration/environment-derived targets,
+> `--all`, wildcards and volume deletion without separate approval are
+> prohibited. A permit records the coordinator, target ID, exact resource
+> list, whether volumes are allowed and an expiry; volumes are preserved
+> unless `permit.volumes=true`, and a before/after snapshot plus ledger row
+> must prove only the named resources disappeared. Use
+> `tools/resource_audit/cleanup_guard.py` as the only permitted path; the
+> phase-2 PreToolUse hook is NOT wired yet.
+
 **Project prefix used for resources** — the recorded product slug
 `project_prefix`: `<slug>`. The three label keys are fixed as
 `aegis.project`, `aegis.item` and `aegis.owner`.
+
+**Cleanup permits — coordinator approval before a destructive cleanup**
+
+| Permit ID | Approver (coordinator) | Target project ID | Exact resource IDs | Volumes allowed | Expiry | Exact command | Status |
+|-----------|------------------------|-------------------|--------------------|-----------------|--------|---------------|--------|
+| (none recorded) | — | — | — | — | — | — | — |
 
 **Containers**
 
@@ -321,11 +345,11 @@ types exactly as defined above.
 |------|------|------------------|-----------------|-------|
 | (none recorded) | — | — | — | — |
 
-**Cleanup ledger — one row per deletion; record the audit before the delete**
+**Cleanup ledger — one row per deletion; record the permit and audit before the delete**
 
-| Date | Item | Exact IDs deleted | Owner | Merge evidence | Canonical containment | Dependencies | Uncommitted work | Evidence | Identity recheck | By |
-|------|------|-------------------|-------|----------------|-----------------------|--------------|------------------|----------|------------------|----|
-| (none recorded) | — | — | — | — | — | — | — | — | — | — |
+| Date | Permit ID | Item | Exact IDs deleted | Owner | Merge evidence | Canonical containment | Dependencies | Uncommitted work | Before/after snapshot | Evidence | Identity recheck | By |
+|------|-----------|------|-------------------|-------|----------------|-----------------------|--------------|------------------|-----------------------|----------|------------------|----|
+| (none recorded) | — | — | — | — | — | — | — | — | — | — | — | — |
 
 **UNKNOWN retained — never deleted while any audit field is UNKNOWN**
 

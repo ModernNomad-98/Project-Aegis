@@ -1,0 +1,1314 @@
+#!/usr/bin/env python3
+"""AEGIS-DESTRUCTIVE-CLEANUP-001: a read-only-first guard for destructive cleanup.
+
+The rule is stated in AGENTS.md and in .claude/skills/ai-closeout-reporter/SKILL.md:
+a destructive cleanup may only target resources identified by an explicit
+immutable project ID and resource list, verified against a pre-cleanup
+inventory and approved by the coordinator.
+
+This module is dependency-free (Python standard library only). Docker and
+Supabase are reached only through injected callables, so the tests use fake
+runners and executors and never touch a real engine. The default commands are
+read-only: 'inventory' and 'audit' inspect; 'run' executes only with a valid
+permit and re-validates the exact command and inventory immediately before the
+call.
+"""
+
+from __future__ import annotations
+
+import argparse
+import hashlib
+import json
+import os
+import re
+import shlex
+import subprocess
+import sys
+from dataclasses import dataclass, field
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any, Callable, Iterable, Mapping, Sequence
+
+RULE_ID = "AEGIS-DESTRUCTIVE-CLEANUP-001"
+LEDGER_SCHEMA = "aegis.cleanup-ledger/1"
+SNAPSHOT_SCHEMA = "aegis.cleanup-snapshot/1"
+PERMIT_SCHEMA = "aegis.cleanup-permit/1"
+
+ALLOWED_STATUSES = frozenset({"owned", "cli-named"})
+HARD_DENY_VERBS = frozenset({"system-prune", "volume-prune"})
+WILDCARD_RE = re.compile(r"[*?\[\]{}]")
+SHELL_META_RE = re.compile(r"[;&|\x60$<>\n\r]")
+SLUG_RE = re.compile(r"^[a-z0-9]+(?:-[a-z0-9]+)*$")
+CONTAINER_ID_RE = re.compile(r"^[0-9a-f]{12,64}$")
+VOLUME_FLAGS = frozenset({"--no-backup", "--volumes", "-v"})
+
+Runner = Callable[[Sequence[str]], str]
+Executor = Callable[[Sequence[str]], int]
+
+
+class PermitError(ValueError):
+    """A permit is malformed or cannot be read."""
+
+
+class InventoryError(RuntimeError):
+    """The inventory runner failed or returned unreadable data."""
+
+
+def utc_now() -> datetime:
+    return datetime.now(timezone.utc)
+
+
+def parse_instant(value: str) -> datetime:
+    """Parse an ISO-8601 instant; naive values are treated as UTC."""
+    text = str(value).strip()
+    if text.endswith("Z"):
+        text = text[:-1] + "+00:00"
+    parsed = datetime.fromisoformat(text)
+    if parsed.tzinfo is None:
+        parsed = parsed.replace(tzinfo=timezone.utc)
+    return parsed.astimezone(timezone.utc)
+
+
+def _labels(raw: Any) -> dict[str, str]:
+    if isinstance(raw, Mapping):
+        return {str(key): str(value) for key, value in raw.items()}
+    result: dict[str, str] = {}
+    if isinstance(raw, str):
+        for part in raw.split(","):
+            if "=" in part:
+                key, value = part.split("=", 1)
+                result[key.strip()] = value.strip()
+    return result
+
+
+def _strip_quotes(token: str) -> str:
+    if len(token) >= 2 and token[0] == token[-1] and token[0] in "\"'":
+        return token[1:-1]
+    return token
+
+
+def split_command(command: str) -> tuple[list[str], str | None]:
+    """Split a command string into argv without invoking a shell.
+
+    Shell metacharacters are rejected: the guard executes argv directly, so a
+    command that needs a shell would not be the command that was approved.
+    """
+    if not isinstance(command, str) or not command.strip():
+        return [], "empty command"
+    if SHELL_META_RE.search(command):
+        return [], "shell metacharacters are not accepted; pass the command as argv"
+    try:
+        if os.name == "nt":
+            lexer = shlex.shlex(command, posix=False)
+            lexer.whitespace_split = True
+            lexer.commenters = ""
+            argv = [_strip_quotes(token) for token in lexer]
+        else:
+            argv = shlex.split(command)
+    except ValueError as exc:
+        return [], f"cannot parse command: {exc}"
+    return argv, None
+
+
+@dataclass(frozen=True)
+class Policy:
+    """The approved app prefix and lane for this cleanup."""
+
+    project_prefix: str
+    lane: str
+    config_default: str | None = None
+
+    def __post_init__(self) -> None:
+        object.__setattr__(self, "project_prefix", str(self.project_prefix or "").strip().lower())
+        object.__setattr__(self, "lane", str(self.lane or "").strip().lower())
+        if self.config_default is not None:
+            object.__setattr__(self, "config_default", str(self.config_default).strip().lower() or None)
+
+
+@dataclass(frozen=True)
+class Permit:
+    """A coordinator approval for one cleanup target and exact resource list."""
+
+    permit_id: str
+    approver: str
+    target: str
+    resources: tuple[str, ...]
+    volumes: bool
+    expiry: str
+    project_prefix: str = ""
+    lane: str = ""
+    command: str | None = None
+    created_at: str | None = None
+
+    @classmethod
+    def from_mapping(cls, data: Mapping[str, Any]) -> "Permit":
+        if not isinstance(data, Mapping):
+            raise PermitError("permit must be a JSON object")
+        resources = data.get("resources", [])
+        if isinstance(resources, str):
+            resources = [resources]
+        if not isinstance(resources, (list, tuple)):
+            raise PermitError("permit.resources must be a list of exact IDs")
+        volumes = data.get("volumes")
+        if not isinstance(volumes, bool):
+            raise PermitError("permit.volumes must be a JSON boolean")
+        target = data.get("target")
+        approver = data.get("approver")
+        expiry = data.get("expiry")
+        if not isinstance(target, str) or not target.strip():
+            raise PermitError("permit.target must be a non-empty string")
+        if not isinstance(approver, str) or not approver.strip():
+            raise PermitError("permit.approver must be a non-empty string")
+        if not isinstance(expiry, str) or not expiry.strip():
+            raise PermitError("permit.expiry must be an ISO-8601 instant")
+        permit_id = data.get("permit_id") or data.get("id") or ""
+        if not isinstance(permit_id, str) or not permit_id.strip():
+            raise PermitError("permit.permit_id must be a non-empty string")
+        return cls(
+            permit_id=permit_id.strip(),
+            approver=approver.strip(),
+            target=target.strip(),
+            resources=tuple(str(item).strip() for item in resources),
+            volumes=volumes,
+            expiry=expiry.strip(),
+            project_prefix=str(data.get("project_prefix") or "").strip().lower(),
+            lane=str(data.get("lane") or "").strip().lower(),
+            command=str(data["command"]) if data.get("command") else None,
+            created_at=str(data["created_at"]) if data.get("created_at") else None,
+        )
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "schema": PERMIT_SCHEMA,
+            "rule_id": RULE_ID,
+            "permit_id": self.permit_id,
+            "approver": self.approver,
+            "target": self.target,
+            "resources": list(self.resources),
+            "volumes": self.volumes,
+            "expiry": self.expiry,
+            "project_prefix": self.project_prefix,
+            "lane": self.lane,
+            "command": self.command,
+            "created_at": self.created_at,
+        }
+
+
+def load_permit(source: "Permit | Mapping[str, Any] | str | Path") -> Permit:
+    if isinstance(source, Permit):
+        return source
+    if isinstance(source, Mapping):
+        return Permit.from_mapping(source)
+    path = Path(source)
+    if not path.is_file():
+        raise PermitError(f"permit file not found: {path}")
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError) as exc:
+        raise PermitError(f"cannot read permit {path}: {exc}") from exc
+    return Permit.from_mapping(data)
+
+
+def policy_errors(policy: Policy) -> list[str]:
+    errors: list[str] = []
+    if not SLUG_RE.fullmatch(policy.project_prefix):
+        errors.append(
+            "project prefix must be one lower-case slug matching "
+            "^[a-z0-9]+(?:-[a-z0-9]+)*$"
+        )
+    if not SLUG_RE.fullmatch(policy.lane):
+        errors.append("lane must be one lower-case slug (for example 563-p16qa)")
+    return errors
+
+
+def target_matches(target: str, policy: Policy) -> bool:
+    """True only for an explicit <prefix>-<lane>[-<purpose>] target."""
+    if not target or not policy.project_prefix or not policy.lane:
+        return False
+    text = target.strip().lower()
+    if not SLUG_RE.fullmatch(text):
+        return False
+    if policy.config_default and text == policy.config_default:
+        return False
+    expected = f"{policy.project_prefix}-{policy.lane}"
+    return text == expected or text.startswith(expected + "-")
+
+
+def validate_permit(
+    permit: Permit,
+    policy: Policy,
+    now: datetime,
+    require_target_policy: bool = True,
+) -> list[str]:
+    errors: list[str] = []
+    if not permit.permit_id.strip():
+        errors.append("permit_id is required")
+    if not permit.approver.strip():
+        errors.append("approver is required: the coordinator must approve the cleanup")
+    elif permit.approver.strip().lower() in {"self", "lane", "agent", "unknown", "none"}:
+        errors.append("approver must name the coordinator, not the lane or an unknown value")
+    if require_target_policy:
+        if not target_matches(permit.target, policy):
+            errors.append(
+                f"permit target {permit.target!r} is not an explicit "
+                f"{policy.project_prefix}-{policy.lane}[-purpose] target"
+            )
+        if policy.config_default and permit.target.strip().lower() == policy.config_default:
+            errors.append("permit target is the configured default, not an explicit lane target")
+    if permit.project_prefix and permit.project_prefix != policy.project_prefix:
+        errors.append("permit.project_prefix does not match the approved prefix")
+    if permit.lane and permit.lane != policy.lane:
+        errors.append("permit.lane does not match the approved lane")
+    if not permit.resources:
+        errors.append("resources is required: name the exact container/volume IDs")
+    seen: set[str] = set()
+    for resource in permit.resources:
+        if not resource:
+            errors.append("resources contains an empty ID")
+            continue
+        if resource in seen:
+            errors.append(f"resources contains duplicate ID {resource!r}")
+        seen.add(resource)
+        if WILDCARD_RE.search(resource):
+            errors.append(f"resources contains a wildcard {resource!r}; exact IDs only")
+        if any(character.isspace() for character in resource):
+            errors.append(f"resources contains whitespace in {resource!r}")
+    if not isinstance(permit.volumes, bool):
+        errors.append("volumes must be an explicit boolean")
+    try:
+        expiry = parse_instant(permit.expiry)
+    except (TypeError, ValueError):
+        errors.append(f"expiry {permit.expiry!r} is not an ISO-8601 instant")
+    else:
+        if expiry <= now:
+            errors.append(f"permit expired at {permit.expiry}")
+    if permit.created_at:
+        try:
+            parse_instant(permit.created_at)
+        except (TypeError, ValueError):
+            errors.append(f"created_at {permit.created_at!r} is not an ISO-8601 instant")
+    return errors
+
+
+@dataclass(frozen=True)
+class Resource:
+    kind: str
+    id: str
+    name: str
+    labels: Mapping[str, str] = field(default_factory=dict)
+    status: str = "unknown"
+    target: str | None = None
+
+    def identity(self) -> str:
+        payload = json.dumps(
+            {
+                "kind": self.kind,
+                "id": self.id,
+                "name": self.name,
+                "labels": dict(sorted(self.labels.items())),
+                "status": self.status,
+            },
+            sort_keys=True,
+            separators=(",", ":"),
+        )
+        return hashlib.sha256(payload.encode("utf-8")).hexdigest()
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "kind": self.kind,
+            "id": self.id,
+            "name": self.name,
+            "labels": dict(sorted(self.labels.items())),
+            "status": self.status,
+            "target": self.target,
+            "identity": self.identity(),
+        }
+
+    @classmethod
+    def from_dict(cls, data: Mapping[str, Any]) -> "Resource":
+        return cls(
+            kind=str(data.get("kind") or "container"),
+            id=str(data.get("id") or data.get("ID") or data.get("name") or ""),
+            name=str(data.get("name") or data.get("ID") or ""),
+            labels=_labels(data.get("labels")),
+            status=str(data.get("status") or "unknown"),
+            target=data.get("target"),
+        )
+
+
+def classify_resource(name: str, labels: Mapping[str, str], target: str, policy: Policy) -> str:
+    """Classify one target-filtered row as owned, cli-named, foreign, shared or UNKNOWN."""
+    if not policy.project_prefix or not policy.lane:
+        return "unknown"
+    scope = str(labels.get("aegis.scope") or "").strip().lower()
+    compose_project = str(labels.get("com.docker.compose.project") or "").strip().lower()
+    if scope in {"shared", "default"} or compose_project in {"shared", "default"}:
+        return "shared"
+    lowered_name = name.lower()
+    project = labels.get("aegis.project")
+    lane_label = labels.get("aegis.lane")
+    target_label = labels.get("aegis.target") or labels.get("com.supabase.project_id")
+    if project is not None and str(project).strip().lower() != policy.project_prefix:
+        return "foreign"
+    if target_label is not None and str(target_label).strip().lower() != target.strip().lower():
+        return "foreign"
+    if lane_label is not None and policy.lane not in str(lane_label).strip().lower():
+        return "foreign"
+    name_carries_all = (
+        policy.project_prefix in lowered_name
+        and policy.lane in lowered_name
+        and target.strip().lower() in lowered_name
+    )
+    target_is_named = name_carries_all or str(target_label or "").strip().lower() == target.strip().lower()
+    if project is not None and lane_label is not None:
+        if str(project).strip().lower() == policy.project_prefix and target_is_named:
+            return "owned"
+        return "unknown"
+    if name_carries_all:
+        return "cli-named"
+    return "unknown"
+
+
+def _row_target(row: Mapping[str, Any]) -> tuple[str, str, str, dict[str, str]]:
+    kind = str(row.get("kind") or "container")
+    labels = _labels(row.get("labels") or row.get("Labels"))
+    rid = row.get("id") or row.get("ID") or row.get("Name") or row.get("name")
+    name = row.get("name") or row.get("Names") or row.get("Name") or rid
+    return kind, str(rid or ""), str(name or ""), labels
+
+
+def _references_target(name: str, labels: Mapping[str, str], target: str) -> bool:
+    needle = target.strip().lower()
+    if needle and needle in name.lower():
+        return True
+    return any(str(value).strip().lower() == needle for value in labels.values())
+
+
+def build_inventory(rows: Iterable[Mapping[str, Any]], target: str, policy: Policy) -> tuple[Resource, ...]:
+    resources: list[Resource] = []
+    for row in rows:
+        kind, rid, name, labels = _row_target(row)
+        if not rid:
+            continue
+        if not _references_target(name, labels, target):
+            continue
+        status = classify_resource(name, labels, target, policy)
+        resources.append(
+            Resource(kind=kind, id=rid, name=name, labels=labels, status=status, target=target)
+        )
+    return tuple(sorted(resources, key=lambda item: (item.kind, item.id)))
+
+
+def _decode_inventory(text: str, kind: str) -> list[dict[str, Any]]:
+    stripped = text.strip()
+    if not stripped:
+        return []
+    try:
+        parsed = json.loads(stripped)
+    except json.JSONDecodeError:
+        rows: list[dict[str, Any]] = []
+        for line in stripped.splitlines():
+            line = line.strip()
+            if not line:
+                continue
+            try:
+                parsed_line = json.loads(line)
+            except json.JSONDecodeError as exc:
+                raise InventoryError(f"inventory output is not JSON: {line[:120]!r}") from exc
+            if not isinstance(parsed_line, Mapping):
+                raise InventoryError("inventory row is not a JSON object")
+            row = dict(parsed_line)
+            row.setdefault("kind", kind)
+            rows.append(row)
+        return rows
+    if isinstance(parsed, Mapping):
+        parsed = [parsed]
+    if not isinstance(parsed, list):
+        raise InventoryError("inventory output is not a JSON object or array")
+    rows = []
+    for item in parsed:
+        if not isinstance(item, Mapping):
+            raise InventoryError("inventory row is not a JSON object")
+        row = dict(item)
+        row.setdefault("kind", kind)
+        rows.append(row)
+    return rows
+
+
+class SubprocessRunner:
+    """Real read-only Docker inventory runner; never used by the tests."""
+
+    def __init__(self, timeout: int = 60) -> None:
+        self.timeout = timeout
+
+    def __call__(self, argv: Sequence[str]) -> str:
+        completed = subprocess.run(
+            list(argv),
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            timeout=self.timeout,
+            check=False,
+        )
+        if completed.returncode != 0:
+            detail = completed.stderr.strip() or completed.stdout.strip()
+            raise InventoryError(
+                f"inventory command failed ({completed.returncode}): "
+                f"{' '.join(argv)}: {detail}"
+            )
+        return completed.stdout
+
+
+class SubprocessExecutor:
+    """Real executor used only by the CLI after every guard check has passed."""
+
+    def __call__(self, argv: Sequence[str]) -> int:
+        return subprocess.run(list(argv), check=False).returncode
+
+
+@dataclass(frozen=True)
+class CommandPlan:
+    argv: tuple[str, ...]
+    tool: str
+    verb: str
+    project_id: str | None = None
+    resource_args: tuple[str, ...] = ()
+    all_flag: bool = False
+    volume_flag: bool = False
+    prune: bool = False
+    workdir: str | None = None
+    parse_error: str | None = None
+
+
+def _option(argv: Sequence[str], name: str) -> str | None:
+    for index, token in enumerate(argv):
+        if token == name and index + 1 < len(argv):
+            return argv[index + 1]
+        prefix = name + "="
+        if token.startswith(prefix):
+            return token[len(prefix):]
+    return None
+
+
+def _positional(tokens: Sequence[str], value_options: frozenset[str] = frozenset()) -> list[str]:
+    result: list[str] = []
+    index = 0
+    while index < len(tokens):
+        token = tokens[index]
+        if token in value_options:
+            index += 2
+            continue
+        if token.startswith("-"):
+            index += 1
+            continue
+        result.append(token)
+        index += 1
+    return result
+
+
+def _classify_supabase(argv: Sequence[str]) -> CommandPlan:
+    verb = ""
+    for token in argv[1:]:
+        if not token.startswith("-"):
+            verb = token.lower()
+            break
+    if verb != "stop":
+        return CommandPlan(
+            argv=tuple(argv),
+            tool="supabase",
+            verb=verb or "unknown",
+            parse_error=f"unsupported supabase command {verb or '(none)'!r}; only 'stop' is in scope",
+        )
+    return CommandPlan(
+        argv=tuple(argv),
+        tool="supabase",
+        verb="stop",
+        project_id=_option(argv, "--project-id"),
+        all_flag="--all" in argv,
+        volume_flag=any(token in VOLUME_FLAGS for token in argv),
+        workdir=_option(argv, "--workdir"),
+    )
+
+
+def _classify_compose(argv: Sequence[str]) -> CommandPlan:
+    rest = list(argv[1:])
+    if rest and rest[0] == "compose":
+        rest = rest[1:]
+    subcommand = ""
+    index = 0
+    value_options = frozenset({"-f", "--file", "--env-file", "--profile", "-p", "--project-name"})
+    while index < len(rest):
+        token = rest[index]
+        if token in value_options:
+            index += 2
+            continue
+        if token.startswith("-"):
+            index += 1
+            continue
+        subcommand = token.lower()
+        break
+    project_id = _option(argv, "--project-name") or _option(argv, "-p")
+    if subcommand != "down":
+        return CommandPlan(
+            argv=tuple(argv),
+            tool="docker",
+            verb=f"compose-{subcommand or 'unknown'}",
+            parse_error=f"unsupported compose command {subcommand or '(none)'!r}; only 'down' is in scope",
+        )
+    return CommandPlan(
+        argv=tuple(argv),
+        tool="docker",
+        verb="compose-down",
+        project_id=project_id,
+        all_flag="--all" in rest,
+        volume_flag=any(token in {"-v", "--volumes"} for token in rest),
+    )
+
+
+def _classify_docker(argv: Sequence[str]) -> CommandPlan:
+    tokens = list(argv[1:])
+    if not tokens:
+        return CommandPlan(argv=tuple(argv), tool="docker", verb="unknown", parse_error="empty docker command")
+    if tokens[0] == "compose":
+        return _classify_compose(argv)
+    verb = tokens[0].lower()
+    if verb == "rm":
+        resources = tuple(_positional(tokens[1:]))
+        return CommandPlan(
+            argv=tuple(argv),
+            tool="docker",
+            verb="rm",
+            resource_args=resources,
+            all_flag="--all" in tokens or "-a" in tokens,
+        )
+    if verb == "volume" and len(tokens) > 1 and tokens[1].lower() == "rm":
+        resources = tuple(_positional(tokens[2:]))
+        return CommandPlan(
+            argv=tuple(argv),
+            tool="docker",
+            verb="volume-rm",
+            resource_args=resources,
+            all_flag="--all" in tokens,
+            volume_flag=True,
+        )
+    prune_verbs = {
+        "system": "system-prune",
+        "volume": "volume-prune",
+        "container": "container-prune",
+        "network": "network-prune",
+        "image": "image-prune",
+    }
+    if verb in prune_verbs and "prune" in [token.lower() for token in tokens]:
+        prune_verb = prune_verbs[verb]
+        return CommandPlan(
+            argv=tuple(argv),
+            tool="docker",
+            verb=prune_verb,
+            all_flag="--all" in tokens or "-a" in tokens,
+            volume_flag=prune_verb in {"system-prune", "volume-prune"}
+            or any(token in {"-v", "--volumes"} for token in tokens),
+            prune=True,
+        )
+    if verb == "prune":
+        return CommandPlan(
+            argv=tuple(argv), tool="docker", verb="prune", prune=True,
+            volume_flag=any(token in {"-v", "--volumes"} for token in tokens),
+            all_flag="--all" in tokens or "-a" in tokens,
+        )
+    return CommandPlan(
+        argv=tuple(argv),
+        tool="docker",
+        verb=verb,
+        parse_error=f"unsupported docker command {verb!r}; only cleanup commands are in scope",
+    )
+
+
+def classify_command(command: "str | Sequence[str]") -> CommandPlan:
+    if isinstance(command, str):
+        argv, error = split_command(command)
+    else:
+        argv, error = [str(token) for token in command], None
+    if error:
+        return CommandPlan(argv=tuple(argv), tool="", verb="", parse_error=error)
+    if not argv:
+        return CommandPlan(argv=(), tool="", verb="", parse_error="empty command")
+    program = os.path.basename(argv[0]).lower()
+    if program.endswith(".exe"):
+        program = program[:-4]
+    if program == "supabase":
+        return _classify_supabase(argv)
+    if program == "docker":
+        return _classify_docker(argv)
+    return CommandPlan(
+        argv=tuple(argv),
+        tool=program,
+        verb="",
+        parse_error=f"unsupported tool {program!r}; only docker and supabase cleanup commands are in scope",
+    )
+
+
+@dataclass(frozen=True)
+class Verdict:
+    allowed: bool
+    reasons: tuple[str, ...]
+    stop_allowed: bool = False
+    volume_deletion_allowed: bool = False
+    plan: CommandPlan | None = None
+    inventory: tuple[Resource, ...] = ()
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "allowed": self.allowed,
+            "stop_allowed": self.stop_allowed,
+            "volume_deletion_allowed": self.volume_deletion_allowed,
+            "reasons": list(self.reasons),
+            "command": {
+                "tool": self.plan.tool if self.plan else "",
+                "verb": self.plan.verb if self.plan else "",
+                "project_id": self.plan.project_id if self.plan else None,
+                "resource_args": list(self.plan.resource_args) if self.plan else [],
+                "all_flag": self.plan.all_flag if self.plan else False,
+                "volume_flag": self.plan.volume_flag if self.plan else False,
+                "prune": self.plan.prune if self.plan else False,
+            },
+            "inventory": [resource.to_dict() for resource in self.inventory],
+        }
+
+
+@dataclass(frozen=True)
+class SnapshotDiff:
+    before: tuple[Resource, ...]
+    after: tuple[Resource, ...]
+    disappeared: tuple[str, ...]
+    appeared: tuple[str, ...]
+    changed: tuple[str, ...]
+    errors: tuple[str, ...]
+
+    @property
+    def ok(self) -> bool:
+        return not self.errors
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "disappeared": list(self.disappeared),
+            "appeared": list(self.appeared),
+            "changed": list(self.changed),
+            "errors": list(self.errors),
+            "ok": self.ok,
+        }
+
+
+def compare_snapshots(
+    before: Sequence[Resource],
+    after: Sequence[Resource],
+    permit: Permit,
+    volumes_allowed: bool,
+    required_disappeared: Sequence[str] = (),
+) -> SnapshotDiff:
+    before_map = {resource.id: resource for resource in before}
+    after_map = {resource.id: resource for resource in after}
+    disappeared = tuple(sorted(set(before_map) - set(after_map)))
+    appeared = tuple(sorted(set(after_map) - set(before_map)))
+    changed = tuple(
+        sorted(
+            resource_id
+            for resource_id in set(before_map) & set(after_map)
+            if before_map[resource_id].identity() != after_map[resource_id].identity()
+        )
+    )
+    errors: list[str] = []
+    undeclared = [resource_id for resource_id in disappeared if resource_id not in permit.resources]
+    if undeclared:
+        errors.append(
+            "resources disappeared that the permit does not name: " + ", ".join(undeclared)
+        )
+    if not disappeared:
+        errors.append("no named resource disappeared; the cleanup is unproven")
+    survived = [resource_id for resource_id in required_disappeared if resource_id not in disappeared]
+    if survived:
+        errors.append(
+            "named resources did not disappear; the cleanup is incomplete: "
+            + ", ".join(survived)
+        )
+    if appeared:
+        errors.append("unexpected resources appeared during the cleanup: " + ", ".join(appeared))
+    if changed:
+        errors.append("resource identity changed during the cleanup: " + ", ".join(changed))
+    if not volumes_allowed:
+        removed_volumes = [
+            resource_id for resource_id in disappeared
+            if before_map[resource_id].kind == "volume"
+        ]
+        if removed_volumes:
+            errors.append(
+                "volumes disappeared without permit.volumes=true: " + ", ".join(removed_volumes)
+            )
+    return SnapshotDiff(
+        before=tuple(before),
+        after=tuple(after),
+        disappeared=disappeared,
+        appeared=appeared,
+        changed=changed,
+        errors=tuple(errors),
+    )
+
+
+def write_snapshot(path: "str | Path", resources: Sequence[Resource]) -> Path:
+    destination = Path(path)
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    payload = {
+        "schema": SNAPSHOT_SCHEMA,
+        "rule_id": RULE_ID,
+        "resources": [resource.to_dict() for resource in resources],
+    }
+    destination.write_text(
+        json.dumps(payload, indent=2, sort_keys=True) + "\n",
+        encoding="utf-8",
+        newline="\n",
+    )
+    return destination
+
+
+def read_snapshot(path: "str | Path") -> tuple[Resource, ...]:
+    source = Path(path)
+    try:
+        payload = json.loads(source.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError) as exc:
+        raise InventoryError(f"cannot read snapshot {source}: {exc}") from exc
+    if isinstance(payload, Mapping):
+        payload = payload.get("resources", [])
+    if not isinstance(payload, list):
+        raise InventoryError("snapshot must be a resource list or an object with a resources list")
+    return tuple(sorted((Resource.from_dict(item) for item in payload), key=lambda item: (item.kind, item.id)))
+
+
+def write_ledger(path: "str | Path", record: Mapping[str, Any]) -> Path:
+    destination = Path(path)
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    with destination.open("a", encoding="utf-8", newline="\n") as handle:
+        handle.write(json.dumps(record, sort_keys=True, separators=(",", ":")) + "\n")
+    return destination
+
+
+@dataclass(frozen=True)
+class RunResult:
+    allowed: bool
+    executed: bool
+    exit_code: int | None
+    verdict: Verdict
+    diff: SnapshotDiff | None
+    ledger_path: str | None
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "rule_id": RULE_ID,
+            "allowed": self.allowed,
+            "executed": self.executed,
+            "exit_code": self.exit_code,
+            "verdict": self.verdict.to_dict(),
+            "diff": self.diff.to_dict() if self.diff else None,
+            "ledger_path": self.ledger_path,
+        }
+
+
+class Guard:
+    """Classify, validate, inventory, execute and prove a destructive cleanup."""
+
+    def __init__(
+        self,
+        runner: Runner,
+        executor: Executor | None = None,
+        now: Callable[[], datetime] | None = None,
+    ) -> None:
+        self.runner = runner
+        self.executor = executor
+        self.now = now or utc_now
+
+    def inventory(self, target: str, policy: Policy) -> tuple[Resource, ...]:
+        rows: list[dict[str, Any]] = []
+        rows.extend(
+            _decode_inventory(
+                self.runner(["docker", "ps", "-a", "--format", "{{json .}}"]),
+                "container",
+            )
+        )
+        rows.extend(
+            _decode_inventory(
+                self.runner(["docker", "volume", "ls", "--format", "{{json .}}"]),
+                "volume",
+            )
+        )
+        return build_inventory(rows, target, policy)
+
+    def check(
+        self,
+        command: "str | Sequence[str]",
+        permit: Permit,
+        policy: Policy,
+        inventory: Sequence[Resource] | None = None,
+    ) -> Verdict:
+        plan = classify_command(command)
+        if inventory is None:
+            inventory = self.inventory(permit.target, policy)
+        resources = tuple(inventory)
+
+        hard_reasons: list[str] = []
+        volume_reasons: list[str] = []
+        stop_allowed = False
+
+        hard_reasons.extend(policy_errors(policy))
+        hard_reasons.extend(validate_permit(permit, policy, self.now()))
+
+        if plan.parse_error:
+            hard_reasons.append(plan.parse_error)
+        if plan.all_flag:
+            hard_reasons.append("--all is prohibited regardless of any permit")
+        if plan.prune:
+            hard_reasons.append(
+                "prune cannot name exact IDs and is prohibited; use the exact IDs "
+                "of the resources to delete"
+            )
+        if plan.verb in HARD_DENY_VERBS:
+            hard_reasons.append(f"{plan.verb} is a hard denial regardless of any permit")
+
+        if plan.tool == "supabase" and plan.verb == "stop":
+            stop_allowed = True
+            if not plan.project_id:
+                hard_reasons.append(
+                    "no explicit --project-id: the target would come from config.toml, "
+                    "an environment variable or a default"
+                )
+            else:
+                if not target_matches(plan.project_id, policy):
+                    hard_reasons.append(
+                        f"target {plan.project_id!r} does not match the approved prefix "
+                        f"{policy.project_prefix!r} and lane {policy.lane!r}"
+                    )
+                if policy.config_default and plan.project_id.strip().lower() == policy.config_default:
+                    hard_reasons.append(
+                        f"target {plan.project_id!r} is the configured default, not the lane target"
+                    )
+                if permit.target.strip().lower() != plan.project_id.strip().lower():
+                    hard_reasons.append("command target does not match permit.target")
+            if set(permit.resources) != {resource.id for resource in resources}:
+                hard_reasons.append(
+                    "permit.resources must equal the target inventory exactly for a stop"
+                )
+        elif plan.verb in {"rm", "volume-rm"}:
+            if not plan.resource_args:
+                hard_reasons.append("no exact container/volume IDs were named")
+            for resource_id in plan.resource_args:
+                if plan.verb == "rm" and not CONTAINER_ID_RE.fullmatch(resource_id):
+                    hard_reasons.append(
+                        f"{resource_id!r} is not an exact container ID (12-64 hex characters); "
+                        "a name is not an exact ID"
+                    )
+                if WILDCARD_RE.search(resource_id):
+                    hard_reasons.append(
+                        f"wildcard {resource_id!r} is prohibited; exact IDs only"
+                    )
+                if resource_id not in permit.resources:
+                    hard_reasons.append(f"{resource_id!r} is not in permit.resources")
+            if set(plan.resource_args) != set(permit.resources):
+                hard_reasons.append(
+                    "the command's IDs must equal permit.resources exactly"
+                )
+        elif plan.verb == "compose-down":
+            if not plan.project_id:
+                hard_reasons.append(
+                    "no explicit --project-name/-p: the Compose project would come from "
+                    "the directory name or an environment default"
+                )
+            elif not target_matches(plan.project_id, policy):
+                hard_reasons.append(
+                    f"Compose project {plan.project_id!r} does not match the approved "
+                    f"prefix {policy.project_prefix!r} and lane {policy.lane!r}"
+                )
+            if permit.target.strip().lower() != (plan.project_id or "").strip().lower():
+                hard_reasons.append("command target does not match permit.target")
+            if set(permit.resources) != {resource.id for resource in resources}:
+                hard_reasons.append(
+                    "permit.resources must equal the target inventory exactly for compose down"
+                )
+        elif not plan.parse_error:
+            hard_reasons.append(f"unsupported cleanup command: {plan.tool} {plan.verb}")
+
+        if not resources:
+            hard_reasons.append("the pre-cleanup inventory is empty; nothing may be deleted")
+        bad_rows = [resource for resource in resources if resource.status not in ALLOWED_STATUSES]
+        if bad_rows:
+            detail = ", ".join(
+                f"{resource.id} ({resource.name}) is {resource.status}"
+                for resource in bad_rows
+            )
+            hard_reasons.append(
+                "inventory contains foreign, shared or UNKNOWN rows and cleanup is denied: "
+                + detail
+            )
+        inventory_ids = {resource.id for resource in resources}
+        for resource_id in permit.resources:
+            if resource_id not in inventory_ids:
+                hard_reasons.append(
+                    f"permit resource {resource_id!r} is absent from the pre-cleanup inventory"
+                )
+        for resource_id in plan.resource_args:
+            if resource_id not in inventory_ids:
+                hard_reasons.append(
+                    f"{resource_id!r} is absent from the pre-cleanup inventory"
+                )
+
+        if permit.command:
+            permitted_argv, permitted_error = split_command(permit.command)
+            if permitted_error:
+                hard_reasons.append(f"permit.command cannot be parsed: {permitted_error}")
+            elif list(permitted_argv) != list(plan.argv):
+                hard_reasons.append(
+                    "the command does not match the exact command recorded in the permit"
+                )
+
+        volume_deletion_allowed = False
+        if plan.volume_flag:
+            if permit.volumes:
+                volume_deletion_allowed = True
+            else:
+                volume_reasons.append(
+                    "volume deletion requires permit.volumes=true; stop may proceed only "
+                    "with volumes preserved"
+                )
+        elif plan.verb == "volume-rm":
+            volume_reasons.append("volume removal requires permit.volumes=true")
+
+        reasons = hard_reasons + volume_reasons
+        return Verdict(
+            allowed=not reasons,
+            reasons=tuple(reasons),
+            stop_allowed=stop_allowed and not hard_reasons,
+            volume_deletion_allowed=volume_deletion_allowed and not reasons,
+            plan=plan,
+            inventory=resources,
+        )
+
+    def run(
+        self,
+        command: str,
+        permit: Permit,
+        policy: Policy,
+        dry_run: bool = False,
+        snapshot_dir: "str | Path | None" = None,
+        ledger_path: "str | Path | None" = None,
+    ) -> RunResult:
+        before = self.inventory(permit.target, policy)
+        verdict = self.check(command, permit, policy, inventory=before)
+        if not verdict.allowed:
+            self._ledger(ledger_path, command, permit, verdict, None, False, None)
+            return RunResult(False, False, None, verdict, None, str(ledger_path) if ledger_path else None)
+
+        # Re-read the inventory and re-check the exact command immediately before
+        # execution; a permit issued earlier does not authorise a changed world.
+        before = self.inventory(permit.target, policy)
+        verdict = self.check(command, permit, policy, inventory=before)
+        if not verdict.allowed:
+            self._ledger(ledger_path, command, permit, verdict, None, False, None)
+            return RunResult(False, False, None, verdict, None, str(ledger_path) if ledger_path else None)
+
+        if snapshot_dir is not None:
+            write_snapshot(Path(snapshot_dir) / "before.json", before)
+        if dry_run:
+            return RunResult(True, False, None, verdict, None, None)
+
+        if self.executor is None:
+            raise RuntimeError("no executor configured for a non-dry run")
+        argv, error = split_command(command)
+        if error:
+            raise RuntimeError(error)
+        exit_code = self.executor(argv)
+        after = self.inventory(permit.target, policy)
+        required = (
+            tuple(verdict.plan.resource_args)
+            if verdict.plan is not None and verdict.plan.verb in {"rm", "volume-rm"}
+            else ()
+        )
+        diff = compare_snapshots(
+            before, after, permit, permit.volumes, required_disappeared=required
+        )
+        if snapshot_dir is not None:
+            write_snapshot(Path(snapshot_dir) / "after.json", after)
+        self._ledger(ledger_path, command, permit, verdict, diff, True, exit_code)
+        return RunResult(
+            allowed=diff.ok and exit_code == 0,
+            executed=True,
+            exit_code=exit_code,
+            verdict=verdict,
+            diff=diff,
+            ledger_path=str(ledger_path) if ledger_path else None,
+        )
+
+    def _ledger(
+        self,
+        path: "str | Path | None",
+        command: str,
+        permit: Permit,
+        verdict: Verdict,
+        diff: SnapshotDiff | None,
+        executed: bool,
+        exit_code: int | None,
+    ) -> None:
+        if path is None:
+            return
+        record = {
+            "schema": LEDGER_SCHEMA,
+            "rule_id": RULE_ID,
+            "recorded_at": self.now().isoformat(),
+            "permit_id": permit.permit_id,
+            "approver": permit.approver,
+            "target": permit.target,
+            "command": command,
+            "declared_resources": list(permit.resources),
+            "volumes_allowed": permit.volumes,
+            "expiry": permit.expiry,
+            "allowed": verdict.allowed,
+            "stop_allowed": verdict.stop_allowed,
+            "volume_deletion_allowed": verdict.volume_deletion_allowed,
+            "reasons": list(verdict.reasons),
+            "executed": executed,
+            "exit_code": exit_code,
+            "before": [resource.to_dict() for resource in (diff.before if diff else verdict.inventory)],
+            "after": [resource.to_dict() for resource in (diff.after if diff else ())],
+            "disappeared": list(diff.disappeared) if diff else [],
+            "appeared": list(diff.appeared) if diff else [],
+            "changed": list(diff.changed) if diff else [],
+            "outcome_errors": list(diff.errors) if diff else [],
+            "status": (
+                "denied" if not verdict.allowed
+                else "proved" if diff is not None and diff.ok
+                else "failed" if diff is not None
+                else "allowed-dry-run"
+            ),
+        }
+        write_ledger(path, record)
+
+    def audit(
+        self,
+        permit: Permit,
+        before: Sequence[Resource],
+        after: Sequence[Resource],
+    ) -> SnapshotDiff:
+        return compare_snapshots(before, after, permit, permit.volumes)
+
+
+def read_config_default(path: "str | Path") -> str | None:
+    """Read the repo-default project_id without ever using it to choose a target."""
+    source = Path(path)
+    try:
+        raw = source.read_bytes()
+    except OSError as exc:
+        raise PermitError(f"cannot read config {source}: {exc}") from exc
+    try:
+        import tomllib  # Python 3.11+
+    except ImportError:
+        text = raw.decode("utf-8", errors="replace")
+        match = re.search(r'^\s*project_id\s*=\s*["\']([^"\']+)["\']', text, re.MULTILINE)
+        return match.group(1) if match else None
+    try:
+        data = tomllib.loads(raw.decode("utf-8"))
+    except (UnicodeDecodeError, tomllib.TOMLDecodeError) as exc:
+        raise PermitError(f"cannot parse config {source}: {exc}") from exc
+    value = data.get("project_id")
+    if value is None and isinstance(data.get("project"), Mapping):
+        value = data["project"].get("project_id")
+    return str(value) if value else None
+
+
+def _policy_from_args(args: argparse.Namespace, permit: Permit | None = None) -> Policy:
+    prefix = args.prefix or (permit.project_prefix if permit else "")
+    lane = args.lane or (permit.lane if permit else "")
+    config_default = getattr(args, "config_default", None)
+    if getattr(args, "config", None):
+        config_default = read_config_default(args.config)
+    return Policy(prefix, lane, config_default)
+
+
+def _permit_from_args(args: argparse.Namespace, now: datetime) -> Permit:
+    resources: list[str] = []
+    for value in args.resources or []:
+        resources.extend(item.strip() for item in value.split(",") if item.strip())
+    return Permit(
+        permit_id=args.permit_id or f"CP-{now.strftime('%Y%m%dT%H%M%SZ')}",
+        approver=args.approver or "",
+        target=args.target,
+        resources=tuple(resources),
+        volumes=args.volumes,  # None is rejected by validate_permit
+        expiry=args.expiry or "",
+        project_prefix=args.prefix or "",
+        lane=args.lane or "",
+        command=args.command,
+        created_at=now.isoformat(),
+    )
+
+
+def _print(payload: Mapping[str, Any]) -> None:
+    print(json.dumps(payload, indent=2, sort_keys=True))
+
+
+def build_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(
+        prog="cleanup_guard.py",
+        description=(
+            f"{RULE_ID}: read-only-first guard for Docker/Supabase destructive cleanup. "
+            "inventory and audit are read-only; run executes only with a valid permit."
+        ),
+    )
+    subparsers = parser.add_subparsers(dest="action", required=True)
+
+    inventory = subparsers.add_parser("inventory", help="read-only inventory filtered by target")
+    inventory.add_argument("--target", required=True, help="explicit project ID or Compose project")
+    inventory.add_argument("--prefix", help="approved app prefix")
+    inventory.add_argument("--lane", help="approved lane")
+    inventory.add_argument("--config", help="config.toml to detect a configured default (never used as a target)")
+
+    permit = subparsers.add_parser("permit", help="write a coordinator cleanup permit")
+    permit.add_argument("--target", required=True)
+    permit.add_argument("--resources", action="append", default=[], help="exact ID; repeat or comma-separate")
+    permit.add_argument("--volumes", action=argparse.BooleanOptionalAction, default=None, help="volumes allowed (required)")
+    permit.add_argument("--approver", required=True, help="coordinator approving the cleanup")
+    permit.add_argument("--expiry", required=True, help="ISO-8601 expiry instant")
+    permit.add_argument("--prefix", help="approved app prefix")
+    permit.add_argument("--lane", help="approved lane")
+    permit.add_argument("--command", help="optional exact command binding")
+    permit.add_argument("--permit-id", help="optional permit ID")
+    permit.add_argument("--out", help="write the permit here instead of stdout")
+    permit.add_argument("--force", action="store_true", help="overwrite an existing permit file")
+
+    run = subparsers.add_parser("run", help="re-validate and execute one permitted cleanup")
+    run.add_argument("--permit", required=True, help="permit JSON file")
+    run.add_argument("--command", required=True, help="exact command to execute")
+    run.add_argument("--prefix", help="override/complete the permit prefix")
+    run.add_argument("--lane", help="override/complete the permit lane")
+    run.add_argument("--config", help="config.toml; only its default target is detected, never used as a target")
+    run.add_argument("--config-default", help="explicit configured default target, for detection")
+    run.add_argument("--snapshot-dir", help="write before.json and after.json here")
+    run.add_argument("--ledger", default="cleanup-ledger.jsonl", help="append-only ledger path")
+    run.add_argument("--dry-run", action="store_true", help="validate only; execute nothing")
+
+    audit = subparsers.add_parser("audit", help="read-only before/after proof check")
+    audit.add_argument("--permit", required=True)
+    audit.add_argument("--before", required=True, help="before snapshot JSON")
+    audit.add_argument("--after", required=True, help="after snapshot JSON")
+    audit.add_argument("--ledger", help="optional append-only ledger path for the audit record")
+
+    return parser
+
+
+def main(
+    argv: Sequence[str] | None = None,
+    runner: Runner | None = None,
+    executor: Executor | None = None,
+    now: datetime | None = None,
+) -> int:
+    parser = build_parser()
+    args = parser.parse_args(argv)
+    current = now or utc_now()
+    active_runner = runner or SubprocessRunner()
+    try:
+        if args.action == "inventory":
+            policy = _policy_from_args(args)
+            guard = Guard(active_runner, executor, now=lambda: current)
+            resources = guard.inventory(args.target, policy)
+            _print({
+                "rule_id": RULE_ID,
+                "action": "inventory",
+                "target": args.target,
+                "policy": {"project_prefix": policy.project_prefix, "lane": policy.lane},
+                "complete_policy": bool(policy.project_prefix and policy.lane),
+                "resources": [resource.to_dict() for resource in resources],
+            })
+            if not policy.project_prefix or not policy.lane:
+                print("inventory: --prefix and --lane are required for a permit-grade inventory", file=sys.stderr)
+                return 3
+            return 0 if all(resource.status in ALLOWED_STATUSES for resource in resources) else 2
+
+        if args.action == "permit":
+            permit = _permit_from_args(args, current)
+            policy = Policy(args.prefix or permit.project_prefix, args.lane or permit.lane)
+            complete_policy = bool(policy.project_prefix and policy.lane)
+            errors = validate_permit(
+                permit, policy, current, require_target_policy=complete_policy
+            )
+            if not complete_policy:
+                print(
+                    "permit: project_prefix/lane are not recorded; run will require "
+                    "--prefix and --lane before this permit can authorise anything",
+                    file=sys.stderr,
+                )
+            if errors:
+                _print({"rule_id": RULE_ID, "action": "permit", "allowed": False, "errors": errors})
+                return 2
+            payload = permit.to_dict()
+            if args.out:
+                destination = Path(args.out)
+                if destination.exists() and not args.force:
+                    print(f"permit: refusing to overwrite {destination} (pass --force)", file=sys.stderr)
+                    return 1
+                destination.parent.mkdir(parents=True, exist_ok=True)
+                destination.write_text(
+                    json.dumps(payload, indent=2, sort_keys=True) + "\n",
+                    encoding="utf-8",
+                    newline="\n",
+                )
+                _print({"rule_id": RULE_ID, "action": "permit", "allowed": True, "written": str(destination)})
+            else:
+                _print(payload)
+            return 0
+
+        if args.action == "run":
+            permit = load_permit(args.permit)
+            policy = _policy_from_args(args, permit)
+            guard = Guard(active_runner, executor or SubprocessExecutor(), now=lambda: current)
+            result = guard.run(
+                args.command,
+                permit,
+                policy,
+                dry_run=args.dry_run,
+                snapshot_dir=args.snapshot_dir,
+                ledger_path=args.ledger,
+            )
+            _print(result.to_dict())
+            return 0 if result.allowed else 2
+
+        if args.action == "audit":
+            permit = load_permit(args.permit)
+            guard = Guard(active_runner, executor, now=lambda: current)
+            before = read_snapshot(args.before)
+            after = read_snapshot(args.after)
+            diff = guard.audit(permit, before, after)
+            if args.ledger:
+                write_ledger(args.ledger, {
+                    "schema": LEDGER_SCHEMA,
+                    "rule_id": RULE_ID,
+                    "recorded_at": current.isoformat(),
+                    "permit_id": permit.permit_id,
+                    "action": "audit",
+                    "disappeared": list(diff.disappeared),
+                    "appeared": list(diff.appeared),
+                    "changed": list(diff.changed),
+                    "errors": list(diff.errors),
+                    "ok": diff.ok,
+                })
+            _print({
+                "rule_id": RULE_ID,
+                "action": "audit",
+                "allowed": diff.ok,
+                "diff": diff.to_dict(),
+            })
+            return 0 if diff.ok else 2
+
+        parser.error("unknown action")
+        return 1
+    except (PermitError, InventoryError, RuntimeError, OSError) as exc:
+        print(f"cleanup_guard: {exc}", file=sys.stderr)
+        return 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

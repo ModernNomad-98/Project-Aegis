@@ -55,7 +55,14 @@ visible, never discovered later by surprise.
    cleanup was explicitly requested. A container or scratch item whose name,
    labels, owner, identity or merge state cannot be established is recorded as
    UNKNOWN, not omitted. Completion alone retains: an unmerged task reports its
-   resources as retained, not deleted.
+   resources as retained, not deleted. A destructive cleanup is reported
+   only with its `AEGIS-DESTRUCTIVE-CLEANUP-001` cleanup permit
+   (coordinator, target project ID, exact resource IDs, volumes allowed,
+   expiry), its target-filtered pre-cleanup inventory, its before/after
+   snapshots and its ledger row. A raw `supabase stop`, `docker rm`,
+   `docker volume rm`, prune or `docker compose down -v` command without a
+   permit is a hard-stop rule breach: the closeout gate denies it, and in
+   phase 2 a PreToolUse hook will deny it (that hook is not wired yet).
 
 ## Workflow
 
@@ -85,8 +92,15 @@ visible, never discovered later by surprise.
    explicit cleanup and the immediate identity recheck before each deletion;
    and the cleanup-ledger path in `docs/project-state.md`. Report a deletion
    without a pre-deletion ledger row, merge evidence or an explicit cleanup
-   action as a rule breach. If the task is complete but unmerged, report every
-   resource as retained. If nothing was created, write "None."
+   action as a rule breach. A destructive cleanup additionally names its
+   `AEGIS-DESTRUCTIVE-CLEANUP-001` permit (coordinator, target project ID,
+   exact resource IDs, volumes allowed, expiry), its target-filtered
+   pre-cleanup inventory and its before/after snapshots proving only the
+   named resources disappeared; a raw cleanup command without a permit is a
+   hard-stop rule breach and the closeout cannot pass while it stands, and
+   phase 2 will add a PreToolUse hook (not wired yet). If the task is
+   complete but unmerged, report every resource as retained. If nothing was
+   created, write "None."
 7. Build the per-deliverable trace in section 5: one row per deliverable from
    step 1, naming the request item, the files that serve it, the check that
    proves it, and the evidence item. Each evidence item carries its
@@ -185,8 +199,11 @@ containers created (exact ID, name, Compose project/service and the three
 creations, the read-only audit performed, any explicit cleanup with its
 immediate identity recheck, and the cleanup-ledger path. A deletion with no
 pre-deletion ledger row, merge evidence or explicit cleanup action is a rule
-breach. A completed but unmerged item retains its resources, and a resource
-whose owner, merge state, canonical containment or dependency is UNKNOWN is
+breach. A destructive cleanup also names the `AEGIS-DESTRUCTIVE-CLEANUP-001`
+permit, target-filtered pre-cleanup inventory and before/after snapshots; a
+raw cleanup command without a permit is a hard-stop breach, not a pass. A
+completed but unmerged item retains its resources, and a resource whose
+owner, merge state, canonical containment or dependency is UNKNOWN is
 listed as retained.
 
 ## Validation Checklist
@@ -222,6 +239,10 @@ listed as retained.
       explicit cleanup with an immediate identity recheck, and the
       cleanup-ledger path; completed-but-unmerged and UNKNOWN items are listed
       as retained.
+- [ ] Every destructive cleanup names its `AEGIS-DESTRUCTIVE-CLEANUP-001`
+      permit, explicit target, exact IDs, target-filtered inventory and
+      before/after proof; a raw command with no permit is reported as a
+      hard-stop breach, never as a completed cleanup.
 
 ## Gotchas
 
@@ -245,6 +266,12 @@ listed as retained.
   with unmerged work reports its containers and scratch as retained.
 - A matching name is not ownership: the exact ID and the three labels are the
   audit handle, and a missing label makes the resource UNKNOWN, not owned.
+- `--no-backup` is not a backup decision: it deletes the target stack's data
+  volumes. A stop with volumes preserved and a volume deletion are separate
+  approvals, and a default/config-derived target is never acceptable.
+- A destructive cleanup that "worked" is still a hard-stop breach when it
+  ran as a raw command with no permit, no target-filtered inventory and no
+  before/after proof.
 
 ## Stop Conditions
 
@@ -258,6 +285,9 @@ listed as retained.
   check "not verified" for the head.
 - Unable to determine whether a requested deliverable was completed → say so
   explicitly in the report rather than guessing a status.
+- Asked to close out a destructive cleanup with no permit, no explicit target,
+  no target-filtered inventory or no before/after proof → refuse to call it
+  complete; record the breach.
 
 ## Supporting Files
 

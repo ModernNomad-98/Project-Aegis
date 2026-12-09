@@ -164,6 +164,57 @@ are forbidden. If any audit item is UNKNOWN — including an unlabelled containe
 an unclear owner, an unproven merge, an unclear dependency or a changed
 identity — the resource MUST be retained and recorded in the ledger as UNKNOWN;
 UNKNOWN is never a reason to delete.
+**Destructive cleanup is a hard stop — AEGIS-DESTRUCTIVE-CLEANUP-001 (not advisory).**
+A destructive cleanup may only target resources identified by an explicit
+immutable project ID and resource list, verified against a pre-cleanup inventory
+and approved by the coordinator. Configuration/environment-derived targets,
+`--all`, wildcards, and volume deletion without separate approval are
+prohibited. The rule covers `supabase stop`, `docker rm`, `docker volume rm`,
+`docker system prune`, `docker volume prune`, `docker compose down -v`, and any
+`--no-backup` / `--volumes` / `-v` / `--prune`. Before any such call:
+1. **Explicit target.** Name `--project-id` or the exact container/volume IDs.
+   A target that would come from `supabase/config.toml`, an environment variable
+   or a default is denied.
+2. **Pre-cleanup inventory, filtered by the target.** Every row must match the
+   approved app prefix and lane. Any foreign, shared or UNKNOWN row denies the
+   cleanup.
+3. **Cleanup permit.** The coordinator approves a permit naming the coordinator,
+   the target ID, the exact resource list, whether volumes are allowed, and an
+   expiry. No permit, no call.
+4. **Volumes preserved by default.** `--no-backup`, `-v`, `volume rm` and
+   `compose down -v` require `permit.volumes=true` and an explicit target; they
+   are never run against a shared, default or other-lane stack.
+5. **Before/after proof.** Record the before and after snapshots and a ledger row
+   proving only the named resources disappeared.
+Hard denials, regardless of permit: a repo-default or non-prefix target; `--all`;
+`docker system prune`; `docker volume prune`; wildcard volume removal; a target
+read from config after creation; and shared/default/other-lane cleanup by a
+lane.
+**Incident provenance (reported, not independently verified).** On 2026-12-09 a
+lane ran `supabase stop --workdir . --no-backup` after restoring
+`supabase/config.toml` to the repository default. The CLI resolved the
+repo-default project instead of the lane project, and `--no-backup` deleted the
+wrong stack's data volumes. The owner reported the incident; this repository has
+not independently verified it. Evidence path:
+`C:/agents/reports/chronos/CLEANUP-INCIDENT-20261209T1735Z.md`.
+
+**Cleanup guard is the only permitted path (reference).**
+`tools/resource_audit/cleanup_guard.py` is the only permitted way to perform a
+destructive cleanup under this rule. Its commands are `inventory --target`,
+`permit --target --resources --volumes --approver --expiry`, `run --permit`
+(which re-validates the exact command and inventory immediately before
+execution) and `audit`; `inventory` and `audit` are read-only by default and
+`run` executes only under a valid permit. The guard never chooses a target from
+configuration, requires the explicit `--project-id` or exact IDs, inventories
+before and after, and writes the ledger.
+Good example: inventory the lane stack before touching `config.toml`; run
+`supabase stop --project-id <prefix>-<lane>-<purpose>` with volumes preserved;
+delete volumes only under a separate permit that sets `volumes=true` and names
+the exact volume IDs.
+A raw destructive cleanup command is denied by the closeout gate (the closeout
+cannot pass while the breach stands) and, in phase 2, by a PreToolUse hook; that
+hook is **NOT wired yet**. See
+[tools/resource_audit/README.md](tools/resource_audit/README.md).
 **Cleanup ledger.** `docs/project-state.md` MUST carry a Local resources
 section that lists containers (item, exact ID, name, Compose project and
 service, all three labels, owner and status), volumes and networks created for

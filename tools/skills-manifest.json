@@ -1,6 +1,6 @@
 {
   "schema": "aegis.skills-manifest/1",
-  "source_revision": "2f07c8f3c757eb4832693f0f7026be38a80246ce",
+  "source_revision": "39b6ee5de7992452b5ffea743ea3e85c4ba587dc",
   "hash_input": "SKILL.md bytes, CRLF->LF normalized",
   "skills": [
     {
@@ -106,7 +106,7 @@
     {
       "name": "ai-closeout-reporter",
       "path": ".claude/skills/ai-closeout-reporter/SKILL.md",
-      "sha256": "3185ab2d5aa401d2cfd1dd3eafd4e7650ba682ce6cd3d9d96fddc67b3e1b43f4"
+      "sha256": "ae80887a6117c902aaae5ad00c56f5491c0286d7f5b986a49d6e5d97edbc0517"
     },
     {
       "name": "ai-cost-guardrail-designer",
