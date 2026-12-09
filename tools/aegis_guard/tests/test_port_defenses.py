@@ -1995,6 +1995,11 @@ class TestIdentityOverBlock(unittest.TestCase):
         decision that carries no path, while every path key must still refuse
         with the same typed identity error.
         """
+        if os.name == "nt":
+            self.skipTest(
+                "UNRUN: decision 3: the sh port is not a supported Windows "
+                "lane; the identity shim requires POSIX dash"
+            )
         _require_port(self, "sh")
         workspace = _Workspace(self, "aegis-p1-sh-overblock-")
         (workspace.path("repo") / "src").mkdir(parents=True)
