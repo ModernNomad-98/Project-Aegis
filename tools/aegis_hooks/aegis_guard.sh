@@ -569,6 +569,43 @@ else
     esac
 fi
 
+# The active line policy is authorization data.  Resolve the file the port is
+# actually reading, and record its host file identity, so rule 1 can protect
+# that exact object even when --lines lives outside the fixed protected-name
+# patterns (for example config/policy.lines).  A path-only match is not enough:
+# a hard link has a different spelling and the same file identity.
+resolve_required "$LINES_PATH"
+LINES_REAL=$RP_RESOLVED
+PATH_IDENTITY=''
+path_identity() {
+    PATH_IDENTITY=''
+    if ! command -v stat >/dev/null 2>&1; then
+        return 1
+    fi
+    pi_value=$(stat -c '%d:%i' "$1" 2>/dev/null)
+    case "$pi_value" in
+        ''|*[!0-9:]*) pi_value='' ;;
+    esac
+    if [ -z "$pi_value" ]; then
+        # BSD/macOS stat spelling; GNU stat -f prints filesystem data, which
+        # the numeric pattern above rejects, so this branch cannot confuse the
+        # two.
+        pi_value=$(stat -f '%d:%i' "$1" 2>/dev/null)
+        case "$pi_value" in
+            ''|*[!0-9:]*) pi_value='' ;;
+        esac
+    fi
+    if [ -z "$pi_value" ]; then
+        return 1
+    fi
+    PATH_IDENTITY=$pi_value
+    return 0
+}
+if ! path_identity "$LINES_REAL"; then
+    write_error "aegis_guard: cannot establish line-policy file identity: $LINES_PATH"
+fi
+LINES_IDENTITY=$PATH_IDENTITY
+
 if command -v sha256sum >/dev/null 2>&1; then
     SHA=$(sha256sum "$LINES_PATH" 2>/dev/null | awk '{print $1}')
 elif command -v shasum >/dev/null 2>&1; then
@@ -678,6 +715,24 @@ AEGIS_PARTS_EOF
             return 0
             ;;
     esac
+    # F3: the file the port is currently treating as its authorization data is
+    # protected by resolved path and (when the target exists) by host file
+    # identity, not only by the fixed names above.  A hard link or a spelling
+    # outside the protected-name patterns therefore cannot rewrite the active
+    # policy.
+    cp_identity=''
+    if [ -e "$cp_target" ] || [ -L "$cp_target" ]; then
+        if path_identity "$cp_target"; then cp_identity=$PATH_IDENTITY; fi
+    fi
+    if [ "$cp_target" = "$LINES_REAL" ]; then
+        CP_PROBLEM="protected path 'active line policy' for $cp_key: $cp_raw"
+        return 0
+    fi
+    if [ -n "$LINES_IDENTITY" ] && [ -n "$cp_identity" ] &&
+        [ "$cp_identity" = "$LINES_IDENTITY" ]; then
+        CP_PROBLEM="protected path 'active line policy' for $cp_key: $cp_raw"
+        return 0
+    fi
     return 0
 }
 
