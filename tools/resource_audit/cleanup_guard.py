@@ -34,7 +34,8 @@ LEDGER_SCHEMA = "aegis.cleanup-ledger/1"
 SNAPSHOT_SCHEMA = "aegis.cleanup-snapshot/1"
 PERMIT_SCHEMA = "aegis.cleanup-permit/1"
 
-ALLOWED_STATUSES = frozenset({"owned", "cli-named"})
+ALLOWED_STATUSES = frozenset({"owned"})
+REQUIRED_LABELS = ("aegis.project", "aegis.item", "aegis.owner")
 HARD_DENY_VERBS = frozenset({"system-prune", "volume-prune"})
 WILDCARD_RE = re.compile(r"[*?\[\]{}]")
 SHELL_META_RE = re.compile(r"[;&|\x60$<>\n\r]")
@@ -337,36 +338,49 @@ class Resource:
 
 
 def classify_resource(name: str, labels: Mapping[str, str], target: str, policy: Policy) -> str:
-    """Classify one target-filtered row as owned, cli-named, foreign, shared or UNKNOWN."""
+    """Classify one target-filtered row as owned, foreign, shared or UNKNOWN.
+
+    Only a row carrying all three required labels (REQUIRED_LABELS) can be
+    owned. A row that carries some but not all of them is UNKNOWN and retained:
+    a matching name, or 'aegis.lane' alone, is never an ownership proof. A row
+    with no aegis label is UNKNOWN as well; cli-named is not an allowed status.
+    """
     if not policy.project_prefix or not policy.lane:
         return "unknown"
-    scope = str(labels.get("aegis.scope") or "").strip().lower()
-    compose_project = str(labels.get("com.docker.compose.project") or "").strip().lower()
+    normalized = {
+        str(key).strip().lower(): str(value).strip().lower()
+        for key, value in labels.items()
+    }
+    scope = normalized.get("aegis.scope", "")
+    compose_project = normalized.get("com.docker.compose.project", "")
     if scope in {"shared", "default"} or compose_project in {"shared", "default"}:
         return "shared"
+    project = normalized.get("aegis.project") or None
+    lane_label = normalized.get("aegis.lane") or None
+    target_label = (
+        normalized.get("aegis.target")
+        or normalized.get("com.supabase.project_id")
+        or None
+    )
+    if project is not None and project != policy.project_prefix:
+        return "foreign"
+    if target_label is not None and target_label != target.strip().lower():
+        return "foreign"
+    if lane_label is not None and policy.lane not in lane_label:
+        return "foreign"
+    if any(not normalized.get(label) for label in REQUIRED_LABELS):
+        return "unknown"
     lowered_name = name.lower()
-    project = labels.get("aegis.project")
-    lane_label = labels.get("aegis.lane")
-    target_label = labels.get("aegis.target") or labels.get("com.supabase.project_id")
-    if project is not None and str(project).strip().lower() != policy.project_prefix:
-        return "foreign"
-    if target_label is not None and str(target_label).strip().lower() != target.strip().lower():
-        return "foreign"
-    if lane_label is not None and policy.lane not in str(lane_label).strip().lower():
-        return "foreign"
     name_carries_all = (
         policy.project_prefix in lowered_name
         and policy.lane in lowered_name
         and target.strip().lower() in lowered_name
     )
-    target_is_named = name_carries_all or str(target_label or "").strip().lower() == target.strip().lower()
-    if project is not None and lane_label is not None:
-        if str(project).strip().lower() == policy.project_prefix and target_is_named:
-            return "owned"
-        return "unknown"
-    if name_carries_all:
-        return "cli-named"
-    return "unknown"
+    target_is_named = (
+        name_carries_all
+        or str(target_label or "").strip().lower() == target.strip().lower()
+    )
+    return "owned" if target_is_named else "unknown"
 
 
 def _row_target(row: Mapping[str, Any]) -> tuple[str, str, str, dict[str, str]]:
@@ -477,6 +491,7 @@ class CommandPlan:
     all_flag: bool = False
     volume_flag: bool = False
     prune: bool = False
+    remove_orphans: bool = False
     workdir: str | None = None
     parse_error: str | None = None
 
@@ -489,6 +504,14 @@ def _option(argv: Sequence[str], name: str) -> str | None:
         if token.startswith(prefix):
             return token[len(prefix):]
     return None
+
+
+def _has_remove_orphans(tokens: Sequence[str]) -> bool:
+    """True for the Compose flag that removes containers outside the project."""
+    return any(
+        token == "--remove-orphans" or token.startswith("--remove-orphans=")
+        for token in tokens
+    )
 
 
 def _positional(tokens: Sequence[str], value_options: frozenset[str] = frozenset()) -> list[str]:
@@ -527,6 +550,10 @@ def _classify_supabase(argv: Sequence[str]) -> CommandPlan:
         project_id=_option(argv, "--project-id"),
         all_flag="--all" in argv,
         volume_flag=any(token in VOLUME_FLAGS for token in argv),
+        prune=any(
+            token == "--prune" or token.startswith("--prune=")
+            for token in argv
+        ),
         workdir=_option(argv, "--workdir"),
     )
 
@@ -554,6 +581,7 @@ def _classify_compose(argv: Sequence[str]) -> CommandPlan:
             argv=tuple(argv),
             tool="docker",
             verb=f"compose-{subcommand or 'unknown'}",
+            remove_orphans=_has_remove_orphans(rest),
             parse_error=f"unsupported compose command {subcommand or '(none)'!r}; only 'down' is in scope",
         )
     return CommandPlan(
@@ -563,6 +591,7 @@ def _classify_compose(argv: Sequence[str]) -> CommandPlan:
         project_id=project_id,
         all_flag="--all" in rest,
         volume_flag=any(token in {"-v", "--volumes"} for token in rest),
+        remove_orphans=_has_remove_orphans(rest),
     )
 
 
@@ -690,6 +719,7 @@ class Verdict:
                 "all_flag": self.plan.all_flag if self.plan else False,
                 "volume_flag": self.plan.volume_flag if self.plan else False,
                 "prune": self.plan.prune if self.plan else False,
+                "remove_orphans": self.plan.remove_orphans if self.plan else False,
             },
             "inventory": [resource.to_dict() for resource in self.inventory],
         }
@@ -887,6 +917,11 @@ class Guard:
             hard_reasons.append(
                 "prune cannot name exact IDs and is prohibited; use the exact IDs "
                 "of the resources to delete"
+            )
+        if plan.remove_orphans:
+            hard_reasons.append(
+                "--remove-orphans can remove resources outside the named inventory "
+                "and is prohibited regardless of any permit"
             )
         if plan.verb in HARD_DENY_VERBS:
             hard_reasons.append(f"{plan.verb} is a hard denial regardless of any permit")

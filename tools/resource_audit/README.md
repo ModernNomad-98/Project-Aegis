@@ -7,13 +7,14 @@ only through injected callables, so the tests use fake engines and never touch a
 real Docker daemon or the Supabase CLI.
 
 **Phase 2 is implemented but not registered.** `.claude/settings.json` is a
-gate-guarded path, so this PR provides the exact entry in
+gate-guarded path, so this PR provides the template entry in
 `tools/resource_audit/settings.example.json` for the owner/installer to install
 after a path grant. Until then, the closeout gate is the only enforcement: a raw
 `supabase stop`, `docker rm`, `docker network rm`, `docker volume rm`, prune,
-`docker compose down -v`, `docker compose rm` or
-`docker compose up --remove-orphans` command with no permit is a hard-stop rule
-breach and the closeout cannot pass while it stands.
+`docker compose down -v`, `docker compose down --remove-orphans`,
+`docker compose rm` or `docker compose up --remove-orphans` command, or a
+cleanup command carrying `--prune`, with no permit is a hard-stop rule breach
+and the closeout cannot pass while it stands.
 
 ## Why the hard stop exists
 
@@ -55,8 +56,10 @@ If a permit omits `project_prefix`/`lane`, `permit` writes it with a warning and
    `--project-name`/`-p`. A target that would come from `config.toml`, an
    environment variable or a default is denied.
 2. **Target-filtered pre-cleanup inventory.** Every row must match the approved
-   app prefix and lane. `foreign`, `shared` and `UNKNOWN` rows deny the call.
-   The permit's exact resource list must exist in that inventory.
+   app prefix and lane. Only a row carrying all three required labels is
+   `owned`; an unlabelled or partially labelled row is `UNKNOWN` and retained.
+   `foreign`, `shared` and `UNKNOWN` rows deny the call. The permit's exact
+   resource list must exist in that inventory.
 3. **Cleanup permit.** The coordinator, target ID, exact resource IDs, a JSON
    boolean `volumes`, and a future expiry are validated.
 4. **Volumes preserved by default.** `--no-backup`, `-v`, `volume rm` and
@@ -68,8 +71,10 @@ If a permit omits `project_prefix`/`lane`, `permit` writes it with a warning and
    disappear fails the run.
 
 Hard denials regardless of any permit: a repo-default or non-prefix target,
-`--all`, `docker system prune`, `docker volume prune`, wildcard removal, a
-target read from configuration, and shared/default/other-lane cleanup.
+`--all`, `docker system prune`, `docker volume prune`, `docker rm -a`,
+container/network prune, wildcard removal, a target read from configuration,
+shared/default/other-lane cleanup, `supabase stop --prune`, and any
+`docker compose ... --remove-orphans`.
 
 ## Phase 2 PreToolUse hook
 
@@ -93,9 +98,10 @@ take the rest of the line as the command), and the wrappers `command`,
 `builtin`, `exec`, `time`, `nohup`, `setsid`, `sudo`, `env`, `nice`, `stdbuf`,
 `timeout`, `xargs` and the package runners. Inside those shapes it recognizes
 `supabase stop`, `docker rm`, `docker container rm`, `docker network rm`,
-`docker volume rm`, Docker prune spellings, `docker compose down`/`down -v`,
-`docker compose rm`, `docker compose up --remove-orphans`, and commands
-carrying `--no-backup`, `--volumes`, `-v` on a cleanup verb, or `--prune`. A
+`docker volume rm`, Docker prune spellings, `docker compose down` /
+`down -v` / `down --remove-orphans`, `docker compose rm`,
+`docker compose up --remove-orphans`, and commands carrying `--no-backup`,
+`--volumes`, `-v` on a cleanup verb, or `--prune`. A
 shape it cannot parse safely is denied. A non-destructive Bash call is allowed.
 A recognized non-Bash tool is allowed; an unknown tool name or a malformed
 PreToolUse shape is denied conservatively.
@@ -106,9 +112,12 @@ through the guard's target and inventory checks. The guard's supported Compose
 cleanup verb remains `down`, so those two shapes are currently denied even
 with a permit (the guard reports an unsupported compose command) rather than
 being allowed silently. `docker compose down` and `down -v` keep their existing
-behavior. `docker network rm` is likewise in the destructive scope and denies
-without a permit; the guard does not yet authorize network removal, so it also
-denies with a permit.
+behavior. `docker compose down --remove-orphans` is a hard denial even with a
+permit: `--remove-orphans` can remove resources outside the named, inventoried
+resource list. `supabase stop --prune` is denied for the same reason:
+`--prune` cannot name exact IDs. `docker network rm` is likewise in the
+destructive scope and denies without a permit; the guard does not yet authorize
+network removal, so it also denies with a permit.
 
 A here-document (`<<` or `<<-`) body is not shell text the classifier can
 prove. A heredoc shape is denied as unparseable instead of being followed or
@@ -145,10 +154,11 @@ inject fixture inventory rows and never start Docker or Supabase.
 ### Registration (example; gate-guarded install)
 
 This PR does **not** install the entry: `.claude/settings.json` is a gate-guarded
-path and requires the owner's path grant. The exact entry is provided in
+path and requires the owner's path grant. The template entry is provided in
 `tools/resource_audit/settings.example.json`; the owner or adapter installer
-copies it after that grant, replacing the placeholders with the checkout path,
-prefix, lane and permit path:
+copies it after that grant and replaces the `<checkout>`, `<prefix>`, `<lane>`
+and `<permit.json>` placeholders. Use absolute paths: a relative `--permit` or
+`--config` path resolves against the hook's working directory.
 
 ```json
 {
@@ -227,10 +237,14 @@ the hook denies.
 
 ## Inventory statuses
 
-- `owned` — the three `aegis.*` labels agree with the target and prefix/lane.
-- `cli-named` — no `aegis.*` labels, but the name carries the prefix, lane and
-  target (the Supabase CLI names its stack this way).
+- `owned` — the row carries all three required labels `aegis.project`,
+  `aegis.item` and `aegis.owner`, with a non-empty item and owner, a project
+  equal to the approved prefix, and a name or `aegis.target` that matches the
+  target. `aegis.lane` is optional and never substitutes for a required label.
 - `foreign`, `shared`, `unknown` — deny cleanup; the row is never deleted.
+  A row with no `aegis.*` label, or with any of the three required labels
+  missing or empty, is `unknown` even when its name matches the prefix, lane
+  and target. There is no deletable name-only status.
 
 `docker rm` accepts only a 12-64 character hex container ID; a container name is
 not an exact ID. `docker volume rm` accepts the exact volume name, which is the
@@ -257,17 +271,20 @@ python -m unittest discover -s tools/resource_audit/tests -p 'test_*.py' -v
 python -P -B scripts/validate-skills.py
 ```
 
-The test suite covers the seven guard acceptance cases, foreign/unknown/shared/
-changed fixtures, hard denials, permit expiry, the ledger and the guard CLI. It
-also covers the hook's eight owner cases, the literal allow/deny exit contract
-through a real subprocess, malformed input, unknown tool shapes, the hardened
-shell spellings (environment assignments including `+=` and array forms,
-negation, parentheses, `eval`, here-strings, `cmd /c`, PowerShell `-Command`
-and wrappers), command composition, top-level newline/CRLF/CR separators
-(including inside `bash -c`, `eval`, here-strings and parentheses), benign
-multiline commands, quoted line breaks, heredoc denial, the Compose cleanup
-scope (`rm`, `up --remove-orphans`, `down`), `docker network rm` and the
-volume-permit rule.
+The test suite covers the seven guard acceptance cases, the three-required-label
+rule (full labels owned; project+lane, missing owner and missing item UNKNOWN
+with cleanup denied and no execution), unlabelled rows retained as UNKNOWN,
+foreign/unknown/shared/changed fixtures, hard denials, permit expiry, the
+ledger and the guard CLI. It also covers the hook's eight owner cases, the
+literal allow/deny exit contract through a real subprocess, malformed input,
+unknown tool shapes, the hardened shell spellings (environment assignments
+including `+=` and array forms, negation, parentheses, `eval`, here-strings,
+`cmd /c`, PowerShell `-Command` and wrappers), command composition, top-level
+newline/CRLF/CR separators (including inside `bash -c`, `eval`, here-strings and
+parentheses), benign multiline commands, quoted line breaks, heredoc denial,
+the Compose cleanup scope (`rm`, `up --remove-orphans`, `down`,
+`down --remove-orphans` denial), `supabase stop --prune` denial,
+`docker network rm` and the volume-permit rule.
 The hook tests inject fake inventory rows and permit fixtures; no test starts
 Docker or Supabase.
 
@@ -275,9 +292,10 @@ Docker or Supabase.
 
 - The inventory runner uses `docker ps -a` and `docker volume ls`; a host
   without Docker cannot produce a permit-grade inventory.
-- `cli-named` classification is a name heuristic. Missing labels are reported
-  as `cli-named` only when the name carries the prefix, lane and target; every
-  other unlabelled row is `UNKNOWN` and retained.
+- A name that carries the prefix, lane and target is not an ownership proof.
+  A row with no `aegis.*` label, or missing any of `aegis.project`,
+  `aegis.item` and `aegis.owner`, is `UNKNOWN` and retained; there is no
+  deletable `cli-named` fallback.
 - This change implements the phase-2 PreToolUse hook but does not register it in
   any effective Claude Code settings file. Until the registration step above is
   performed, the closeout gate remains the only enforcement. The change does not
@@ -286,8 +304,10 @@ Docker or Supabase.
   tool-call gate, not an operating-system sandbox: a process started by another
   command can still reach Docker directly. Accepted bypass classes are a cleanup
   run by an interpreter (`python -c ...`), a script file (`bash script.sh`), a
-  shell fed from a pipe (`... | bash`), and any wrapper outside the classifier's
-  list. A heredoc (`bash <<EOF`) is not an accepted bypass: it denies as
+  shell fed from a pipe (`... | bash`), a cleanup verb or argument supplied by
+  shell expansion (for example `docker $VERB ...` or `docker r$X ...`), and
+  any wrapper outside the classifier's list. A heredoc (`bash <<EOF`) is not an
+  accepted bypass: it denies as
   unparseable. Because `<<` is treated as an unparseable heredoc operator, the
   rare arithmetic shift `$((1<<2))` also denies; that false positive is accepted
   rather than widening the tokenizer. Shell escape syntax is not decoded either:

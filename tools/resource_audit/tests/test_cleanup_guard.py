@@ -240,8 +240,8 @@ class FixtureCases(unittest.TestCase):
             [(resource.id, resource.status) for resource in resources],
             [
                 ("aaaaaaaaaaaa", "owned"),
-                ("bbbbbbbbbbbb", "cli-named"),
-                ("vol-lane-1", "cli-named"),
+                ("bbbbbbbbbbbb", "owned"),
+                ("vol-lane-1", "owned"),
             ],
         )
 
@@ -326,6 +326,151 @@ class FixtureCases(unittest.TestCase):
             "volume deletion requires permit.volumes=true",
             " | ".join(denied.reasons),
         )
+
+
+class LabelRequirementCases(unittest.TestCase):
+    """B2: only the three required labels make a row owned and deletable."""
+
+    PARTIAL_CASES = (
+        ("inventory_labels_project_lane.json", "e11111111111"),
+        ("inventory_labels_no_owner.json", "e33333333333"),
+        ("inventory_labels_no_item.json", "e44444444444"),
+    )
+
+    def test_full_required_labels_are_owned(self):
+        resources = build("inventory_labels_full.json")
+        self.assertEqual(
+            [(resource.id, resource.status) for resource in resources],
+            [("e22222222222", "owned")],
+        )
+
+    def test_partial_labels_are_unknown(self):
+        for fixture_name, resource_id in self.PARTIAL_CASES:
+            with self.subTest(fixture=fixture_name):
+                resources = build(fixture_name)
+                self.assertEqual(
+                    [(resource.id, resource.status) for resource in resources],
+                    [(resource_id, "unknown")],
+                )
+
+    def test_partial_labels_deny_cleanup_and_execution(self):
+        for fixture_name, resource_id in self.PARTIAL_CASES:
+            with self.subTest(fixture=fixture_name):
+                active = engine(fixture_name, remove={resource_id})
+                guard = cg.Guard(active, active.execute, now=lambda: NOW)
+                command = "docker rm " + resource_id
+                denied = guard.check(
+                    command, permit(resources=[resource_id]), POLICY
+                )
+                self.assertFalse(denied.allowed)
+                self.assertIn("unknown", " | ".join(denied.reasons).lower())
+                result = guard.run(
+                    command, permit(resources=[resource_id]), POLICY
+                )
+                self.assertFalse(result.allowed)
+                self.assertFalse(result.executed)
+                self.assertEqual(active.execute_calls, [])
+
+    def test_full_required_labels_allow_execution(self):
+        active = engine("inventory_labels_full.json", remove={"e22222222222"})
+        guard = cg.Guard(active, active.execute, now=lambda: NOW)
+        result = guard.run(
+            "docker rm e22222222222",
+            permit(resources=["e22222222222"]),
+            POLICY,
+        )
+        self.assertTrue(result.allowed)
+        self.assertTrue(result.executed)
+        self.assertEqual(result.diff.disappeared, ("e22222222222",))
+
+    def test_unlabelled_rows_are_unknown_and_retained(self):
+        resources = build("inventory_unlabelled.json")
+        self.assertEqual(
+            [(resource.id, resource.status) for resource in resources],
+            [
+                ("aaaaaaaaaaaa", "owned"),
+                ("bbbbbbbbbbbb", "unknown"),
+                ("vol-lane-1", "unknown"),
+            ],
+        )
+        self.assertEqual(cg.ALLOWED_STATUSES, frozenset({"owned"}))
+        active = engine(
+            "inventory_unlabelled.json",
+            remove={"aaaaaaaaaaaa", "bbbbbbbbbbbb", "vol-lane-1"},
+        )
+        guard = cg.Guard(active, active.execute, now=lambda: NOW)
+        command = "supabase stop --project-id " + TARGET + " --no-backup"
+        denied = guard.check(command, permit("permit_lane_volumes.json"), POLICY)
+        self.assertFalse(denied.allowed)
+        self.assertIn("unknown", " | ".join(denied.reasons).lower())
+        result = guard.run(command, permit("permit_lane_volumes.json"), POLICY)
+        self.assertFalse(result.allowed)
+        self.assertFalse(result.executed)
+        self.assertEqual(active.execute_calls, [])
+
+
+class HardDenialCases(unittest.TestCase):
+    """B3/B4: prune and --remove-orphans deny even with a valid permit."""
+
+    def test_supabase_stop_prune_is_denied_with_or_without_volumes(self):
+        active = engine(
+            "inventory_lane.json",
+            remove={"aaaaaaaaaaaa", "bbbbbbbbbbbb", "vol-lane-1"},
+        )
+        guard = cg.Guard(active, active.execute, now=lambda: NOW)
+        command = "supabase stop --project-id " + TARGET + " --prune"
+        for permit_name in ("permit_lane.json", "permit_lane_volumes.json"):
+            with self.subTest(permit=permit_name):
+                verdict = guard.check(command, permit(permit_name), POLICY)
+                self.assertFalse(verdict.allowed)
+                self.assertFalse(verdict.stop_allowed)
+                self.assertIn("prune", " | ".join(verdict.reasons).lower())
+        result = guard.run(command, permit("permit_lane_volumes.json"), POLICY)
+        self.assertFalse(result.allowed)
+        self.assertFalse(result.executed)
+        self.assertEqual(active.execute_calls, [])
+        self.assertTrue(cg.classify_command(command).prune)
+
+    def test_compose_down_remove_orphans_is_denied(self):
+        commands = (
+            "docker compose --project-name " + TARGET + " down --remove-orphans",
+            "docker compose -p " + TARGET + " down --remove-orphans=true",
+            "docker compose -p " + TARGET + " down --volumes --remove-orphans",
+        )
+        for command in commands:
+            with self.subTest(command=command):
+                active = engine(
+                    "inventory_lane.json",
+                    remove={"aaaaaaaaaaaa", "bbbbbbbbbbbb", "vol-lane-1"},
+                )
+                guard = cg.Guard(active, active.execute, now=lambda: NOW)
+                verdict = guard.check(
+                    command, permit("permit_lane_volumes.json"), POLICY
+                )
+                self.assertFalse(verdict.allowed)
+                self.assertIn(
+                    "remove-orphans", " | ".join(verdict.reasons).lower()
+                )
+                result = guard.run(
+                    command, permit("permit_lane_volumes.json"), POLICY
+                )
+                self.assertFalse(result.allowed)
+                self.assertFalse(result.executed)
+                self.assertEqual(active.execute_calls, [])
+                self.assertTrue(cg.classify_command(command).remove_orphans)
+
+    def test_compose_down_without_remove_orphans_stays_allowed(self):
+        active = engine(
+            "inventory_lane.json",
+            remove={"aaaaaaaaaaaa", "bbbbbbbbbbbb", "vol-lane-1"},
+        )
+        guard = cg.Guard(active, active.execute, now=lambda: NOW)
+        verdict = guard.check(
+            "docker compose -p " + TARGET + " down",
+            permit("permit_lane_volumes.json"),
+            POLICY,
+        )
+        self.assertTrue(verdict.allowed, verdict.reasons)
 
 
 class LedgerAndCliCases(unittest.TestCase):

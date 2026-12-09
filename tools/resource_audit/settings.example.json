@@ -6,7 +6,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "python -P -B tools/resource_audit/cleanup_hook.py --prefix aegis --lane source-library --permit .aegis/cleanup-permit.json"
+            "command": "python -P -B \"<checkout>/tools/resource_audit/cleanup_hook.py\" --prefix <prefix> --lane <lane> --permit \"<permit.json>\""
           }
         ]
       }

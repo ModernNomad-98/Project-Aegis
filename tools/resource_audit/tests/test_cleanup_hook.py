@@ -597,6 +597,35 @@ class HookNetworkScopeCases(HookCase):
                 self.assert_process_allowed(run_hook_process(command))
 
 
+class HookAuditBlockerCases(HookCase):
+    """B2b/B3/B4: the hook denies unlabelled rows, --prune and --remove-orphans."""
+
+    def test_unlabelled_rows_are_denied_even_with_a_valid_permit(self):
+        code, out, err = self.run_hook(
+            command="supabase stop --project-id " + TARGET + " --no-backup",
+            permit_name="permit_lane_volumes.json",
+            inventory_name="inventory_unlabelled.json",
+        )
+        self.assert_denied(code, out, err, "unknown")
+
+    def test_supabase_stop_prune_is_denied_even_with_a_valid_permit(self):
+        code, out, err = self.run_hook(
+            command="supabase stop --project-id " + TARGET + " --prune",
+            permit_name="permit_lane_volumes.json",
+        )
+        self.assert_denied(code, out, err, "prune")
+
+    def test_compose_down_remove_orphans_is_denied_even_with_a_valid_permit(self):
+        code, out, err = self.run_hook(
+            command=(
+                "docker compose --project-name " + TARGET
+                + " down --remove-orphans"
+            ),
+            permit_name="permit_lane_volumes.json",
+        )
+        self.assert_denied(code, out, err, "remove-orphans")
+
+
 class HookExitContractCases(HookCase):
     """G2: the allow/deny contract is pinned to literal exit codes."""
 
