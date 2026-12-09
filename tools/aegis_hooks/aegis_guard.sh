@@ -606,12 +606,16 @@ if ! path_identity "$LINES_REAL"; then
 fi
 LINES_IDENTITY=$PATH_IDENTITY
 
+# Hash through stdin, not by filename: GNU coreutils prefixes the output with a
+# backslash when the filename needs escaping (a Windows spelling such as
+# C:\repo\policy.lines), which would make $1 a 65-character string and turn
+# every Windows invocation into a spurious "line policy unreadable" error.
 if command -v sha256sum >/dev/null 2>&1; then
-    SHA=$(sha256sum "$LINES_PATH" 2>/dev/null | awk '{print $1}')
+    SHA=$(sha256sum < "$LINES_PATH" 2>/dev/null | awk '{print $1}')
 elif command -v shasum >/dev/null 2>&1; then
-    SHA=$(shasum -a 256 "$LINES_PATH" 2>/dev/null | awk '{print $1}')
+    SHA=$(shasum -a 256 < "$LINES_PATH" 2>/dev/null | awk '{print $1}')
 elif command -v openssl >/dev/null 2>&1; then
-    SHA=$(openssl dgst -sha256 "$LINES_PATH" 2>/dev/null | awk '{print $NF}')
+    SHA=$(openssl dgst -sha256 < "$LINES_PATH" 2>/dev/null | awk '{print $NF}')
 else
     write_error 'aegis_guard: no SHA-256 tool is available for the line file'
 fi
