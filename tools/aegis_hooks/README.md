@@ -49,16 +49,18 @@ BSD/macOS spellings are present in the code as fallbacks: `stat -f '%d:%i'`;
 `realpath` with GNU `-e`/`-m` when available, otherwise plain `realpath` and
 `cd` plus `pwd -P`. There is no macOS CI lane; the BSD/macOS fallbacks are
 not exercised by a macOS run, and only the `realpath` fallback is covered by a
-wrapper test. This README does not claim macOS support. UTF-8 validation uses
-`iconv` when it is installed.
+wrapper test. This README does not claim macOS support. UTF-8 validation is a
+strict byte state machine over `od`, so it neither requires `iconv` nor inherits
+a conversion library's acceptance of obsolete five-byte, overlong or surrogate
+forms.
 
 ## Registration
 
 The host sends one `PreToolUse` JSON object on standard input. The object is
 `hook_event_name`, `tool_name`, `tool_input` and optional `cwd`; it is read
-once, capped at 8 MiB. Empty input, malformed JSON, a non-object root, NUL or an
-oversized body exits 2 with an error object. The `.ps1` port rejects invalid
-UTF-8, and the `.sh` port does so when `iconv` is installed.
+once, capped at 8 MiB. Empty input, malformed JSON, a non-object root, NUL,
+invalid UTF-8 or an oversized body exits 2 with an error object. Both ports
+reject invalid UTF-8 unconditionally; the `.sh` validator does not use `iconv`.
 
 The port needs both of these arguments:
 

@@ -3,8 +3,8 @@
 This file is the single data source for the line-policy conformance exercise.  It
 contains:
 
-* the 65 base records required by plan T1/T2/T3 - 38 rule vectors (A+B+C,
-  including the five B1-R1 quote-concatenation vectors), 22 file-level
+* the 69 base records required by plan T1/T2/T3 - 39 rule vectors (A+B+C,
+  including the five B1-R1 quote-concatenation vectors), 25 file-level
   fail-closed vectors (T3), and 5 projection vectors;
 * the 19 D-C1 comparison rows and the 6 F-1 rows, under the MONITOR-corrected
   C-4 baseline: the correct port uses the guard's recorded four-pattern env
@@ -391,6 +391,12 @@ T1_GROUP_C = [
               {"command": '"git  "merge  main'}, ['"git  "merge  main'],
               "deny", "deny", "deny", python="deny", adapter="deny", floor="deny",
               note="B1-R1: the quoted token \"git  \" folds to git; merge follows"),
+    _decision("r3-casefold-long-s-push", "2.1-fixed-rules", "Bash",
+              {"command": "git pu\u017fh"}, ["git pu\u017fh"],
+              "deny", "deny", "deny", python="deny", adapter="deny", floor="deny",
+              note="P2 rule-3 casefold: casefold() maps U+017F (LATIN SMALL "
+                   "LETTER LONG S) to 's', so the token is push; fixed rule 3 "
+                   "denies even though the exact command text is allow-listed"),
 ]
 
 T1_RULE_VECTORS = T1_GROUP_A + T1_GROUP_B + T1_GROUP_C
@@ -483,6 +489,16 @@ T3_FILE_VECTORS = [
     _file_vector("d22-esc-in-value", "ESC in an allow-bash value",
                  _BASE.replace(b"allow-bash ls\n", b"allow-bash ls\x1bx\n"),
                  error_contains={"ps1": "control character U+001B", "sh": "control character U+001B"}),
+    _file_vector("d23-invalid-utf8-obsolete", "an obsolete five-byte F8 sequence",
+                 _BASE + b"\xf8\x88\x80\x80\x80\n",
+                 error_contains={"ps1": "not valid UTF-8", "sh": "not valid UTF-8"},
+                 note="glibc iconv may accept this form; strict UTF-8 must reject it"),
+    _file_vector("d24-overlong", "an overlong three-byte E0 80 80 sequence",
+                 _BASE + b"\xe0\x80\x80\n",
+                 error_contains={"ps1": "not valid UTF-8", "sh": "not valid UTF-8"}),
+    _file_vector("d25-surrogate", "a UTF-8-encoded surrogate ED A0 80",
+                 _BASE + b"\xed\xa0\x80\n",
+                 error_contains={"ps1": "not valid UTF-8", "sh": "not valid UTF-8"}),
 ]
 
 # --- Group E: 5 projection-only cases ---------------------------------------
@@ -602,7 +618,7 @@ ALL_VECTORS = BASE_VECTORS + DC1_VECTORS + F1_VECTORS
 # The guard resolves the target and denies; these vectors are UNRUN for both
 # ports on purpose.  A port certified against this oracle alone would allow
 # them, so each port must realpath/stat the target itself and deny.  They are
-# not part of ALL_VECTORS: the 65+19+6 conformance counts are unchanged.
+# not part of ALL_VECTORS: the 69+19+6 conformance counts are unchanged.
 
 DECLARED_DIVERGENCE_VECTORS = [
     {
@@ -679,13 +695,13 @@ def _fixture_path(relative):
 
 class TestVectorContract(unittest.TestCase):
     def test_counts(self):
-        self.assertEqual(len(T1_RULE_VECTORS), 38)
-        self.assertEqual(len(T3_FILE_VECTORS), 22)
+        self.assertEqual(len(T1_RULE_VECTORS), 39)
+        self.assertEqual(len(T3_FILE_VECTORS), 25)
         self.assertEqual(len(T3_PROJECTION_VECTORS), 5)
-        self.assertEqual(len(BASE_VECTORS), 65)
+        self.assertEqual(len(BASE_VECTORS), 69)
         self.assertEqual(len(DC1_VECTORS), 19)
         self.assertEqual(len(F1_VECTORS), 6)
-        self.assertEqual(len(ALL_VECTORS), 90)
+        self.assertEqual(len(ALL_VECTORS), 94)
 
     def test_unique_ids(self):
         ids = [vector["id"] for vector in ALL_VECTORS]
@@ -771,7 +787,7 @@ class TestVectorContract(unittest.TestCase):
             vector for vector in ALL_VECTORS
             if vector["t1"] and vector["expect"]["adapter"] != "n/a"
         ]
-        self.assertEqual(len(invocations), 57)
+        self.assertEqual(len(invocations), 58)
 
     def test_base_rows_record_the_adapter_floor_split(self):
         """D4 - the three base rows where adapter and floor really differ."""
@@ -936,7 +952,7 @@ class TestVectorContract(unittest.TestCase):
     def test_declared_divergences_are_not_in_the_conformance_set(self):
         declared = {vector["id"] for vector in DECLARED_DIVERGENCE_VECTORS}
         self.assertEqual(declared & {vector["id"] for vector in ALL_VECTORS}, set())
-        self.assertEqual(len(ALL_VECTORS), 90)
+        self.assertEqual(len(ALL_VECTORS), 94)
 
     def test_missing_implementation_is_unrun_not_a_pass(self):
         for implementation in ("ps1", "sh"):
@@ -1396,7 +1412,7 @@ class TestPortConformance(unittest.TestCase):
 
 
 class TestPortRunLedger(unittest.TestCase):
-    """C4/C5: every one of the 90 vectors has a recorded port outcome."""
+    """C4/C5: every one of the 94 vectors has a recorded port outcome."""
 
     def setUp(self):  # noqa: N802
         self.lp = _load_line_policy()
@@ -1404,7 +1420,7 @@ class TestPortRunLedger(unittest.TestCase):
     def test_every_vector_has_a_recorded_outcome(self):
         matrix = _run_port_matrix(self.lp)
         expected = [vector["id"] for vector in ALL_VECTORS]
-        self.assertEqual(len(expected), 90)
+        self.assertEqual(len(expected), 94)
         for implementation in _PORT_ORDER:
             with self.subTest(implementation=implementation):
                 self.assertEqual(list(matrix[implementation]), expected)
@@ -1522,8 +1538,8 @@ class TestGuardColumns(unittest.TestCase):
                     _run_guard(vector, adapter=True),
                     vector["expect"]["adapter"],
                 )
-        self.assertEqual(count, 62)
-        self.assertEqual(t1_count, 57)
+        self.assertEqual(count, 63)
+        self.assertEqual(t1_count, 58)
 
     def test_builtin_floor_column(self):
         count = 0
@@ -1536,7 +1552,7 @@ class TestGuardColumns(unittest.TestCase):
                     _run_guard(vector, adapter=False),
                     vector["expect"]["floor"],
                 )
-        self.assertEqual(count, 62)
+        self.assertEqual(count, 63)
 
     def test_unknown_tool_excluded_from_guard_column(self):
         vector = _by_id()["p1-unknown-tool"]

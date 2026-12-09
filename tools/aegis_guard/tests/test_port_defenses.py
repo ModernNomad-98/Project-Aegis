@@ -21,6 +21,13 @@ subprocess (one JSON payload on stdin; --lines/--repo on argv):
    append "allow-bash git status" to the active policy and turn a command that
    was denied before the write into an allowed one.
 
+4. JSON structural last-wins.  A recognized field carrying an array used to be
+   treated as absent, and a re-assigned parent key left the earlier
+   descendants in place.  An array-valued file_path therefore skipped the path
+   check, and a later array-valued command left an earlier allowed command in
+   place.  Every recognized value must be recorded, and a duplicate key must
+   replace the whole earlier value, not only its top-level entry.
+
 The tests are deterministic and self-cleaning: every policy file, repository,
 symlink and junction lives under a fresh tempfile.mkdtemp() directory and is
 removed in the same test.  Nothing is written inside the repository.
@@ -373,6 +380,83 @@ def _hardlink_or_skip(case, link, target):
         case.skipTest(f"UNRUN: could not create a hard link: {exc}")
 
 
+def _literal_realpath_env(workspace):
+    """A realpath that preserves backslashes, like POSIX coreutils.
+
+    The sh port must normalize Windows separators itself; the finding repro
+    used GNU realpath, which keeps a backslash as an ordinary character.  On
+    Windows/MSYS the host realpath already folds backslashes, which would mask
+    the defect and make the path-spelling tests pass before the fix.  This
+    shim resolves lexically and leaves the spelling alone, so the same tests
+    discriminate on both hosts.
+    """
+
+    home = workspace.path("realpath-shim")
+    home.mkdir()
+    body = (
+        "for a in \"$@\"; do last=$a; done\n"
+        "case \"$last\" in\n"
+        "  /*) printf '%s\\n' \"$last\" ;;\n"
+        "  *) printf '%s/%s\\n' \"$PWD\" \"$last\" ;;\n"
+        "esac\n"
+    )
+    env = dict(os.environ)
+    if os.name == "nt":
+        shim = workspace.path("realpath_shim.sh")
+        shim.write_text(
+            "realpath() {\n" + body + "  return 0\n}\n",
+            encoding="utf-8",
+            newline="\n",
+        )
+        env["BASH_ENV"] = _posix_path(shim)
+        return env
+    fake = home / "realpath"
+    fake.write_text(
+        "#!/bin/sh\n" + body + "exit 0\n",
+        encoding="utf-8",
+        newline="\n",
+    )
+    fake.chmod(0o755)
+    env["PATH"] = str(home) + os.pathsep + env.get("PATH", "")
+    return env
+
+
+def _iconv_shim_env(workspace, *, accept):
+    """Install an iconv that accepts anything or fails every conversion.
+
+    'accept' models a lax conversion (glibc iconv accepts obsolete five-byte
+    and overlong forms); a failing iconv models a host where the tool is
+    absent or broken.  The strict UTF-8 validator must not depend on iconv,
+    so both shims must leave the port's answer unchanged.
+    """
+
+    home = workspace.path("iconv-shim")
+    home.mkdir()
+    env = dict(os.environ)
+    if accept:
+        script_body = "cat\n"
+        function_body = "cat\n"
+    else:
+        script_body = "exit 1\n"
+        function_body = "return 1\n"
+    if os.name == "nt":
+        shim = workspace.path("iconv_shim.sh")
+        shim.write_text(
+            "iconv() {\n" + function_body + "}\n",
+            encoding="utf-8",
+            newline="\n",
+        )
+        env["BASH_ENV"] = _posix_path(shim)
+        return env
+    fake = home / "iconv"
+    fake.write_text(
+        "#!/bin/sh\n" + script_body, encoding="utf-8", newline="\n"
+    )
+    fake.chmod(0o755)
+    env["PATH"] = str(home) + os.pathsep + env.get("PATH", "")
+    return env
+
+
 def _partial_stat_shim_env(case, workspace):
     """Fail stat only for the policy hard-link alias; policy stays statable."""
     shim = workspace.path("stat-shim")
@@ -602,6 +686,363 @@ class TestJsonFieldScope(unittest.TestCase):
             self,
             _run_port("sh", workspace, "policy.lines", inside),
             "R1 negative: a dotted key inside tool_input must not collide",
+        )
+
+
+class TestJsonStructuralLastWins(unittest.TestCase):
+    """Review 6261164825: a recognized value is recorded, and last key wins.
+
+    The shell port suppressed every store while parsing array elements and
+    never recorded the array itself.  An array-valued file_path therefore left
+    the field missing (the path check was skipped), and a later array left an
+    earlier string in place (the stale value was checked).  Re-assigning a
+    parent object likewise kept its earlier descendants, so a stale command
+    survived an empty or unrelated replacement object.
+
+    Each case is discriminating: the pre-fix port allows, or reports the
+    missing-field message where the fixed port reports the value type.
+    """
+
+    def setUp(self):  # noqa: N802
+        _require_port(self, "sh")
+        self.workspace = _Workspace(self, "aegis-json-last-wins-")
+        self.workspace.path("policy.lines").write_bytes(
+            _policy_bytes("git status")
+        )
+        self.workspace.path("repo").mkdir()
+
+    def _run(self, tool_name, tool_input):
+        return _run_port(
+            "sh",
+            self.workspace,
+            "policy.lines",
+            _payload(tool_name, tool_input),
+        )
+
+    def _run_raw(self, body):
+        return _run_port_bytes(
+            "sh", self.workspace, "policy.lines", body
+        )
+
+    def _assert_typed_deny(self, result, field, context):
+        _assert_deny(self, result, context)
+        reason = result.reason or ""
+        self.assertIn(
+            field, reason,
+            f"{context}: the deny must name {field!r}; "
+            f"observed {result.describe()}",
+        )
+
+    def test_array_valued_file_path_is_checked_not_missing(self):
+        result = self._run("Write", {"file_path": [".claude/settings.json"]})
+        context = (
+            "array-valued file_path: the recognized field must be recorded "
+            "as an array and deny, not look missing"
+        )
+        self._assert_typed_deny(result, "file_path", context)
+        self.assertIn(
+            "must be a non-empty string", result.reason or "",
+            f"{context}: the deny must be the type check; "
+            f"observed {result.describe()}",
+        )
+
+    def test_array_valued_path_is_checked_not_missing(self):
+        result = self._run("Write", {"path": [".env"]})
+        context = (
+            "array-valued path: the recognized field must be recorded as an "
+            "array and deny, not look missing"
+        )
+        self._assert_typed_deny(result, "'path'", context)
+        self.assertIn(
+            "must be a non-empty string", result.reason or "",
+            f"{context}: the deny must be the type check; "
+            f"observed {result.describe()}",
+        )
+
+    def test_later_array_replaces_earlier_file_path_string(self):
+        result = self._run_raw(
+            b'{"hook_event_name":"PreToolUse","tool_name":"Write",'
+            b'"tool_input":{"file_path":"src/app.py",'
+            b'"file_path":[".claude/settings.json"]},"cwd":"."}\n'
+        )
+        context = (
+            "duplicate file_path: the later array replaces the earlier safe "
+            "string, so the array type must deny"
+        )
+        self._assert_typed_deny(result, "file_path", context)
+        self.assertIn(
+            "must be a non-empty string", result.reason or "",
+            f"{context}: the deny must be the type check; "
+            f"observed {result.describe()}",
+        )
+
+    def test_array_valued_command_is_a_type_error(self):
+        result = self._run("Bash", {"command": ["git push"]})
+        context = (
+            "array-valued command: the recognized field must be recorded as "
+            "an array, not look missing"
+        )
+        self._assert_typed_deny(result, "Bash command", context)
+        self.assertIn(
+            "must be a string", result.reason or "",
+            f"{context}: the deny must be the command type check; "
+            f"observed {result.describe()}",
+        )
+
+    def test_later_array_replaces_earlier_command_string(self):
+        result = self._run_raw(
+            b'{"hook_event_name":"PreToolUse","tool_name":"Bash",'
+            b'"tool_input":{"command":"git status",'
+            b'"command":["git push"]},"cwd":"."}\n'
+        )
+        context = (
+            "duplicate command: the later array replaces the earlier allowed "
+            "string and must deny, never run the stale command"
+        )
+        self._assert_typed_deny(result, "Bash command", context)
+        self.assertIn(
+            "must be a string", result.reason or "",
+            f"{context}: the deny must be the command type check; "
+            f"observed {result.describe()}",
+        )
+
+    def test_later_empty_parent_object_clears_earlier_command(self):
+        result = self._run_raw(
+            b'{"hook_event_name":"PreToolUse","tool_name":"Bash",'
+            b'"tool_input":{"command":"git status"},"tool_input":{},'
+            b'"cwd":"."}\n'
+        )
+        context = (
+            "duplicate tool_input: the later empty object replaces the earlier "
+            "one, so its command must not survive"
+        )
+        _assert_deny(self, result, context)
+        self.assertIn(
+            "Bash requires a command", result.reason or "",
+            f"{context}: observed {result.describe()}",
+        )
+
+    def test_later_parent_object_with_other_key_clears_earlier_command(self):
+        result = self._run_raw(
+            b'{"hook_event_name":"PreToolUse","tool_name":"Bash",'
+            b'"tool_input":{"command":"git status"},'
+            b'"tool_input":{"file_path":"src/app.py"},"cwd":"."}\n'
+        )
+        context = (
+            "duplicate tool_input: a later object with a different key still "
+            "replaces the earlier command"
+        )
+        _assert_deny(self, result, context)
+        self.assertIn(
+            "Bash requires a command", result.reason or "",
+            f"{context}: observed {result.describe()}",
+        )
+
+    def test_later_array_parent_clears_earlier_command_and_is_typed(self):
+        result = self._run_raw(
+            b'{"hook_event_name":"PreToolUse","tool_name":"Bash",'
+            b'"tool_input":{"command":"git status"},"tool_input":[],'
+            b'"cwd":"."}\n'
+        )
+        context = (
+            "duplicate tool_input: the later array replaces the earlier "
+            "object and must be a typed blocking error"
+        )
+        _assert_typed_error(self, result, context)
+        self.assertIn(
+            "tool_input", result.error_object.get("error", ""),
+            f"{context}: the error must name tool_input; "
+            f"observed {result.describe()}",
+        )
+
+
+class TestWindowsPathSpelling(unittest.TestCase):
+    """P2: Windows separators are path separators before protected matching.
+
+    The oracle folds "\\" to "/" before it matches components, so
+    ".claude\\settings.local.json" is the protected target
+    ".claude/settings.local.json".  The sh port passed the backslash spelling
+    to the host resolver as one literal component and allowed it.  Drive and
+    UNC spellings are normalized the same way.
+    """
+
+    def setUp(self):  # noqa: N802
+        _require_port(self, "sh")
+        self.workspace = _Workspace(self, "aegis-win-path-")
+        self.workspace.path("policy.lines").write_bytes(_policy_bytes())
+        self.workspace.path("repo").mkdir()
+        self.env = _literal_realpath_env(self.workspace)
+
+    def _run(self, payload):
+        return _run_port(
+            "sh", self.workspace, "policy.lines", payload, env=self.env
+        )
+
+    def _assert_protected_deny(self, result, pattern, context):
+        _assert_deny(self, result, context)
+        self.assertIn(
+            f"protected path '{pattern}'", result.reason or "",
+            f"{context}: the deny must name {pattern!r}; "
+            f"observed {result.describe()}",
+        )
+
+    def test_backslash_file_path_settings(self):
+        result = self._run(
+            _payload("Write", {"file_path": ".claude\\settings.local.json"})
+        )
+        self._assert_protected_deny(
+            result, ".claude/settings*.json",
+            "backslash file_path: .claude\\settings.local.json is the "
+            "protected .claude/settings.local.json",
+        )
+
+    def test_backslash_file_path_aegis(self):
+        result = self._run(
+            _payload("Write", {"file_path": ".aegis\\policy.json"})
+        )
+        self._assert_protected_deny(
+            result, ".aegis/",
+            "backslash file_path: .aegis\\policy.json is under .aegis/",
+        )
+
+    def test_backslash_file_path_env(self):
+        result = self._run(
+            _payload("Write", {"file_path": "config\\.env"})
+        )
+        self._assert_protected_deny(
+            result, ".env",
+            "backslash file_path: config\\.env has the protected .env leaf",
+        )
+
+    def test_backslash_cwd_components_are_normalized(self):
+        payload = {
+            "hook_event_name": "PreToolUse",
+            "tool_name": "Write",
+            "tool_input": {"file_path": "settings.json"},
+            "cwd": "sub\\.claude",
+        }
+        result = self._run(payload)
+        self._assert_protected_deny(
+            result, ".claude/settings*.json",
+            "backslash cwd: sub\\.claude must resolve to sub/.claude, "
+            "so settings.json is the protected .claude/settings.json",
+        )
+
+    def test_unc_path_is_normalized(self):
+        result = self._run(
+            _payload("Write", {"file_path": "\\\\server\\share\\.env"})
+        )
+        self._assert_protected_deny(
+            result, ".env",
+            "UNC file_path: \\\\server\\share\\.env has the protected "
+            ".env leaf",
+        )
+
+    def test_drive_absolute_path_is_normalized(self):
+        result = self._run(
+            _payload("Write", {"file_path": "C:\\repo\\.env"})
+        )
+        self._assert_protected_deny(
+            result, ".env",
+            "drive-absolute file_path: C:\\repo\\.env has the protected "
+            ".env leaf",
+        )
+
+
+class TestUtf8Validation(unittest.TestCase):
+    """F8: strict UTF-8 validation is unconditional and self-contained.
+
+    The port must not gate validation on iconv (which may be absent) and it
+    must not trust a lax conversion (glibc iconv accepts obsolete five-byte,
+    overlong and surrogate forms).  The validator is a byte state machine over
+    od, so a failing or accepting iconv must make no difference.
+    """
+
+    def setUp(self):  # noqa: N802
+        _require_port(self, "sh")
+        self.workspace = _Workspace(self, "aegis-utf8-")
+        self.workspace.path("policy.lines").write_bytes(_policy_bytes())
+        self.workspace.path("repo").mkdir()
+
+    def _run(self, body, env):
+        return _run_port_bytes(
+            "sh", self.workspace, "policy.lines", body, env=env
+        )
+
+    def test_sh_utf8_validation_does_not_require_iconv(self):
+        env = _iconv_shim_env(self.workspace, accept=False)
+        body = (
+            json.dumps(
+                _payload("Write", {"file_path": "src/app.py"}),
+                separators=(",", ":"),
+            )
+            + "\n"
+        ).encode("utf-8")
+        _assert_allow(
+            self, self._run(body, env),
+            "a failing iconv must not turn a valid payload into a UTF-8 error",
+        )
+
+    def test_h18_invalid_utf8_file_path_is_a_typed_error(self):
+        env = _iconv_shim_env(self.workspace, accept=True)
+        body = (
+            b'{"hook_event_name":"PreToolUse","tool_name":"Write",'
+            b'"tool_input":{"file_path":"src/\xf8\x88\x80\x80\x80.py"},'
+            b'"cwd":"."}\n'
+        )
+        result = self._run(body, env)
+        context = (
+            "h18: an obsolete five-byte sequence in file_path must be a typed "
+            "UTF-8 error even when iconv accepts it"
+        )
+        _assert_typed_error(self, result, context)
+        self.assertIn(
+            "not valid UTF-8", result.error_object.get("error", ""),
+            f"{context}: observed {result.describe()}",
+        )
+
+    def test_lax_iconv_cannot_hide_invalid_line_file(self):
+        env = _iconv_shim_env(self.workspace, accept=True)
+        payload = (
+            json.dumps(
+                _payload("Write", {"file_path": "src/app.py"}),
+                separators=(",", ":"),
+            )
+            + "\n"
+        ).encode("utf-8")
+        cases = [
+            ("d23-invalid-utf8-obsolete", b"\xf8\x88\x80\x80\x80\n"),
+            ("d24-overlong", b"\xe0\x80\x80\n"),
+            ("d25-surrogate", b"\xed\xa0\x80\n"),
+        ]
+        for label, suffix in cases:
+            with self.subTest(case=label):
+                self.workspace.path("policy.lines").write_bytes(
+                    _policy_bytes() + suffix
+                )
+                result = self._run(payload, env)
+                context = (
+                    f"{label}: the line file is not valid UTF-8 even though "
+                    "iconv accepts it"
+                )
+                _assert_typed_error(self, result, context)
+                self.assertIn(
+                    "not valid UTF-8", result.error_object.get("error", ""),
+                    f"{context}: observed {result.describe()}",
+                )
+
+    def test_valid_4_byte_utf8_is_allowed(self):
+        env = dict(os.environ)
+        body = (
+            json.dumps(
+                _payload("Write", {"file_path": "src/\U0001F600.py"}),
+                separators=(",", ":"),
+            )
+            + "\n"
+        ).encode("utf-8")
+        _assert_allow(
+            self, self._run(body, env),
+            "a valid four-byte UTF-8 file_path must be accepted",
         )
 
 

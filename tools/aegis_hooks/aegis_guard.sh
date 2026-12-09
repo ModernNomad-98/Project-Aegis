@@ -32,6 +32,40 @@ VERSION_TOKEN='aegis-policy-line/1'
 MAX_STDIN_BYTES=8388608
 TAB=$(printf '\t')
 
+# Strict UTF-8 validation with a byte state machine.  od is POSIX and always
+# present; iconv is optional, and glibc's conversion accepts obsolete five-byte
+# forms, overlongs and UTF-8-encoded surrogates, so it cannot be the validator.
+# The state (need, lo, hi) carries across od's output lines; failure is recorded
+# in bad and returned from END because an exit in the main block is overridden
+# by END in awk.
+utf8_valid() {
+    od -An -v -tu1 "$1" 2>/dev/null | awk '
+    BEGIN { need = 0; lo = 128; hi = 191; bad = 0 }
+    {
+        for (i = 1; i <= NF; i++) {
+            b = $i + 0
+            if (bad) continue
+            if (need == 0) {
+                if (b <= 127) continue
+                else if (b >= 194 && b <= 223) { need = 1; lo = 128; hi = 191 }
+                else if (b == 224) { need = 2; lo = 160; hi = 191 }
+                else if (b >= 225 && b <= 236) { need = 2; lo = 128; hi = 191 }
+                else if (b == 237) { need = 2; lo = 128; hi = 159 }
+                else if (b >= 238 && b <= 239) { need = 2; lo = 128; hi = 191 }
+                else if (b == 240) { need = 3; lo = 144; hi = 191 }
+                else if (b >= 241 && b <= 243) { need = 3; lo = 128; hi = 191 }
+                else if (b == 244) { need = 3; lo = 128; hi = 143 }
+                else bad = 1
+            } else {
+                if (b < lo || b > hi) bad = 1
+                else { need--; lo = 128; hi = 191 }
+            }
+        }
+    }
+    END { exit(bad || need != 0 ? 1 : 0) }
+    '
+}
+
 # ---------------------------------------------------------------------------
 # output helpers
 # ---------------------------------------------------------------------------
@@ -159,10 +193,8 @@ payload=$(cat "$PAYLOAD_FILE")
 if [ -z "$(printf '%s' "$payload" | tr -d '[:space:]')" ]; then
     write_error 'aegis_guard: hook input is empty'
 fi
-if command -v iconv >/dev/null 2>&1; then
-    if ! iconv -f UTF-8 -t UTF-8 < "$PAYLOAD_FILE" >/dev/null 2>&1; then
-        write_error 'aegis_guard: hook input is not valid UTF-8'
-    fi
+if ! utf8_valid "$PAYLOAD_FILE"; then
+    write_error 'aegis_guard: hook input is not valid UTF-8'
 fi
 
 JSON_AWK='
@@ -198,9 +230,10 @@ function skipws(   c) {
 # example "tool_input.command" at the envelope root) is therefore only a key;
 # it can never stand in for a nested field.  LEVEL is the depth of the value
 # being parsed (root object = 0, its fields = 1, tool_input fields = 2), and
-# KEY[1..LEVEL] is the actual key chain.  Arrays are ignored entirely: IGNORED
-# is non-zero while their elements are parsed, so no element can update a
-# recognised field no matter how deeply it is nested.
+# KEY[1..LEVEL] is the actual key chain.  An array is stored as kind "array"
+# at its own recognised path; IGNORED is non-zero while its elements are
+# parsed, so no element can update a recognised field no matter how deeply it
+# is nested.
 function recognized(level,   first, second) {
     if (level == 1) {
         first = KEY[1]
@@ -219,10 +252,23 @@ function recognized(level,   first, second) {
     }
     return ""
 }
-function store(kind, value,   path) {
+function store(kind, value,   path, k, n, doomed, i) {
     if (IGNORED > 0) return
     path = recognized(LEVEL)
     if (path == "") return
+    # Structural last-wins: a duplicate key replaces the whole earlier value,
+    # so entries recorded below this path describe a value that no longer
+    # exists and must not survive the reassignment.  Collect the doomed keys
+    # first: deleting an element while its array is being traversed is not
+    # portable across POSIX awk implementations.
+    n = 0
+    for (k in K) {
+        if (index(k, path ".") == 1) doomed[++n] = k
+    }
+    for (i = 1; i <= n; i++) {
+        delete K[doomed[i]]
+        delete V[doomed[i]]
+    }
     K[path] = kind
     V[path] = value
 }
@@ -304,6 +350,12 @@ function expect_lit(lit,   i) {
 }
 function parse_array(level,   c) {
     pos++
+    LEVEL = level
+    # A recognized array-valued field has kind "array", it is not absent.
+    # Record the array before suppressing element stores, so the shell type
+    # checks see the array (and a later array replaces an earlier string)
+    # instead of leaving a protected value looking missing.
+    store("array", "")
     IGNORED++
     skipws()
     if (substr(s, pos, 1) == "]") { IGNORED--; pos++; return }
@@ -507,10 +559,8 @@ bom=$(head -c 3 "$POLICY_FILE" | od -An -tx1 | tr -d ' \n')
 if [ "$bom" = "efbbbf" ]; then
     write_error 'aegis_guard: a UTF-8 BOM is not allowed in a line file'
 fi
-if command -v iconv >/dev/null 2>&1; then
-    if ! iconv -f UTF-8 -t UTF-8 < "$POLICY_FILE" >/dev/null 2>&1; then
-        write_error 'aegis_guard: line policy is not valid UTF-8'
-    fi
+if ! utf8_valid "$POLICY_FILE"; then
+    write_error 'aegis_guard: line policy is not valid UTF-8'
 fi
 byte_flags=$(od -An -v -tu1 "$POLICY_FILE" | awk '
     { for (i = 1; i <= NF; i++) { if ($i == 0) nul = 1; if ($i == 13) cr = 1 } }
@@ -736,9 +786,14 @@ fi
 if [ "$CWD_KIND" = "missing" ] || [ "$CWD_KIND" = "null" ] || [ -z "$CWD_VAL" ]; then
     CWD_REAL=$REPO_REAL
 else
-    case "$CWD_VAL" in
-        /*) resolve_required "$CWD_VAL"; CWD_REAL=$RP_RESOLVED ;;
-        *) resolve_required "$REPO_REAL/$CWD_VAL"; CWD_REAL=$RP_RESOLVED ;;
+    # The guard contract folds Windows separators before matching, and the
+    # oracle does the same before it splits a path.  A cwd spelled with
+    # backslashes must resolve to the same components, or a relative
+    # file_path under "sub\.claude" cannot reach the parent-name check.
+    CWD_SPELLING=$(printf '%s' "$CWD_VAL" | tr '\\' '/')
+    case "$CWD_SPELLING" in
+        /*|[A-Za-z]:/*) resolve_required "$CWD_SPELLING"; CWD_REAL=$RP_RESOLVED ;;
+        *) resolve_required "$REPO_REAL/$CWD_SPELLING"; CWD_REAL=$RP_RESOLVED ;;
     esac
 fi
 
@@ -810,9 +865,15 @@ check_path() {
             write_error "aegis_guard: argument '$cp_key' must not contain control characters"
             ;;
     esac
-    case "$cp_raw" in
-        /*) cp_candidate=$cp_raw ;;
-        *) cp_candidate=$CWD_REAL/$cp_raw ;;
+    # The guard matches components after folding "\" to "/", and the oracle
+    # does the same before it splits the path.  A backslash spelling therefore
+    # names the same target as its slash spelling; resolving it literally would
+    # hide ".claude\settings.json" behind one component and skip the check.
+    # A drive-absolute or UNC spelling is absolute after the fold.
+    cp_spelling=$(printf '%s' "$cp_raw" | tr '\\' '/')
+    case "$cp_spelling" in
+        /*|[A-Za-z]:/*) cp_candidate=$cp_spelling ;;
+        *) cp_candidate=$CWD_REAL/$cp_spelling ;;
     esac
     if ! resolve_path "$cp_candidate"; then
         write_error "aegis_guard: cannot resolve path for $cp_key: $cp_raw"
@@ -1007,6 +1068,23 @@ function strip_surrounding_quotes(t,   first, last) {
     }
     return t
 }
+function ascii_casefold(t) {
+    # str.casefold() mappings whose output is entirely ASCII (U+00DF, U+1E9E,
+    # U+017F and the six Latin ligatures).  LC_ALL=C tolower folds only ASCII,
+    # so these are applied explicitly; every other differing casefold mapping
+    # produces a non-ASCII code point and cannot match the ASCII constants.
+    gsub(/ß/, "ss", t)
+    gsub(/ẞ/, "ss", t)
+    gsub(/ſ/, "s", t)
+    gsub(/ﬀ/, "ff", t)
+    gsub(/ﬁ/, "fi", t)
+    gsub(/ﬂ/, "fl", t)
+    gsub(/ﬃ/, "ffi", t)
+    gsub(/ﬄ/, "ffl", t)
+    gsub(/ﬅ/, "st", t)
+    gsub(/ﬆ/, "st", t)
+    return t
+}
 function token_basename(tok,   t, base, i, slash, lower) {
     t = strip_surrounding_quotes(tok)
     gsub(/\\/, "/", t)
@@ -1019,7 +1097,7 @@ function token_basename(tok,   t, base, i, slash, lower) {
     gsub("^[" sq dq "]+", "", base)
     gsub("[" sq dq "]+$", "", base)
     sub(/^[({&!]+/, "", base)
-    lower = tolower(base)
+    lower = ascii_casefold(tolower(base))
     if (lower ~ /\.exe$/) lower = substr(lower, 1, length(lower) - 4)
     else if (lower ~ /\.cmd$/) lower = substr(lower, 1, length(lower) - 4)
     else if (lower ~ /\.bat$/) lower = substr(lower, 1, length(lower) - 4)
