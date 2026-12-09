@@ -6,10 +6,12 @@ dependency-free Python (standard library only), and Docker/Supabase are reached
 only through injected callables, so the tests use fake engines and never touch a
 real Docker daemon or the Supabase CLI.
 
-**Phase 2 is implemented but not registered.** `tools/resource_audit/cleanup_hook.py`
-is the PreToolUse gate, but this change does not add it to `.claude/settings.json`
-or any other effective Claude Code settings file. Until the registration step
-below is installed, the closeout gate is the only enforcement: a raw
+**Phase 2 is registered for the Aegis source checkout.** `.claude/settings.json`
+registers `tools/resource_audit/cleanup_hook.py` for Bash, with prefix `aegis`,
+lane `source-library` and permit `.aegis/cleanup-permit.json`; the permit is
+absent by default, so destructive cleanup denies. Consumer checkouts still need
+the adapter installer to register the same entry. Without it, the closeout gate
+is the floor: a raw
 `supabase stop`, `docker rm`, `docker network rm`, `docker volume rm`, prune,
 `docker compose down -v`, `docker compose rm` or
 `docker compose up --remove-orphans` command with no permit is a hard-stop rule
@@ -142,12 +144,13 @@ The hook never executes the proposed command. It reads the permit and, when
 `docker volume ls` inventory through `cleanup_guard.SubprocessRunner`. Tests
 inject fixture inventory rows and never start Docker or Supabase.
 
-### Registration step (documented, NOT wired in this change)
+### Registration
 
-This change does not add a hook entry to `.claude/settings.json` or to any
-user-level Claude Code settings file. The owner or adapter installer must add
-the entry below to the effective settings, with matcher `Bash`, replacing the
-placeholders with the checkout path, prefix, lane and permit path:
+The Aegis source checkout registers this entry in `.claude/settings.json` with
+matcher `Bash`, prefix `aegis`, lane `source-library` and permit
+`.aegis/cleanup-permit.json`. Consumer checkouts must add the entry below to
+their effective settings, replacing the placeholders with the checkout path,
+prefix, lane and permit path:
 
 ```json
 {
@@ -169,10 +172,8 @@ placeholders with the checkout path, prefix, lane and permit path:
 
 Add `--config "<repo>/supabase/config.toml"` only when that file exists; a
 missing config file makes a destructive call deny. Quote any path that contains
-whitespace. **Until that entry is installed in the effective settings, the
-PreToolUse hook does not run and the closeout gate remains the only
-enforcement.** The settings entry is documented here; it is not wired by this
-change.
+whitespace. **For a consumer checkout without this entry, the PreToolUse hook
+does not run and the closeout gate remains the only enforcement.**
 
 ### Deny contract
 

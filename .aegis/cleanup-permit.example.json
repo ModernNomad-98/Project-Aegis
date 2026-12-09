@@ -1,0 +1,13 @@
+{
+  "schema": "aegis.cleanup-permit/1",
+  "rule_id": "AEGIS-DESTRUCTIVE-CLEANUP-001",
+  "permit_id": "CP-EXAMPLE-NOT-A-GRANT",
+  "approver": "coordinator",
+  "target": "aegis",
+  "resources": [],
+  "volumes": false,
+  "expiry": "2099-01-01T00:00:00Z",
+  "project_prefix": "aegis",
+  "lane": "source-library",
+  "created_at": "2026-12-09T00:00:00Z"
+}
