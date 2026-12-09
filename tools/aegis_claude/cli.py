@@ -137,10 +137,35 @@ def default_policy() -> dict[str, Any]:
     return copy.deepcopy(DEFAULT_POLICY)
 
 
-def line_policy_path(policy: Path) -> Path:
-    """Return the generated line file that sits beside the JSON policy."""
+def _fold_win32_final_component(path: Path) -> Path:
+    """Fold trailing spaces and dots that Win32 ignores in the final name.
 
-    return policy.with_suffix(LINE_POLICY_SUFFIX)
+    Win32 strips trailing U+0020 and U+002E from a file name, so
+    ``policy.lines.`` and ``policy.lines `` name the same file as
+    ``policy.lines``. Deriving or comparing the line-file path from the raw
+    spelling would miss that alias and could overwrite the policy on a Win32
+    host. On other hosts the characters are part of the name and are kept. A
+    name that folds to nothing is returned unchanged, so an unusual path cannot
+    become an empty component.
+    """
+
+    if os.name != "nt":
+        return path
+    name = path.name
+    folded = name.rstrip(" .")
+    if not folded or folded == name:
+        return path
+    return path.with_name(folded)
+
+
+def line_policy_path(policy: Path) -> Path:
+    """Return the generated line file that sits beside the JSON policy.
+
+    The final component is Win32-folded first so ``policy.lines.`` and
+    ``policy.lines `` derive the line path they actually name on that host.
+    """
+
+    return _fold_win32_final_component(policy).with_suffix(LINE_POLICY_SUFFIX)
 
 
 def _line_policy_is_policy(policy: Path) -> bool:
@@ -151,9 +176,11 @@ def _line_policy_is_policy(policy: Path) -> bool:
     line file would unlink it. Compare resolved, case-folded paths so a case
     variant is refused on a case-insensitive filesystem as well. A path that
     cannot be resolved falls back to its literal form, which still catches the
-    exact suffix collision.
+    exact suffix collision. Both sides are Win32-folded first, so a trailing
+    dot or space is compared as the name Windows resolves it to.
     """
 
+    policy = _fold_win32_final_component(policy)
     line_path = line_policy_path(policy)
     try:
         line_text = os.path.realpath(os.fspath(line_path))
@@ -420,33 +447,45 @@ def _remove_line_policy(path: Path) -> str | None:
     return None
 
 
+def _remove_stale_line_policy(line_path: Path, message: str) -> None:
+    """Remove a stale line file; inability to remove it is fatal.
+
+    An invalid or unprojectable policy is otherwise handled as before, but a
+    leftover line file would keep its old allow rules active for the ports, so
+    a removal failure raises instead of warning and returning.
+    """
+
+    detail = _remove_line_policy(line_path)
+    if detail is not None:
+        raise AdapterError(
+            f"{message}; could not remove stale line file: {detail}"
+        )
+
+
 def _regenerate_line_policy(policy: Path, data: dict[str, Any]) -> None:
     """Render, write, read back and pair-validate the line file.
 
-    An unprojectable allow list is a warning, not an install failure: the stale
-    file is removed and the JSON and settings stay exactly as today. A failure
+    An unprojectable allow list is a warning, not an install failure, but only
+    when the stale line file is actually removed; a removal failure raises
+    because leaving it behind would keep its old allow rules active. A failure
     of the generated artefact itself (write, read-back, parse or projection
     mismatch) removes the file and raises, because it is not a policy failure.
     """
 
     line_path = line_policy_path(policy)
     if line_policy is None:
-        detail = _remove_line_policy(line_path)
         message = (
             "line policy not emitted: the line policy module is unavailable"
         )
-        if detail is not None:
-            message += f"; could not remove stale line file: {detail}"
+        _remove_stale_line_policy(line_path, message)
         print(message, file=sys.stderr)
         return
     entries = data.get("bash_allowlist", [])
     try:
         rendered = line_policy.render(entries)
     except line_policy.ProjectionError as exc:
-        detail = _remove_line_policy(line_path)
         message = f"line policy not emitted: {exc}"
-        if detail is not None:
-            message += f"; could not remove stale line file: {detail}"
+        _remove_stale_line_policy(line_path, message)
         print(message, file=sys.stderr)
         return
     try:
@@ -594,10 +633,8 @@ def install(
 
     line_path = line_policy_path(policy)
     if policy_problem is not None:
-        detail = _remove_line_policy(line_path)
         message = f"line policy not emitted: {policy_problem}"
-        if detail is not None:
-            message += f"; could not remove stale line file: {detail}"
+        _remove_stale_line_policy(line_path, message)
         print(message, file=sys.stderr)
     else:
         _regenerate_line_policy(policy, policy_data)

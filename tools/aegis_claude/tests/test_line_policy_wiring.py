@@ -5,13 +5,15 @@ These tests are the adapter-side companion to the C2 line-policy module:
 * install renders the line file beside the JSON policy, reads it back, parses
   it and compares the projection to the JSON (write/readback);
 * a valid policy with no line file is information for doctor, not a failure;
-* an unprojectable policy warns, removes any stale line file, leaves the JSON
-  and settings alone and exits 0;
+* an unprojectable or invalid policy warns, removes any stale line file,
+  leaves the JSON and settings alone and exits 0, but a removal failure exits
+  1 and leaves the stale file because it would keep old allow rules active;
 * a line file that parses but differs from the projection is pair drift, named
   in both directions by doctor, including a comment-only edit whose parsed
   tuple is identical;
-* a policy path ending in ``.lines`` is refused as a usage error (exit 2)
-  before any write, so the policy is never overwritten or unlinked;
+* a policy path ending in ``.lines``, including a Win32 trailing-dot or
+  trailing-space alias, is refused as a usage error (exit 2) before any write,
+  so the policy is never overwritten or unlinked;
 * install never calls the guard's policy loader (the adapter's own checks are
   the install contract, so V7/V9/V10 stay out of the install path).
 
@@ -22,6 +24,7 @@ contract is an import boundary.
 from __future__ import annotations
 
 import ast
+import os
 import sys
 import unittest
 from pathlib import Path
@@ -50,6 +53,25 @@ class LinePolicyWiringTestCase(AdapterTestCase):
     def install_policy(self, allow=()) -> tuple[int, str, str]:
         write_json(self.policy, self.custom_policy(allow))
         return self.install()
+
+    def deny_line_unlink(self, line_path: Path):
+        """Patch Path.unlink to fail only for *line_path*.
+
+        Returned as a context manager so install sees a removal failure while
+        every other unlink in the process still works.
+        """
+
+        from unittest import mock
+
+        line_key = line_path.resolve()
+        original_unlink = Path.unlink
+
+        def deny(path: Path, *args, **kwargs) -> None:
+            if path.resolve() == line_key:
+                raise PermissionError(13, "Permission denied", str(path))
+            original_unlink(path, *args, **kwargs)
+
+        return mock.patch.object(Path, "unlink", deny)
 
 
 class InstallLinePolicyTests(LinePolicyWiringTestCase):
@@ -196,25 +218,18 @@ class InstallLinePolicyTests(LinePolicyWiringTestCase):
             self.line_path().read_bytes(), line_policy.render(("ls",))
         )
 
-    def test_unlink_failure_is_best_effort_and_still_exits_zero(self) -> None:
-        from unittest import mock
-
+    def test_unlink_failure_is_a_hard_failure_and_keeps_the_stale_file(
+        self,
+    ) -> None:
         self.adopt()
         self.assertEqual(self.install_policy(("ls",))[0], 0)
         line_path = self.line_path()
         write_json(self.policy, {"schema": "not-aegis"})
         policy_before = self.policy.read_bytes()
-        line_key = line_path.resolve()
-        original_unlink = Path.unlink
 
-        def deny_line_unlink(path: Path, *args, **kwargs) -> None:
-            if path.resolve() == line_key:
-                raise PermissionError(13, "Permission denied", str(path))
-            original_unlink(path, *args, **kwargs)
-
-        with mock.patch.object(Path, "unlink", deny_line_unlink):
+        with self.deny_line_unlink(line_path):
             code, _out, err = self.install()
-        self.assertEqual(code, 0, err)
+        self.assertEqual(code, 1, err)
         self.assertTrue(line_path.is_file(), "the stale line file is gone")
         self.assertEqual(self.policy.read_bytes(), policy_before)
         self.assertIn("line policy not emitted", err)
@@ -225,6 +240,54 @@ class InstallLinePolicyTests(LinePolicyWiringTestCase):
         self.assertEqual(code, 1)
         self.assertIn("line policy: stale or unverifiable", out)
         self.assertIn(line_path.name, out)
+
+    def test_unlink_success_still_exits_zero(self) -> None:
+        self.adopt()
+        self.assertEqual(self.install_policy(("ls",))[0], 0)
+        line_path = self.line_path()
+        write_json(self.policy, {"schema": "not-aegis"})
+        policy_before = self.policy.read_bytes()
+
+        code, _out, err = self.install()
+        self.assertEqual(code, 0, err)
+        self.assertFalse(line_path.exists(), "stale line file survived")
+        self.assertEqual(self.policy.read_bytes(), policy_before)
+        self.assertIn("line policy not emitted", err)
+        self.assertNotIn("could not remove stale line file", err)
+
+    def test_missing_line_module_is_fatal_when_stale_removal_fails(self) -> None:
+        from unittest import mock
+
+        self.assertEqual(self.install_policy(("ls",))[0], 0)
+        line_path = self.line_path()
+
+        with mock.patch.object(cli, "line_policy", None), self.deny_line_unlink(
+            line_path
+        ):
+            code, _out, err = self.install()
+        self.assertEqual(code, 1, err)
+        self.assertTrue(line_path.is_file(), "the stale line file is gone")
+        self.assertIn("the line policy module is unavailable", err)
+        self.assertIn("could not remove stale line file", err)
+
+    def test_projection_error_is_fatal_when_stale_removal_fails(self) -> None:
+        from unittest import mock
+
+        self.assertEqual(self.install_policy(("ls",))[0], 0)
+        line_path = self.line_path()
+        failure = line_policy.ProjectionError(
+            0, problem="synthetic projection failure"
+        )
+
+        with mock.patch.object(
+            cli.line_policy, "render", side_effect=failure
+        ), self.deny_line_unlink(line_path):
+            code, _out, err = self.install()
+        self.assertEqual(code, 1, err)
+        self.assertTrue(line_path.is_file(), "the stale line file is gone")
+        self.assertIn("line policy not emitted", err)
+        self.assertIn("synthetic projection failure", err)
+        self.assertIn("could not remove stale line file", err)
 
     def test_install_does_not_call_the_guard_policy_loader(self) -> None:
         source = Path(cli.__file__).read_text(encoding="utf-8")
@@ -322,6 +385,32 @@ class InstallLinePolicyCollisionTests(LinePolicyWiringTestCase):
         self.assertFalse(
             policy.exists(), "install created a policy at a line path"
         )
+        self.assertFalse(self.settings.exists(), "install wrote settings")
+
+    @unittest.skipUnless(
+        os.name == "nt", "Win32 trailing dot/space aliases are Windows-only"
+    )
+    def test_absent_lines_policy_with_trailing_dot_is_refused(self) -> None:
+        policy = self.policy.with_name("new.lines.")
+        line_path = policy.parent / "new.lines"
+
+        code, _out, err = self.install_at(policy)
+        self.assertEqual(code, 2, err)
+        self.assertIn("*.lines policy path is not supported", err)
+        self.assertFalse(line_path.exists(), "install created a .lines file")
+        self.assertFalse(self.settings.exists(), "install wrote settings")
+
+    @unittest.skipUnless(
+        os.name == "nt", "Win32 trailing dot/space aliases are Windows-only"
+    )
+    def test_absent_lines_policy_with_trailing_space_is_refused(self) -> None:
+        policy = self.policy.with_name("new.lines ")
+        line_path = policy.parent / "new.lines"
+
+        code, _out, err = self.install_at(policy)
+        self.assertEqual(code, 2, err)
+        self.assertIn("*.lines policy path is not supported", err)
+        self.assertFalse(line_path.exists(), "install created a .lines file")
         self.assertFalse(self.settings.exists(), "install wrote settings")
 
 

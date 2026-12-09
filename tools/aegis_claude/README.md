@@ -193,14 +193,20 @@ it back, parses it and compares the projection with the JSON. Because the
 suffix is replaced rather than appended, a policy path that itself ends in
 <code>.lines</code> would name the line file; <code>install</code> refuses that
 path with exit <code>2</code> instead of overwriting or unlinking the policy.
+On Windows the final component is folded first, so trailing-dot and
+trailing-space aliases such as <code>policy.lines.</code> and
+<code>policy.lines </code> are refused the same way.
 
 If the readable policy is invalid or its allow list cannot be projected,
 <code>install</code> prints <code>line policy not emitted: &lt;reason&gt;</code>
 to standard error, removes any stale line file, leaves the JSON and settings to
-the same handling as before, and still exits <code>0</code>. A failure while
-writing or validating the generated file itself removes that file and exits
-<code>1</code>. After editing the policy, run <code>install</code> to
-regenerate the pair; the hooks and <code>uninstall</code> do not read it.
+the same handling as before, and exits <code>0</code>. If that stale file
+cannot be removed, <code>install</code> reports the removal detail and exits
+<code>1</code> instead: a leftover line file would keep its old allow rules
+active. A failure while writing or validating the generated file itself
+removes that file and exits <code>1</code>. After editing the policy, run
+<code>install</code> to regenerate the pair; the hooks and
+<code>uninstall</code> do not read it.
 
 ### Opt-in hook ports
 
@@ -438,9 +444,10 @@ recovery line, and read-only behavior. Line-policy tests cover the install
 write and read-back, regeneration, the unprojectable warning that removes a
 stale file and still exits 0, the absent-file doctor information, pair drift in
 both directions, byte-only drift behind an identical parsed projection, a
-malformed line file, best-effort removal when unlink fails, refusal of valid,
-invalid and case-variant <code>*.lines</code> policy paths, and the
-install/loader import boundary. The suite makes no network call.
+malformed line file, the hard failure that keeps a stale file when unlink
+fails, refusal of valid, invalid, case-variant and Win32 trailing-dot/space
+<code>*.lines</code> policy paths, and the install/loader import boundary. The
+suite makes no network call.
 
 ## Limits
 
