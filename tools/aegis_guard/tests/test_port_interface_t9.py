@@ -19,7 +19,9 @@ the observable contract, never merely that a process ran:
 UNRUN is never PASS.  A selected port whose script or interpreter is absent,
 the chmod-000 unreadable case under root, and a Windows host that cannot set
 the deny-read ACE without elevation are reported as UNRUN with the reason,
-and never counted as a pass.  The module prints one
+and never counted as a pass.  On Windows the sh port is not a supported lane
+(decision 3), so its rows are UNRUN there; the ps1 rows still run.  The module
+prints one
 "t9-run <case> <port>: PASS|FAIL|UNRUN" line per outcome and a summary at
 module teardown.
 
@@ -422,6 +424,8 @@ def _unrun_reason(case, port):
     """Return the UNRUN reason for (case, port), or None when it can run."""
     if port not in SELECTED_PORTS:
         return "port not selected by AEGIS_TEST_PORTS"
+    if os.name == "nt" and port == "sh":
+        return "decision 3: the sh port is not a supported Windows lane"
     script = PORT_PATHS[port]
     if not script.is_file():
         return f"{script.name} is absent from this worktree"
