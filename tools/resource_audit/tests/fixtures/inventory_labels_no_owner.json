@@ -1,0 +1,11 @@
+[
+  {
+    "kind": "container",
+    "id": "e33333333333",
+    "name": "waypoint-pm-563-p16qa-db",
+    "labels": {
+      "aegis.project": "waypoint-pm",
+      "aegis.item": "db"
+    }
+  }
+]

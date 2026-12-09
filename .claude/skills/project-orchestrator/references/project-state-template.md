@@ -134,12 +134,23 @@ new superseding entry.
 
 **B. Mutable current projection (refresh at approved checkpoints — rule 3):**
 
+- **Project identity** — the project's recorded product slug and prefix, today.
 - **Current product summary** — what the product is, today.
 - **Current approved scope** — what v1 will and will not do, today.
 - **Current users/roles** — who uses it, today.
 - **Current success definition** — what "done enough" means, today.
+- **Local resources** — containers, labels, scratch and the cleanup ledger,
+  today.
 - **Open questions** — what still needs the user, today.
 - **Next recommended action** — when it is not simply the latest snapshot's.
+
+The **Local resources** section carries the cleanup ledger: it is a projection
+and adds no fourth immutable entry type. The project prefix changes only by a
+DECISION in the decision log. The audit is a read-only inventory by default;
+cleanup is a separate, explicit action, and completion alone retains. A
+destructive cleanup is a hard stop under `AEGIS-DESTRUCTIVE-CLEANUP-001`: it
+needs the permit, target-filtered inventory and before/after proof recorded in
+this section before the call.
 
 Each mutable section is marked **"Current projection — refresh from
 authoritative recorded decisions and accepted artifacts."** It is re-derived
@@ -228,6 +239,13 @@ types exactly as defined above.
 
 <!-- MUTABLE PROJECTION — refresh from the authoritative records above at approved checkpoints; never contradicts them -->
 
+## Project identity — projection (refresh from records)
+
+> Current projection — refresh from authoritative recorded decisions and accepted artifacts.
+
+- Project prefix (`project_prefix`): `<one-lower-case-slug — the app/project
+  name>` (changed only by a dated DECISION in the decision log)
+
 ## Current product summary — projection (refresh from records)
 
 > Current projection — refresh from authoritative recorded decisions and accepted artifacts.
@@ -256,6 +274,98 @@ types exactly as defined above.
 > Current projection — refresh from authoritative recorded decisions and accepted artifacts.
 
 - <the observable outcome that means v1 worked, derived from the accepted spec>
+
+## Local resources — projection and cleanup ledger (refresh from records)
+
+> Current projection — refresh from authoritative recorded decisions and accepted artifacts.
+> This is the cleanup ledger. It is a projection and adds no fourth immutable
+> entry type; a deletion needs its audit row here, recorded BEFORE the delete.
+> The audit is a read-only inventory by default; cleanup is a separate, explicit
+> action. Completion alone retains: delete only after the work is completed AND
+> the change is merged to the default branch.
+
+> **Destructive cleanup hard stop (`AEGIS-DESTRUCTIVE-CLEANUP-001`, not
+> advisory).** A destructive cleanup may only target resources identified by
+> an explicit immutable project ID and resource list, verified against a
+> pre-cleanup inventory and approved by the coordinator. It covers `supabase
+> stop`, `docker rm`, `docker volume rm`, `docker system prune`, `docker
+> volume prune`, `docker compose down -v`, and any `--no-backup` /
+> `--volumes` / `-v` / `--prune`. Configuration/environment-derived targets,
+> `--all`, wildcards and volume deletion without separate approval are
+> prohibited. A permit records the issuer's GitHub login and immutable
+> comment record, a unique nonce, `one_use: true`, the absolute checkout,
+> `created_at`, an expiry, the target ID, exact resource list and volume
+> policy. At execution the guard fetches that comment and requires its author
+> to be the issuer login and its repository to be this project's repo; an
+> unavailable fetch denies. Volumes are preserved unless
+> `permit.volumes=true`, and a before/after snapshot plus ledger row must
+> prove only the named resources disappeared. Use
+> `tools/resource_audit/cleanup_guard.py` as the only permitted path; the
+> phase-2 PreToolUse hook is NOT wired yet.
+
+**Project prefix used for resources** — the recorded product slug
+`project_prefix`: `<slug>`. The three label keys are fixed as
+`aegis.project`, `aegis.item` and `aegis.owner`.
+
+**Cleanup permits — issuer approval before a destructive cleanup**
+
+The permit is schema `aegis.cleanup-permit/2`. `Approver` is an optional
+display label only; the issuer login plus the immutable comment record is the
+identity, and execution fetches that record. A row without the issuer record,
+nonce, `one_use: true`, checkout, `created_at` and a future expiry is not a
+usable permit.
+
+| Permit ID | Issuer login | Issuer comment record (URL / numeric ID) | Nonce | One-use | Checkout | Target project ID | Exact resource IDs | Volumes allowed | Created at | Expiry | Exact command | Approver label | Status |
+|-----------|--------------|-----------------------------------------|-------|---------|----------|-------------------|--------------------|-----------------|------------|--------|---------------|----------------|--------|
+| (none recorded) | — | — | — | — | — | — | — | — | — | — | — | — | — |
+
+**Containers**
+
+| Item | Exact container ID | Container name | Compose project / service | `aegis.project` | `aegis.item` | `aegis.owner` | Status | Cleanup |
+|------|-------------------|----------------|---------------------------|-----------------|--------------|---------------|--------|---------|
+| (none recorded) | — | — | — | — | — | — | — | — |
+
+**Volumes and networks created for an item**
+
+| Item | Type | Exact ID | Name | Compose project | Labels | Owner | Status |
+|------|------|----------|------|-----------------|--------|-------|--------|
+| (none recorded) | — | — | — | — | — | — | — |
+
+**Scratch outside the repository**
+
+| Item | Canonical path (`<prefix>-<item>-*`) | Inside repository? | Owner | Status |
+|------|--------------------------------------|--------------------|-------|--------|
+| (none recorded) | — | — | — | — |
+
+**Label-only exceptions — correctly named resource that cannot carry labels (UNKNOWN, retained)**
+
+| Item | Exact container ID | Container name | Tool | Why labels cannot be set | Owner | Review date | Status |
+|------|-------------------|----------------|------|--------------------------|-------|-------------|--------|
+| (none recorded) | — | — | — | — | — | — | — |
+
+**Deferred creation — prefix or name could not be set; nothing was created**
+
+| Item | Tool | Why the prefix/name could not be set | Deferred until | Owner |
+|------|------|--------------------------------------|----------------|-------|
+| (none recorded) | — | — | — | — |
+
+**Retained — known reason; not a cleanup candidate**
+
+| Date | Item | Exact ID or path | Reason retained | Owner |
+|------|------|------------------|-----------------|-------|
+| (none recorded) | — | — | — | — |
+
+**Cleanup ledger — one row per deletion; record the permit and audit before the delete**
+
+| Date | Permit ID | Item | Exact IDs deleted | Owner | Merge evidence | Canonical containment | Dependencies | Uncommitted work | Before/after snapshot | Evidence | Identity recheck | By |
+|------|-----------|------|-------------------|-------|----------------|-----------------------|--------------|------------------|-----------------------|----------|------------------|----|
+| (none recorded) | — | — | — | — | — | — | — | — | — | — | — | — |
+
+**UNKNOWN retained — never deleted while any audit field is UNKNOWN**
+
+| Date | Item | Exact ID or path | UNKNOWN field | Retained because |
+|------|------|------------------|---------------|------------------|
+| (none recorded) | — | — | — | — |
 
 ## Open questions — projection (refresh from records)
 

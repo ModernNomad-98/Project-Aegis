@@ -46,6 +46,27 @@ visible, never discovered later by surprise.
    validators).
 4. Parked or out-of-scope items recorded during the work.
 5. Approvals granted during the task, and their scope.
+6. **Local resources the task created.** Every Docker container the task
+   created, with its exact container ID, `<prefix>-<item>` name, Compose project
+   and service, and its `aegis.project`, `aegis.item` and `aegis.owner`
+   labels; every scratch path created or removed; every label-only exception
+   (with its owner and review date) and deferred creation; and the cleanup
+   ledger in `docs/project-state.md`. The audit is a read-only inventory by
+   default; a deletion is reported only when cleanup was explicitly requested.
+   A container or scratch item whose name, labels, owner, identity or merge
+   state cannot be established is recorded as UNKNOWN, not omitted. Completion
+   alone retains: an unmerged task reports its resources as retained, not
+   deleted. A destructive cleanup is reported only with its
+   `AEGIS-DESTRUCTIVE-CLEANUP-001` cleanup permit (issuer GitHub login and
+   immutable comment record, nonce, `one_use: true`, absolute checkout,
+   `created_at`, expiry, target project ID, exact resource IDs, volumes
+   allowed), its target-filtered pre-cleanup inventory, its before/after
+   snapshots and its ledger row. The permit's issuer record is verified at
+   execution time by fetching the comment; an unavailable fetch denies. A raw
+   `supabase stop`, `docker rm`, `docker volume rm`, prune or `docker compose
+   down -v` command without a permit is a hard-stop rule breach: the closeout
+   gate denies it, and in phase 2 a PreToolUse hook will deny it (that hook is
+   not wired yet).
 
 ## Workflow
 
@@ -66,25 +87,46 @@ visible, never discovered later by surprise.
      by reason, never a bare total.
    - When a local preflight ran (a local copy of the CI checks, from `local-ci-mirror-preflight` *(manual-only)*),
      include its evidence block in section 4 as recorded, not paraphrased.
-6. Build the per-deliverable trace in section 5: one row per deliverable from
+6. **Report local resources.** List every Docker container the task created
+   with its exact container ID, `<prefix>-<item>` name, Compose project and
+   service, and its `aegis.project`, `aegis.item` and `aegis.owner` labels;
+   every scratch path created and removed; every label-only exception (with
+   owner and review date) and deferred creation; the read-only audit performed
+   (ownership, merge, canonical containment, dependencies, uncommitted work,
+   evidence); any explicit cleanup and the immediate identity recheck before
+   each deletion; and the cleanup-ledger path in `docs/project-state.md`.
+   Report a deletion without a pre-deletion ledger row, merge evidence or an
+   explicit cleanup action as a rule breach. A destructive cleanup
+   additionally names its `AEGIS-DESTRUCTIVE-CLEANUP-001` permit (issuer
+   GitHub login and immutable comment record, nonce, `one_use: true`, absolute
+   checkout, `created_at`, expiry, target project ID, exact resource IDs,
+   volumes allowed), its target-filtered pre-cleanup inventory and its
+   before/after snapshots proving only the named resources disappeared. The
+   issuer record is verified at execution time by fetching the comment; an
+   unavailable fetch denies. A raw cleanup command without a permit is a
+   hard-stop rule breach and the closeout cannot pass while it stands, and
+   phase 2 will add a PreToolUse hook (not wired yet). If the task is
+   complete but unmerged, report every resource as retained. If nothing was
+   created, write "None."
+7. Build the per-deliverable trace in section 5: one row per deliverable from
    step 1, naming the request item, the files that serve it, the check that
    proves it, and the evidence item. Each evidence item carries its
    provenance: the command and its exit code, or the CI run link, tied to the
    exact head commit SHA. Migration proof and known skips are rows, not
    prose. A deliverable with no proving check reads "not verified" and also
    appears under "Skipped validation"; it is never marked done.
-7. State risks and known gaps. Write an unqualified "complete" / "verified
+8. State risks and known gaps. Write an unqualified "complete" / "verified
    complete" only after every recorded gap is closed; otherwise qualify the
    claim and name the open gaps.
-8. Recommend the next action. When a phase is finished, add a
+9. Recommend the next action. When a phase is finished, add a
    completion-baseline anchor: "<work> is complete; do not treat as pending",
    pinned to immutable evidence (merged PR number, merge commit SHA — the
    Secure Hash Algorithm identifier of the merge commit — and
    applied-migration identifier) so later sessions do not re-open or redo it.
    Anchor only merged or applied facts, never open-PR state.
-9. Run the Validation Checklist, then deliver the report as the final message
-   (or as a file if asked), following
-   [assets/closeout-template.md](assets/closeout-template.md).
+10. Run the Validation Checklist, then deliver the report as the final message
+    (or as a file if asked), following
+    [assets/closeout-template.md](assets/closeout-template.md).
 
 
 ## Live read-back for every GitHub/remote-change claim
@@ -158,6 +200,22 @@ CLOSEOUT REPORT
 8. Next actions / handoff — incl. completion-baseline anchor when a phase ends
 ```
 
+**Local resources item (required in section 5).** Section 5 also reports
+containers created (exact ID, name, Compose project/service and the three
+`aegis.*` labels), scratch created or removed, label-only exceptions (with
+owner and review date), deferred creations, the read-only audit performed, any
+explicit cleanup with its immediate identity recheck, and the cleanup-ledger
+path. A deletion with no pre-deletion ledger row, merge evidence or explicit
+cleanup action is a rule breach. A destructive cleanup also names the
+`AEGIS-DESTRUCTIVE-CLEANUP-001` permit (issuer login and immutable comment
+record, nonce, `one_use: true`, checkout, `created_at`, expiry, target and
+exact IDs), its target-filtered pre-cleanup inventory and its before/after
+snapshots; the issuer record is verified at execution time by fetching the
+comment, and an unavailable fetch denies. A raw cleanup command without a
+permit is a hard-stop breach, not a pass. A completed but unmerged item retains
+its resources, and a resource whose owner, merge state, canonical containment
+or dependency is UNKNOWN is listed as retained.
+
 ## Validation Checklist
 
 - [ ] Section 2 present even when empty — "None." written explicitly.
@@ -185,6 +243,18 @@ CLOSEOUT REPORT
       review comments/threads with `original_commit_id` where exposed, conversation comments,
       review-workflow/check annotations where exposed); a missing page/cursor/review is recorded as
       NOT clean, and no pass/clean/complete review state is claimed from a partial read.
+- [ ] Section 5 reports local resources: exact container IDs, `<prefix>-<item>`
+      names, Compose project/service, the three `aegis.*` labels, scratch paths,
+      label-only exceptions with owner and review date, deferred creations, the
+      read-only audit, any explicit cleanup with an immediate identity recheck,
+      and the cleanup-ledger path; completed-but-unmerged and UNKNOWN items are
+      listed as retained.
+- [ ] Every destructive cleanup names its `AEGIS-DESTRUCTIVE-CLEANUP-001`
+      permit (issuer login and immutable comment record, nonce, `one_use: true`,
+      checkout, `created_at`, expiry, explicit target and exact IDs), its
+      target-filtered inventory and its before/after proof; the issuer record
+      was fetched and verified at execution time; a raw command with no permit
+      is reported as a hard-stop breach, never as a completed cleanup.
 
 ## Gotchas
 
@@ -204,6 +274,16 @@ CLOSEOUT REPORT
   does.
 - Finished work with no pinned evidence invites a later session to re-open
   or re-implement it; the anchor is the report's defense against that.
+- "Completed" is not "merged": cleanup waits for the merge, so a completed task
+  with unmerged work reports its containers and scratch as retained.
+- A matching name is not ownership: the exact ID and the three labels are the
+  audit handle, and a missing label makes the resource UNKNOWN, not owned.
+- `--no-backup` is not a backup decision: it deletes the target stack's data
+  volumes. A stop with volumes preserved and a volume deletion are separate
+  approvals, and a default/config-derived target is never acceptable.
+- A destructive cleanup that "worked" is still a hard-stop breach when it
+  ran as a raw command with no permit, no target-filtered inventory and no
+  before/after proof.
 
 ## Stop Conditions
 
@@ -217,6 +297,9 @@ CLOSEOUT REPORT
   check "not verified" for the head.
 - Unable to determine whether a requested deliverable was completed → say so
   explicitly in the report rather than guessing a status.
+- Asked to close out a destructive cleanup with no permit, no explicit target,
+  no target-filtered inventory or no before/after proof → refuse to call it
+  complete; record the breach.
 
 ## Supporting Files
 

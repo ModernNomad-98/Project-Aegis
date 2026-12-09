@@ -1,0 +1,47 @@
+[
+  {
+    "kind": "container",
+    "id": "aaaaaaaaaaaa",
+    "name": "waypoint-pm-563-p16qa-db",
+    "labels": {
+      "aegis.project": "waypoint-pm",
+      "aegis.item": "db",
+      "aegis.lane": "563-p16qa",
+      "aegis.owner": "lane/563-p16qa",
+      "aegis.target": "waypoint-pm-563-p16qa"
+    }
+  },
+  {
+    "kind": "container",
+    "id": "bbbbbbbbbbbb",
+    "name": "supabase_db_waypoint-pm-563-p16qa",
+    "labels": {
+      "aegis.project": "waypoint-pm",
+      "aegis.item": "db",
+      "aegis.lane": "563-p16qa",
+      "aegis.owner": "lane/563-p16qa",
+      "aegis.target": "waypoint-pm-563-p16qa"
+    }
+  },
+  {
+    "kind": "volume",
+    "id": "vol-lane-1",
+    "name": "supabase_db_waypoint-pm-563-p16qa",
+    "labels": {
+      "aegis.project": "waypoint-pm",
+      "aegis.item": "db",
+      "aegis.lane": "563-p16qa",
+      "aegis.owner": "lane/563-p16qa",
+      "aegis.target": "waypoint-pm-563-p16qa"
+    }
+  },
+  {
+    "kind": "volume",
+    "id": "shared-volume",
+    "name": "waypoint-pm-563-p16qa-shared",
+    "labels": {
+      "aegis.scope": "shared",
+      "aegis.target": "waypoint-pm-563-p16qa"
+    }
+  }
+]

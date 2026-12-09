@@ -1,0 +1,21 @@
+{
+  "schema": "aegis.cleanup-permit/2",
+  "rule_id": "AEGIS-DESTRUCTIVE-CLEANUP-001",
+  "permit_id": "CP-EXAMPLE-NOT-A-GRANT",
+  "nonce": "<unique-nonce>",
+  "one_use": true,
+  "issuer": {
+    "login": "<issuer-github-login>",
+    "record_url": "<absolute-issuer-comment-url>",
+    "record_id": "<comment-id>"
+  },
+  "approver": "<coordinator-name>",
+  "checkout": "<absolute-checkout>",
+  "target": "aegis",
+  "resources": [],
+  "volumes": false,
+  "expiry": "2099-01-01T00:00:00Z",
+  "project_prefix": "aegis",
+  "lane": "source-library",
+  "created_at": "2026-12-09T00:00:00Z"
+}
