@@ -13,9 +13,11 @@ full JSON policy. These ports are the narrower predicate described in that
 README's generated-line-policy section.
 
 The ports are opt-in. The adapter's `install` generates
-`<repo>/.aegis/policy.lines`, but it does not register either port in
-`.claude/settings.json`. Registration is a manual settings edit, shown below.
-No host integration is claimed by this package.
+`<repo>/.aegis/policy.lines` and registers **its own** `PreToolUse` command,
+which names `tools.aegis_claude.hook`; it does **not** register either port, and
+`uninstall` removes only commands naming that adapter module. Registering a port
+is a separate manual settings edit, shown below. No host integration for the
+ports is claimed by this package.
 
 This is L2 only: a local policy check, not an operating-system sandbox and not
 containment.
