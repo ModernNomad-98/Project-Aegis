@@ -241,12 +241,20 @@ function expect_lit(lit,   i) {
         pos++
     }
 }
-function parse_array(prefix,   c) {
+function parse_array(prefix,   c, element) {
     pos++
     skipws()
     if (substr(s, pos, 1) == "]") { pos++; return }
+    element = 0
     while (1) {
-        parse_value("")
+        # Each element is parsed in its own structural scope.  Resetting the
+        # scope to "" made an element look like a payload root, so a nested
+        # object could overwrite tool_input/tool_name and the recognised path
+        # and command fields.  The synthetic "[n]" suffix cannot equal any
+        # recognised payload path, so ignored elements are parsed but never
+        # stored.  The parser stays total: every element is still read.
+        element++
+        parse_value(prefix "[" element "]")
         skipws()
         c = substr(s, pos, 1)
         if (c == ",") { pos++; continue }
