@@ -46,12 +46,16 @@ visible, never discovered later by surprise.
    validators).
 4. Parked or out-of-scope items recorded during the work.
 5. Approvals granted during the task, and their scope.
-6. **Local resources the task created.** Every Docker container the task created,
-   with its `<prefix>-<item>` name and its `aegis.project`, `aegis.item` and
-   `aegis.owner` labels; every scratch file or directory created or removed;
-   and the cleanup ledger in `docs/project-state.md`. A container or scratch
-   item whose name, labels, owner or merge state cannot be established is
-   recorded as UNKNOWN, not omitted.
+6. **Local resources the task created.** Every Docker container the task
+   created, with its exact container ID, `<prefix>-<item>` name, Compose project
+   and service, and its `aegis.project`, `aegis.item` and `aegis.owner`
+   labels; every scratch path created or removed; every label-only exception and
+   deferred creation; and the cleanup ledger in `docs/project-state.md`. The
+   audit is a read-only inventory by default; a deletion is reported only when
+   cleanup was explicitly requested. A container or scratch item whose name,
+   labels, owner, identity or merge state cannot be established is recorded as
+   UNKNOWN, not omitted. Completion alone retains: an unmerged task reports its
+   resources as retained, not deleted.
 
 ## Workflow
 
@@ -73,12 +77,16 @@ visible, never discovered later by surprise.
    - When a local preflight ran (a local copy of the CI checks, from `local-ci-mirror-preflight` *(manual-only)*),
      include its evidence block in section 4 as recorded, not paraphrased.
 6. **Report local resources.** List every Docker container the task created
-   with its `<prefix>-<item>` name and its `aegis.project`, `aegis.item` and
-   `aegis.owner` labels; every scratch path created and removed; the audit
-   performed before any deletion (ownership, merge, dependencies, uncommitted
-   work, evidence); and the cleanup-ledger path in `docs/project-state.md`.
-   Report a deletion without a pre-deletion ledger row as a rule breach. If
-   nothing was created, write "None."
+   with its exact container ID, `<prefix>-<item>` name, Compose project and
+   service, and its `aegis.project`, `aegis.item` and `aegis.owner` labels;
+   every scratch path created and removed; every label-only exception and
+   deferred creation; the read-only audit performed (ownership, merge,
+   canonical containment, dependencies, uncommitted work, evidence); any
+   explicit cleanup and the immediate identity recheck before each deletion;
+   and the cleanup-ledger path in `docs/project-state.md`. Report a deletion
+   without a pre-deletion ledger row, merge evidence or an explicit cleanup
+   action as a rule breach. If the task is complete but unmerged, report every
+   resource as retained. If nothing was created, write "None."
 7. Build the per-deliverable trace in section 5: one row per deliverable from
    step 1, naming the request item, the files that serve it, the check that
    proves it, and the evidence item. Each evidence item carries its
@@ -172,10 +180,14 @@ CLOSEOUT REPORT
 ```
 
 **Local resources item (required in section 5).** Section 5 also reports
-containers created (name and the three `aegis.*` labels), scratch created or
-removed, the audit performed before any deletion, and the cleanup-ledger path.
-A deletion with no pre-deletion ledger row is a rule breach, and a resource
-whose owner, merge state or dependency is UNKNOWN is listed as retained.
+containers created (exact ID, name, Compose project/service and the three
+`aegis.*` labels), scratch created or removed, label-only exceptions, deferred
+creations, the read-only audit performed, any explicit cleanup with its
+immediate identity recheck, and the cleanup-ledger path. A deletion with no
+pre-deletion ledger row, merge evidence or explicit cleanup action is a rule
+breach. A completed but unmerged item retains its resources, and a resource
+whose owner, merge state, canonical containment or dependency is UNKNOWN is
+listed as retained.
 
 ## Validation Checklist
 
@@ -204,10 +216,12 @@ whose owner, merge state or dependency is UNKNOWN is listed as retained.
       review comments/threads with `original_commit_id` where exposed, conversation comments,
       review-workflow/check annotations where exposed); a missing page/cursor/review is recorded as
       NOT clean, and no pass/clean/complete review state is claimed from a partial read.
-- [ ] Section 5 reports local resources: containers created with `<prefix>-<item>`
-      names and the three `aegis.*` labels, scratch created/removed, the audit
-      performed before any deletion, and the cleanup-ledger path; UNKNOWN items
-      are listed as retained.
+- [ ] Section 5 reports local resources: exact container IDs, `<prefix>-<item>`
+      names, Compose project/service, the three `aegis.*` labels, scratch paths,
+      label-only exceptions, deferred creations, the read-only audit, any
+      explicit cleanup with an immediate identity recheck, and the
+      cleanup-ledger path; completed-but-unmerged and UNKNOWN items are listed
+      as retained.
 
 ## Gotchas
 
@@ -227,6 +241,10 @@ whose owner, merge state or dependency is UNKNOWN is listed as retained.
   does.
 - Finished work with no pinned evidence invites a later session to re-open
   or re-implement it; the anchor is the report's defense against that.
+- "Completed" is not "merged": cleanup waits for the merge, so a completed task
+  with unmerged work reports its containers and scratch as retained.
+- A matching name is not ownership: the exact ID and the three labels are the
+  audit handle, and a missing label makes the resource UNKNOWN, not owned.
 
 ## Stop Conditions
 

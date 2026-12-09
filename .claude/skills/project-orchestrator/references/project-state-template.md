@@ -134,7 +134,7 @@ new superseding entry.
 
 **B. Mutable current projection (refresh at approved checkpoints — rule 3):**
 
-- **Project identity** — the project's one lower-case prefix, today.
+- **Project identity** — the project's recorded product slug and prefix, today.
 - **Current product summary** — what the product is, today.
 - **Current approved scope** — what v1 will and will not do, today.
 - **Current users/roles** — who uses it, today.
@@ -146,7 +146,8 @@ new superseding entry.
 
 The **Local resources** section carries the cleanup ledger: it is a projection
 and adds no fourth immutable entry type. The project prefix changes only by a
-DECISION in the decision log.
+DECISION in the decision log. The audit is a read-only inventory by default;
+cleanup is a separate, explicit action, and completion alone retains.
 
 Each mutable section is marked **"Current projection — refresh from
 authoritative recorded decisions and accepted artifacts."** It is re-derived
@@ -276,30 +277,55 @@ types exactly as defined above.
 > Current projection — refresh from authoritative recorded decisions and accepted artifacts.
 > This is the cleanup ledger. It is a projection and adds no fourth immutable
 > entry type; a deletion needs its audit row here, recorded BEFORE the delete.
+> The audit is a read-only inventory by default; cleanup is a separate, explicit
+> action. Completion alone retains: delete only after the work is completed AND
+> the change is merged to the default branch.
+
+**Project prefix used for resources** — the recorded product slug
+`project_prefix`: `<slug>`. The three label keys are fixed as
+`aegis.project`, `aegis.item` and `aegis.owner`.
 
 **Containers**
 
-| Item | Container name | `aegis.project` | `aegis.item` | `aegis.owner` | Status | Cleanup |
-|------|----------------|-----------------|--------------|---------------|--------|---------|
-| (none recorded) | — | — | — | — | — | — |
+| Item | Exact container ID | Container name | Compose project / service | `aegis.project` | `aegis.item` | `aegis.owner` | Status | Cleanup |
+|------|-------------------|----------------|---------------------------|-----------------|--------------|---------------|--------|---------|
+| (none recorded) | — | — | — | — | — | — | — | — |
+
+**Volumes and networks created for an item**
+
+| Item | Type | Exact ID | Name | Compose project | Labels | Owner | Status |
+|------|------|----------|------|-----------------|--------|-------|--------|
+| (none recorded) | — | — | — | — | — | — | — |
 
 **Scratch outside the repository**
 
-| Item | Path (`<prefix>-<item>-*`) | Owner | Cleanup |
-|------|----------------------------|-------|---------|
-| (none recorded) | — | — | — |
+| Item | Canonical path (`<prefix>-<item>-*`) | Inside repository? | Owner | Status |
+|------|--------------------------------------|--------------------|-------|--------|
+| (none recorded) | — | — | — | — |
 
-**Recorded exceptions — the tool could not set a name or labels (UNKNOWN until audited)**
+**Label-only exceptions — correctly named resource that cannot carry labels (UNKNOWN, retained)**
 
-| Item | Tool | Why it could not name or label | Exact container ID or path |
-|------|------|-------------------------------|----------------------------|
-| (none recorded) | — | — | — |
+| Item | Exact container ID | Container name | Tool | Why labels cannot be set | Owner | Status |
+|------|-------------------|----------------|------|--------------------------|-------|--------|
+| (none recorded) | — | — | — | — | — | — |
+
+**Deferred creation — prefix or name could not be set; nothing was created**
+
+| Item | Tool | Why the prefix/name could not be set | Deferred until | Owner |
+|------|------|--------------------------------------|----------------|-------|
+| (none recorded) | — | — | — | — |
+
+**Retained — known reason; not a cleanup candidate**
+
+| Date | Item | Exact ID or path | Reason retained | Owner |
+|------|------|------------------|-----------------|-------|
+| (none recorded) | — | — | — | — |
 
 **Cleanup ledger — one row per deletion; record the audit before the delete**
 
-| Date | Item | Exact IDs deleted | Owner | Merge evidence | Dependencies | Uncommitted work | Evidence | By |
-|------|------|-------------------|-------|----------------|--------------|------------------|----------|----|
-| (none recorded) | — | — | — | — | — | — | — | — |
+| Date | Item | Exact IDs deleted | Owner | Merge evidence | Canonical containment | Dependencies | Uncommitted work | Evidence | Identity recheck | By |
+|------|------|-------------------|-------|----------------|-----------------------|--------------|------------------|----------|------------------|----|
+| (none recorded) | — | — | — | — | — | — | — | — | — | — |
 
 **UNKNOWN retained — never deleted while any audit field is UNKNOWN**
 

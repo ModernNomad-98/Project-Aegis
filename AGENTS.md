@@ -59,66 +59,171 @@ Verification here is read-only: re-run the check, never the action. Quote only t
 A rule written down is not a behavior change: it holds only if it is executed as commands at the moment of reporting, not recalled as an intention.
 - **Report the gap, never fill it.** Do not guess, invent, or fabricate a value, figure, command output, or citation. When you are not certain, do the read, run the check, and cite the artifact — investigate and verify before answering. If it still cannot be verified, `unsure`, `unknown`, or `not derivable` is a required and acceptable answer; an unverified guess presented as fact is worse than an admitted gap.
 
-**Local resources: project prefix, naming and cleanup (binding on new projects).**
-This section is a binding rule for every project created after it takes effect.
-**Project prefix.** The project prefix is the name of the app or project written
-as one lower-case slug matching `^[a-z0-9]+(?:-[a-z0-9]+)*$`; it MUST identify
-the app or project, not a host, role, lane, agent or generic label. The prefix
-MUST be recorded as `project_prefix` in the project-identity current-view area
-of `docs/project-state.md` when the project is created. It MUST NOT be changed
-except by a dated DECISION in that file's decision log; a changed value is
-refreshed into `project_prefix` only after that DECISION is recorded.
+**Local resources: project prefix, naming and cleanup (binding now, on every new resource).**
+This section is a binding rule for every Docker container, volume, network,
+Compose stack and scratch file or directory created after it takes effect. It
+takes effect when the change that adds it is merged to the default branch and
+is prospective from that point: it applies to new resources in every project,
+including projects that already exist, and it never requires an existing
+resource to be renamed, relabelled, restarted, stopped or deleted. Existing
+resources are left intact under "Existing resources are grandfathered" below.
+**Project prefix.** The project prefix is the product's own name written as one
+lower-case slug matching `^[a-z0-9]+(?:-[a-z0-9]+)*$`; it MUST identify the app
+or project, not a host, role, lane, agent or generic label. A product repository
+records it as `project_prefix` in the project-identity current-view area of
+`docs/project-state.md` when the project is created; a project that has not
+recorded one MUST record it before creating a resource. In the Project Aegis
+source-library checkout the recorded product slug is `aegis`, so a resource
+created there uses `<prefix>=aegis`; a consumer/product repository uses its own
+recorded `project_prefix`. The prefix MUST NOT be changed except by a dated
+DECISION in that project's decision log; a changed value is refreshed into
+`project_prefix` only after that DECISION is recorded. The three label keys are
+fixed as `aegis.project`, `aegis.item` and `aegis.owner`; `aegis.` is the
+audit namespace, and the prefix is the value of `aegis.project`, never a
+different key per project.
+**Defer creation when the prefix cannot be set.** If the product prefix is not
+recorded, or the tool cannot set the required `<prefix>-<item>` name, the agent
+MUST NOT create the resource. Creation is DEFERRED until the prefix and name can
+be set; the deferral and the blocked tool are recorded in the project's Local
+resources ledger. A wrong, unprefixed or directory-derived name is not an
+exception and MUST NOT be accepted.
 **Container naming and labels.** Every new Docker container MUST be named
 `<prefix>-<item>`, where `<item>` is a short lower-case slug naming what the
-container serves, and MUST carry all three labels:
+container serves, and MUST carry all three labels (a scaled Compose service is
+the one exception and uses Compose's generated name below, with the item
+carried by the labels):
 `aegis.project=<prefix>`, `aegis.item=<item>` and
 `aegis.owner=<agent/session>` (the agent and session that own it). The labels
 are the audit handle because a container name can be renamed; a container whose
-name matches but whose labels are missing is not compliant. A Compose definition
-MUST set its Compose project name (`name:`, `-p` or
-`COMPOSE_PROJECT_NAME`) to `<prefix>` and MUST give each container the exact
-name `<prefix>-<item>` (`container_name:`). A tool that cannot set a container
-name or the labels is a recorded exception in the project's Local resources
-ledger, and every container it creates is treated as UNKNOWN until the audit
-establishes otherwise.
-**Scratch.** Scratch files and directories created outside the repository MUST
-be in a path whose final component matches `<prefix>-<item>-*` (for example
-`<prefix>-<item>-tmp`), so they can be attributed without opening them. A task
-MUST NOT create scratch inside the repository; untracked in-repository work is
-not a cleanup candidate.
-**Cleanup only after completed AND merged.** No scratch file, scratch directory,
-container, volume or Compose stack created for a work item may be deleted until
-the item's work is completed AND the change is merged to the repository's
-default branch. An abandoned, superseded or unmerged item keeps its resources.
-Once both conditions hold, the agent MUST clean up every scratch or temporary
-file/directory and its container that the work item no longer needs, and MUST
-record each deletion in the ledger; a resource still needed is recorded as
-retained with the reason. Before any deletion, the agent MUST complete and
-record an audit of: ownership (which agent/session and project created it);
-merge state (the merge commit or PR merge evidence); dependencies (nothing else
-still uses or mounts it); uncommitted work (no uncommitted change depends on
-it); and evidence (the exact IDs and commands to be used). The audit result MUST
-be recorded in the project's cleanup ledger in `docs/project-state.md` before
-the delete command runs, and the ledger MUST record what was deleted, when, by
-whom, and that audit result.
+name matches but whose labels are missing is not compliant. If a tool can set
+the correct `<prefix>-<item>` name but genuinely cannot attach labels, that is
+the only permitted naming exception: record a LABEL-ONLY exception in the Local
+resources ledger with the exact container ID, owner, item, tool and why labels
+cannot be set; classify the container UNKNOWN and retain it. A label-only
+exception MUST NOT be used for a container whose name is not `<prefix>-<item>`,
+and it never authorises deleting the container.
+**Compose project, fixed names and scaling.** A Compose definition MUST set its
+Compose project name to `<prefix>` using the top-level `name:` field
+(preferred) or `COMPOSE_PROJECT_NAME` (or `-p`), and MUST NOT rely on the
+directory name. An unscaled single-container service MUST set
+`container_name: <prefix>-<item>` and the three labels. A service that may be
+scaled MUST NOT set `container_name:`: Compose generates
+`<prefix>-<service>-<index>`, which stays prefix-identifiable, and the labels
+distinguish the item. A fixed `container_name` is incompatible with
+`--scale`, and Compose refuses to scale a service that has one. Two agents
+using the same `<prefix>` project and the same `<item>` collide: both resolve
+to the same fixed container name, or to the same generated
+`<prefix>-<service>-<index>` when the service matches. Require item uniqueness
+per live task or session (for example
+`<item>-<short-session>`) or a distinct Compose project name
+`<prefix>-<item>`, and never run `docker compose down` or
+`--remove-orphans` against a shared project another live task uses.
+**Scratch is only outside the repository.** Scratch files and directories
+created outside the repository MUST be in the operating system's temporary
+root, in a path whose final component matches `<prefix>-<item>-*` (for example
+`%TEMP%\aegis-api-7f3a-tmp` on Windows, or `$TMPDIR/aegis-api-7f3a-tmp` on
+POSIX), so they can be attributed without opening them. A task MUST NOT create
+scratch inside the repository. A repo-relative `.tmp/` path is NOT scratch and
+MUST NOT be used. Before any cleanup, resolve the path to its canonical form and
+verify it is under the canonical OS temp root, outside the repository root, and
+its final component matches `<prefix>-<item>-*`; a path that fails any check, or
+that cannot be resolved, is UNKNOWN and is retained, not deleted. Untracked
+in-repository work is not a cleanup candidate.
+**Cleanup only after completed AND merged; completion alone retains.** No
+scratch file, scratch directory, container, volume or Compose stack created for
+a work item may be deleted until the item's work is completed AND the change is
+merged to the repository's default branch. A completed but unmerged item
+retains every resource; completion alone MUST NOT trigger cleanup. An abandoned,
+superseded or unmerged item keeps its resources. Once both conditions hold, the
+agent MUST clean up every scratch or temporary file/directory and its container
+that the work item no longer needs, and MUST record each deletion in the ledger;
+a resource still needed is recorded as retained with the reason. Before any
+deletion, the agent MUST complete and record an audit of: exact object ownership
+(the exact container ID, volume ID, network ID or canonical path, plus its name,
+all three labels and the agent/session that created it); merge evidence (the
+merge commit or PR merge evidence naming the default branch); canonical scratch
+containment (for every scratch path); dependencies (nothing else still uses,
+mounts or references it); uncommitted work (no uncommitted change depends on
+it); and evidence (the exact IDs and commands to be used). The audit MUST be a
+read-only inventory by default: it MUST NOT delete, stop, rename, relabel or
+prune anything. Cleanup is a separate, explicit action (for example an explicit
+`--cleanup` option), never the default. Immediately before each deletion,
+re-read the exact object by its recorded ID and verify that its name, labels,
+owner, project and identity still match the audited record; if anything changed
+or the object is gone, abort that deletion, retain the object and record the
+changed identity as UNKNOWN. The audit result MUST be recorded in the project's
+cleanup ledger in `docs/project-state.md` before the delete command runs, and
+the ledger MUST record what was deleted, when, by whom, and that audit result.
 **Delete exact IDs only.** A deletion MUST name the exact container ID, volume
 ID, network ID, file path or directory path recorded in the ledger.
 `docker system prune`, `docker rm -a`, `docker container prune`,
-`docker volume prune`, `docker network prune`, wildcard or name-pattern
-deletion, and deleting another project's containers or stack are forbidden. If
-any audit item is UNKNOWN — including an unlabelled container, an unclear owner,
-an unproven merge or an unclear dependency — the resource MUST be retained and
-recorded in the ledger as UNKNOWN; UNKNOWN is never a reason to delete.
+`docker volume prune`, `docker network prune`, `docker compose down` for a
+project you do not own, `--remove-orphans` against a shared project, wildcard
+or name-pattern deletion, and deleting another project's containers or stack
+are forbidden. If any audit item is UNKNOWN — including an unlabelled container,
+an unclear owner, an unproven merge, an unclear dependency or a changed
+identity — the resource MUST be retained and recorded in the ledger as UNKNOWN;
+UNKNOWN is never a reason to delete.
 **Cleanup ledger.** `docs/project-state.md` MUST carry a Local resources
-section that lists containers (name, all three labels, owner and status),
-scratch (path, item and owner), recorded exceptions, and one cleanup-ledger row
-per deletion with the audit evidence above. A deletion with no pre-deletion
-ledger row is a rule breach.
-**Existing resources are grandfathered.** Containers and scratch created before
-this rule took effect MAY keep their existing names and labels and MUST NOT be
-renamed or relabelled solely to comply. They remain subject to the audit,
-exact-ID and UNKNOWN-retained rules above, and a new resource created for the
-same project MUST follow this section.
+section that lists containers (item, exact ID, name, Compose project and
+service, all three labels, owner and status), volumes and networks created for
+an item, scratch (item, canonical path and owner), label-only exceptions (exact
+ID, tool, why labels cannot be set, UNKNOWN status), deferred creations,
+retained resources with the reason, and one cleanup-ledger row per deletion with
+the audit evidence above. A deletion with no pre-deletion ledger row is a rule
+breach.
+**Existing resources are grandfathered.** Containers, volumes, networks and
+scratch created before this rule took effect MAY keep their existing names and
+labels and MUST NOT be renamed, relabelled, restarted, stopped or deleted solely
+to comply. They remain subject to the audit, exact-ID, canonical-containment and
+UNKNOWN-retained rules above, and a new resource created for the same project
+MUST follow this section.
+**Compose/scaling/collision reference (exact examples).**
+Unscaled single container — fixed name and labels:
+
+```yaml
+name: aegis
+services:
+  api:
+    image: nginx:alpine
+    container_name: aegis-api
+    labels:
+      aegis.project: aegis
+      aegis.item: api
+      aegis.owner: <agent>/<session>
+```
+
+`docker compose config` renders `name: aegis` and
+`container_name: aegis-api`; `docker compose --dry-run up -d` resolves to
+`aegis-api`.
+
+Scalable service — no `container_name`:
+
+```yaml
+name: aegis
+services:
+  api:
+    image: nginx:alpine
+    labels:
+      aegis.project: aegis
+      aegis.item: api
+      aegis.owner: <agent>/<session>
+```
+
+`docker compose --dry-run up -d --scale api=3` resolves to `aegis-api-1`,
+`aegis-api-2` and `aegis-api-3`; the label `aegis.item=api` identifies the
+item. Adding `container_name: aegis-api` to that service and scaling it is
+refused: `WARNING: The "api" service is using the custom container name
+"aegis-api". Docker requires each container to have a unique name. Remove the
+custom name to scale the service` (exit 1).
+
+Two tasks with the same `aegis` project and the same item `api` both resolve
+to `aegis-api` (or `aegis-api-1` when scaled); Docker refuses the duplicate
+name (`Conflict. The container name ... is already in use`). Use
+`aegis-api-7f3a` and `aegis-api-9c21`, or a distinct project name such as
+`name: aegis-api` for one task (service `web` resolves to
+`aegis-api-web-1`). A distinct project name does not make a duplicate fixed
+`container_name` safe; a duplicate item still needs a session suffix.
 
 **Coordinator role: assign, verify and hand off — do not perform the work.** In
 Role A, when an agent acts as coordinator for this repository, its job is to
