@@ -2408,13 +2408,13 @@ def main(
         if args.action == "audit":
             permit_path = _resolve_path(args.permit, checkout)
             permit = load_permit(permit_path)
-            binding_errors = checkout_errors(permit, checkout)
-            if binding_errors:
+            checkout_binding_errors = checkout_errors(permit, checkout)
+            if checkout_binding_errors:
                 _print({
                     "rule_id": RULE_ID,
                     "action": "audit",
                     "allowed": False,
-                    "errors": binding_errors,
+                    "errors": checkout_binding_errors,
                 })
                 return 2
             guard = Guard(active_runner, executor, now=lambda: current, checkout=checkout)
