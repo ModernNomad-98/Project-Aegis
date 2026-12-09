@@ -9,24 +9,65 @@ The library does not itself build, deploy or operate an application.
 
 ## Start here
 
-**Before step 1: install Git and PowerShell 7.** Install Git from
-[git-scm.com/downloads](https://git-scm.com/downloads) if `git --version` does not answer. The
-scripted install uses **PowerShell 7 on Windows**: install it from
+**Before step 1: install Git and PowerShell 7.** Open a **PowerShell 7** window (on Windows: press
+the Windows key, type "PowerShell 7", press Enter) and check that
+`$PSVersionTable.PSVersion.Major -ge 7` prints `True`. If it prints `False` (the major version
+is `5`), you are in Windows PowerShell 5.1, not PowerShell 7: install PowerShell 7 from
 [Microsoft's PowerShell install page](https://learn.microsoft.com/powershell/scripting/install/installing-powershell-on-windows)
-and check that `$PSVersionTable.PSVersion.Major -ge 7` prints `True`. **macOS is UNKNOWN** (not
-run). Linux, macOS and the evidence limits are recorded in the
-[canonical platform block](docs/consumer-starter-package.md#6-before-you-install-prerequisites).
+if needed, then close that window and open "PowerShell 7". The scripted install — the starter
+package's install procedure, run as a script whose exit codes report the result — uses
+**PowerShell 7 on Windows**. If `git --version` does not print a version, install Git from
+[git-scm.com/downloads](https://git-scm.com/downloads), close and reopen the PowerShell 7 window,
+and run `git --version` again. The not-found message tells you which shell you are in: PowerShell 7
+prints `git: The term 'git' is not recognized ...`; Windows PowerShell 5.1 prints
+`git : The term 'git' is not recognized ... as the name of a cmdlet`. If you see the 5.1 form, you
+are in the wrong shell. If PowerShell 7 still prints either form after a Git install, Git is not on
+that window's PATH: reopen the window, and if that fails, reinstall Git and keep the option that
+adds Git to your PATH. **macOS is UNKNOWN** (not run). The scripted install is specific to
+PowerShell 7 on Windows, so a macOS reader should stop here rather than run these blocks. Linux,
+macOS and the evidence limits are recorded in the starter package's
+[prerequisites and platform section](docs/consumer-starter-package.md#6-before-you-install-prerequisites).
 
-1. **Create or open your product folder.** This is where all product work happens. Run the block
-   for your starting point in PowerShell 7; both stop at the first failure.
+1. **Create or open your product folder.** This is where all product work happens. Run the code
+   block (the boxed commands you paste into PowerShell 7 and run) for your starting point; both
+   stop at the first failure. In these blocks, `Set-Location` means "change to this folder",
+   `-LiteralPath` means "use this path exactly as written", and `-ErrorAction Stop` means "stop
+   the block if this command fails".
 
-   **If you already have a product folder:** open it and prove it is the repository root:
+   **If you already have a product folder:** open it and prove it is the repository root (the top
+   folder of your Git repository). The path `'C:\path\to\your-product'` in the `Set-Location`
+   command is a placeholder: replace this with the path to your folder. For example, if your folder is
+   `C:\Users\Alex\Projects\acme-app`, that command becomes
+   `Set-Location -LiteralPath 'C:\Users\Alex\Projects\acme-app' -ErrorAction Stop`. In File
+   Explorer, hold Shift, right-click the folder and choose **Copy as path** to copy the exact text.
 
    ```powershell
    $ErrorActionPreference = 'Stop'
-   Set-Location -LiteralPath 'C:\path\to\your-product' -ErrorAction Stop
-   git rev-parse --is-inside-work-tree *> $null
+   $gitOk = $false
+   try {
+       $gitVersion = (& git --version 2>$null | Out-String).Trim()
+       if ($LASTEXITCODE -eq 0 -and $gitVersion.StartsWith('git version ')) { $gitOk = $true }
+   } catch { $gitOk = $false }
+   if (-not $gitOk) {
+       Write-Host 'STOP: Git is not installed, or not working in this window.'
+       Write-Host 'Install Git from https://git-scm.com/downloads, close and reopen this PowerShell 7 window, then run this block again.'
+       return
+   }
+   try {
+       Set-Location -LiteralPath 'C:\path\to\your-product' -ErrorAction Stop
+       $null = Get-ChildItem -LiteralPath . -Force -ErrorAction Stop | Select-Object -First 1
+   } catch {
+       Write-Host 'STOP: this folder cannot be opened.'
+       Write-Host 'It may be a broken link or a path that no longer exists; check the folder path, then run this block again.'
+       return
+   }
+   $workTree = (& git rev-parse --is-inside-work-tree 2>$null | Out-String).Trim()
    if ($LASTEXITCODE -ne 0) { Write-Host 'STOP: this folder is not a Git repository.'; return }
+   if ($workTree -ne 'true') {
+       Write-Host 'STOP: this folder is a Git repository, but it has no working tree (it is a bare repository).'
+       Write-Host 'A bare repository has no working-tree folder: clone it into a normal repository instead.'
+       return
+   }
    $prefix = "$(git rev-parse --show-prefix)"
    if ($LASTEXITCODE -ne 0) { Write-Host 'STOP: git rev-parse failed.'; return }
    if ($prefix.Trim()) {
@@ -36,17 +77,63 @@ run). Linux, macOS and the evidence limits are recorded in the
    Write-Host 'OK: this folder is the repository root.'
    ```
 
-   **If you are starting a new one:** create the folder, enter it, and initialise a repository
-   only when it has none:
+   **If the block stops:** the first check is Git itself, and it runs before anything else. If
+   it prints `STOP: Git is not installed, or not working in this window.`, the block changed
+   nothing: install Git from [git-scm.com/downloads](https://git-scm.com/downloads), close and
+   reopen the PowerShell 7 window, then run the block again. If it prints
+   `STOP: this folder cannot be opened.`, the folder path is wrong or is a broken link: check
+   the path, then run the block again. If it prints
+   `STOP: this folder is a Git repository, but it has no working tree`, the folder is a bare
+   repository (a Git repository with no working tree) or inside one. A bare repository has no
+   working-tree folder to open, so clone it into a normal repository. If it prints
+   `STOP: this folder is not a Git repository.`, Git is installed and working, and that message
+   means exactly one thing: the folder you opened is not a Git repository. The block changed no
+   files and does not create a repository in your folder. Safe next choices: use a folder that
+   is already a Git repository (for example a clone), or use the **If you are starting a new
+   one** block below, which starts in a new `$HOME\my-product` folder. If your files must stay
+   in this folder, make it a Git repository first: run `git init` in this folder (it creates only
+   `.git\` and changes no product file), then run this block again. The starter package's
+   [guided walkthrough](docs/consumer-starter-package.md#the-guided-walkthrough) requires the same
+   repository; the decision to create it is yours, and this block does not create it for you.
+
+   **If you are starting a new one:** create the folder **`my-product`** inside your user home
+   folder. The block builds the path `$HOME\my-product`, where `$HOME` is your user profile, so
+   on Windows the folder is `C:\Users\<you>\my-product` (for example
+   `C:\Users\Alex\my-product`). If that path already exists at all — even as an empty folder, a
+   folder holding only hidden files, a link, or a file — the block stops before creating or
+   changing anything and tells you to choose an unused name, for example `my-product-2`. An empty
+   folder can still belong to someone, so the block never reuses or initialises an existing path.
+   Otherwise it creates the folder, enters it, and initialises a repository only when it has none:
 
    ```powershell
    $ErrorActionPreference = 'Stop'
+   $gitOk = $false
+   try {
+       $gitVersion = (& git --version 2>$null | Out-String).Trim()
+       if ($LASTEXITCODE -eq 0 -and $gitVersion.StartsWith('git version ')) { $gitOk = $true }
+   } catch { $gitOk = $false }
+   if (-not $gitOk) {
+       Write-Host 'STOP: Git is not installed, or not working in this window.'
+       Write-Host 'Install Git from https://git-scm.com/downloads, close and reopen this PowerShell 7 window, then run this block again.'
+       return
+   }
    $product = Join-Path $HOME 'my-product'
-   New-Item -ItemType Directory -Path $product -Force -ErrorAction Stop | Out-Null
-   Set-Location -LiteralPath $product -ErrorAction Stop
+   if (Test-Path -LiteralPath $product) {
+       Write-Host ('STOP: {0} already exists. Nothing was created or changed.' -f $product)
+       $example = Join-Path $HOME 'my-product-2'
+       Write-Host ('The name is my-product inside your home folder; change the last part of the path to an unused name, for example {0}.' -f $example)
+       return
+   }
+   try {
+       New-Item -ItemType Directory -Path $product -ErrorAction Stop | Out-Null
+       Set-Location -LiteralPath $product -ErrorAction Stop
+   } catch {
+       Write-Host ('STOP: {0} could not be created or opened. Check your home folder, then run this block again.' -f $product)
+       return
+   }
    if (-not (Test-Path -LiteralPath '.git')) { git init }
-   git rev-parse --is-inside-work-tree *> $null
-   if ($LASTEXITCODE -ne 0) { Write-Host 'STOP: git init did not create a repository.'; return }
+   $workTree = (& git rev-parse --is-inside-work-tree 2>$null | Out-String).Trim()
+   if ($LASTEXITCODE -ne 0 -or $workTree -ne 'true') { Write-Host 'STOP: git init did not create a repository.'; return }
    $prefix = "$(git rev-parse --show-prefix)"
    if ($LASTEXITCODE -ne 0) { Write-Host 'STOP: git rev-parse failed.'; return }
    if ($prefix.Trim()) {
@@ -57,14 +144,18 @@ run). Linux, macOS and the evidence limits are recorded in the
    ```
 
    `git rev-parse --show-prefix` prints nothing at the repository root and a relative path below
-   it; the block stops if the prefix is non-empty or Git fails. Safe stop at this point:
-   **no product or package files have changed** (`git init` creates only `.git\`).
-   All product-work commands run from this folder; the installer uses a separate helper clone (P3).
+   it; the block stops if the folder cannot be opened, has no working tree (a bare repository),
+   the prefix is non-empty, or a Git command fails. Safe stop at this
+   point: **no product or package files have changed** (`git init` creates only `.git\`).
+   All product-work commands run from this folder; the installer uses a separate helper clone
+   (the step labelled P3 in the starter package's install procedure).
 2. **Install the skills into your product folder.** Follow the
    [starter package's install procedure](docs/consumer-starter-package.md#7-the-install-procedure)
-   — section 7, steps P0 to P9 in that order — or use the
-   [one-page Route B card](docs/consumer-route-b-card.md) if you are new to Git,
-   terminals and Aegis. The library's own checkout is for maintenance; the
+   — section 7, steps P0 to P9 in that order (P0 is the first install step; these are step labels,
+   not priority levels) — or, if you are new to Git, terminals and Aegis, start at the
+   [guided walkthrough](docs/consumer-starter-package.md#the-guided-walkthrough) and keep the
+   [one-page Route B card](docs/consumer-route-b-card.md) beside you (the card restates section 7;
+   section 7 remains the procedure). The library's own checkout is for maintenance; the
    [Maintainer reading routes](#maintainer-reading-routes) are separate.
 
    **After a successful install (CP6): copy the `aegis-setup` skill first, then say "Help me set up Aegis"** or **"Help me change my Aegis setup"**. Copy
@@ -73,9 +164,10 @@ run). Linux, macOS and the evidence limits are recorded in the
    Then say either phrase to invoke the manual-only
    [`aegis-setup`](.claude/skills/aegis-setup/SKILL.md) skill. It offers Aegis alone (without a
    local or online helper), a local helper, an online helper, and help choosing. Only the
-   Aegis-alone selection can currently be completed and remembered, on tested single-user
-   **PowerShell 7 on Windows**. Local and online helpers remain unavailable; no provider is
-   connected and no token saving is measured. Ordinary project work still starts with
+   Aegis-alone selection can currently be completed and remembered; its saved-selection path is
+   tested only on single-user **Windows PowerShell 5.1** (one local checkout). Local and online
+   helpers remain unavailable; no provider is connected and no token saving is measured.
+   Ordinary project work still starts with
    `project-orchestrator`. `aegis-setup` is MANUAL-ONLY and not installed by the starter package:
    it is an optional setup conversation, not an installation route, and a completed starter
    install does not include it.
@@ -393,18 +485,49 @@ tools](#using-aegis-with-codex-cli-and-other-agent-skills-tools) below.
 **Step 1 — create or open your product folder** (every option starts here):
 
 You'll need a PowerShell 7 window for this step. On Windows: press the Windows key, type
-"PowerShell 7", press Enter, and check `$PSVersionTable.PSVersion.Major -ge 7`. **macOS is UNKNOWN**
-(not run) in this revision: the scripted install is specific to PowerShell 7 on Windows, so a macOS
-reader should stop here rather than run these blocks. If typing `git` says the command isn't found,
-install Git first from [https://git-scm.com/downloads](https://git-scm.com/downloads).
+"PowerShell 7", press Enter, and check `$PSVersionTable.PSVersion.Major -ge 7`; it prints `True` in
+PowerShell 7 and `False` in Windows PowerShell 5.1. If you see `False`, install PowerShell 7 from
+[Microsoft's install page](https://learn.microsoft.com/powershell/scripting/install/installing-powershell-on-windows)
+and open "PowerShell 7". If `git --version` says it is not recognized, install Git from
+[https://git-scm.com/downloads](https://git-scm.com/downloads), close and reopen the window, and
+run `git --version` again. PowerShell 7 prints `git: The term 'git' is not recognized ...`; Windows
+PowerShell 5.1 prints `git : The term 'git' is not recognized ... as the name of a cmdlet`, so the
+message also tells you which shell you are in. **macOS is UNKNOWN** (not run) in this revision: the
+scripted install is specific to PowerShell 7 on Windows, so a macOS reader should stop here rather
+than run these blocks.
 
-**If you already have a product folder:** open it and prove it is the repository root:
+**If you already have a product folder:** open it and prove it is the repository root (the top
+folder of your Git repository). The path `'C:\path\to\your-product'` is the same placeholder as in
+[Start here](#start-here): replace this with the path to your folder, for example
+`C:\Users\Alex\Projects\acme-app`.
 
 ```powershell
 $ErrorActionPreference = 'Stop'
-Set-Location -LiteralPath 'C:\path\to\your-product' -ErrorAction Stop
-git rev-parse --is-inside-work-tree *> $null
+$gitOk = $false
+try {
+    $gitVersion = (& git --version 2>$null | Out-String).Trim()
+    if ($LASTEXITCODE -eq 0 -and $gitVersion.StartsWith('git version ')) { $gitOk = $true }
+} catch { $gitOk = $false }
+if (-not $gitOk) {
+    Write-Host 'STOP: Git is not installed, or not working in this window.'
+    Write-Host 'Install Git from https://git-scm.com/downloads, close and reopen this PowerShell 7 window, then run this block again.'
+    return
+}
+try {
+    Set-Location -LiteralPath 'C:\path\to\your-product' -ErrorAction Stop
+    $null = Get-ChildItem -LiteralPath . -Force -ErrorAction Stop | Select-Object -First 1
+} catch {
+    Write-Host 'STOP: this folder cannot be opened.'
+    Write-Host 'It may be a broken link or a path that no longer exists; check the folder path, then run this block again.'
+    return
+}
+$workTree = (& git rev-parse --is-inside-work-tree 2>$null | Out-String).Trim()
 if ($LASTEXITCODE -ne 0) { Write-Host 'STOP: this folder is not a Git repository.'; return }
+if ($workTree -ne 'true') {
+    Write-Host 'STOP: this folder is a Git repository, but it has no working tree (it is a bare repository).'
+    Write-Host 'A bare repository has no working-tree folder: clone it into a normal repository instead.'
+    return
+}
 $prefix = "$(git rev-parse --show-prefix)"
 if ($LASTEXITCODE -ne 0) { Write-Host 'STOP: git rev-parse failed.'; return }
 if ($prefix.Trim()) {
@@ -414,17 +537,62 @@ if ($prefix.Trim()) {
 Write-Host 'OK: this folder is the repository root.'
 ```
 
-**If you are starting a new one:** create it, enter it, and initialise a repository only if it
-has none:
+**If the block stops:** the first check is Git itself, and it runs before the folder check. If it
+prints `STOP: Git is not installed, or not working in this window.`, no folder was opened and
+nothing changed: install Git from [git-scm.com/downloads](https://git-scm.com/downloads), close
+and reopen the PowerShell 7 window, then run the block again. If it prints
+`STOP: this folder cannot be opened.`, the folder path is wrong or is a broken link: check the
+path, then run the block again. If it prints
+`STOP: this folder is a Git repository, but it has no working tree`, the folder is a bare
+repository (a Git repository with no working tree) or inside one. A bare repository has no
+working-tree folder to open, so clone it into a normal repository. If it prints
+`STOP: this folder is not a Git repository.`, Git is installed and working, and that message
+means exactly one thing: this folder is not a Git repository. No files were changed and no
+repository was created. Safe next choices: use a folder that is already a Git repository, or use
+the **If you are starting a new one** block below, which starts in a new `$HOME\my-product`
+folder. If your files must stay in this folder, make it a Git repository first: run `git init` in
+this folder (it creates only `.git\` and changes no product file), then run this block again. The
+starter package's [guided walkthrough](docs/consumer-starter-package.md#the-guided-walkthrough)
+requires the same repository; the decision to create it is yours, and this block does not create
+it for you.
+
+**If you are starting a new one:** create `$HOME\my-product` (the folder `my-product` inside your
+user home folder, for example `C:\Users\Alex\my-product`). If that path already exists at all —
+even as an empty folder, a folder holding only hidden files, a link, or a file — the block stops
+before creating or changing anything and tells you to choose an unused name, for example
+`my-product-2`. An empty folder can still belong to someone, so the block never reuses or
+initialises an existing path. Otherwise it creates the folder, enters it, and initialises a
+repository only when it has none:
 
 ```powershell
 $ErrorActionPreference = 'Stop'
+$gitOk = $false
+try {
+    $gitVersion = (& git --version 2>$null | Out-String).Trim()
+    if ($LASTEXITCODE -eq 0 -and $gitVersion.StartsWith('git version ')) { $gitOk = $true }
+} catch { $gitOk = $false }
+if (-not $gitOk) {
+    Write-Host 'STOP: Git is not installed, or not working in this window.'
+    Write-Host 'Install Git from https://git-scm.com/downloads, close and reopen this PowerShell 7 window, then run this block again.'
+    return
+}
 $product = Join-Path $HOME 'my-product'
-New-Item -ItemType Directory -Path $product -Force -ErrorAction Stop | Out-Null
-Set-Location -LiteralPath $product -ErrorAction Stop
+if (Test-Path -LiteralPath $product) {
+    Write-Host ('STOP: {0} already exists. Nothing was created or changed.' -f $product)
+    $example = Join-Path $HOME 'my-product-2'
+    Write-Host ('The name is my-product inside your home folder; change the last part of the path to an unused name, for example {0}.' -f $example)
+    return
+}
+try {
+    New-Item -ItemType Directory -Path $product -ErrorAction Stop | Out-Null
+    Set-Location -LiteralPath $product -ErrorAction Stop
+} catch {
+    Write-Host ('STOP: {0} could not be created or opened. Check your home folder, then run this block again.' -f $product)
+    return
+}
 if (-not (Test-Path -LiteralPath '.git')) { git init }
-git rev-parse --is-inside-work-tree *> $null
-if ($LASTEXITCODE -ne 0) { Write-Host 'STOP: git init did not create a repository.'; return }
+$workTree = (& git rev-parse --is-inside-work-tree 2>$null | Out-String).Trim()
+if ($LASTEXITCODE -ne 0 -or $workTree -ne 'true') { Write-Host 'STOP: git init did not create a repository.'; return }
 $prefix = "$(git rev-parse --show-prefix)"
 if ($LASTEXITCODE -ne 0) { Write-Host 'STOP: git rev-parse failed.'; return }
 if ($prefix.Trim()) {
@@ -434,16 +602,19 @@ if ($prefix.Trim()) {
 Write-Host 'OK: this folder is the repository root.'
 ```
 
-The check prints `OK: this folder is the repository root.` at the root; it stops if the prefix is
-non-empty or Git fails. Safe stop: no product or package files have changed (`git init` creates
-only `.git\`). Every local option below opens this folder; none of them opens a copy of the Aegis
-library.
+The check prints `OK: this folder is the repository root.` at the root; it stops if the folder
+cannot be opened, has no working tree (a bare repository), the prefix is non-empty, or a Git
+command fails. Safe stop: no product or package files have changed (`git init`
+creates only `.git\`). Every local option below opens this folder; none of them opens a copy of
+the Aegis library.
 
 **Step 2 — install the skills into your product folder.** Follow the
 [starter package's install procedure](docs/consumer-starter-package.md#7-the-install-procedure)
-— section 7, steps P0 to P9 in that order — or start with the
-[one-page Route B card](docs/consumer-route-b-card.md) if you are new to Git, terminals and
-Aegis. Before you start a project, choose one installation route:
+— section 7, steps P0 to P9 in that order (P0 is the first install step; these are step labels,
+not priority levels) — or, if you are new to Git, terminals and Aegis, start at the
+[guided walkthrough](docs/consumer-starter-package.md#the-guided-walkthrough) with the
+[one-page Route B card](docs/consumer-route-b-card.md) beside you (the card restates section 7;
+section 7 remains the procedure). Before you start a project, choose one installation route:
 
 - **Starter package (first product slice).** [docs/consumer-starter-package.md](docs/consumer-starter-package.md) defines the fixed 53-file set (41 skill-directory files for 20 skills, 2 startup files, the nine path guides and the manifest), its dependency ledger, the one PowerShell 7 on Windows install procedure with a runnable harness, its fail-closed checks, the owner record it requires, the explicit `human-only`/`agent-commit` install mode, and the commit identity the startup gate checks and requires. The install writes the full 53-file set (20 skill directories / 41 skill-directory files, the two startup files, the nine path guides and the manifest) plus the optional install record at the `-RecordPath` you pass; your repository's other files are outside its scope, and the **helper clone of this library** must be an LF checkout (the procedure checks it).
 - **Selected skills (any product slice).** Copy only the skills a slice needs with the allow-list block in [Using the skills in your own project](#using-the-skills-in-your-own-project); this is also how you extend the starter package.
@@ -1288,7 +1459,7 @@ follow the singular entry.
 | NL | natural language |
 | OIDC | OpenID Connect |
 | OTP | one-time password |
-| P0, P1, P2 | priority levels; P0 is the highest |
+| P0, P1, P2 | priority levels; P0 is the highest (not the starter package's P0–P9 install steps) |
 | perf | performance |
 | prod | production |
 | RBAC | role-based access control |
