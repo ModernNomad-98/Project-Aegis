@@ -1137,6 +1137,21 @@ class TestReferenceConformance(unittest.TestCase):
 # --- port runner skeleton ---------------------------------------------------
 
 
+def _port_path(implementation, path):
+    """Return *path* in the form the port's interpreter can open.
+
+    The sh port is a POSIX program.  On Windows, MSYS sh can open the
+    forward-slash drive form (C:/...); the backslash form that str(Path)
+    produces makes GNU sha256sum prefix an escape to its digest line, and the
+    port then refuses the 65-character value as unreadable.  The ps1 port and
+    every POSIX host keep the original string, so their argv is unchanged.
+    """
+
+    if implementation == "sh" and os.name == "nt":
+        return path.as_posix()
+    return str(path)
+
+
 def _port_argv(implementation, script, lines_path, repo_path):
     if implementation == "ps1":
         return [
@@ -1144,7 +1159,9 @@ def _port_argv(implementation, script, lines_path, repo_path):
             "--lines", str(lines_path), "--repo", str(repo_path),
         ]
     return [
-        "sh", str(script), "--lines", str(lines_path), "--repo", str(repo_path),
+        "sh", str(script),
+        "--lines", _port_path(implementation, lines_path),
+        "--repo", _port_path(implementation, repo_path),
     ]
 
 
