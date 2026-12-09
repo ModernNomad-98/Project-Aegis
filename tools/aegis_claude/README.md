@@ -171,6 +171,13 @@ creates no additional backup. With <code>--force</code>, only commands
 containing <code>tools.aegis_claude.hook</code> are replaced; foreign hooks and
 their ordering are left in place.
 
+Line-policy handling is settled before the settings file is read. If an install
+fails on settings or hook-command construction, it exits <code>1</code> with the
+settings unchanged, but a policy or line file created or regenerated during
+that failed attempt can remain on disk; a later install regenerates it. The
+dangling-link doctor check is a POSIX symlink test on POSIX hosts and is skipped
+where symlink creation is unavailable.
+
 When an existing settings file must change, its exact previous bytes are
 copied to:
 
