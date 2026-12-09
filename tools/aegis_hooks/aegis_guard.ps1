@@ -34,6 +34,7 @@ $VersionToken = 'aegis-policy-line/1'
 $ProtectedConstants = @('.aegis/', '.claude/settings*.json', '.env')
 $MaxStdinBytes = 8 * 1024 * 1024
 $PathKeys = @('path', 'file_path', 'notebook_path')
+$script:ActivePolicyIdentityUnavailable = $false
 $WindowsSuffixes = @('.exe', '.cmd', '.bat', '.com', '.ps1')
 $ScriptArguments = @($args)
 
@@ -44,6 +45,9 @@ function Write-ErrorObject([string]$Message) {
 }
 
 function Write-DecisionObject([string]$Decision, [string]$Reason, [string]$Digest) {
+    if ($script:ActivePolicyIdentityUnavailable) {
+        $Reason = $Reason + '; active-policy identity unavailable: hard-link protection degraded'
+    }
     $line = ([ordered]@{
         decision = $Decision
         reason = $Reason
@@ -125,6 +129,9 @@ function Read-HookPayload {
     }
     catch [System.Text.DecoderFallbackException] {
         Write-ErrorObject 'aegis_guard: hook input is not valid UTF-8'
+    }
+    if ($text.IndexOf([char]0) -ge 0) {
+        Write-ErrorObject 'aegis_guard: NUL is not allowed in hook input'
     }
     if ($text.Trim().Length -eq 0) {
         Write-ErrorObject 'aegis_guard: hook input is empty'
@@ -393,24 +400,49 @@ function Get-TargetParts([string]$Raw, [string]$Cwd, [string]$Repo) {
 }
 
 function Get-FileIdentity([string]$Path) {
-    # Host file identity for an existing file (the volume/file ID fsutil
-    # reports).  Two names for the same object, including a hard link, return
-    # the same value.  $null means the identity could not be established.
+    # Host file identity for an existing file.  Two names for the same object,
+    # including a hard link, return the same value.  $null means the identity
+    # could not be established; that degrades only the hard-link sub-case and
+    # is surfaced in the decision reason, never as a decision-blocking error.
     if (-not [System.IO.File]::Exists($Path)) { return $null }
     $identity = $null
-    try {
-        $output = & fsutil file queryfileid $Path 2>$null
-        if ($LASTEXITCODE -eq 0) {
-            foreach ($line in @($output)) {
-                if ([string]$line -match '(0x[0-9A-Fa-f]+)') {
-                    $identity = $Matches[1].ToLowerInvariant()
-                    break
+    if ($IsWindows) {
+        # Windows: the volume/file ID fsutil reports.  fsutil consumes a
+        # redirected stdin handle, so the caller runs this only after the hook
+        # payload has been read.
+        try {
+            $output = & fsutil file queryfileid $Path 2>$null
+            if ($LASTEXITCODE -eq 0) {
+                foreach ($line in @($output)) {
+                    if ([string]$line -match '(0x[0-9A-Fa-f]+)') {
+                        $identity = $Matches[1].ToLowerInvariant()
+                        break
+                    }
                 }
             }
         }
+        catch {
+            $identity = $null
+        }
     }
-    catch {
-        $identity = $null
+    else {
+        # POSIX: GNU stat dev:inode.  Try the BSD spelling too so macOS can
+        # still supply an identity.  Validate the shape so GNU stat -f output
+        # (filesystem data) cannot be mistaken for an identity.
+        try {
+            $output = & stat -c '%d:%i' $Path 2>$null
+            $text = (@($output) -join '').Trim()
+            if ($LASTEXITCODE -ne 0 -or $text -notmatch '^[0-9]+:[0-9]+$') {
+                $output = & stat -f '%d:%i' $Path 2>$null
+                $text = (@($output) -join '').Trim()
+            }
+            if ($LASTEXITCODE -eq 0 -and $text -match '^[0-9]+:[0-9]+$') {
+                $identity = $text
+            }
+        }
+        catch {
+            $identity = $null
+        }
     }
     return $identity
 }
@@ -605,9 +637,7 @@ function Invoke-GuardPort {
         Write-ErrorObject ("aegis_guard: cannot resolve line policy: " + $arguments['lines'])
     }
     $script:ActivePolicyIdentity = Get-FileIdentity $script:ActivePolicyPath
-    if ($null -eq $script:ActivePolicyIdentity) {
-        Write-ErrorObject ("aegis_guard: cannot establish line-policy file identity: " + $arguments['lines'])
-    }
+    $script:ActivePolicyIdentityUnavailable = ($null -eq $script:ActivePolicyIdentity)
 
     $event = $null
     if ($payload.ContainsKey('hook_event_name')) { $event = $payload['hook_event_name'] }

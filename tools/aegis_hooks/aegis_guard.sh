@@ -187,14 +187,38 @@ function skipws(   c) {
         else break
     }
 }
-function store(path, kind, value) {
-    if (path == "hook_event_name" || path == "tool_name" || path == "cwd" ||
-        path == "tool_input" || path == "tool_input.path" ||
-        path == "tool_input.file_path" || path == "tool_input.notebook_path" ||
-        path == "tool_input.command") {
-        K[path] = kind
-        V[path] = value
+# The recognised payload paths are derived from the structural key chain, not
+# from a flattened dotted string.  A JSON key that literally contains dots (for
+# example "tool_input.command" at the envelope root) is therefore only a key;
+# it can never stand in for a nested field.  LEVEL is the depth of the value
+# being parsed (root object = 0, its fields = 1, tool_input fields = 2), and
+# KEY[1..LEVEL] is the actual key chain.  Arrays are ignored entirely: IGNORED
+# is non-zero while their elements are parsed, so no element can update a
+# recognised field no matter how deeply it is nested.
+function recognized(level,   first, second) {
+    if (level == 1) {
+        first = KEY[1]
+        if (first == "hook_event_name" || first == "tool_name" ||
+            first == "cwd" || first == "tool_input") return first
+        return ""
     }
+    if (level == 2) {
+        first = KEY[1]
+        second = KEY[2]
+        if (first != "tool_input") return ""
+        if (second == "path" || second == "file_path" ||
+            second == "notebook_path" || second == "command")
+            return "tool_input." second
+        return ""
+    }
+    return ""
+}
+function store(kind, value,   path) {
+    if (IGNORED > 0) return
+    path = recognized(LEVEL)
+    if (path == "") return
+    K[path] = kind
+    V[path] = value
 }
 function parse_string(   out, c, e, cp, lo, save, code) {
     pos++
@@ -272,30 +296,28 @@ function expect_lit(lit,   i) {
         pos++
     }
 }
-function parse_array(prefix,   c, element) {
+function parse_array(level,   c) {
     pos++
+    IGNORED++
     skipws()
-    if (substr(s, pos, 1) == "]") { pos++; return }
-    element = 0
+    if (substr(s, pos, 1) == "]") { IGNORED--; pos++; return }
     while (1) {
-        # Each element is parsed in its own structural scope.  Resetting the
-        # scope to "" made an element look like a payload root, so a nested
-        # object could overwrite tool_input/tool_name and the recognised path
-        # and command fields.  The synthetic "[n]" suffix cannot equal any
-        # recognised payload path, so ignored elements are parsed but never
-        # stored.  The parser stays total: every element is still read.
-        element++
-        parse_value(prefix "[" element "]")
+        # Elements are structural noise: parse each one in its own scope and
+        # suppress every store until the array is complete.  The parser stays
+        # total: every element is still read and validated.
+        parse_value(level + 1)
         skipws()
         c = substr(s, pos, 1)
         if (c == ",") { pos++; continue }
-        if (c == "]") { pos++; return }
+        if (c == "]") { IGNORED--; pos++; return }
+        IGNORED--
         fail("expected a comma or a closing bracket")
     }
 }
-function parse_object(prefix,   c, key, full) {
+function parse_object(level,   c, key) {
     pos++
-    store(prefix, "object", "")
+    LEVEL = level
+    store("object", "")
     skipws()
     if (substr(s, pos, 1) == "}") { pos++; return }
     while (1) {
@@ -306,8 +328,8 @@ function parse_object(prefix,   c, key, full) {
         skipws()
         if (substr(s, pos, 1) != ":") fail("expected a colon")
         pos++
-        full = (prefix == "" ? key : prefix "." key)
-        parse_value(full)
+        KEY[level + 1] = key
+        parse_value(level + 1)
         skipws()
         c = substr(s, pos, 1)
         if (c == ",") { pos++; continue }
@@ -315,17 +337,18 @@ function parse_object(prefix,   c, key, full) {
         fail("expected a comma or a closing brace")
     }
 }
-function parse_value(prefix,   c) {
+function parse_value(level,   c) {
     skipws()
     if (pos > n) fail("unexpected end of input")
     c = substr(s, pos, 1)
-    if (c == "\"") { parse_string(); store(prefix, "string", g_str); return }
-    if (c == "{") { parse_object(prefix); return }
-    if (c == "[") { parse_array(prefix); return }
-    if (c == "t") { expect_lit("true"); store(prefix, "bool", ""); return }
-    if (c == "f") { expect_lit("false"); store(prefix, "bool", ""); return }
-    if (c == "n") { expect_lit("null"); store(prefix, "null", ""); return }
-    if (c == "-" || c ~ /[0-9]/) { parse_number(); store(prefix, "number", ""); return }
+    LEVEL = level
+    if (c == "\"") { parse_string(); store("string", g_str); return }
+    if (c == "{") { parse_object(level); return }
+    if (c == "[") { parse_array(level); return }
+    if (c == "t") { expect_lit("true"); store("bool", ""); return }
+    if (c == "f") { expect_lit("false"); store("bool", ""); return }
+    if (c == "n") { expect_lit("null"); store("null", ""); return }
+    if (c == "-" || c ~ /[0-9]/) { parse_number(); store("number", ""); return }
     fail("unexpected character")
 }
 function shell_escape(v,   out, i, c, code) {
@@ -355,6 +378,8 @@ BEGIN {
     n = 0
     failed = 0
     has_nul = 0
+    LEVEL = 0
+    IGNORED = 0
 }
 { s = s $0 "\n" }
 END {
@@ -363,7 +388,7 @@ END {
     skipws()
     if (pos > n) fail("hook input is empty")
     if (substr(s, pos, 1) != "{") fail("hook input must be a JSON object")
-    parse_value("")
+    parse_value(0)
     skipws()
     if (pos <= n) fail("trailing data after the JSON object")
     if (has_nul) fail("NUL is not allowed in hook input")
@@ -580,9 +605,52 @@ resolve_path() {
     if ! command -v realpath >/dev/null 2>&1; then
         return 1
     fi
-    if ! RP_RESOLVED=$(realpath -m -- "$1" 2>/dev/null); then
-        RP_RESOLVED=''
-        return 1
+    if [ -e "$1" ] || [ -L "$1" ]; then
+        # Existing target: strict physical resolution.  GNU realpath -e fails
+        # on a symlink loop; realpath -m can return rc 0 with the unresolved
+        # spelling, which must never be trusted as a resolved path.
+        if ! RP_RESOLVED=$(realpath -e -- "$1" 2>/dev/null); then
+            RP_RESOLVED=''
+            return 1
+        fi
+    else
+        # Non-existent target (a Write may create it).  Verify the deepest
+        # existing ancestor physically, then let -m resolve the remainder.
+        # This catches a loop or broken link in any existing parent without
+        # requiring the final component to exist.
+        rp_probe=$1
+        case "$rp_probe" in
+            /*) ;;
+            [A-Za-z]:/*) ;;
+            *) rp_probe=$PWD/$rp_probe ;;
+        esac
+        while [ ! -e "$rp_probe" ] && [ ! -L "$rp_probe" ]; do
+            case "$rp_probe" in
+                */*)
+                    rp_parent=${rp_probe%/*}
+                    if [ -z "$rp_parent" ]; then rp_parent=/; fi
+                    ;;
+                *) rp_parent='' ;;
+            esac
+            if [ -z "$rp_parent" ] || [ "$rp_parent" = "$rp_probe" ]; then
+                rp_parent=''
+                break
+            fi
+            rp_probe=$rp_parent
+        done
+        case "$rp_probe" in
+            [A-Za-z]:|[A-Za-z]:/) rp_probe='' ;;
+        esac
+        if [ -n "$rp_probe" ]; then
+            if ! realpath -e -- "$rp_probe" >/dev/null 2>&1; then
+                RP_RESOLVED=''
+                return 1
+            fi
+        fi
+        if ! RP_RESOLVED=$(realpath -m -- "$1" 2>/dev/null); then
+            RP_RESOLVED=''
+            return 1
+        fi
     fi
     case "$RP_RESOLVED" in
         /*) ;;
@@ -687,6 +755,22 @@ check_path() {
         write_error "aegis_guard: cannot resolve path for $cp_key: $cp_raw"
     fi
     cp_target=$RP_RESOLVED
+    # Windows default-stream spelling: realpath turns "policy.lines::$DATA"
+    # into ".../policy.lines::", and stat of that spelling fails.  For the
+    # active-policy comparison use the base leaf the default stream names, i.e.
+    # the same fold the fixed-name checks already apply to the final component.
+    cp_policy_target=$cp_target
+    case "$cp_policy_target" in
+        */*)
+            cp_policy_dir=${cp_policy_target%/*}
+            cp_policy_leaf=${cp_policy_target##*/}
+            cp_policy_leaf=$(printf '%s' "$cp_policy_leaf" | sed 's/[ .]*$//')
+            case "$cp_policy_leaf" in
+                *:*) cp_policy_leaf=${cp_policy_leaf%%:*} ;;
+            esac
+            cp_policy_target=$cp_policy_dir/$cp_policy_leaf
+            ;;
+    esac
     case "$cp_target" in
         "$REPO_REAL") cp_text='' ;;
         "$REPO_REAL"/*) cp_text=${cp_target#"$REPO_REAL"/} ;;
@@ -767,10 +851,10 @@ AEGIS_PARTS_EOF
     # outside the protected-name patterns therefore cannot rewrite the active
     # policy.
     cp_identity=''
-    if [ -e "$cp_target" ] || [ -L "$cp_target" ]; then
-        if path_identity "$cp_target"; then cp_identity=$PATH_IDENTITY; fi
+    if [ -e "$cp_policy_target" ] || [ -L "$cp_policy_target" ]; then
+        if path_identity "$cp_policy_target"; then cp_identity=$PATH_IDENTITY; fi
     fi
-    if [ "$cp_target" = "$LINES_REAL" ]; then
+    if [ "$cp_target" = "$LINES_REAL" ] || [ "$cp_policy_target" = "$LINES_REAL" ]; then
         CP_PROBLEM="protected path 'active line policy' for $cp_key: $cp_raw"
         return 0
     fi
