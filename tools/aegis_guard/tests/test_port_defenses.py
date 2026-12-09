@@ -35,6 +35,7 @@ from __future__ import annotations
 
 import json
 import os
+import shlex
 import shutil
 import subprocess
 import tempfile
@@ -370,6 +371,69 @@ def _hardlink_or_skip(case, link, target):
         os.link(target, link)
     except OSError as exc:
         case.skipTest(f"UNRUN: could not create a hard link: {exc}")
+
+
+def _partial_stat_shim_env(case, workspace):
+    """Fail stat only for the policy hard-link alias; policy stays statable."""
+    shim = workspace.path("stat-shim")
+    shim.mkdir()
+    env = dict(os.environ)
+    env["PATH"] = str(shim) + os.pathsep + env.get("PATH", "")
+    if os.name == "nt":
+        function_shim = workspace.path("stat_shim.sh")
+        function_shim.write_text(
+            "stat() {\n"
+            "  for a in \"$@\"; do last=$a; done\n"
+            "  case \"$last\" in\n"
+            "    *policy_hard.lines) : > stat.called; return 1 ;;\n"
+            "  esac\n"
+            "  command stat \"$@\"\n"
+            "}\n",
+            encoding="utf-8",
+            newline="\n",
+        )
+        env["BASH_ENV"] = _posix_path(function_shim)
+        return env
+    real = shutil.which("stat")
+    if real is None:
+        case.skipTest("UNRUN: stat(1) is not available for the partial shim")
+    fake = shim / "stat"
+    fake.write_text(
+        "#!/bin/sh\n"
+        "for a in \"$@\"; do last=$a; done\n"
+        "case \"$last\" in\n"
+        "  *policy_hard.lines) : > stat.called; exit 1 ;;\n"
+        "esac\n"
+        f"exec {shlex.quote(real)} \"$@\"\n",
+        encoding="utf-8",
+        newline="\n",
+    )
+    fake.chmod(0o755)
+    return env
+
+
+def _identity_unavailable_env(case, workspace):
+    """Make the ps1 identity source unavailable (fsutil on Windows, stat on POSIX)."""
+    if os.name == "nt":
+        return _fsutil_shim_env(workspace)
+    shim = workspace.path("stat-shim")
+    shim.mkdir()
+    fake = shim / "stat"
+    fake.write_text("#!/bin/sh\nexit 1\n", encoding="utf-8", newline="\n")
+    fake.chmod(0o755)
+    env = dict(os.environ)
+    env["PATH"] = str(shim) + os.pathsep + env.get("PATH", "")
+    return env
+
+
+def _sh_stat(env, workspace, path):
+    return subprocess.run(
+        ["sh", "-c", "stat -c '%d:%i' \"$1\"", "sh", path],
+        cwd=str(workspace.root),
+        env=env,
+        capture_output=True,
+        timeout=120,
+    )
 
 
 class TestJsonFieldScope(unittest.TestCase):
@@ -1004,17 +1068,13 @@ class TestPortContracts(unittest.TestCase):
     def test_ps1_file_identity_never_degrades_into_an_allow(self):
         """R5/R8: identity must never degrade into an ALLOW.
 
-        Two states, two contracts.
-
-        Identity available: benign allow, exact-policy deny, and the
-        identity-dependent hard-link deny.
-
-        Identity unavailable (fsutil shimmed, Windows only): the port must not
-        ALLOW a write to the policy or to a hard link of it.  A typed error and
-        a deny both satisfy that; an allow never does.  The port may refuse to
-        decide at all - that is the same fail-closed shape the sh port has when
-        stat is unavailable - and if it refuses, the refusal must be a typed
-        error and the policy bytes must be unchanged.
+        Two states, two contracts.  With identity available: benign allow,
+        exact-policy deny, and the identity-dependent hard-link deny.  With
+        identity unavailable (fsutil shimmed, Windows only): no write may be
+        ALLOWED, a non-decision must be a typed error, and the policy bytes
+        must be unchanged.  A pathless Bash decision must still be produced -
+        that is the over-block case, covered separately by
+        TestIdentityOverBlock.
         """
         _require_port(self, "ps1")
         workspace = _Workspace(self, "aegis-p1-identity-")
@@ -1060,7 +1120,6 @@ class TestPortContracts(unittest.TestCase):
         for label, tool_input in (
             ("exact policy write", {"file_path": "config/policy.lines"}),
             ("hard-link write", {"file_path": "config/policy_hard.lines"}),
-            ("benign write", {"file_path": "src/app.py"}),
         ):
             with self.subTest(state="identity-unavailable", case=label):
                 result = _run_port(
@@ -1156,6 +1215,102 @@ class TestIdentityDegradation(unittest.TestCase):
         self.assertEqual(
             policy.read_bytes(), before,
             "R6: the active policy bytes changed after the two write attempts",
+        )
+
+
+class TestShIdentityPartialFailure(unittest.TestCase):
+    """R12/R13/R14: one target's stat failure must not drop identity."""
+
+    def test_partial_stat_failure_does_not_allow_active_policy_hardlink(self):
+        _require_port(self, "sh")
+        workspace = _Workspace(self, "aegis-p1-stat-")
+        repo = workspace.path("repo")
+        (repo / "config").mkdir(parents=True)
+        (repo / "src").mkdir()
+        policy = repo / "config" / "policy.lines"
+        policy.write_bytes(_policy_bytes())
+        hard = repo / "config" / "policy_hard.lines"
+        _hardlink_or_skip(self, hard, policy)
+        env = _partial_stat_shim_env(self, workspace)
+        marker = workspace.path("stat.called")
+        if marker.exists():
+            marker.unlink()
+
+        policy_stat = _sh_stat(env, workspace, "repo/config/policy.lines")
+        self.assertEqual(
+            policy_stat.returncode, 0,
+            "the active policy must remain statable under the partial shim; "
+            f"observed rc={policy_stat.returncode} "
+            f"stderr={policy_stat.stderr!r}",
+        )
+        self.assertFalse(
+            marker.exists(),
+            "the partial shim failed the policy path, not only the link path",
+        )
+        link_stat = _sh_stat(env, workspace, "repo/config/policy_hard.lines")
+        self.assertNotEqual(
+            link_stat.returncode, 0,
+            "the partial shim must fail the hard-link path",
+        )
+        self.assertTrue(
+            marker.exists(),
+            "the partial shim did not intercept the hard-link path",
+        )
+        marker.unlink()
+
+        with self.subTest(case="R12 hard-link alias"):
+            _assert_deny(
+                self,
+                _run_port(
+                    "sh", workspace, "repo/config/policy.lines",
+                    _payload(
+                        "Write", {"file_path": "config/policy_hard.lines"}
+                    ),
+                    env=env,
+                ),
+                "R12: a hard-link alias must deny even when only its stat fails",
+            )
+        with self.subTest(case="R13 benign write"):
+            _assert_allow(
+                self,
+                _run_port(
+                    "sh", workspace, "repo/config/policy.lines",
+                    _payload("Write", {"file_path": "src/app.py"}),
+                    env=env,
+                ),
+                "R13: the partial shim must not block a benign write",
+            )
+        with self.subTest(case="R14 exact policy"):
+            _assert_deny(
+                self,
+                _run_port(
+                    "sh", workspace, "repo/config/policy.lines",
+                    _payload(
+                        "Write", {"file_path": "config/policy.lines"}
+                    ),
+                    env=env,
+                ),
+                "R14: the exact active policy must still deny",
+            )
+
+
+class TestIdentityOverBlock(unittest.TestCase):
+    """Audit over-block: identity unavailable must not refuse pathless Bash."""
+
+    def test_ps1_bash_decision_with_identity_unavailable(self):
+        _require_port(self, "ps1")
+        workspace = _Workspace(self, "aegis-p1-overblock-")
+        (workspace.path("repo") / "src").mkdir(parents=True)
+        workspace.path("policy.lines").write_bytes(_policy_bytes("git status"))
+        env = _identity_unavailable_env(self, workspace)
+        result = _run_port(
+            "ps1", workspace, "policy.lines",
+            _payload("Bash", {"command": "git status"}), env=env,
+        )
+        _assert_allow(
+            self, result,
+            "over-block: a Bash decision needs no path, so identity "
+            "unavailable must not refuse it",
         )
 
 
