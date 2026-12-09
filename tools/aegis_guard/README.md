@@ -97,6 +97,15 @@ enforced in addition to `network_commands`: the program basenames
 `scp` and `sftp`; and the subcommand patterns `git push`, `git fetch`,
 `git clone`, `npm publish`, `npx publish`, `pip install`, `pip3 install`
 and `uv pip install`.
+The floor is deliberately **secrets-only**. It does not contain `.aegis/` or
+`.claude/settings*.json`: those are supplied by the policy that
+[`tools/aegis_claude`](../aegis_claude/README.md) writes, whose
+`denied_paths` includes `**/.aegis/**` and `**/.claude/settings.json`.
+**A hand-written policy that omits them leaves the Aegis control plane
+unprotected.** The hook ports in [`tools/aegis_hooks`](../aegis_hooks/README.md)
+do not share this dependency - they hard-code all three names as fixed
+constants. Whether the guard's floor should also gain them is an open
+question; this paragraph describes the behaviour as it is today.
 
 ## The generated line policy: `aegis-policy-line/1`
 
