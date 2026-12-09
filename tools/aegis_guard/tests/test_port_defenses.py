@@ -286,6 +286,92 @@ def _remove_alias(path):
         pass
 
 
+def _fsutil_shim_env(workspace):
+    """Windows-only: a failing fsutil.cmd earlier on PATH.
+
+    The guard's ps1 identity path shells out to fsutil.  A shim that exits 1
+    is the audit's identity-degradation setup; the marker proves it ran.
+    """
+    shim = workspace.path("fsutil-shim")
+    shim.mkdir()
+    (shim / "fsutil.cmd").write_bytes(
+        b"@echo off\r\necho fake>>fsutil-called.txt\r\nexit /b 1\r\n"
+    )
+    env = dict(os.environ)
+    env["PATH"] = str(shim) + os.pathsep + env.get("PATH", "")
+    return env
+
+
+def _selective_realpath_env(workspace):
+    """Fake realpath that resolves everything except the aliased target.
+
+    An all-failing shim lets a repo-resolution error satisfy a generic typed
+    error assertion.  This one fails only for docs_claude/settings.local.json,
+    so the test proves the alias path itself was unresolvable.
+    """
+    shim = workspace.path("realpath-shim")
+    shim.mkdir()
+    env = dict(os.environ)
+    env["PATH"] = str(shim) + os.pathsep + env.get("PATH", "")
+    script = (
+        "#!/bin/sh\n"
+        "for a in \"$@\"; do last=$a; done\n"
+        "case \"$last\" in\n"
+        "  docs_claude/settings.local.json|*/docs_claude/settings.local.json)\n"
+        "    : > realpath.called; exit 1 ;;\n"
+        "  *)\n"
+        "    case \"$last\" in\n"
+        "      /*) echo \"$last\" ;;\n"
+        "      *) echo \"$PWD/$last\" ;;\n"
+        "    esac\n"
+        "    exit 0 ;;\n"
+        "esac\n"
+    )
+    function = (
+        "realpath() {\n"
+        "  for a in \"$@\"; do last=$a; done\n"
+        "  case \"$last\" in\n"
+        "    docs_claude/settings.local.json|*/docs_claude/settings.local.json)\n"
+        "      : > realpath.called; return 1 ;;\n"
+        "    *)\n"
+        "      case \"$last\" in\n"
+        "        /*) echo \"$last\" ;;\n"
+        "        *) echo \"$PWD/$last\" ;;\n"
+        "      esac\n"
+        "      return 0 ;;\n"
+        "  esac\n"
+        "}\n"
+    )
+    if os.name == "nt":
+        function_shim = workspace.path("realpath_shim.sh")
+        function_shim.write_text(function, encoding="utf-8", newline="\n")
+        env["BASH_ENV"] = _posix_path(function_shim)
+    else:
+        fake = shim / "realpath"
+        fake.write_text(script, encoding="utf-8", newline="\n")
+        fake.chmod(0o755)
+    return env
+
+
+def _hardlink_or_skip(case, link, target):
+    if os.name == "nt":
+        completed = subprocess.run(
+            ["cmd", "/c", "mklink", "/H", str(link), str(target)],
+            capture_output=True,
+            timeout=120,
+        )
+        if completed.returncode != 0:
+            case.skipTest(
+                "UNRUN: could not create a hard link: "
+                + completed.stderr.decode("utf-8", "replace").strip()
+            )
+        return
+    try:
+        os.link(target, link)
+    except OSError as exc:
+        case.skipTest(f"UNRUN: could not create a hard link: {exc}")
+
+
 class TestJsonFieldScope(unittest.TestCase):
     """Finding 1: an array element must not supply the top-level field."""
 
@@ -515,37 +601,17 @@ class TestPhysicalResolution(unittest.TestCase):
             f"observed {resolved.describe()}",
         )
 
-        # A fake realpath that fails for every invocation and records that it
-        # ran.  On POSIX a shim earlier on PATH is enough.  Git's sh is bash
-        # and always prepends /usr/bin to PATH, so on Windows the shim is a
-        # BASH_ENV function instead; either way the guard sees a failing
-        # realpath, never the host one.
-        shim = workspace.path("shim")
-        shim.mkdir()
-        env = dict(os.environ)
-        env["PATH"] = str(shim) + os.pathsep + env.get("PATH", "")
-        if os.name == "nt":
-            function_shim = workspace.path("realpath_shim.sh")
-            function_shim.write_text(
-                "realpath() { : > realpath.called; return 1; }\n",
-                encoding="utf-8",
-                newline="\n",
-            )
-            env["BASH_ENV"] = _posix_path(function_shim)
-        else:
-            fake = shim / "realpath"
-            fake.write_text(
-                "#!/bin/sh\n: > realpath.called\nexit 1\n",
-                encoding="utf-8",
-                newline="\n",
-            )
-            fake.chmod(0o755)
-
+        # Selective shim: resolve the repository and policy normally, fail
+        # only for the aliased target.  An all-failing shim would let an
+        # unrelated repo-resolution error satisfy a generic typed-error
+        # assertion, which is precisely the weak form this replaces.
+        env = _selective_realpath_env(workspace)
         marker = workspace.path("realpath.called")
         if marker.exists():
             marker.unlink()
         probe = subprocess.run(
-            ["sh", "-c", "realpath -m -- /aegis-realpath-probe"],
+            ["sh", "-c",
+             "realpath -m -- docs_claude/settings.local.json"],
             cwd=str(workspace.root),
             env=env,
             capture_output=True,
@@ -553,12 +619,12 @@ class TestPhysicalResolution(unittest.TestCase):
         )
         self.assertNotEqual(
             probe.returncode, 0,
-            "the fake realpath must fail; the shim is not effective",
+            "the selective realpath shim must fail for the alias; "
+            "the shim is not effective",
         )
         self.assertTrue(
             marker.is_file(),
-            "the fake realpath was not executed; the shim is not effective, "
-            "so the guard did not see a failing realpath",
+            "the selective realpath shim did not run for the alias target",
         )
         marker.unlink()
 
@@ -568,70 +634,106 @@ class TestPhysicalResolution(unittest.TestCase):
             "an unresolvable alias must block; the unresolved spelling must "
             f"not be used; observed {blocked.describe()}",
         )
-        self.assertIsNotNone(
-            blocked.error_object,
-            "an unresolvable alias must produce a blocking typed error on "
-            f"stderr, not a decision; observed {blocked.describe()}",
-        )
-        self.assertTrue(
-            blocked.error_object.get("error"),
-            f"the typed error must name the failure; observed {blocked.describe()}",
-        )
         self.assertEqual(
             blocked.stdout, b"",
             "a resolution failure is an error, not a policy decision; "
             f"observed {blocked.describe()}",
         )
+        self.assertIsNotNone(
+            blocked.error_object,
+            "an unresolvable alias must produce a blocking typed error on "
+            f"stderr, not a decision; observed {blocked.describe()}",
+        )
+        error_text = str(blocked.error_object.get("error", ""))
+        self.assertIn(
+            "file_path", error_text,
+            "the error must name the file_path whose resolution failed; "
+            f"observed {blocked.describe()}",
+        )
+        self.assertIn(
+            "docs_claude", error_text,
+            "the error must name the unresolved alias, proving the repo "
+            f"resolved first; observed {blocked.describe()}",
+        )
+        self.assertNotIn(
+            "cannot resolve path: repo", error_text,
+            "the repo must resolve; an all-failing shim is not this test; "
+            f"observed {blocked.describe()}",
+        )
+        self.assertTrue(
+            marker.is_file(),
+            "the guard did not invoke the selective shim for the alias target",
+        )
 
-    def test_symlink_loop_is_not_an_allowed_unresolved_spelling(self):
-        """R3: realpath -m returns rc 0 on ELOOP; the port must still block."""
-        _require_port(self, "sh")
+    def test_symlink_or_junction_loop_is_not_an_allowed_unresolved_spelling(
+        self,
+    ):
+        """R3/R7: a loop must block in sh AND ps1."""
         workspace = _Workspace(self, "aegis-p1-loop-")
         repo = workspace.path("repo")
         (repo / ".claude").mkdir(parents=True)
         (repo / ".claude" / "settings.local.json").write_text(
             "{}\n", encoding="utf-8"
         )
-        first = repo / "docs_claude"
+        first = repo / "loop_a"
         second = repo / "loop_b"
         created = False
-        try:
-            os.symlink("loop_b", first, target_is_directory=True)
-            os.symlink("docs_claude", second, target_is_directory=True)
-            created = True
-        except OSError:
-            if os.name != "nt":
-                raise
-            # Junction loop fallback; if the platform refuses the loop, the
-            # case is UNRUN rather than silently passing.
+        if os.name == "nt":
+            # Junction loop: a -> b, remove the real b, then b -> a.
+            second.mkdir()
             first_cp = subprocess.run(
                 ["cmd", "/c", "mklink", "/J", str(first), str(second)],
                 capture_output=True,
                 timeout=120,
             )
-            second_cp = subprocess.run(
-                ["cmd", "/c", "mklink", "/J", str(second), str(first)],
-                capture_output=True,
-                timeout=120,
-            )
-            created = (
-                first_cp.returncode == 0 and second_cp.returncode == 0
-            )
+            if first_cp.returncode == 0:
+                subprocess.run(
+                    ["cmd", "/c", "rmdir", str(second)],
+                    capture_output=True,
+                    timeout=120,
+                )
+                second_cp = subprocess.run(
+                    ["cmd", "/c", "mklink", "/J", str(second), str(first)],
+                    capture_output=True,
+                    timeout=120,
+                )
+                created = second_cp.returncode == 0
+        else:
+            try:
+                os.symlink("loop_b", first, target_is_directory=True)
+                os.symlink("loop_a", second, target_is_directory=True)
+                created = True
+            except OSError:
+                created = False
         self.addCleanup(_remove_alias, first)
         self.addCleanup(_remove_alias, second)
         if not created:
             self.skipTest(
-                "UNRUN: this platform cannot create a symlink or junction loop"
+                "UNRUN: this platform could not create a symlink/junction loop"
             )
         workspace.path("policy.lines").write_bytes(_policy_bytes())
         payload = _payload(
-            "Write", {"file_path": "docs_claude/settings.local.json"}
+            "Write", {"file_path": "loop_a/settings.local.json"}
         )
-        result = _run_port("sh", workspace, "policy.lines", payload)
-        _assert_blocked(
-            self, result,
-            "R3: a symlink loop must not allow an unresolved spelling",
-        )
+        ran = 0
+        if "sh" in SELECTED_PORTS and _interpreter_available("sh"):
+            ran += 1
+            with self.subTest(port="sh"):
+                _assert_blocked(
+                    self,
+                    _run_port("sh", workspace, "policy.lines", payload),
+                    "R7: sh must block a symlink loop",
+                )
+        if "ps1" in SELECTED_PORTS and _interpreter_available("ps1"):
+            ran += 1
+            with self.subTest(port="ps1"):
+                _assert_blocked(
+                    self,
+                    _run_port("ps1", workspace, "policy.lines", payload),
+                    "R7: ps1 must block a junction loop",
+                )
+        if ran == 0:
+            self.skipTest("UNRUN: no selected port is available")
 
 
 class TestActivePolicyFile(unittest.TestCase):
@@ -647,10 +749,18 @@ class TestActivePolicyFile(unittest.TestCase):
                 self._check_port(port)
 
     def test_windows_sh_default_stream_name_is_denied(self):
-        """R2: on Windows, file::$DATA names the same file and must deny."""
+        """R2/R10: on Windows the sh half is required; ps1 is additional."""
         if os.name != "nt":
             self.skipTest(
                 "UNRUN: the default-stream spelling is Windows-only"
+            )
+        if "sh" not in SELECTED_PORTS:
+            self.skipTest(
+                "UNRUN: the sh lane is required for R2 but is not selected"
+            )
+        if not _interpreter_available("sh"):
+            self.skipTest(
+                "UNRUN: sh is unavailable; the sh half of R2 must run"
             )
         workspace = _Workspace(self, "aegis-p1-ads-")
         repo = workspace.path("repo")
@@ -661,33 +771,17 @@ class TestActivePolicyFile(unittest.TestCase):
         payload = _payload(
             "Write", {"file_path": "config/policy.lines::$DATA"}
         )
-        exercised = 0
-        if "sh" in SELECTED_PORTS:
-            with self.subTest(port="sh"):
-                if not _interpreter_available("sh"):
-                    self.skipTest(
-                        "UNRUN: sh is not available on this platform"
-                    )
-                exercised += 1
-                _assert_deny(
-                    self,
-                    _run_port("sh", workspace, policy_arg, payload),
-                    "R2: sh on Windows must deny the default-stream name",
-                )
-        if "ps1" in SELECTED_PORTS:
-            with self.subTest(port="ps1"):
-                if not _interpreter_available("ps1"):
-                    self.skipTest(
-                        "UNRUN: pwsh is not available on this platform"
-                    )
-                exercised += 1
-                _assert_deny(
-                    self,
-                    _run_port("ps1", workspace, policy_arg, payload),
-                    "R2: ps1 must deny the default-stream name",
-                )
-        if exercised == 0:
-            self.skipTest("UNRUN: no selected port is available")
+        _assert_deny(
+            self,
+            _run_port("sh", workspace, policy_arg, payload),
+            "R2: sh on Windows must deny the default-stream name",
+        )
+        if "ps1" in SELECTED_PORTS and _interpreter_available("ps1"):
+            _assert_deny(
+                self,
+                _run_port("ps1", workspace, policy_arg, payload),
+                "R2: ps1 must deny the default-stream name",
+            )
 
     def _check_port(self, port):
         workspace = _Workspace(self, f"aegis-p1-policy-{port}-")
@@ -744,7 +838,8 @@ class TestActivePolicyFile(unittest.TestCase):
             "a policy path reached through '..' must deny",
         )
         hardlink = repo / "config" / "policy_hard.lines"
-        if self._make_hardlink(hardlink, policy):
+        with self.subTest(port=port, alias="hardlink"):
+            self._make_hardlink(hardlink, policy)
             _assert_deny(
                 self,
                 _run_port(
@@ -756,7 +851,8 @@ class TestActivePolicyFile(unittest.TestCase):
                 "a hard-link alias of the active policy must deny",
             )
         alias = repo / "alias"
-        if self._make_dir_alias(alias, repo / "config"):
+        with self.subTest(port=port, alias="directory"):
+            self._make_dir_alias(alias, repo / "config")
             _assert_deny(
                 self,
                 _run_port(
@@ -766,7 +862,8 @@ class TestActivePolicyFile(unittest.TestCase):
                 "a directory-alias spelling of the active policy must deny",
             )
         file_alias = repo / "config" / "policy_link.lines"
-        if self._make_file_alias(file_alias, policy):
+        with self.subTest(port=port, alias="file"):
+            self._make_file_alias(file_alias, policy)
             _assert_deny(
                 self,
                 _run_port(
@@ -779,42 +876,36 @@ class TestActivePolicyFile(unittest.TestCase):
             )
 
     def _make_hardlink(self, link, target):
-        if os.name == "nt":
-            completed = subprocess.run(
-                ["cmd", "/c", "mklink", "/H", str(link), str(target)],
-                capture_output=True,
-                timeout=120,
-            )
-            return completed.returncode == 0
-        try:
-            os.link(target, link)
-        except OSError:
-            return False
-        return True
+        _hardlink_or_skip(self, link, target)
 
     def _make_dir_alias(self, link, target):
         try:
             os.symlink(str(target), str(link), target_is_directory=True)
-        except OSError:
+        except OSError as exc:
             if os.name != "nt":
-                return False
+                self.skipTest(
+                    f"UNRUN: could not create a directory alias: {exc}"
+                )
             completed = subprocess.run(
                 ["cmd", "/c", "mklink", "/J", str(link), str(target)],
                 capture_output=True,
                 timeout=120,
             )
             if completed.returncode != 0:
-                return False
+                self.skipTest(
+                    "UNRUN: could not create a junction: "
+                    + completed.stderr.decode("utf-8", "replace").strip()
+                )
         self.addCleanup(_remove_alias, link)
-        return True
 
     def _make_file_alias(self, link, target):
         try:
             os.symlink(str(target), str(link))
-        except OSError:
-            return False
+        except OSError as exc:
+            self.skipTest(
+                f"UNRUN: could not create a file symlink: {exc}"
+            )
         self.addCleanup(_remove_alias, link)
-        return True
 
     def _prove_escalation(self, workspace, policy, policy_arg):
         """The allowed write can add an allow-bash line, changing decisions."""
@@ -910,40 +1001,162 @@ class TestPortContracts(unittest.TestCase):
         if exercised == 0:
             self.skipTest("UNRUN: no selected port is available")
 
-    def test_ps1_file_identity_works_without_fsutil(self):
+    def test_ps1_file_identity_never_degrades_into_an_allow(self):
+        """R5/R8: identity must never degrade into an ALLOW.
+
+        Two states, two contracts.
+
+        Identity available: benign allow, exact-policy deny, and the
+        identity-dependent hard-link deny.
+
+        Identity unavailable (fsutil shimmed, Windows only): the port must not
+        ALLOW a write to the policy or to a hard link of it.  A typed error and
+        a deny both satisfy that; an allow never does.  The port may refuse to
+        decide at all - that is the same fail-closed shape the sh port has when
+        stat is unavailable - and if it refuses, the refusal must be a typed
+        error and the policy bytes must be unchanged.
+        """
         _require_port(self, "ps1")
         workspace = _Workspace(self, "aegis-p1-identity-")
         repo = workspace.path("repo")
-        (repo / "src").mkdir(parents=True)
-        (repo / ".claude").mkdir()
-        workspace.path("policy.lines").write_bytes(_policy_bytes())
-        cases = [
+        (repo / "config").mkdir(parents=True)
+        (repo / "src").mkdir()
+        policy = repo / "config" / "policy.lines"
+        policy.write_bytes(_policy_bytes())
+        hard = repo / "config" / "policy_hard.lines"
+        _hardlink_or_skip(self, hard, policy)
+
+        # State 1 - identity available.
+        for label, tool_input, expected in (
+            ("benign allow", {"file_path": "src/app.py"}, "allow"),
             (
-                "benign allow",
-                _payload("Write", {"file_path": "src/app.py"}),
-                "allow",
-            ),
-            (
-                "protected deny",
-                _payload("Write", {"file_path": ".claude/settings.json"}),
+                "exact policy deny",
+                {"file_path": "config/policy.lines"},
                 "deny",
             ),
-        ]
-        for label, payload, expected in cases:
-            with self.subTest(case=label):
+            (
+                "hard-link identity deny",
+                {"file_path": "config/policy_hard.lines"},
+                "deny",
+            ),
+        ):
+            with self.subTest(state="identity-available", case=label):
                 result = _run_port(
-                    "ps1", workspace, "policy.lines", payload
+                    "ps1", workspace, "repo/config/policy.lines",
+                    _payload("Write", tool_input),
                 )
-                if result.decision is None:
-                    self.fail(
-                        f"R5: {label}: ps1 produced no decision; "
-                        f"expected {expected}; observed {result.describe()}; "
-                        "file identity must not depend on Windows fsutil"
-                    )
                 if expected == "allow":
                     _assert_allow(self, result, f"R5: {label}")
                 else:
                     _assert_deny(self, result, f"R5: {label}")
+
+        if os.name != "nt":
+            return
+
+        # State 2 - identity unavailable.  Only the security property is
+        # asserted: never an allow, and never a silent non-decision.
+        env = _fsutil_shim_env(workspace)
+        before = policy.read_bytes()
+        for label, tool_input in (
+            ("exact policy write", {"file_path": "config/policy.lines"}),
+            ("hard-link write", {"file_path": "config/policy_hard.lines"}),
+            ("benign write", {"file_path": "src/app.py"}),
+        ):
+            with self.subTest(state="identity-unavailable", case=label):
+                result = _run_port(
+                    "ps1", workspace, "repo/config/policy.lines",
+                    _payload("Write", tool_input), env=env,
+                )
+                self.assertNotEqual(
+                    result.decision, "allow",
+                    "R5: identity unavailable must never yield an allow for "
+                    f"{label}; observed {result.describe()}",
+                )
+                if result.decision is None:
+                    self.assertIsNotNone(
+                        result.error_object,
+                        "R5: a non-decision must be a typed error; observed "
+                        f"{result.describe()}",
+                    )
+        self.assertTrue(
+            (workspace.root / "fsutil-called.txt").is_file(),
+            "R5: the fsutil shim did not run; the degraded setup is invalid",
+        )
+        self.assertEqual(
+            policy.read_bytes(), before,
+            "R5: the active policy changed during the identity-unavailable state",
+        )
+
+
+class TestIdentityDegradation(unittest.TestCase):
+    """R6: a failing fsutil must not let the active policy mutate."""
+
+    def test_fsutil_failure_does_not_allow_the_policy_to_mutate(self):
+        if os.name != "nt":
+            self.skipTest(
+                "UNRUN: the fsutil degradation case is Windows-only"
+            )
+        _require_port(self, "ps1")
+        workspace = _Workspace(self, "aegis-p1-fsutil-")
+        repo = workspace.path("repo")
+        (repo / "config").mkdir(parents=True)
+        (repo / "src").mkdir()
+        policy = repo / "config" / "policy.lines"
+        policy.write_bytes(_policy_bytes())
+        policy_arg = "repo/config/policy.lines"
+        env = _fsutil_shim_env(workspace)
+        before = policy.read_bytes()
+
+        # Prove the shim ran and that a previously denied command is denied
+        # before any write.
+        denied = _run_port(
+            "ps1", workspace, policy_arg,
+            _payload("Bash", {"command": "git status"}), env=env,
+        )
+        self.assertTrue(
+            (workspace.root / "fsutil-called.txt").is_file(),
+            "R6: the fsutil shim did not run; the degradation setup is invalid",
+        )
+        if denied.decision is not None:
+            _assert_deny(
+                self, denied,
+                "R6 precondition: 'git status' must deny under the empty policy",
+            )
+
+        cases = [
+            ("direct policy write", "config/policy.lines", "write"),
+            ("default-stream write", "config/policy.lines::$DATA", "ads"),
+        ]
+        for label, file_path, kind in cases:
+            with self.subTest(case=label):
+                result = _run_port(
+                    "ps1", workspace, policy_arg,
+                    _payload("Write", {"file_path": file_path}), env=env,
+                )
+                if result.returncode == 2 and (
+                    result.decision == "deny"
+                    or result.error_object is not None
+                ):
+                    continue
+                # The guard allowed the write.  Simulate the tool write to
+                # prove the policy is mutable and the decision flips.
+                if kind == "ads":
+                    with open(str(policy) + "::$DATA", "wb") as handle:
+                        handle.write(_policy_bytes("git status"))
+                else:
+                    policy.write_bytes(_policy_bytes("git status"))
+                after = _run_port(
+                    "ps1", workspace, policy_arg,
+                    _payload("Bash", {"command": "git status"}), env=env,
+                )
+                self.fail(
+                    f"R6: {label} was allowed and mutated the active policy; "
+                    f"the previously denied command now: {after.describe()}"
+                )
+        self.assertEqual(
+            policy.read_bytes(), before,
+            "R6: the active policy bytes changed after the two write attempts",
+        )
 
 
 if __name__ == "__main__":
