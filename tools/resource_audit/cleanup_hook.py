@@ -147,6 +147,13 @@ HELP_FLAGS = frozenset({"-h", "--help"})
 # shape it cannot parse is reported as unsafe and denied, never allowed.
 SHELL_PUNCTUATION = "();<>|&"
 COMMAND_SEPARATORS = frozenset({";", ";;", "&&", "||", "|", "&", "(", ")"})
+# A line break outside quotes ends a command. The tokenizer rewrites each one
+# to an explicit ';' separator before lexing, so every segment is classified
+# and any destructive segment denies the whole call.
+LINE_BREAK_SEPARATOR = " ; "
+# A here-document body is not shell text this analyzer can prove. The shape is
+# denied instead of being split into apparent commands.
+HEREDOC_OPERATORS = frozenset({"<<", "<<-"})
 REDIRECTION_TOKENS = frozenset(
     {">", ">>", "<", "<<", "<<<", ">&", "&>", ">|", "<&", "<>"}
 )
@@ -171,7 +178,12 @@ RESERVED_WORDS = frozenset(
     }
 )
 POSIX_SHELLS = frozenset({"ash", "bash", "dash", "ksh", "sh", "zsh"})
-ASSIGNMENT_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*=")
+# Windows shell hosts consume the rest of the line as the command, not just
+# the one argument a POSIX '-c' takes.
+REMAINDER_SCRIPT_PROGRAMS = frozenset({"cmd", "powershell", "pwsh"})
+# An assignment prefix may append ('+=') or name an array element
+# ('VAR[0]='); both still precede the program the shell runs.
+ASSIGNMENT_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*(?:\[[^\]]*\])?\+?=")
 DYNAMIC_PROGRAM_RE = re.compile(r"[$`]")
 MAX_SHELL_DEPTH = 6
 
@@ -299,6 +311,15 @@ def _docker_subcommand(args: Sequence[str]) -> list[str]:
     return []
 
 
+def _has_remove_orphans(tokens: Sequence[str]) -> bool:
+    """True for the Compose flag that removes containers outside the project."""
+
+    return any(
+        token == "--remove-orphans" or token.startswith("--remove-orphans=")
+        for token in tokens
+    )
+
+
 def _plan_is_destructive(plan: cg.CommandPlan) -> bool:
     """True when the classifier put the command in the cleanup scope.
 
@@ -331,24 +352,102 @@ def _plan_is_destructive(plan: cg.CommandPlan) -> bool:
             return True
         if (
             len(subcommand) >= 2
-            and subcommand[0] in {"container", "volume"}
+            and subcommand[0] in {"container", "network", "volume"}
             and subcommand[1] == "rm"
         ):
             return True
-        if subcommand[0] == "compose" and "down" in subcommand:
-            return True
+        if subcommand[0] == "compose":
+            if "down" in subcommand:
+                return True
+            # 'docker compose rm' removes containers, and 'up
+            # --remove-orphans' removes containers outside the project. Both
+            # are cleanup: they need the permit and inventory gates.
+            compose_plan = cg.classify_command(["docker", *subcommand])
+            if compose_plan.verb == "compose-rm":
+                return True
+            if _has_remove_orphans(subcommand):
+                return True
         return False
     if plan.tool == "docker-compose":
-        return "down" in args or "prune" in args
+        return (
+            "down" in args
+            or "prune" in args
+            or "rm" in args
+            or _has_remove_orphans(args)
+        )
     return False
+
+
+def _separate_line_breaks(command: str) -> str:
+    """Make every top-level line break an explicit ';' separator.
+
+    A newline, a CRLF pair and a lone CR end a command only outside single or
+    double quotes and outside a backslash line continuation. A line break
+    inside quotes is data and stays part of its token. A heredoc body is never
+    segmented: '_analyze_text' denies the heredoc shape before using tokens.
+    """
+
+    result: list[str] = []
+    quote: str | None = None
+    index = 0
+    length = len(command)
+    while index < length:
+        char = command[index]
+        if quote == "'":
+            result.append(char)
+            if char == "'":
+                quote = None
+            index += 1
+            continue
+        if char == "\\":
+            # Keep the escape and the character it protects. A backslash
+            # newline is a line continuation, not a command separator.
+            result.append(char)
+            if index + 1 < length:
+                result.append(command[index + 1])
+                index += 2
+            else:
+                index += 1
+            continue
+        if quote == '"':
+            result.append(char)
+            if char == '"':
+                quote = None
+            index += 1
+            continue
+        if char == "'":
+            quote = "'"
+            result.append(char)
+            index += 1
+            continue
+        if char == '"':
+            quote = '"'
+            result.append(char)
+            index += 1
+            continue
+        if char == "\r":
+            if index + 1 < length and command[index + 1] == "\n":
+                index += 2
+            else:
+                index += 1
+            result.append(LINE_BREAK_SEPARATOR)
+            continue
+        if char == "\n":
+            result.append(LINE_BREAK_SEPARATOR)
+            index += 1
+            continue
+        result.append(char)
+        index += 1
+    return "".join(result)
 
 
 def _shell_tokens(command: str) -> tuple[list[str], str | None]:
     """Split a shell command into words and operators without running it."""
 
+    prepared = _separate_line_breaks(command)
     try:
         lexer = shlex.shlex(
-            command, posix=True, punctuation_chars=SHELL_PUNCTUATION
+            prepared, posix=True, punctuation_chars=SHELL_PUNCTUATION
         )
         lexer.whitespace_split = True
         lexer.commenters = ""
@@ -569,8 +668,16 @@ def _analyze_shell(
                         "-c option has no script text"
                     )
                 )
-            analyses.append(_analyze_text(tokens[index + 1], depth + 1))
-            index += 2
+            if program in REMAINDER_SCRIPT_PROGRAMS:
+                # cmd /c and PowerShell -Command treat the remaining tokens as
+                # one command line; analyzing only the next token would miss
+                # the destructive verb and its arguments.
+                script = " ".join(tokens[index + 1:])
+                index = len(tokens)
+            else:
+                script = tokens[index + 1]
+                index += 2
+            analyses.append(_analyze_text(script, depth + 1))
             continue
         index += 1
     for payload in here_strings:
@@ -646,6 +753,13 @@ def _analyze_text(command: str, depth: int = 0) -> ShellAnalysis:
     tokens, token_error = _shell_tokens(command)
     if token_error:
         return ShellAnalysis(unsafe=token_error)
+    if any(token in HEREDOC_OPERATORS for token in tokens):
+        return ShellAnalysis(
+            unsafe=(
+                "the command shape cannot be parsed safely: a here-document "
+                "('<<') body cannot be classified, so the shape is denied"
+            )
+        )
     analyses = [
         _analyze_text(substitution, depth + 1)
         for substitution in substitutions

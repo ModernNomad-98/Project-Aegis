@@ -33,6 +33,7 @@ ch = _load("cleanup_hook", ROOT / "cleanup_hook.py")
 NOW = datetime(2026, 12, 9, 18, 0, tzinfo=timezone.utc)
 HOOK = ROOT / "cleanup_hook.py"
 TARGET = "waypoint-pm-563-p16qa"
+CONTAINER_ID = "aaaaaaaaaaaa"
 POLICY = cg.Policy("waypoint-pm", "563-p16qa")
 _UNSET = object()
 
@@ -426,6 +427,172 @@ class HookShellSpellingCases(HookCase):
             "setsid docker ps -a",
             "builtin echo ok",
         ):
+            with self.subTest(command=command):
+                self.assert_process_allowed(run_hook_process(command))
+
+
+class HookCommandSeparatorCases(HookCase):
+    """G1 residual: a line break is a top-level command separator.
+
+    Each case runs the real hook as an operating-system subprocess, so the
+    production stdin path and the literal exit codes are exercised too. A
+    destructive segment after a benign one must deny the whole call. A line
+    break inside quotes is data, not a separator, and stays allowed.
+    """
+
+    def test_line_break_separated_cleanup_is_denied(self):
+        for command in (
+            "git status\ndocker rm " + CONTAINER_ID,
+            "true\ndocker rm " + CONTAINER_ID,
+            "git status\r\ndocker rm " + CONTAINER_ID,
+            "git status\rdocker rm " + CONTAINER_ID,
+        ):
+            with self.subTest(command=command):
+                self.assert_process_denied(
+                    run_hook_process(command), "no cleanup permit"
+                )
+
+    def test_benign_multiline_commands_are_allowed(self):
+        for command in (
+            "git status --short\ngit log --oneline -1",
+            "git status --short\r\ngit log --oneline -1",
+            "git status --short\rgit log --oneline -1",
+            'echo "git status\ndocker rm ' + CONTAINER_ID + '"',
+        ):
+            with self.subTest(command=command):
+                self.assert_process_allowed(run_hook_process(command))
+
+    def test_line_break_inside_unwrapped_shapes_is_denied(self):
+        for command in (
+            "bash -c 'git status\ndocker rm " + CONTAINER_ID + "'",
+            'eval "git status\ndocker rm ' + CONTAINER_ID + '"',
+            "bash <<< 'git status\ndocker rm " + CONTAINER_ID + "'",
+            "(git status\ndocker rm " + CONTAINER_ID + ")",
+        ):
+            with self.subTest(command=command):
+                self.assert_process_denied(
+                    run_hook_process(command), "no cleanup permit"
+                )
+
+    def test_heredoc_shape_is_denied_as_unparseable(self):
+        command = "bash <<EOF\ndocker rm " + CONTAINER_ID + "\nEOF"
+        self.assert_process_denied(
+            run_hook_process(command), "cannot be parsed safely"
+        )
+
+
+class HookComposeScopeCases(HookCase):
+    """Compose cleanup spellings are in scope; a benign compose up is not."""
+
+    def test_compose_rm_without_a_permit_is_denied(self):
+        for command in (
+            "docker compose rm " + CONTAINER_ID,
+            "docker compose rm -f",
+            "docker-compose rm " + CONTAINER_ID,
+        ):
+            with self.subTest(command=command):
+                self.assert_process_denied(
+                    run_hook_process(command), "no cleanup permit"
+                )
+
+    def test_compose_up_remove_orphans_without_a_permit_is_denied(self):
+        for command in (
+            "docker compose up --remove-orphans",
+            "docker compose up -d --remove-orphans",
+            "docker-compose up --remove-orphans",
+        ):
+            with self.subTest(command=command):
+                self.assert_process_denied(
+                    run_hook_process(command), "no cleanup permit"
+                )
+
+    def test_compose_down_stays_in_scope(self):
+        for command in ("docker compose down", "docker compose down -v"):
+            with self.subTest(command=command):
+                self.assert_process_denied(
+                    run_hook_process(command), "no cleanup permit"
+                )
+
+    def test_benign_compose_up_is_allowed(self):
+        for command in (
+            "docker compose up",
+            "docker compose up -d",
+            "docker compose ps",
+        ):
+            with self.subTest(command=command):
+                self.assert_process_allowed(run_hook_process(command))
+
+
+class HookWindowsShellCases(HookCase):
+    """cmd /c and PowerShell -Command take the rest of the line as the script."""
+
+    def test_windows_shell_command_is_denied(self):
+        for command in (
+            "cmd /c docker rm " + CONTAINER_ID,
+            'cmd /c "docker rm ' + CONTAINER_ID + '"',
+            "cmd.exe /c docker rm " + CONTAINER_ID,
+            'powershell -Command "docker rm ' + CONTAINER_ID + '"',
+            "powershell -Command docker rm " + CONTAINER_ID,
+            'pwsh -Command "docker rm ' + CONTAINER_ID + '"',
+            "pwsh -Command docker rm " + CONTAINER_ID,
+        ):
+            with self.subTest(command=command):
+                self.assert_process_denied(
+                    run_hook_process(command), "no cleanup permit"
+                )
+
+    def test_windows_shell_benign_command_is_allowed(self):
+        for command in (
+            "cmd /c echo ok",
+            'powershell -Command "git status"',
+            "pwsh -Command git status",
+            "pwsh -Command git status --short",
+        ):
+            with self.subTest(command=command):
+                self.assert_process_allowed(run_hook_process(command))
+
+
+class HookAssignmentPrefixCases(HookCase):
+    """Assignment prefixes that are not the simple 'VAR=' spelling."""
+
+    def test_assignment_prefix_cleanup_is_denied(self):
+        for command in (
+            "VAR+=1 docker rm " + CONTAINER_ID,
+            "VAR[0]=1 docker rm " + CONTAINER_ID,
+            "VAR[0]+=1 docker rm " + CONTAINER_ID,
+            "FOO=1 VAR[0]=1 docker rm " + CONTAINER_ID,
+        ):
+            with self.subTest(command=command):
+                self.assert_process_denied(
+                    run_hook_process(command), "no cleanup permit"
+                )
+
+    def test_assignment_prefix_benign_command_is_allowed(self):
+        for command in (
+            "VAR+=1 git status",
+            "VAR[0]=1 git status",
+            "VAR[0]+=1 docker ps -a",
+        ):
+            with self.subTest(command=command):
+                self.assert_process_allowed(run_hook_process(command))
+
+
+class HookNetworkScopeCases(HookCase):
+    """docker network rm deletes a network and is in the destructive scope."""
+
+    def test_docker_network_rm_without_a_permit_is_denied(self):
+        for command in (
+            "docker network rm " + CONTAINER_ID,
+            "docker network rm mynet",
+            "docker --context lane network rm mynet",
+        ):
+            with self.subTest(command=command):
+                self.assert_process_denied(
+                    run_hook_process(command), "no cleanup permit"
+                )
+
+    def test_benign_network_listing_is_allowed(self):
+        for command in ("docker network ls", "docker network inspect bridge"):
             with self.subTest(command=command):
                 self.assert_process_allowed(run_hook_process(command))
 

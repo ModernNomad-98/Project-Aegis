@@ -10,9 +10,10 @@ real Docker daemon or the Supabase CLI.
 is the PreToolUse gate, but this change does not add it to `.claude/settings.json`
 or any other effective Claude Code settings file. Until the registration step
 below is installed, the closeout gate is the only enforcement: a raw
-`supabase stop`, `docker rm`, `docker volume rm`, prune or `docker compose down -v`
-command with no permit is a hard-stop rule breach and the closeout cannot pass
-while it stands.
+`supabase stop`, `docker rm`, `docker network rm`, `docker volume rm`, prune,
+`docker compose down -v`, `docker compose rm` or
+`docker compose up --remove-orphans` command with no permit is a hard-stop rule
+breach and the closeout cannot pass while it stands.
 
 ## Why the hard stop exists
 
@@ -79,24 +80,46 @@ cleanup. It reuses `cleanup_guard.py` for command classification, permit
 validation and inventory status rules; it does not keep a second copy of those
 rules.
 
-The hook classifies the Bash tool's command text. It recognizes a destructive
-cleanup in the shapes it can unwrap: leading environment assignments
-(`VAR=value`, repeated), leading `!`, surrounding parentheses or subshells,
-`eval`, here-strings (`<<<`), `bash -c`/`sh -c` scripts, and the wrappers
-`command`, `builtin`, `exec`, `time`, `nohup`, `setsid`, `sudo`, `env`, `nice`,
-`stdbuf`, `timeout`, `xargs` and the package runners. Inside those shapes it
-recognizes `supabase stop`, `docker rm`, `docker container rm`,
+The hook classifies the Bash tool's command text. The text is split into
+command segments at `;`, `&&`, `||`, `|`, `&`, parentheses and top-level line
+breaks (a newline, a CRLF pair or a lone CR); every segment is classified, and
+a destructive segment anywhere in the call denies the whole call. A line break
+inside single or double quotes is data, not a separator. It recognizes a
+destructive cleanup in the shapes it can unwrap: leading environment
+assignments (`VAR=value`, `VAR+=value`, `VAR[0]=value`, repeated), leading
+`!`, surrounding parentheses or subshells, `eval`, here-strings (`<<<`),
+`bash -c`/`sh -c` scripts, `cmd /c` and PowerShell `-Command` scripts (both
+take the rest of the line as the command), and the wrappers `command`,
+`builtin`, `exec`, `time`, `nohup`, `setsid`, `sudo`, `env`, `nice`, `stdbuf`,
+`timeout`, `xargs` and the package runners. Inside those shapes it recognizes
+`supabase stop`, `docker rm`, `docker container rm`, `docker network rm`,
 `docker volume rm`, Docker prune spellings, `docker compose down`/`down -v`,
-and commands carrying `--no-backup`, `--volumes`, `-v` on a cleanup verb, or
-`--prune`. A shape it cannot parse safely is denied. A non-destructive Bash
-call is allowed. A recognized non-Bash tool is allowed; an unknown tool name or
-a malformed PreToolUse shape is denied conservatively.
+`docker compose rm`, `docker compose up --remove-orphans`, and commands
+carrying `--no-backup`, `--volumes`, `-v` on a cleanup verb, or `--prune`. A
+shape it cannot parse safely is denied. A non-destructive Bash call is allowed.
+A recognized non-Bash tool is allowed; an unknown tool name or a malformed
+PreToolUse shape is denied conservatively.
+
+`docker compose rm` and `docker compose up --remove-orphans` are in the
+destructive scope: without a permit they deny, and with a permit they still go
+through the guard's target and inventory checks. The guard's supported Compose
+cleanup verb remains `down`, so those two shapes are currently denied even
+with a permit (the guard reports an unsupported compose command) rather than
+being allowed silently. `docker compose down` and `down -v` keep their existing
+behavior. `docker network rm` is likewise in the destructive scope and denies
+without a permit; the guard does not yet authorize network removal, so it also
+denies with a permit.
+
+A here-document (`<<` or `<<-`) body is not shell text the classifier can
+prove. A heredoc shape is denied as unparseable instead of being followed or
+split; only a here-string (`<<<`) payload is analyzed.
 
 This is a text classifier, not a shell interpreter or an operating-system
 sandbox. It does not follow a script file (`bash script.sh`), a program that
-launches another program (`python -c ...`), a shell fed from a pipe or heredoc
-(`... | bash`, `bash <<EOF`), or a wrapper outside the list above. Those are
-accepted bypass classes, recorded under Limits.
+launches another program (`python -c ...`), a shell fed from a pipe
+(`... | bash`), or a wrapper outside the list above. Those are accepted bypass
+classes, recorded under Limits. A heredoc is not an accepted bypass: the hook
+denies it.
 
 ### Hook command
 
@@ -238,9 +261,14 @@ The test suite covers the seven guard acceptance cases, foreign/unknown/shared/
 changed fixtures, hard denials, permit expiry, the ledger and the guard CLI. It
 also covers the hook's eight owner cases, the literal allow/deny exit contract
 through a real subprocess, malformed input, unknown tool shapes, the hardened
-shell spellings (environment assignments, negation, parentheses, `eval`,
-here-strings and wrappers), command composition and the volume-permit rule. The
-hook tests inject fake inventory rows and permit fixtures; no test starts
+shell spellings (environment assignments including `+=` and array forms,
+negation, parentheses, `eval`, here-strings, `cmd /c`, PowerShell `-Command`
+and wrappers), command composition, top-level newline/CRLF/CR separators
+(including inside `bash -c`, `eval`, here-strings and parentheses), benign
+multiline commands, quoted line breaks, heredoc denial, the Compose cleanup
+scope (`rm`, `up --remove-orphans`, `down`), `docker network rm` and the
+volume-permit rule.
+The hook tests inject fake inventory rows and permit fixtures; no test starts
 Docker or Supabase.
 
 ## Limits
@@ -258,5 +286,10 @@ Docker or Supabase.
   tool-call gate, not an operating-system sandbox: a process started by another
   command can still reach Docker directly. Accepted bypass classes are a cleanup
   run by an interpreter (`python -c ...`), a script file (`bash script.sh`), a
-  shell fed from a pipe or heredoc (`... | bash`, `bash <<EOF`), and any wrapper
-  outside the classifier's list.
+  shell fed from a pipe (`... | bash`), and any wrapper outside the classifier's
+  list. A heredoc (`bash <<EOF`) is not an accepted bypass: it denies as
+  unparseable. Because `<<` is treated as an unparseable heredoc operator, the
+  rare arithmetic shift `$((1<<2))` also denies; that false positive is accepted
+  rather than widening the tokenizer. Shell escape syntax is not decoded either:
+  a newline expressed with ANSI-C quoting is not treated as a separator, and a
+  dynamic program or script position is denied as unresolvable.
