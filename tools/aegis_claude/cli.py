@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import argparse
 import copy
+import importlib
 import json
 import os
 import re
@@ -29,11 +30,6 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Callable, Sequence
 
-try:
-    from tools.aegis_guard import line_policy
-except ImportError:  # a checkout without the generator: line support is additive
-    line_policy = None  # type: ignore[assignment]
-
 from . import (
     BACKUP_DIR_REL,
     HOOK_MODULE,
@@ -42,6 +38,31 @@ from . import (
     TOOL_NAME,
     __version__,
 )
+
+
+def _import_line_policy() -> Any:
+    """Import the line-policy module, or return None only when it is absent.
+
+    A bare "except ImportError" also treated a transitive import failure inside
+    the module as "unavailable", silently disabling line support and letting
+    install delete the line file. Only a missing
+    "tools.aegis_guard.line_policy", or the "tools.aegis_guard" package that
+    would contain it, is genuine absence; every other import failure
+    propagates so the adapter fails loudly instead of degrading.
+    """
+
+    try:
+        return importlib.import_module("tools.aegis_guard.line_policy")
+    except ModuleNotFoundError as exc:
+        if exc.name not in (
+            "tools.aegis_guard",
+            "tools.aegis_guard.line_policy",
+        ):
+            raise
+        return None
+
+
+line_policy = _import_line_policy()
 
 EXIT_OK = 0
 EXIT_FAIL = 1
@@ -465,7 +486,10 @@ def _remove_stale_line_policy(line_path: Path, message: str) -> None:
 def _regenerate_line_policy(policy: Path, data: dict[str, Any]) -> None:
     """Render, write, read back and pair-validate the line file.
 
-    An unprojectable allow list is a warning, not an install failure, but only
+    When the line-policy module is unavailable this warns and leaves any
+    existing line file alone: absence of the generator is not evidence that the
+    file is stale, and deleting a working file would disable line support. An
+    unprojectable allow list is a warning, not an install failure, but only
     when the stale line file is actually removed; a removal failure raises
     because leaving it behind would keep its old allow rules active. A failure
     of the generated artefact itself (write, read-back, parse or projection
@@ -475,9 +499,9 @@ def _regenerate_line_policy(policy: Path, data: dict[str, Any]) -> None:
     line_path = line_policy_path(policy)
     if line_policy is None:
         message = (
-            "line policy not emitted: the line policy module is unavailable"
+            "line policy not emitted: the line policy module is unavailable; "
+            "any existing line file is left intact"
         )
-        _remove_stale_line_policy(line_path, message)
         print(message, file=sys.stderr)
         return
     entries = data.get("bash_allowlist", [])

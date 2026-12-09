@@ -203,10 +203,17 @@ to standard error, removes any stale line file, leaves the JSON and settings to
 the same handling as before, and exits <code>0</code>. If that stale file
 cannot be removed, <code>install</code> reports the removal detail and exits
 <code>1</code> instead: a leftover line file would keep its old allow rules
-active. A failure while writing or validating the generated file itself
-removes that file and exits <code>1</code>. After editing the policy, run
-<code>install</code> to regenerate the pair; the hooks and
-<code>uninstall</code> do not read it.
+active. If the line-policy module itself is unavailable, <code>install</code>
+cannot render or validate the projection: it prints <code>line policy not
+emitted: the line policy module is unavailable</code> and leaves any existing
+line file in place rather than treating the missing generator as evidence that
+the file is stale. A policy that fails the adapter's own validation is still
+handled as above. A transitive import failure inside that module is not masked
+this way: it stops <code>install</code> with the import error instead of
+silently disabling line support. A failure while writing or validating the
+generated file itself removes that file and exits <code>1</code>. After
+editing the policy, run <code>install</code> to regenerate the pair; the hooks
+and <code>uninstall</code> do not read it.
 
 ### Opt-in hook ports
 
@@ -442,12 +449,14 @@ step and observes the same call blocked. Doctor tests cover its three states,
 the full session state, the runner timeout/spawn state, one cause and one
 recovery line, and read-only behavior. Line-policy tests cover the install
 write and read-back, regeneration, the unprojectable warning that removes a
-stale file and still exits 0, the absent-file doctor information, pair drift in
-both directions, byte-only drift behind an identical parsed projection, a
-malformed line file, the hard failure that keeps a stale file when unlink
-fails, refusal of valid, invalid, case-variant and Win32 trailing-dot/space
-<code>*.lines</code> policy paths, and the install/loader import boundary. The
-suite makes no network call.
+stale file and still exits 0, the module-unavailable warning that keeps an
+existing line file, the absent-file doctor information, pair drift in both
+directions, byte-only drift behind an identical parsed projection, a malformed
+line file, the hard failure that keeps a stale file when unlink fails, refusal
+of valid, invalid, case-variant and Win32 trailing-dot/space
+<code>*.lines</code> policy paths, and the import boundary that degrades only
+for a genuinely absent module and fails loudly for a broken one. The suite
+makes no network call.
 
 ## Limits
 

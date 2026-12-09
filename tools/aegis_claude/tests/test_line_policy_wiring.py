@@ -25,6 +25,7 @@ from __future__ import annotations
 
 import ast
 import os
+import subprocess
 import sys
 import unittest
 from pathlib import Path
@@ -255,11 +256,39 @@ class InstallLinePolicyTests(LinePolicyWiringTestCase):
         self.assertIn("line policy not emitted", err)
         self.assertNotIn("could not remove stale line file", err)
 
-    def test_missing_line_module_is_fatal_when_stale_removal_fails(self) -> None:
+    def test_missing_line_module_warns_and_keeps_existing_line_file(
+        self,
+    ) -> None:
         from unittest import mock
 
         self.assertEqual(self.install_policy(("ls",))[0], 0)
         line_path = self.line_path()
+        line_before = line_path.read_bytes()
+        settings_before = self.settings.read_bytes()
+
+        with mock.patch.object(cli, "line_policy", None), self.deny_line_unlink(
+            line_path
+        ):
+            code, _out, err = self.install()
+        self.assertEqual(code, 0, err)
+        self.assertTrue(
+            line_path.is_file(), "the existing line file was removed"
+        )
+        self.assertEqual(line_path.read_bytes(), line_before)
+        self.assertEqual(self.settings.read_bytes(), settings_before)
+        self.assertIn("the line policy module is unavailable", err)
+        self.assertIn("left intact", err)
+        self.assertNotIn("could not remove stale line file", err)
+
+    def test_missing_line_module_keeps_the_n5_removal_failure_fatal(
+        self,
+    ) -> None:
+        from unittest import mock
+
+        self.assertEqual(self.install_policy(("ls",))[0], 0)
+        line_path = self.line_path()
+        write_json(self.policy, {"schema": "not-aegis"})
+        policy_before = self.policy.read_bytes()
 
         with mock.patch.object(cli, "line_policy", None), self.deny_line_unlink(
             line_path
@@ -267,7 +296,8 @@ class InstallLinePolicyTests(LinePolicyWiringTestCase):
             code, _out, err = self.install()
         self.assertEqual(code, 1, err)
         self.assertTrue(line_path.is_file(), "the stale line file is gone")
-        self.assertIn("the line policy module is unavailable", err)
+        self.assertEqual(self.policy.read_bytes(), policy_before)
+        self.assertIn("line policy not emitted", err)
         self.assertIn("could not remove stale line file", err)
 
     def test_projection_error_is_fatal_when_stale_removal_fails(self) -> None:
@@ -325,6 +355,100 @@ class InstallLinePolicyTests(LinePolicyWiringTestCase):
             code, _out, err = self.install()
         self.assertEqual(code, 0, err)
         self.assertTrue(self.line_path().is_file())
+
+
+class LinePolicyImportBoundaryTests(LinePolicyWiringTestCase):
+    """Old7: degrade only when the line-policy module is genuinely absent.
+
+    A transitive import failure inside the module must not look like "module
+    unavailable": that silently disables line support and lets install remove
+    the line file. Only the module's own absence, or its guard package's
+    absence, selects the degraded path.
+    """
+
+    def load_with(self, failure: BaseException) -> object:
+        from unittest import mock
+
+        with mock.patch.object(
+            cli.importlib, "import_module", side_effect=failure
+        ):
+            return cli._import_line_policy()
+
+    def test_absent_module_returns_none(self) -> None:
+        for name in ("tools.aegis_guard.line_policy", "tools.aegis_guard"):
+            with self.subTest(missing=name):
+                failure = ModuleNotFoundError(
+                    f"No module named {name!r}", name=name
+                )
+                self.assertIsNone(self.load_with(failure))
+
+    def test_transitive_missing_dependency_is_re_raised(self) -> None:
+        failure = ModuleNotFoundError(
+            "No module named 'third_party_dep'", name="third_party_dep"
+        )
+        with self.assertRaises(ModuleNotFoundError) as caught:
+            self.load_with(failure)
+        self.assertIs(caught.exception, failure)
+
+    def test_unrelated_import_error_is_re_raised(self) -> None:
+        failure = ImportError("line_policy could not import a name")
+        with self.assertRaises(ImportError) as caught:
+            self.load_with(failure)
+        self.assertIs(caught.exception, failure)
+
+    def test_transitive_dependency_makes_install_fail_loudly(self) -> None:
+        self.assertEqual(self.install_policy(("ls",))[0], 0)
+        line_path = self.line_path()
+        line_before = line_path.read_bytes()
+        policy_before = self.policy.read_bytes()
+        script = (
+            "import importlib.abc, runpy, sys\n"
+            "class Block(importlib.abc.MetaPathFinder):\n"
+            "    def find_spec(self, fullname, path=None, target=None):\n"
+            "        if fullname == 'tools.aegis_guard.line_policy':\n"
+            "            raise ModuleNotFoundError(\n"
+            "                'No module named third_party_dep',\n"
+            "                name='third_party_dep',\n"
+            "            )\n"
+            "        return None\n"
+            "sys.meta_path.insert(0, Block())\n"
+            "sys.argv = [\n"
+            "    'aegis_claude', 'install',\n"
+            "    '--repo', sys.argv[1],\n"
+            "    '--aegis-path', sys.argv[2],\n"
+            "    '--policy', sys.argv[3],\n"
+            "]\n"
+            "runpy.run_module('tools.aegis_claude', run_name='__main__')\n"
+        )
+        env = os.environ.copy()
+        env["PYTHONPATH"] = str(self.aegis)
+        env["PYTHONDONTWRITEBYTECODE"] = "1"
+        result = subprocess.run(
+            [
+                sys.executable,
+                "-P",
+                "-c",
+                script,
+                str(self.repo),
+                str(self.aegis),
+                str(self.policy),
+            ],
+            cwd=str(self.aegis),
+            env=env,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            timeout=120,
+            check=False,
+        )
+        self.assertNotEqual(
+            result.returncode, 0, result.stdout + result.stderr
+        )
+        self.assertIn("ModuleNotFoundError", result.stderr)
+        self.assertIn("third_party_dep", result.stderr)
+        self.assertEqual(line_path.read_bytes(), line_before)
+        self.assertEqual(self.policy.read_bytes(), policy_before)
 
 
 class InstallLinePolicyCollisionTests(LinePolicyWiringTestCase):
