@@ -23,8 +23,10 @@
 #
 # The .env protect-path is the recorded four-pattern subset from delta 4.3,
 # matched on the final component after Windows folding (trailing space/dot
-# stripped, NTFS stream cut) and case folding.  No commit, merge, installer or
-# network action is performed; the script only reads its line file and stdin.
+# stripped, NTFS stream cut) and case folding, then compared ordinally; the
+# culture-aware PowerShell operators are never used on a name or a path.  No
+# commit, merge, installer or network action is performed; the script only
+# reads its line file and stdin.
 
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
@@ -37,6 +39,33 @@ $PathKeys = @('path', 'file_path', 'notebook_path')
 $script:ActivePolicyIdentityUnavailable = $false
 $WindowsSuffixes = @('.exe', '.cmd', '.bat', '.com', '.ps1')
 $ScriptArguments = @($args)
+
+# ---------------------------------------------------------------------------
+# Ordinal string comparison
+#
+# PowerShell's -eq, -ne, -ceq, -cne and -like are culture-aware even in their
+# case-sensitive forms: they ignore zero-width (U+200B) and bidi formatting
+# (U+202E) characters.  That made this port accept a policy version line with a
+# trailing U+200B (lenient parse), and treat "<U+202E>.env" or
+# "sett<U+0130>ngs.json" as a protected name (false denies) where the sh oracle
+# uses byte-exact tests and allows.  Every argument token, policy line, path
+# component, identity and event/tool name below is compared with
+# StringComparison.Ordinal; do not reintroduce -eq, -ceq, -ne, -cne, -like,
+# -contains or -notcontains for strings.
+# ---------------------------------------------------------------------------
+
+function Test-OrdinalEquals([string]$Left, [string]$Right) {
+    return [string]::Equals($Left, $Right, [StringComparison]::Ordinal)
+}
+
+function Test-OrdinalContains($Value, $Set) {
+    foreach ($item in $Set) {
+        if ([string]::Equals([string]$item, [string]$Value, [StringComparison]::Ordinal)) {
+            return $true
+        }
+    }
+    return $false
+}
 
 function Write-ErrorObject([string]$Message) {
     $line = ([ordered]@{ error = $Message } | ConvertTo-Json -Compress)
@@ -54,7 +83,7 @@ function Write-DecisionObject([string]$Decision, [string]$Reason, [string]$Diges
         policy_sha256 = $Digest
     } | ConvertTo-Json -Compress)
     [Console]::Out.Write($line + "`n")
-    if ($Decision -eq 'allow') { exit 0 }
+    if ([string]::Equals($Decision, 'allow', [StringComparison]::Ordinal)) { exit 0 }
     exit 2
 }
 
@@ -68,14 +97,14 @@ function Read-Arguments {
     $index = 0
     while ($index -lt $argv.Count) {
         $token = [string]$argv[$index]
-        if ($token -eq '--lines') {
+        if ([string]::Equals($token, '--lines', [StringComparison]::Ordinal)) {
             if ($index + 1 -ge $argv.Count) {
                 Write-ErrorObject 'aegis_guard: --lines requires a path'
             }
             $result['lines'] = [string]$argv[$index + 1]
             $index += 2
         }
-        elseif ($token -eq '--repo') {
+        elseif ([string]::Equals($token, '--repo', [StringComparison]::Ordinal)) {
             if ($index + 1 -ge $argv.Count) {
                 Write-ErrorObject 'aegis_guard: --repo requires a path'
             }
@@ -216,7 +245,7 @@ function Read-LinePolicy([string]$Path) {
         $line = [string]$lines[$index]
         $number = $index + 1
         if ($number -eq 1) {
-            if ($line -ceq $VersionToken) { continue }
+            if ([string]::Equals($line, $VersionToken, [StringComparison]::Ordinal)) { continue }
             if ($line.StartsWith('aegis-policy-line/', [StringComparison]::Ordinal)) {
                 Write-ErrorObject ("aegis_guard: unsupported version (line " + $number + ')')
             }
@@ -226,7 +255,7 @@ function Read-LinePolicy([string]$Path) {
             Write-ErrorObject ("aegis_guard: blank line at line " + $number)
         }
         if ($line.StartsWith('#', [StringComparison]::Ordinal)) { continue }
-        if ($line -ceq $VersionToken) {
+        if ([string]::Equals($line, $VersionToken, [StringComparison]::Ordinal)) {
             Write-ErrorObject ("aegis_guard: duplicate version line (line " + $number + ')')
         }
         $delimiter = $line.IndexOf(' ')
@@ -235,18 +264,19 @@ function Read-LinePolicy([string]$Path) {
         }
         $name = $line.Substring(0, $delimiter)
         $value = $line.Substring($delimiter + 1)
-        if ($name -cne 'protect-path' -and $name -cne 'allow-bash') {
+        if (-not (Test-OrdinalEquals $name 'protect-path') -and
+            -not (Test-OrdinalEquals $name 'allow-bash')) {
             Write-ErrorObject ("aegis_guard: unknown directive: '" + $name + "' (line " + $number + ')')
         }
         $codepoint = Find-ForbiddenCodepoint $value
         if ($codepoint -ge 0) {
             Write-ErrorObject ("aegis_guard: control character U+{0:X4} in a value (line {1})" -f $codepoint, $number)
         }
-        if ($name -eq 'protect-path') {
-            if ($ProtectedConstants -cnotcontains $value) {
+        if (Test-OrdinalEquals $name 'protect-path') {
+            if (-not (Test-OrdinalContains $value $ProtectedConstants)) {
                 Write-ErrorObject ("aegis_guard: unknown protect-path value: '" + $value + "' (line " + $number + ')')
             }
-            if ($protected.Contains($value)) {
+            if (Test-OrdinalContains $value $protected) {
                 Write-ErrorObject ("aegis_guard: duplicate protect-path value: '" + $value + "' (line " + $number + ')')
             }
             $protected.Add($value)
@@ -259,7 +289,7 @@ function Read-LinePolicy([string]$Path) {
         }
     }
     foreach ($constant in $ProtectedConstants) {
-        if (-not $protected.Contains($constant)) {
+        if (-not (Test-OrdinalContains $constant $protected)) {
             Write-ErrorObject ("aegis_guard: missing protect-path line: " + $constant)
         }
     }
@@ -323,13 +353,22 @@ function Strip-AlternateDataStream([string]$Part) {
 # The oracle folds with Python's str.casefold().  ToLowerInvariant() differs for
 # a small set of code points, so a path the oracle denies can be allowed here.
 # The protected constants are pure ASCII, so only a CaseFolding mapping whose
-# output is entirely ASCII can change a match against them.  Every such mapping
-# is listed below: U+00DF/U+1E9E -> "ss", U+017F -> "s", and the six Latin
-# ligatures.  Every other differing mapping (e.g. U+0130 or the Greek iota
-# forms) produces a non-ASCII code point or an ASCII letter followed by a
-# combining mark, which cannot make a component equal to, or match, an ASCII
-# protected name.  The table is therefore complete for this comparison, not a
-# general-purpose Unicode casefold.
+# output is entirely ASCII can change a folded component into an ASCII
+# protected name.  Every such mapping is listed below: U+00DF/U+1E9E -> "ss",
+# U+017F -> "s", and the six Latin ligatures.  Every other differing mapping
+# (e.g. U+0130 or the Greek iota forms) leaves a non-ASCII code point or an
+# ASCII letter followed by a combining mark, so an ordinal comparison cannot
+# match the ASCII protected names.  The table is therefore complete for this
+# fold, not a general-purpose Unicode casefold.
+#
+# This table fixes only the fold.  It does not make the comparison safe: a
+# culture-aware operator ignores zero-width (U+200B) and bidi formatting
+# (U+202E) characters without changing the folded text.  The earlier port used
+# -eq/-ceq/-like here, so "sett<U+0130>ngs.json" matched "settings*.json" and
+# "<U+202E>.env" compared equal to ".env" (false denies the sh oracle does not
+# make), and "aegis-policy-line/1<U+200B>" parsed as the version line.  That
+# defect was in the operator, not this table.  All comparisons after
+# ConvertTo-CaseFold are ordinal; keep them that way.
 # ---------------------------------------------------------------------------
 
 $CaseFoldExpansions = [ordered]@{
@@ -364,7 +403,7 @@ function Get-TargetParts([string]$Raw, [string]$Cwd, [string]$Repo) {
     $relative = [System.IO.Path]::GetRelativePath($Repo, $target)
     $outside = [System.IO.Path]::IsPathRooted($relative)
     if (-not $outside) {
-        if ($relative -eq '..' -or
+        if ([string]::Equals($relative, '..', [StringComparison]::Ordinal) -or
             $relative.StartsWith('..' + [System.IO.Path]::DirectorySeparatorChar, [StringComparison]::Ordinal) -or
             $relative.StartsWith('../', [StringComparison]::Ordinal)) {
             $outside = $true
@@ -372,11 +411,13 @@ function Get-TargetParts([string]$Raw, [string]$Cwd, [string]$Repo) {
     }
     $text = if ($outside) { $target } else { $relative }
     $text = $text.Replace([char]92, [char]47)
-    $rawParts = @($text.Split('/') | Where-Object { $_.Length -gt 0 -and $_ -ne '.' })
+    $rawParts = @($text.Split('/') | Where-Object {
+        $_.Length -gt 0 -and -not [string]::Equals($_, '.', [StringComparison]::Ordinal)
+    })
     $parts = New-Object 'System.Collections.Generic.List[string]'
     for ($index = 0; $index -lt $rawParts.Length; $index++) {
         $part = [string]$rawParts[$index]
-        if ($part -eq '..') {
+        if ([string]::Equals($part, '..', [StringComparison]::Ordinal)) {
             if ($parts.Count -gt 0) { $parts.RemoveAt($parts.Count - 1) }
             continue
         }
@@ -384,7 +425,8 @@ function Get-TargetParts([string]$Raw, [string]$Cwd, [string]$Repo) {
             $part = Strip-AlternateDataStream $part
         }
         $folded = $part -replace '[ .]+$', ''
-        if ($folded.Length -eq 0 -or $folded -eq '..') {
+        if ($folded.Length -eq 0 -or
+            [string]::Equals($folded, '..', [StringComparison]::Ordinal)) {
             return [pscustomobject]@{
                 ambiguous = $true
                 parts = @()
@@ -456,15 +498,18 @@ function Get-ProtectedProblem([string]$Raw, [string]$Key, [string]$Cwd, [string]
     if ($parts.Length -eq 0) { return $null }
     $final = [string]$parts[$parts.Length - 1]
     foreach ($part in $parts) {
-        if ($part -eq '.aegis') {
+        if ([string]::Equals($part, '.aegis', [StringComparison]::Ordinal)) {
             return ("protected path '.aegis/' for {0}: {1}" -f $Key, $Raw)
         }
     }
-    if ($parts.Length -gt 1 -and $parts[$parts.Length - 2] -eq '.claude' -and
-        $final -like 'settings*.json') {
+    if ($parts.Length -gt 1 -and
+        [string]::Equals($parts[$parts.Length - 2], '.claude', [StringComparison]::Ordinal) -and
+        $final.StartsWith('settings', [StringComparison]::Ordinal) -and
+        $final.EndsWith('.json', [StringComparison]::Ordinal)) {
         return ("protected path '.claude/settings*.json' for {0}: {1}" -f $Key, $Raw)
     }
-    if ($final -eq '.env' -or $final -eq '.envrc' -or
+    if ([string]::Equals($final, '.env', [StringComparison]::Ordinal) -or
+        [string]::Equals($final, '.envrc', [StringComparison]::Ordinal) -or
         $final.StartsWith('.env.', [StringComparison]::Ordinal) -or
         $final.StartsWith('.envrc.', [StringComparison]::Ordinal)) {
         return ("protected path '.env' for {0}: {1}" -f $Key, $Raw)
@@ -480,7 +525,7 @@ function Get-ProtectedProblem([string]$Raw, [string]$Key, [string]$Cwd, [string]
     }
     $identity = Get-FileIdentity $target
     if ($null -ne $identity -and $null -ne $script:ActivePolicyIdentity -and
-        $identity -eq $script:ActivePolicyIdentity) {
+        [string]::Equals($identity, $script:ActivePolicyIdentity, [StringComparison]::Ordinal)) {
         return ("protected path 'active line policy' for {0}: {1}" -f $Key, $Raw)
     }
     return $null
@@ -591,9 +636,10 @@ function Get-FixedGitSubcommand([string]$Command) {
     $names = New-Object 'System.Collections.Generic.List[string]'
     foreach ($token in $parsed.tokens) { $names.Add((Get-TokenBasename $token)) }
     for ($index = 0; $index -lt $names.Count; $index++) {
-        if ($names[$index] -ne 'git') { continue }
+        if (-not [string]::Equals($names[$index], 'git', [StringComparison]::Ordinal)) { continue }
         for ($following = $index + 1; $following -lt $names.Count; $following++) {
-            if ($names[$following] -eq 'push' -or $names[$following] -eq 'merge') {
+            if ([string]::Equals($names[$following], 'push', [StringComparison]::Ordinal) -or
+                [string]::Equals($names[$following], 'merge', [StringComparison]::Ordinal)) {
                 return [pscustomobject]@{
                     ok = $true
                     reason = ''
@@ -644,8 +690,9 @@ function Invoke-GuardPort {
     if (-not ($event -is [string]) -or $event.Length -eq 0) {
         Write-ErrorObject "aegis_guard: hook input field 'hook_event_name' is required"
     }
-    if ($event -cne 'PreToolUse' -and $event -cne 'preToolUse' -and
-        $event -cne 'BeforeTool') {
+    if (-not (Test-OrdinalEquals $event 'PreToolUse') -and
+        -not (Test-OrdinalEquals $event 'preToolUse') -and
+        -not (Test-OrdinalEquals $event 'BeforeTool')) {
         Write-ErrorObject ("aegis_guard: unsupported hook event: " + $event)
     }
 
@@ -691,7 +738,7 @@ function Invoke-GuardPort {
         }
     }
 
-    if ($tool -ceq 'Bash') {
+    if (Test-OrdinalEquals $tool 'Bash') {
         $hasCommand = $toolInput.ContainsKey('command')
         $command = if ($hasCommand) { $toolInput['command'] } else { $null }
         if ($null -eq $command) {
@@ -709,7 +756,7 @@ function Invoke-GuardPort {
             Write-DecisionObject 'deny' (
                 "fixed rule rejected: git " + $rule3.subcommand) $policy.sha256
         }
-        if (-not $policy.allow.Contains($command)) {
+        if (-not (Test-OrdinalContains $command $policy.allow)) {
             Write-DecisionObject 'deny' 'Bash command is not on the line-file allow list' $policy.sha256
         }
     }
