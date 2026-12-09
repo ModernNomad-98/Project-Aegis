@@ -187,14 +187,9 @@ def _reject_duplicate_keys(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
     return result
 
 
-def _read_json_object(path: Path, what: str) -> dict[str, Any]:
-    try:
-        raw = path.read_bytes()
-    except FileNotFoundError:
-        raise AdapterError(f"{what} is missing: {path}") from None
-    except (OSError, ValueError) as exc:
-        detail = getattr(exc, "strerror", None) or str(exc)
-        raise AdapterError(f"cannot read {what} {path}: {detail}") from None
+def _decode_json_object(raw: bytes, path: Path, what: str) -> dict[str, Any]:
+    """Decode bytes already read from *path* into a JSON object."""
+
     try:
         text = raw.decode("utf-8-sig")
     except UnicodeDecodeError:
@@ -206,6 +201,17 @@ def _read_json_object(path: Path, what: str) -> dict[str, Any]:
     if not isinstance(value, dict):
         raise AdapterError(f"{what} must be a JSON object: {path}")
     return value
+
+
+def _read_json_object(path: Path, what: str) -> dict[str, Any]:
+    try:
+        raw = path.read_bytes()
+    except FileNotFoundError:
+        raise AdapterError(f"{what} is missing: {path}") from None
+    except (OSError, ValueError) as exc:
+        detail = getattr(exc, "strerror", None) or str(exc)
+        raise AdapterError(f"cannot read {what} {path}: {detail}") from None
+    return _decode_json_object(raw, path, what)
 
 
 def _load_settings(path: Path) -> dict[str, Any]:
@@ -518,6 +524,14 @@ def _target_path(raw: str, label: str) -> Path:
         raise AdapterError(f"cannot resolve {label} {raw}: {exc}") from None
 
 
+def _read_policy_bytes(path: Path) -> bytes:
+    try:
+        return path.read_bytes()
+    except (OSError, ValueError) as exc:
+        detail = getattr(exc, "strerror", None) or str(exc)
+        raise AdapterError(f"policy file is unreadable: {path}: {detail}") from None
+
+
 def install(
     repo_raw: str,
     aegis_raw: str,
@@ -548,16 +562,11 @@ def install(
             f"'{LINE_POLICY_SUFFIX}', so this path is the line file itself: "
             f"{policy}; use a JSON policy name such as .aegis/policy.json"
         )
+    policy_bytes: bytes | None = None
     if policy.exists():
         if not policy.is_file():
             raise AdapterError(f"policy path is not a file: {policy}")
-        try:
-            policy.read_bytes()
-        except (OSError, ValueError) as exc:
-            detail = getattr(exc, "strerror", None) or str(exc)
-            raise AdapterError(
-                f"policy file is unreadable: {policy}: {detail}"
-            ) from None
+        policy_bytes = _read_policy_bytes(policy)
     settings_path = repo / SETTINGS_REL
     settings = _load_settings(settings_path)
     command = build_hook_command(aegis, repo, policy)
@@ -570,8 +579,13 @@ def install(
         policy_data = default_policy()
         policy_problem = None
     else:
+        if policy_bytes is None:
+            # The policy appeared after the probe above. Read it once here with
+            # the same fatal I/O semantics rather than treating a read failure
+            # as a content problem.
+            policy_bytes = _read_policy_bytes(policy)
         try:
-            policy_data = _read_json_object(policy, "policy")
+            policy_data = _decode_json_object(policy_bytes, policy, "policy")
         except AdapterError as exc:
             policy_data = None
             policy_problem = str(exc)

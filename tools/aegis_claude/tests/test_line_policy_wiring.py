@@ -165,6 +165,37 @@ class InstallLinePolicyTests(LinePolicyWiringTestCase):
         self.assertIn("unreadable", err)
         self.assertEqual(self.line_path().read_bytes(), line_before)
 
+    def test_probe_bytes_are_validated_without_a_second_policy_read(self) -> None:
+        from unittest import mock
+
+        self.assertEqual(self.install_policy(("ls",))[0], 0)
+        policy_bytes = self.policy.read_bytes()
+        policy_key = self.policy.resolve()
+        original_read_bytes = Path.read_bytes
+        policy_reads = 0
+
+        def first_read_succeeds_then_denied(path: Path) -> bytes:
+            nonlocal policy_reads
+            if path.resolve() == policy_key:
+                policy_reads += 1
+                if policy_reads > 1:
+                    raise PermissionError(13, "Permission denied", str(path))
+                return policy_bytes
+            return original_read_bytes(path)
+
+        with mock.patch.object(Path, "read_bytes", first_read_succeeds_then_denied):
+            code, _out, err = self.install()
+
+        # The probe succeeded, so its bytes are what install validates. A
+        # second read that fails must not be reclassified as a content
+        # problem: doing that warns, removes the line file and exits 0.
+        self.assertEqual(policy_reads, 1, "install re-read the policy after its probe")
+        self.assertEqual(code, 0, err)
+        self.assertNotIn("line policy not emitted", err)
+        self.assertEqual(
+            self.line_path().read_bytes(), line_policy.render(("ls",))
+        )
+
     def test_unlink_failure_is_best_effort_and_still_exits_zero(self) -> None:
         from unittest import mock
 
