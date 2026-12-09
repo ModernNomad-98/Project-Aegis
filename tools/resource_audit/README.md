@@ -79,13 +79,24 @@ cleanup. It reuses `cleanup_guard.py` for command classification, permit
 validation and inventory status rules; it does not keep a second copy of those
 rules.
 
-The hook gates `supabase stop`, `docker rm`, `docker container rm`,
-`docker volume rm`, `docker system prune`, `docker volume prune` (and other
-Docker prune spellings), `docker compose down` and `docker compose down -v`, and
-commands carrying `--no-backup`, `--volumes`, `-v` on a cleanup verb, or
-`--prune`. A non-destructive Bash call is allowed. A recognized non-Bash tool is
-allowed; an unknown tool name or a malformed PreToolUse shape is denied
-conservatively.
+The hook classifies the Bash tool's command text. It recognizes a destructive
+cleanup in the shapes it can unwrap: leading environment assignments
+(`VAR=value`, repeated), leading `!`, surrounding parentheses or subshells,
+`eval`, here-strings (`<<<`), `bash -c`/`sh -c` scripts, and the wrappers
+`command`, `builtin`, `exec`, `time`, `nohup`, `setsid`, `sudo`, `env`, `nice`,
+`stdbuf`, `timeout`, `xargs` and the package runners. Inside those shapes it
+recognizes `supabase stop`, `docker rm`, `docker container rm`,
+`docker volume rm`, Docker prune spellings, `docker compose down`/`down -v`,
+and commands carrying `--no-backup`, `--volumes`, `-v` on a cleanup verb, or
+`--prune`. A shape it cannot parse safely is denied. A non-destructive Bash
+call is allowed. A recognized non-Bash tool is allowed; an unknown tool name or
+a malformed PreToolUse shape is denied conservatively.
+
+This is a text classifier, not a shell interpreter or an operating-system
+sandbox. It does not follow a script file (`bash script.sh`), a program that
+launches another program (`python -c ...`), a shell fed from a pipe or heredoc
+(`... | bash`, `bash <<EOF`), or a wrapper outside the list above. Those are
+accepted bypass classes, recorded under Limits.
 
 ### Hook command
 
@@ -164,9 +175,10 @@ the hook denies.
 ### What the hook requires
 
 1. **Explicit immutable target.** `supabase stop` must name `--project-id`;
-   `docker rm` and `docker volume rm` must name exact IDs; `docker compose down`
-   must name `--project-name`/`-p`. A target that would come from
-   `supabase/config.toml`, an environment variable or a default is denied.
+   `docker rm`, `docker container rm` and `docker volume rm` must name exact
+   IDs; `docker compose down` must name `--project-name`/`-p`. A target that
+   would come from `supabase/config.toml`, an environment variable or a default
+   is denied.
 2. **Target-filtered pre-cleanup inventory.** Every row must match the approved
    prefix and lane. Any foreign, shared or UNKNOWN row denies.
 3. **Valid cleanup permit.** The permit must name the coordinator, the target,
@@ -224,8 +236,10 @@ python -P -B scripts/validate-skills.py
 
 The test suite covers the seven guard acceptance cases, foreign/unknown/shared/
 changed fixtures, hard denials, permit expiry, the ledger and the guard CLI. It
-also covers the hook's eight owner cases, the allow/deny contract, malformed
-input, unknown tool shapes, command composition and the volume-permit rule. The
+also covers the hook's eight owner cases, the literal allow/deny exit contract
+through a real subprocess, malformed input, unknown tool shapes, the hardened
+shell spellings (environment assignments, negation, parentheses, `eval`,
+here-strings and wrappers), command composition and the volume-permit rule. The
 hook tests inject fake inventory rows and permit fixtures; no test starts
 Docker or Supabase.
 
@@ -242,4 +256,7 @@ Docker or Supabase.
   add a CI job or make a live Docker/Supabase call in its tests.
 - The hook classifies the command text passed to the Bash tool. It is a
   tool-call gate, not an operating-system sandbox: a process started by another
-  command can still reach Docker directly.
+  command can still reach Docker directly. Accepted bypass classes are a cleanup
+  run by an interpreter (`python -c ...`), a script file (`bash script.sh`), a
+  shell fed from a pipe or heredoc (`... | bash`, `bash <<EOF`), and any wrapper
+  outside the classifier's list.

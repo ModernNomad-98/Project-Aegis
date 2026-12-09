@@ -573,6 +573,24 @@ def _classify_docker(argv: Sequence[str]) -> CommandPlan:
     if tokens[0] == "compose":
         return _classify_compose(argv)
     verb = tokens[0].lower()
+    if (
+        verb == "container"
+        and len(tokens) > 1
+        and tokens[1].lower() == "rm"
+    ):
+        # 'docker container rm' is the explicit form of 'docker rm'. Accept it
+        # as the same cleanup so a valid permit can authorize it.
+        resources = tuple(_positional(tokens[2:]))
+        return CommandPlan(
+            argv=tuple(argv),
+            tool="docker",
+            verb="rm",
+            resource_args=resources,
+            all_flag="--all" in tokens or "-a" in tokens,
+            volume_flag=any(
+                token in {"-v", "--volumes"} for token in tokens
+            ),
+        )
     if verb == "rm":
         resources = tuple(_positional(tokens[1:]))
         return CommandPlan(

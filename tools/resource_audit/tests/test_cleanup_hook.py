@@ -8,6 +8,7 @@ import contextlib
 import importlib.util
 import io
 import json
+import subprocess
 import sys
 import unittest
 from datetime import datetime, timezone
@@ -30,6 +31,7 @@ cg = _load("cleanup_guard", ROOT / "cleanup_guard.py")
 ch = _load("cleanup_hook", ROOT / "cleanup_hook.py")
 
 NOW = datetime(2026, 12, 9, 18, 0, tzinfo=timezone.utc)
+HOOK = ROOT / "cleanup_hook.py"
 TARGET = "waypoint-pm-563-p16qa"
 POLICY = cg.Policy("waypoint-pm", "563-p16qa")
 _UNSET = object()
@@ -53,6 +55,19 @@ def bash_payload(command):
 
 def denial_text(payload):
     return " | ".join(payload["reasons"])
+
+
+def run_hook_process(command):
+    """Run the real hook process, exercising the production sys.stdin.buffer path."""
+
+    raw = json.dumps(bash_payload(command)).encode("utf-8")
+    return subprocess.run(
+        [sys.executable, "-P", "-B", str(HOOK)],
+        input=raw,
+        capture_output=True,
+        timeout=60,
+        check=False,
+    )
 
 
 class HookCase(unittest.TestCase):
@@ -101,6 +116,7 @@ class HookCase(unittest.TestCase):
         return code, stdout.getvalue(), stderr.getvalue()
 
     def assert_denied(self, code, stdout, stderr, needle=None):
+        self.assertEqual(code, 2)
         self.assertEqual(code, ch.EXIT_DENY)
         self.assertEqual(stdout, "")
         lines = stderr.strip().splitlines()
@@ -115,9 +131,32 @@ class HookCase(unittest.TestCase):
         return payload
 
     def assert_allowed(self, code, stdout, stderr):
+        self.assertEqual(code, 0)
         self.assertEqual(code, ch.EXIT_ALLOW)
         self.assertEqual(stdout, "")
         self.assertEqual(stderr, "")
+
+    def assert_process_denied(self, completed, needle=None):
+        self.assertEqual(completed.returncode, 2, completed.stderr)
+        self.assertEqual(completed.returncode, ch.EXIT_DENY)
+        self.assertEqual(completed.stdout, b"")
+        text = completed.stderr.decode("utf-8")
+        lines = text.splitlines()
+        self.assertEqual(len(lines), 1, text)
+        payload = json.loads(lines[0])
+        self.assertEqual(payload["schema"], ch.DENY_SCHEMA)
+        self.assertEqual(payload["rule_id"], cg.RULE_ID)
+        self.assertEqual(payload["decision"], "deny")
+        self.assertFalse(payload["allowed"])
+        if needle:
+            self.assertIn(needle.lower(), denial_text(payload).lower())
+        return payload
+
+    def assert_process_allowed(self, completed):
+        self.assertEqual(completed.returncode, 0, completed.stderr)
+        self.assertEqual(completed.returncode, ch.EXIT_ALLOW)
+        self.assertEqual(completed.stdout, b"")
+        self.assertEqual(completed.stderr, b"")
 
 
 class HookAcceptanceCases(HookCase):
@@ -270,6 +309,19 @@ class HookShapeAndBypassCases(HookCase):
         )
         self.assert_allowed(code, out, err)
 
+    def test_docker_container_rm_with_a_valid_permit_is_allowed(self):
+        code, out, err = self.run_hook(
+            command="docker container rm aaaaaaaaaaaa",
+            permit_name="permit_container.json",
+        )
+        self.assert_allowed(code, out, err)
+
+        code, out, err = self.run_hook(
+            command="docker container rm -v aaaaaaaaaaaa",
+            permit_name="permit_container_volumes.json",
+        )
+        self.assert_allowed(code, out, err)
+
     def test_injected_runner_uses_only_read_only_inventory_commands(self):
         rows = fixture("inventory_lane.json")
         calls = []
@@ -304,6 +356,104 @@ class HookShapeAndBypassCases(HookCase):
             extra_args=("--bogus",),
         )
         self.assert_denied(code, out, err, "unknown hook argument")
+
+
+class HookShellSpellingCases(HookCase):
+    """G1: shell spellings that used to fail open must deny at the real hook.
+
+    Each case runs the actual script as an operating-system subprocess with the
+    PreToolUse JSON on standard input, so the production sys.stdin.buffer path
+    is exercised. No permit is supplied: a detected cleanup must deny before
+    the hook could read Docker or Supabase.
+    """
+
+    def test_environment_assignment_prefix_is_denied(self):
+        completed = run_hook_process("FOO=1 docker rm aaaaaaaaaaaa")
+        self.assert_process_denied(completed, "no cleanup permit")
+
+    def test_multiple_environment_assignment_prefixes_are_denied(self):
+        completed = run_hook_process("FOO=1 BAR=2 docker rm aaaaaaaaaaaa")
+        self.assert_process_denied(completed, "no cleanup permit")
+
+    def test_environment_assignment_before_supabase_stop_is_denied(self):
+        completed = run_hook_process(
+            "VAR=x supabase stop --project-id waypoint-pm-563-p16qa --no-backup"
+        )
+        self.assert_process_denied(completed, "no cleanup permit")
+
+    def test_leading_shell_negation_is_denied(self):
+        completed = run_hook_process("! docker rm aaaaaaaaaaaa")
+        self.assert_process_denied(completed, "no cleanup permit")
+
+    def test_parenthesized_subshell_is_denied(self):
+        completed = run_hook_process("(docker rm aaaaaaaaaaaa)")
+        self.assert_process_denied(completed, "no cleanup permit")
+
+    def test_eval_wrapped_command_is_denied(self):
+        completed = run_hook_process('eval "docker rm aaaaaaaaaaaa"')
+        self.assert_process_denied(completed, "no cleanup permit")
+
+    def test_here_string_shell_script_is_denied(self):
+        completed = run_hook_process("bash <<< 'docker rm aaaaaaaaaaaa'")
+        self.assert_process_denied(completed, "no cleanup permit")
+
+    def test_command_substitution_as_the_program_is_denied(self):
+        completed = run_hook_process("$(git status --short)")
+        self.assert_process_denied(completed, "cannot be parsed safely")
+
+    def test_unresolvable_eval_shape_is_denied(self):
+        completed = run_hook_process('eval "$CMD"')
+        self.assert_process_denied(completed, "cannot be parsed safely")
+
+    def test_common_wrapper_prefixes_are_denied(self):
+        for wrapper in ("command", "builtin", "exec", "time", "nohup", "setsid"):
+            with self.subTest(wrapper=wrapper):
+                completed = run_hook_process(f"{wrapper} docker rm aaaaaaaaaaaa")
+                self.assert_process_denied(completed, "no cleanup permit")
+
+    def test_hardened_shapes_without_a_cleanup_are_allowed(self):
+        for command in (
+            "FOO=1 docker ps -a",
+            "FOO=1 BAR=2 git status --short",
+            "! true",
+            "(git status --short)",
+            'eval "git status --short"',
+            'echo "$(git status --short)"',
+            "bash <<< 'git status --short'",
+            "command docker ps -a",
+            "time docker ps -a",
+            "nohup docker ps -a",
+            "setsid docker ps -a",
+            "builtin echo ok",
+        ):
+            with self.subTest(command=command):
+                self.assert_process_allowed(run_hook_process(command))
+
+
+class HookExitContractCases(HookCase):
+    """G2: the allow/deny contract is pinned to literal exit codes."""
+
+    def test_exit_code_constants_are_literal_values(self):
+        self.assertEqual(ch.EXIT_DENY, 2)
+        self.assertEqual(ch.EXIT_ALLOW, 0)
+
+    def test_real_subprocess_deny_contract(self):
+        completed = run_hook_process("FOO=1 docker rm aaaaaaaaaaaa")
+        self.assertEqual(completed.returncode, 2)
+        self.assertEqual(completed.stdout, b"")
+        text = completed.stderr.decode("utf-8")
+        lines = text.splitlines()
+        self.assertEqual(len(lines), 1, text)
+        payload = json.loads(lines[0])
+        self.assertEqual(payload["decision"], "deny")
+        self.assertFalse(payload["allowed"])
+        self.assertIn("reasons", payload)
+
+    def test_real_subprocess_allow_contract(self):
+        completed = run_hook_process("git status --short")
+        self.assertEqual(completed.returncode, 0)
+        self.assertEqual(completed.stdout, b"")
+        self.assertEqual(completed.stderr, b"")
 
 
 if __name__ == "__main__":

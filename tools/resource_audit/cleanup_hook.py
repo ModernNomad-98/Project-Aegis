@@ -29,6 +29,7 @@ from __future__ import annotations
 import json
 import os
 import re
+import shlex
 import sys
 from dataclasses import dataclass
 from datetime import datetime
@@ -108,11 +109,13 @@ SHELL_PROGRAMS = frozenset(
 )
 WRAPPER_PROGRAMS = frozenset(
     {
+        "builtin",
         "command",
         "env",
         "exec",
         "nice",
         "nohup",
+        "setsid",
         "stdbuf",
         "sudo",
         "time",
@@ -136,10 +139,41 @@ DOCKER_GLOBAL_VALUE_OPTIONS = frozenset(
         "-l",
     }
 )
-VOLUME_FLAGS = frozenset({"-v", "--volumes"})
 VOLUME_DELETION_WORDS = frozenset({"--no-backup", "--volumes"})
 HELP_FLAGS = frozenset({"-h", "--help"})
-SHELL_SEGMENT_RE = re.compile(r"\|\||&&|[;|&\n\r\x60]|\$\(")
+
+# Shell-shape analysis. The hook classifies the text a Bash tool call would
+# run; it never executes it. The tokenizer is deliberately conservative: a
+# shape it cannot parse is reported as unsafe and denied, never allowed.
+SHELL_PUNCTUATION = "();<>|&"
+COMMAND_SEPARATORS = frozenset({";", ";;", "&&", "||", "|", "&", "(", ")"})
+REDIRECTION_TOKENS = frozenset(
+    {">", ">>", "<", "<<", "<<<", ">&", "&>", ">|", "<&", "<>"}
+)
+RESERVED_WORDS = frozenset(
+    {
+        "!",
+        "{",
+        "}",
+        "case",
+        "do",
+        "done",
+        "elif",
+        "else",
+        "esac",
+        "fi",
+        "function",
+        "if",
+        "select",
+        "then",
+        "until",
+        "while",
+    }
+)
+POSIX_SHELLS = frozenset({"ash", "bash", "dash", "ksh", "sh", "zsh"})
+ASSIGNMENT_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*=")
+DYNAMIC_PROGRAM_RE = re.compile(r"[$`]")
+MAX_SHELL_DEPTH = 6
 
 
 class HookDenied(Exception):
@@ -169,6 +203,20 @@ class Inspection:
     destructive: bool
     plan: cg.CommandPlan | None = None
     target: str | None = None
+    unsafe: str | None = None
+
+
+@dataclass(frozen=True)
+class ShellAnalysis:
+    """What the conservative shell-shape analyzer could prove.
+
+    'destructive' means a cleanup command was found after unwrapping the
+    shell shape. 'unsafe' names a shape the analyzer could not prove safe;
+    the hook denies it rather than allowing a maybe-cleanup through.
+    """
+
+    destructive: bool = False
+    unsafe: str | None = None
 
 
 @dataclass(frozen=True)
@@ -295,79 +343,334 @@ def _plan_is_destructive(plan: cg.CommandPlan) -> bool:
     return False
 
 
-def _nested_commands(plan: cg.CommandPlan) -> Iterable[str | Sequence[str]]:
-    """Yield a shell script or a wrapped argv that may hide a cleanup call."""
+def _shell_tokens(command: str) -> tuple[list[str], str | None]:
+    """Split a shell command into words and operators without running it."""
 
-    argv = list(plan.argv)
-    if not argv:
-        return
-    tool = plan.tool
-
-    if tool in SHELL_PROGRAMS:
-        for index, token in enumerate(argv[1:], 1):
-            lowered = token.lower()
-            script_flag = lowered in {"-c", "/c", "-command", "--command"}
-            if (
-                not script_flag
-                and tool in {"ash", "bash", "dash", "ksh", "sh", "zsh"}
-                and lowered.startswith("-")
-                and not lowered.startswith("--")
-                and "c" in lowered
-            ):
-                script_flag = True
-            if script_flag and index + 1 < len(argv):
-                yield argv[index + 1]
-        return
-
-    if tool in WRAPPER_PROGRAMS or tool in PACKAGE_RUNNERS:
-        for index, token in enumerate(argv[1:], 1):
-            base = _program_name(token).split("@", 1)[0]
-            if base in CLEANUP_PROGRAMS:
-                yield argv[index:]
-                return
+    try:
+        lexer = shlex.shlex(
+            command, posix=True, punctuation_chars=SHELL_PUNCTUATION
+        )
+        lexer.whitespace_split = True
+        lexer.commenters = ""
+        return [str(token) for token in lexer], None
+    except ValueError as exc:
+        return [], (
+            "the command shape cannot be parsed safely (shell quoting): "
+            f"{exc}"
+        )
 
 
-def _is_destructive_text(value: str | Sequence[str], depth: int = 0) -> bool:
-    plan = cg.classify_command(value)
-    if _plan_is_destructive(plan):
-        return True
-    if depth >= 3:
-        return False
-    for nested in _nested_commands(plan):
-        if _is_destructive_text(nested, depth + 1):
-            return True
-    return False
+def _command_substitutions(command: str) -> tuple[list[str], str | None]:
+    """Return the text of $(...) and backtick substitutions, quote-aware."""
+
+    found: list[str] = []
+    index = 0
+    length = len(command)
+    in_single = False
+    in_double = False
+    while index < length:
+        char = command[index]
+        if in_single:
+            if char == "'":
+                in_single = False
+            index += 1
+            continue
+        if char == "\\":
+            index += 2
+            continue
+        if char == "'" and not in_double:
+            in_single = True
+            index += 1
+            continue
+        if char == '"':
+            in_double = not in_double
+            index += 1
+            continue
+        if char == "`":
+            end = index + 1
+            buffer: list[str] = []
+            while end < length and command[end] != "`":
+                if command[end] == "\\" and end + 1 < length:
+                    end += 1
+                buffer.append(command[end])
+                end += 1
+            if end >= length:
+                return found, (
+                    "the command shape cannot be parsed safely: unterminated "
+                    "backtick command substitution"
+                )
+            found.append("".join(buffer))
+            index = end + 1
+            continue
+        if char == "$" and index + 1 < length and command[index + 1] == "(":
+            depth = 1
+            end = index + 2
+            buffer = []
+            inner_single = False
+            inner_double = False
+            while end < length and depth:
+                current = command[end]
+                if inner_single:
+                    if current == "'":
+                        inner_single = False
+                    buffer.append(current)
+                    end += 1
+                    continue
+                if current == "\\" and end + 1 < length:
+                    buffer.append(current)
+                    end += 1
+                    buffer.append(command[end])
+                    end += 1
+                    continue
+                if current == "'" and not inner_double:
+                    inner_single = True
+                    buffer.append(current)
+                    end += 1
+                    continue
+                if current == '"':
+                    inner_double = not inner_double
+                    buffer.append(current)
+                    end += 1
+                    continue
+                if not inner_double:
+                    if current == "(":
+                        depth += 1
+                    elif current == ")":
+                        depth -= 1
+                        if depth == 0:
+                            break
+                buffer.append(current)
+                end += 1
+            if depth:
+                return found, (
+                    "the command shape cannot be parsed safely: unterminated "
+                    "$( command substitution"
+                )
+            found.append("".join(buffer))
+            index = end + 1
+            continue
+        index += 1
+    return found, None
 
 
-def _sanitize_shell(command: str) -> str:
-    """Remove characters that prevent argv parsing, for a conservative retry."""
+def _strip_redirections(tokens: Sequence[str]) -> tuple[list[str], list[str]]:
+    """Drop redirection syntax and return here-string payloads separately."""
 
-    return cg.SHELL_META_RE.sub(" ", command)
+    kept: list[str] = []
+    here_strings: list[str] = []
+    index = 0
+    while index < len(tokens):
+        token = tokens[index]
+        if token == "$":
+            index += 1
+            continue
+        if token in REDIRECTION_TOKENS:
+            if token == "<<<" and index + 1 < len(tokens):
+                here_strings.append(tokens[index + 1])
+            index += 2
+            continue
+        if (
+            token.isdigit()
+            and index + 1 < len(tokens)
+            and tokens[index + 1] in REDIRECTION_TOKENS
+        ):
+            index += 1
+            continue
+        kept.append(token)
+        index += 1
+    return kept, here_strings
 
 
-def _shell_segments(command: str) -> Iterable[str]:
-    for part in SHELL_SEGMENT_RE.split(command):
-        part = part.strip()
-        if part:
-            yield part
+def _strip_command_prefixes(tokens: Sequence[str]) -> list[str]:
+    """Remove leading assignments, negation and shell reserved words."""
+
+    remaining = list(tokens)
+    while remaining:
+        token = remaining[0]
+        if token in RESERVED_WORDS or ASSIGNMENT_RE.match(token):
+            remaining.pop(0)
+            continue
+        break
+    return remaining
 
 
-def classify_cleanup(command: str) -> tuple[cg.CommandPlan, bool]:
-    """Return the classifier plan and whether the command is cleanup in scope."""
+def _simple_commands(tokens: Sequence[str]) -> Iterable[list[str]]:
+    current: list[str] = []
+    for token in tokens:
+        if token in COMMAND_SEPARATORS:
+            if current:
+                yield current
+                current = []
+            continue
+        current.append(token)
+    if current:
+        yield current
+
+
+def _merge_analyses(analyses: Iterable[ShellAnalysis]) -> ShellAnalysis:
+    destructive = False
+    unsafe: str | None = None
+    for analysis in analyses:
+        destructive = destructive or analysis.destructive
+        if analysis.unsafe and not unsafe:
+            unsafe = analysis.unsafe
+    return ShellAnalysis(destructive=destructive, unsafe=unsafe)
+
+
+def _wrapped_tokens(tokens: Sequence[str]) -> list[str] | None:
+    """Return the command a wrapper would run, if it names one."""
+
+    for index in range(1, len(tokens)):
+        base = _program_name(tokens[index]).split("@", 1)[0]
+        if (
+            base in CLEANUP_PROGRAMS
+            or base in SHELL_PROGRAMS
+            or base in WRAPPER_PROGRAMS
+            or base in PACKAGE_RUNNERS
+            or base in {"docker-compose", "eval"}
+        ):
+            return list(tokens[index:])
+    return None
+
+
+def _analyze_shell(
+    tokens: Sequence[str],
+    program: str,
+    here_strings: Sequence[str],
+    depth: int,
+) -> ShellAnalysis:
+    """Inspect the script a shell program would run from -c or a here-string."""
+
+    analyses: list[ShellAnalysis] = []
+    index = 1
+    while index < len(tokens):
+        token = tokens[index]
+        lowered = token.lower()
+        if lowered.startswith("--command="):
+            analyses.append(
+                _analyze_text(token.split("=", 1)[1], depth + 1)
+            )
+            index += 1
+            continue
+        script_flag = lowered in {"-c", "/c", "-command", "--command"}
+        if (
+            not script_flag
+            and program in POSIX_SHELLS
+            and lowered.startswith("-")
+            and not lowered.startswith("--")
+            and "c" in lowered
+        ):
+            script_flag = True
+        if script_flag:
+            if index + 1 >= len(tokens):
+                return ShellAnalysis(
+                    unsafe=(
+                        "the command shape cannot be parsed safely: a shell "
+                        "-c option has no script text"
+                    )
+                )
+            analyses.append(_analyze_text(tokens[index + 1], depth + 1))
+            index += 2
+            continue
+        index += 1
+    for payload in here_strings:
+        analyses.append(_analyze_text(payload, depth + 1))
+    return _merge_analyses(analyses)
+
+
+def _analyze_simple(tokens: Sequence[str], depth: int) -> ShellAnalysis:
+    if depth > MAX_SHELL_DEPTH:
+        return ShellAnalysis(
+            unsafe=(
+                "the command shape cannot be parsed safely: shell nesting is "
+                "too deep"
+            )
+        )
+    remaining, here_strings = _strip_redirections(tokens)
+    remaining = _strip_command_prefixes(remaining)
+    if not remaining:
+        return ShellAnalysis()
+    program = _program_name(remaining[0])
+    if program == "eval":
+        payload = " ".join(remaining[1:]).strip()
+        if not payload:
+            return ShellAnalysis()
+        return _analyze_text(payload, depth + 1)
+    if program in SHELL_PROGRAMS:
+        return _analyze_shell(remaining, program, here_strings, depth)
+    if program in WRAPPER_PROGRAMS or program in PACKAGE_RUNNERS:
+        if program == "command" and any(
+            token in {"-v", "-V"} for token in remaining[1:]
+        ):
+            return ShellAnalysis()
+        wrapped = _wrapped_tokens(remaining)
+        if wrapped is None:
+            return ShellAnalysis()
+        return _analyze_simple(wrapped, depth + 1)
+    if program in CLEANUP_PROGRAMS or program == "docker-compose":
+        plan = cg.classify_command(remaining)
+        return ShellAnalysis(destructive=_plan_is_destructive(plan))
+    if DYNAMIC_PROGRAM_RE.search(remaining[0]):
+        return ShellAnalysis(
+            unsafe=(
+                "the command shape cannot be parsed safely: the command name "
+                "contains an unresolved shell expansion"
+            )
+        )
+    return ShellAnalysis()
+
+
+def _analyze_text(command: str, depth: int = 0) -> ShellAnalysis:
+    """Analyze one shell command string, following nested script payloads."""
+
+    if depth > MAX_SHELL_DEPTH:
+        return ShellAnalysis(
+            unsafe=(
+                "the command shape cannot be parsed safely: shell nesting is "
+                "too deep"
+            )
+        )
+    if not isinstance(command, str) or not command.strip():
+        return ShellAnalysis()
+    stripped = command.strip()
+    if stripped.startswith("$(") or stripped.startswith("`"):
+        return ShellAnalysis(
+            unsafe=(
+                "the command shape cannot be parsed safely: the command is "
+                "a command substitution whose output cannot be proven"
+            )
+        )
+    substitutions, substitution_error = _command_substitutions(command)
+    if substitution_error:
+        return ShellAnalysis(unsafe=substitution_error)
+    tokens, token_error = _shell_tokens(command)
+    if token_error:
+        return ShellAnalysis(unsafe=token_error)
+    analyses = [
+        _analyze_text(substitution, depth + 1)
+        for substitution in substitutions
+    ]
+    analyses.extend(
+        _analyze_simple(simple, depth + 1)
+        for simple in _simple_commands(tokens)
+    )
+    return _merge_analyses(analyses)
+
+
+def classify_cleanup(command: str) -> tuple[cg.CommandPlan, bool, str | None]:
+    """Return the plan, whether cleanup is in scope, and any unsafe shape.
+
+    The direct classifier handles an unwrapped command. The shell-shape
+    analyzer unwraps leading assignments, negation, parentheses, eval,
+    here-strings and common wrappers before looking for a cleanup. A shape
+    that cannot be parsed safely is returned as an unsafe reason so the hook
+    can deny it instead of failing open.
+    """
 
     plan = cg.classify_command(command)
-    if _plan_is_destructive(plan):
-        return plan, True
-    if _is_destructive_text(command, 1):
-        return plan, True
-    if cg.SHELL_META_RE.search(command):
-        for segment in _shell_segments(command):
-            if _is_destructive_text(segment, 1):
-                return plan, True
-        sanitized = _sanitize_shell(command)
-        if sanitized != command and _is_destructive_text(sanitized, 1):
-            return plan, True
-    return plan, False
+    destructive = _plan_is_destructive(plan)
+    analysis = _analyze_text(command, 0)
+    return plan, destructive or analysis.destructive, analysis.unsafe
 
 
 def inspect(payload: Mapping[str, Any]) -> Inspection:
@@ -400,13 +703,14 @@ def inspect(payload: Mapping[str, Any]) -> Inspection:
             "Bash tool_input.command must be a non-empty string",
             tool_name=tool_name,
         )
-    plan, destructive = classify_cleanup(command)
+    plan, destructive, unsafe = classify_cleanup(command)
     return Inspection(
         tool_name=tool_name,
         command=command,
         destructive=destructive,
         plan=plan,
         target=plan.project_id,
+        unsafe=unsafe,
     )
 
 
@@ -440,6 +744,14 @@ def _evaluate_inspection(
     runner: Callable[[Sequence[str]], str] | None,
     now: datetime | None,
 ) -> Decision:
+    if inspection.unsafe:
+        return Decision(
+            False,
+            (inspection.unsafe,),
+            inspection.tool_name,
+            inspection.target,
+            inspection.plan,
+        )
     if not inspection.destructive:
         return Decision(True, (), inspection.tool_name, inspection.target, inspection.plan)
     if permit is None:
@@ -624,7 +936,7 @@ def main(
         options = parse_args(argv)
         payload = read_payload(stdin)
         inspection = inspect(payload)
-        if not inspection.destructive:
+        if not inspection.destructive and not inspection.unsafe:
             return EXIT_ALLOW
 
         permit = None
