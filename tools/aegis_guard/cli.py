@@ -368,27 +368,33 @@ def _resolve_target(base: Path, raw: str) -> Path:
     candidate = Path(normalized)
     if not candidate.is_absolute():
         candidate = base / candidate
+    if os.name == "nt":
+        # Windows resolves a "name:stream" component against the resolved
+        # base, not against the unresolved parent.  Resolve the base so a
+        # symlink or junction used as the stream base cannot name a target
+        # outside the repository while containment sees the in-repo spelling,
+        # then re-attach the stream suffix.
+        folded_name = _strip_alternate_data_stream(candidate.name)
+        if folded_name != candidate.name:
+            suffix = candidate.name[len(folded_name):]
+            try:
+                folded_base = candidate.with_name(folded_name).resolve(
+                    strict=False
+                )
+            except (OSError, RuntimeError, ValueError) as exc:
+                raise GuardError(f"cannot resolve path {raw}: {exc}") from None
+            if not folded_base.is_absolute():
+                raise GuardError(
+                    f"cannot resolve path {raw}: stream base is not absolute"
+                )
+            return Path(str(folded_base) + suffix)
     try:
         return candidate.resolve(strict=True)
     except FileNotFoundError:
         try:
-            resolved = candidate.resolve(strict=False)
+            return candidate.resolve(strict=False)
         except (OSError, RuntimeError, ValueError) as exc:
             raise GuardError(f"cannot resolve path {raw}: {exc}") from None
-        # Path.resolve delegates to ntpath.realpath when the target does not
-        # exist.  For a final component that looks like "a:$DATA", realpath
-        # joins the unresolved tail as if "a:" were a drive and returns a
-        # relative path; a relative result cannot be compared with the
-        # absolute repository.  Resolve the parent instead, so junctions and
-        # symlinks in the prefix are still followed, and append the final
-        # component as text: both pathlib and ntpath re-parse "a:$DATA" as a
-        # drive-relative path and would drop the resolved parent again.
-        if not resolved.is_absolute():
-            parent = candidate.parent.resolve(strict=False)
-            return Path(
-                os.path.normpath(os.fspath(parent) + os.sep + candidate.name)
-            )
-        return resolved
     except (OSError, RuntimeError, ValueError) as exc:
         raise GuardError(f"cannot resolve path {raw}: {exc}") from None
 

@@ -450,6 +450,59 @@ class AegisGuardTests(unittest.TestCase):
                     "outside repository",
                 )
 
+    @unittest.skipUnless(
+        os.name == "nt", "NTFS alternate data streams are Windows-only"
+    )
+    def test_deny_stream_of_directory_junction_base(self) -> None:
+        # The stream base itself must be resolved: a junction used as the base
+        # of "link:stream" names a target outside the repository.
+        link = self.repo / "link"
+        created = subprocess.run(
+            ["cmd", "/c", "mklink", "/J", str(link), str(self.outside)],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        if created.returncode != 0:
+            self.skipTest("junction creation is unavailable")
+        for raw in ("link:secret", "link:$DATA", "link::$DATA"):
+            with self.subTest(raw=raw):
+                self.assert_deny(
+                    self.check("Write", {"file_path": raw}),
+                    "outside repository",
+                )
+
+    @unittest.skipUnless(
+        os.name == "nt", "NTFS alternate data streams are Windows-only"
+    )
+    def test_deny_stream_of_file_symlink_base(self) -> None:
+        # A file symlink used as the stream base must not hide its target.
+        link = self.repo / "file-link.txt"
+        try:
+            link.symlink_to(self.outside / "secret.txt")
+        except (OSError, NotImplementedError) as exc:
+            self.skipTest(
+                "file symlink creation requires SeCreateSymbolicLinkPrivilege "
+                f"or Developer Mode: {exc}"
+            )
+        for raw in ("file-link.txt:secret", "file-link.txt:$DATA"):
+            with self.subTest(raw=raw):
+                self.assert_deny(
+                    self.check("Write", {"file_path": raw}),
+                    "outside repository",
+                )
+
+    @unittest.skipIf(
+        os.name == "nt", "POSIX keeps ':' as an ordinary filename character"
+    )
+    def test_posix_keeps_colon_as_a_filename_character(self) -> None:
+        # Without alternate data streams the fold must stay disabled.
+        (self.repo / "notes.txt").write_text("notes\n", encoding="utf-8")
+        self.assertIsNone(cli._stream_folded_path(Path("notes.txt:stream")))
+        self.assert_allow(
+            self.check("Write", {"file_path": "notes.txt:stream"})
+        )
+
     def test_deny_ssh_paths(self) -> None:
         for raw in (".ssh/id_test", ".ssh", ".ssh/config"):
             with self.subTest(raw=raw):
