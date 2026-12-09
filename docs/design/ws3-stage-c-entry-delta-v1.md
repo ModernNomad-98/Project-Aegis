@@ -385,6 +385,10 @@ allow both.
 
 ## 6. What the test files encode (phase C1 data; C2 additions marked)
 
+> **Superseded by §11.4.** The vector totals in this section are the phase-C1
+> figures; §11.4 records the values measured at `8be528da`. The text below is
+> retained as history.
+
 | File | Contents | Fail-before |
 | --- | --- | --- |
 | `tools/aegis_guard/tests/test_line_policy.py` | G1–G11 parser cases, T3 file-level fail-closed cases, C-1 comment/value split, render shape/round trip/mutation/totality, D-C1 probe metadata and oracle rows, F-1 oracle rows, digest, import isolation, **B1 Windows-folded matching (three deny reproducers, three allow controls), B2 traversal collapse (five deny reproducers + the `docs/../README.md` allow control, all three path keys), B3 ambiguous-component rejection (the five audit reproducers across all three path keys, the typed `PathArgumentError`, the accepted over-deny, and the two allow controls), N1 typed path error, N2/N3 render domain, N6/NB-02 `ENV_SUBSET_ROWS` with the `.envrcx` allow and adapter-deny values** | `ModuleNotFoundError` for `tools.aegis_guard.line_policy`; per-test skip with the exact reason |
@@ -576,6 +580,10 @@ it too, so the six-column record is consistent.
 
 ### 9.7 B3 identity and run evidence
 
+> **Superseded by §11.4.** The sizes, hashes and test counts in this table are
+> the C2 figures; §11.4 records the values measured at `8be528da`, and §11.5
+> records the post-correction hashes of the module and its main test file.
+
 | Item | Value |
 | --- | --- |
 | Module | `tools/aegis_guard/line_policy.py` — 21,256 B; sha256 `87b90a46f51ea621d6742ef3dabaf7f1fca32d6cf1f9280318d46e0726e4e4b7` |
@@ -697,6 +705,9 @@ those are already gated per implementation.
 
 ### 10.7 Counts, hashes and re-audit
 
+> **Superseded by §11.4.** This table records the previous 85-vector round;
+> §11.4 records the values measured at `8be528da`.
+
 | Item | Value |
 | --- | --- |
 | Vectors | 33 rule + 22 file-level + 5 projection = 60 base; 19 D-C1; 6 F-1; **85 total**; 52 T1 guard-column invocations; 57 adapter and 57 floor invocations |
@@ -800,20 +811,46 @@ rule 3, and the fail-closed path is reached only by an unterminated quote.
 
 ### 11.4 Counts, hashes and re-audit
 
+Measured at `8be528da86e5b1aa221467fb551ba7f8270ea51d` (2026-12-09):
+
 | Item | Value |
 | --- | --- |
-| Vectors | 38 rule + 22 file-level + 5 projection = 65 base; 19 D-C1; 6 F-1; **90 total**; 57 T1 guard-column invocations; 62 adapter and 62 floor invocations |
-| ps1 port | `aegis_guard.ps1` - 26,360 B; sha256 `60ef4b5166569604309cdcaef0773022b514cfd2d317bd5d3ca18a65982aa9c3` |
-| sh port | `aegis_guard.sh` - 29,225 B; sha256 `a05a3dc03a7f06e21515c84af330330450c2c24e5e8798a377485bae4875c698` |
-| test_ports.py (both worktrees) | 66,654 B; sha256 `6b62f9aa2610e1f09f418d23567b7d04b92a19ae6fe3b1a13e87be7c7363b824` |
-| vector region, before | 20,210 B; sha256 `3e79efc5038c9e70d0987406f1a163f9c595359610d871afdffd6866fc2b64d3` |
-| vector region, after | 21,730 B; sha256 `f39c1133df6a5812af27f0eca7a0c88a4dd6d5d98e04cb52737609909f54041c` |
-| ps1 suite | `test_ports.py` 36 tests OK (skipped=3); port matrix 84 PASS / 0 FAIL / 1 UNRUN (`d03-unreadable`, ACL-generated) / 5 N/A |
-| Full suite | `python -m unittest discover -s tools/aegis_guard/tests`: **267 tests OK** (skipped=3); `test_ports.py` alone runs 36 |
-| sh suite | **UNRUN** on this host - no `sh` on PATH. `sh -n` passes; a manual run of the 89 runnable vectors through Git Bash (paths converted with `cygpath`) gives 84 PASS / 0 FAIL / 5 N/A, with `d03-unreadable` left UNRUN (ACL-generated); the fuzz and reproducer probes are in 11.2 |
+| Vectors | 39 rule + 25 file-level + 5 projection = 69 base; 19 D-C1; 6 F-1; **94 total**; 58 T1 guard-column invocations; 63 adapter and 63 floor invocations |
+| ps1 port | `aegis_guard.ps1` - 37,736 B; sha256 `b336f28ecee61f9ec2d4e5552fe1d8d4c569533eebd011a32240c6d491de1cb8` |
+| sh port | `aegis_guard.sh` - 44,546 B; sha256 `1f1b675fea5d1214a594c1c4d67c1faebcee962ea9869e8664f4c93f8eba73dc` |
+| test_ports.py (both worktrees) | 68,479 B; sha256 `517d7d62d5ad637d8bbe4ba0c5e7510b44580815db649fb2efa45cc9fa3db1ec` |
+| vector region | 22,900 B; sha256 `e7e0c8c31f820bba22dff1402ee7da734ddb67867ae3f0edaac5e1fe84a07376` |
+| ps1 suite | `test_ports.py` 36 tests OK (skipped=3); port matrix 88 PASS / 0 FAIL / 1 UNRUN (`d03-unreadable`, ACL-generated) / 5 N/A |
+| Full suite | `python -m unittest discover -s tools/aegis_guard/tests`: **317 tests OK** (skipped=28); `test_ports.py` alone runs 36 |
+| sh suite | **UNRUN** on this host - no `sh` on PATH; `sh -n` passes under Git Bash. The sh matrix records 0 PASS / 0 FAIL / 89 UNRUN / 5 N/A, and `d03-unreadable` remains UNRUN (ACL-generated); the fuzz and reproducer probes are in 11.2 |
 | Reference oracle | unchanged |
 
-**A re-audit is required.** Both ports changed (`9cceda8a` -> `60ef4b51`,
-`95e387cc` -> `a05a3dc0`) and the vector region changed (`3e79efc5` ->
-`f39c1133`), so the ports and the vector set are a new audited object. No
-commit and no push were made.
+**A re-audit is required.** Both ports changed (`60ef4b51` -> `b336f28e`,
+`a05a3dc0` -> `1f1b675f`) and the vector region changed (`f39c1133` ->
+`e7e0c8c3`), so the ports and the vector set are a new audited object. The
+measurements are taken at committed head `8be528da`; this correction is
+committed locally and no push was made.
+
+### 11.5 Correction note (2026-12-09)
+
+This revision answers the PR #1327 review finding 5 of 13 on the stale counts.
+§11.4 now carries the values measured at
+`8be528da86e5b1aa221467fb551ba7f8270ea51d`; §6, §9.7 and §10.7 keep their
+historical figures and carry a **superseded by §11.4** pointer instead of being
+rewritten. No accepted plan meaning changed.
+
+The same correction appends the missing final LF to
+`tools/aegis_guard/line_policy.py`, `tools/aegis_guard/tests/test_line_policy.py`
+and `tools/aegis_guard/tests/test_ports.py`; each previously ended at byte
+`0x29`, and no other content changed. The post-correction sizes and hashes are:
+
+| File | Size | sha256 |
+| --- | --- | --- |
+| `tools/aegis_guard/line_policy.py` | 21,257 B | `d709402f3d5a46f1a97e17d0f6fa9011b9af788c399626b3726cff96c7d2906d` |
+| `tools/aegis_guard/tests/test_line_policy.py` | 48,976 B | `43bb7e90a0e5b659341746c12921b10e3add76a39b60df296be84a84adc67bb8` |
+| `tools/aegis_guard/tests/test_ports.py` | 68,480 B | `a46f7afd5f7dee50e5f8e5152d4c5fcd3ed3d7537032e3c9983ba0b61814b0ec` |
+
+The §11.4 `test_ports.py` row is the pre-correction measurement at `8be528da`
+(68,479 B, `517d7d62...`); the row above is the committed file. The final LF is
+outside the vector region, so that region's 22,900 B / `e7e0c8c3...` is
+unchanged.
