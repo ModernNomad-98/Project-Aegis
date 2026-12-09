@@ -913,18 +913,24 @@ AEGIS_PARTS_EOF
     # identity, not only by the fixed names above.  A hard link or a spelling
     # outside the protected-name patterns therefore cannot rewrite the active
     # policy.
-    cp_identity=''
-    if [ -e "$cp_policy_target" ] || [ -L "$cp_policy_target" ]; then
-        if path_identity "$cp_policy_target"; then cp_identity=$PATH_IDENTITY; fi
-    fi
     if [ "$cp_target" = "$LINES_REAL" ] || [ "$cp_policy_target" = "$LINES_REAL" ]; then
         CP_PROBLEM="protected path 'active line policy' for $cp_key: $cp_raw"
         return 0
     fi
-    if [ -n "$LINES_IDENTITY" ] && [ -n "$cp_identity" ] &&
-        [ "$cp_identity" = "$LINES_IDENTITY" ]; then
-        CP_PROBLEM="protected path 'active line policy' for $cp_key: $cp_raw"
-        return 0
+    cp_identity=''
+    if [ -e "$cp_policy_target" ] || [ -L "$cp_policy_target" ]; then
+        # An existing target whose identity cannot be established might be the
+        # active policy through a hard link.  A failed per-target stat must not
+        # silently skip the comparison; deny and name the argument.
+        if ! path_identity "$cp_policy_target"; then
+            CP_PROBLEM="active line policy identity could not be checked for $cp_key: $cp_raw"
+            return 0
+        fi
+        cp_identity=$PATH_IDENTITY
+        if [ -n "$LINES_IDENTITY" ] && [ "$cp_identity" = "$LINES_IDENTITY" ]; then
+            CP_PROBLEM="protected path 'active line policy' for $cp_key: $cp_raw"
+            return 0
+        fi
     fi
     return 0
 }

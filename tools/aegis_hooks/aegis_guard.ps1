@@ -37,6 +37,7 @@ $ProtectedConstants = @('.aegis/', '.claude/settings*.json', '.env')
 $MaxStdinBytes = 8 * 1024 * 1024
 $PathKeys = @('path', 'file_path', 'notebook_path')
 $script:ActivePolicyComparablePath = ''
+$script:ActivePolicyIdentityUnavailable = $false
 $WindowsSuffixes = @('.exe', '.cmd', '.bat', '.com', '.ps1')
 $ScriptArguments = @($args)
 
@@ -759,11 +760,12 @@ function Invoke-GuardPort {
     }
     $script:ActivePolicyIdentity = Get-FileIdentity $script:ActivePolicyPath
     if ($null -eq $script:ActivePolicyIdentity) {
-        # The active policy is authorization data.  Without its identity the
-        # port cannot rule out a hard-link alias, so this is a blocking typed
-        # error (the sh port behaves the same way); no decision is produced.
-        Write-ErrorObject ("aegis_guard: cannot establish line-policy file identity: " + $arguments['lines'])
+        # Retry once for a transient helper failure before treating identity as
+        # unavailable.  Identity is only consulted for path keys, so its
+        # absence must not refuse a command that carries no path.
+        $script:ActivePolicyIdentity = Get-FileIdentity $script:ActivePolicyPath
     }
+    $script:ActivePolicyIdentityUnavailable = ($null -eq $script:ActivePolicyIdentity)
     $script:ActivePolicyComparablePath = ConvertTo-ComparablePath $script:ActivePolicyPath
 
     $event = $null
@@ -801,6 +803,19 @@ function Invoke-GuardPort {
     }
     else {
         $cwd = Resolve-HostPath ([System.IO.Path]::Combine($repo, $cwdRaw))
+    }
+
+    if ($script:ActivePolicyIdentityUnavailable) {
+        $hasPathKey = $false
+        foreach ($key in $PathKeys) {
+            if ($toolInput.ContainsKey($key)) { $hasPathKey = $true; break }
+        }
+        if ($hasPathKey) {
+            # The active policy is authorization data and a path decision cannot
+            # rule out a hard-link alias without its identity.  Refuse only
+            # decisions that actually consult a path.
+            Write-ErrorObject ("aegis_guard: cannot establish line-policy file identity: " + $arguments['lines'])
+        }
     }
 
     foreach ($key in $PathKeys) {
