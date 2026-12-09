@@ -211,9 +211,11 @@ the file is stale. A policy that fails the adapter's own validation is still
 handled as above. A transitive import failure inside that module is not masked
 this way: it stops <code>install</code> with the import error instead of
 silently disabling line support. A failure while writing or validating the
-generated file itself removes that file and exits <code>1</code>. After
-editing the policy, run <code>install</code> to regenerate the pair; the hooks
-and <code>uninstall</code> do not read it.
+generated file itself removes that file and exits <code>1</code>. The line file
+is settled before <code>install</code> reads the settings file, so a malformed
+settings file cannot leave a stale projection behind. After editing the
+policy, run <code>install</code> to regenerate the pair; the hooks and
+<code>uninstall</code> do not read it.
 
 ### Opt-in hook ports
 
@@ -361,8 +363,9 @@ refused without a write.
   <code>bash_allowlist</code>. Pair drift is a distinct failure naming entries
   only in the line file (a removal the file still allows) and entries only in
   the JSON (an addition the file does not yet allow). An absent line file is
-  information, not a failure; an unprojectable policy is information when no
-  line file exists and a failure when one does (that file is stale).
+  information, not a failure; a dangling symlink at that path is a failure,
+  not an absent file; an unprojectable policy is information when no line file
+  exists and a failure when one does (that file is stale).
 
 After the configuration checks, doctor runs the same read-only Guard session
 command as the hook, once, with the trusted running checkout and policy — only
@@ -450,13 +453,14 @@ the full session state, the runner timeout/spawn state, one cause and one
 recovery line, and read-only behavior. Line-policy tests cover the install
 write and read-back, regeneration, the unprojectable warning that removes a
 stale file and still exits 0, the module-unavailable warning that keeps an
-existing line file, the absent-file doctor information, pair drift in both
-directions, byte-only drift behind an identical parsed projection, a malformed
-line file, the hard failure that keeps a stale file when unlink fails, refusal
-of valid, invalid, case-variant and Win32 trailing-dot/space
-<code>*.lines</code> policy paths, and the import boundary that degrades only
-for a genuinely absent module and fails loudly for a broken one. The suite
-makes no network call.
+existing line file, stale removal and projection that still precede a
+malformed-settings failure, the absent-file doctor information, the
+dangling-symlink doctor failure, pair drift in both directions, byte-only
+drift behind an identical parsed projection, a malformed line file, the hard
+failure that keeps a stale file when unlink fails, refusal of valid, invalid,
+case-variant and Win32 trailing-dot/space <code>*.lines</code> policy paths, and
+the import boundary that degrades only for a genuinely absent module and fails
+loudly for a broken one. The suite makes no network call.
 
 ## Limits
 

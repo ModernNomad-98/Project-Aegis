@@ -150,6 +150,44 @@ class InstallLinePolicyTests(LinePolicyWiringTestCase):
         self.assertIn("line policy not emitted", err)
         self.assertIn("schema", err)
 
+    def test_malformed_settings_still_removes_the_stale_line_file(self) -> None:
+        self.assertEqual(self.install_policy(("ls",))[0], 0)
+        line_path = self.line_path()
+        line_path.write_bytes(line_policy.render(("stale",)))
+        write_json(self.policy, {"schema": "not-aegis"})
+        policy_before = self.policy.read_bytes()
+        self.settings.write_bytes(b"{not json")
+        settings_before = self.settings.read_bytes()
+
+        code, _out, err = self.install()
+        self.assertEqual(code, 1, err)
+        self.assertIn("not valid JSON", err)
+        self.assertFalse(
+            os.path.lexists(line_path), "stale line file survived"
+        )
+        self.assertEqual(self.policy.read_bytes(), policy_before)
+        self.assertEqual(self.settings.read_bytes(), settings_before)
+        self.assertIn("line policy not emitted", err)
+
+    def test_line_file_is_regenerated_before_malformed_settings_fail(
+        self,
+    ) -> None:
+        self.assertEqual(self.install_policy(("ls",))[0], 0)
+        write_json(self.policy, self.custom_policy(("ls", "pwd")))
+        policy_before = self.policy.read_bytes()
+        self.settings.write_bytes(b"{not json")
+        settings_before = self.settings.read_bytes()
+
+        code, _out, err = self.install()
+        self.assertEqual(code, 1, err)
+        self.assertIn("not valid JSON", err)
+        self.assertEqual(
+            self.line_path().read_bytes(),
+            line_policy.render(("ls", "pwd")),
+        )
+        self.assertEqual(self.policy.read_bytes(), policy_before)
+        self.assertEqual(self.settings.read_bytes(), settings_before)
+
     def test_install_does_not_apply_the_guard_only_checks(self) -> None:
         # V9 (denied_paths glob compilation) and V10 (required_session_files
         # normalisation) are guard loader checks. A policy the guard would
@@ -549,6 +587,27 @@ class DoctorLinePolicyTests(LinePolicyWiringTestCase):
         self.assertIn("line policy not installed", out)
         self.assertNotIn("OK   line policy", out)
         self.assertFalse(self.line_path().exists(), "doctor wrote a line file")
+
+    def test_dangling_line_symlink_is_a_failure_not_absent(self) -> None:
+        self.adopt()
+        self.assertEqual(self.install_policy(("ls",))[0], 0)
+        line_path = self.line_path()
+        missing = line_path.with_name(line_path.name + ".missing-target")
+        line_path.unlink()
+        try:
+            os.symlink(missing, line_path)
+        except (OSError, NotImplementedError) as exc:
+            self.skipTest(f"cannot create a symlink on this host: {exc}")
+        self.assertTrue(os.path.lexists(line_path))
+        self.assertFalse(
+            line_path.exists(), "the link target unexpectedly exists"
+        )
+
+        code, out, err = self.doctor()
+        self.assertEqual(code, 1, out + err)
+        self.assertIn("FAIL line policy", out)
+        self.assertIn("line policy: not a file", out)
+        self.assertNotIn("line policy not installed", out)
 
     def test_doctor_is_ok_only_when_the_pair_matches(self) -> None:
         self.adopt()
