@@ -802,9 +802,17 @@ fi
 # that exact object even when --lines lives outside the fixed protected-name
 # patterns (for example config/policy.lines).  A path-only match is not enough:
 # a hard link has a different spelling and the same file identity.
+#
+# The identity probe is lazy: only a path check consults the identity, so a
+# request that carries no path must still be decided when stat is unavailable
+# (review finding N4; the ps1 port behaves the same way).  The probe runs on
+# the first check_path call and records its answer here; check_path turns an
+# unavailable record into the typed identity error below.
 resolve_required "$LINES_PATH"
 LINES_REAL=$RP_RESOLVED
 PATH_IDENTITY=''
+LINES_IDENTITY=''
+LINES_IDENTITY_STATE=0  # 0 not probed, 1 available, 2 unavailable
 path_identity() {
     PATH_IDENTITY=''
     if ! command -v stat >/dev/null 2>&1; then
@@ -829,10 +837,18 @@ path_identity() {
     PATH_IDENTITY=$pi_value
     return 0
 }
-if ! path_identity "$LINES_REAL"; then
-    write_error "aegis_guard: cannot establish line-policy file identity: $LINES_PATH"
-fi
-LINES_IDENTITY=$PATH_IDENTITY
+ensure_line_identity() {
+    if [ "$LINES_IDENTITY_STATE" -ne 0 ]; then
+        return 0
+    fi
+    if path_identity "$LINES_REAL"; then
+        LINES_IDENTITY=$PATH_IDENTITY
+        LINES_IDENTITY_STATE=1
+    else
+        LINES_IDENTITY_STATE=2
+    fi
+    return 0
+}
 
 # Hash through stdin, not by filename: GNU coreutils prefixes the output with a
 # backslash when the filename needs escaping (a Windows spelling such as
@@ -860,6 +876,13 @@ check_path() {
     cp_key=$1
     cp_raw=$2
     CP_PROBLEM=''
+    # A path decision cannot rule out a hard-link alias of the active policy
+    # without its identity, so a path-bearing request fails closed here.  A
+    # pathless request never reaches this point and is decided normally.
+    ensure_line_identity
+    if [ "$LINES_IDENTITY_STATE" -eq 2 ]; then
+        write_error "aegis_guard: cannot establish line-policy file identity: $LINES_PATH"
+    fi
     case "$cp_raw" in
         *[[:cntrl:]]*)
             write_error "aegis_guard: argument '$cp_key' must not contain control characters"

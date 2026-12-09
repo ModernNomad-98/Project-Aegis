@@ -180,8 +180,9 @@ exit. On Windows, the `.ps1` port may invoke `fsutil` for file identity.
 - **No 5.1 fallback.** Running the `.ps1` port under Windows PowerShell 5.1 is
   unsupported; it fails rather than returning a decision. There is no code path
   that falls back to 5.1.
-- **File identity refusal (ps1).** If the port cannot establish the identity of
-  the active line file, it refuses any request that carries `path`,
+- **File identity refusal (both ports).** If the port cannot establish the
+  identity of the active line file (`fsutil` for the `.ps1` port on Windows,
+  `stat` otherwise), it refuses any request that carries `path`,
   `file_path` or `notebook_path` with this typed error object:
 
   ```json

@@ -510,6 +510,31 @@ def _identity_unavailable_env(case, workspace):
     return env
 
 
+def _sh_identity_unavailable_env(case, workspace):
+    """Make stat(1) unavailable to the sh port on either test lane."""
+    env = dict(os.environ)
+    shim = workspace.path("stat-shim")
+    shim.mkdir()
+    if os.name == "nt":
+        # Git for Windows sh is bash in POSIX mode, which does not read
+        # BASH_ENV, and os.chmod cannot set the MSYS execute bit on a script.
+        # A copy of false.exe named stat.exe is a real executable that sh
+        # resolves from PATH, so it shadows stat without that dependency.
+        false_exe = shutil.which("false")
+        if false_exe is None:
+            case.skipTest(
+                "UNRUN: false.exe is unavailable to shadow stat on Git sh"
+            )
+        shutil.copyfile(false_exe, shim / "stat.exe")
+        env["PATH"] = str(shim) + os.pathsep + env.get("PATH", "")
+        return env
+    fake = shim / "stat"
+    fake.write_text("#!/bin/sh\nexit 1\n", encoding="utf-8", newline="\n")
+    fake.chmod(0o755)
+    env["PATH"] = str(shim) + os.pathsep + env.get("PATH", "")
+    return env
+
+
 def _sh_stat(env, workspace, path):
     return subprocess.run(
         ["sh", "-c", "stat -c '%d:%i' \"$1\"", "sh", path],
@@ -1753,6 +1778,59 @@ class TestIdentityOverBlock(unittest.TestCase):
             "over-block: a Bash decision needs no path, so identity "
             "unavailable must not refuse it",
         )
+
+    def test_sh_identity_unavailable_refuses_only_path_bearing(self):
+        """N4 sh twin: a pathless Bash allows; a path-bearing request refuses.
+
+        The sh port probed the policy identity eagerly, so a pathless Bash
+        request became an identity error when stat was unavailable.  Identity
+        is consulted only by a path check, so its absence must not refuse a
+        decision that carries no path, while every path key must still refuse
+        with the same typed identity error.
+        """
+        _require_port(self, "sh")
+        workspace = _Workspace(self, "aegis-p1-sh-overblock-")
+        (workspace.path("repo") / "src").mkdir(parents=True)
+        workspace.path("policy.lines").write_bytes(_policy_bytes("git status"))
+        env = _sh_identity_unavailable_env(self, workspace)
+        self.assertNotEqual(
+            _sh_stat(env, workspace, "policy.lines").returncode,
+            0,
+            "the sh identity-degradation setup did not make stat fail",
+        )
+
+        with self.subTest(case="pathless Bash"):
+            _assert_allow(
+                self,
+                _run_port(
+                    "sh", workspace, "policy.lines",
+                    _payload("Bash", {"command": "git status"}), env=env,
+                ),
+                "sh over-block: a Bash decision needs no path, so identity "
+                "unavailable must not refuse it",
+            )
+
+        for key, value in (
+            ("path", "src/app.py"),
+            ("file_path", "src/app.py"),
+            ("notebook_path", "src/app.ipynb"),
+        ):
+            with self.subTest(case="path-bearing " + key):
+                result = _run_port(
+                    "sh", workspace, "policy.lines",
+                    _payload("Write", {key: value}), env=env,
+                )
+                _assert_typed_error(
+                    self, result,
+                    f"sh over-block: a {key} decision needs identity, so "
+                    "identity unavailable must refuse it",
+                )
+                self.assertIn(
+                    "cannot establish line-policy file identity",
+                    result.error_object.get("error", ""),
+                    "sh over-block: the refusal must be the typed identity "
+                    f"error; observed {result.describe()}",
+                )
 
 
 if __name__ == "__main__":
