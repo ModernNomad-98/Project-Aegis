@@ -17,8 +17,10 @@
 #      text, not the guard's token list; the port is the narrower predicate).
 #   3. fixed: deny git push and git merge regardless of the allow-list.
 #
-# No commit, merge, installer, network or file-writing action is performed.
-# The script reads stdin and the line file, and spawns only POSIX text tools.
+# No commit, merge, installer, network or repository file-writing action is
+# performed.  The script reads stdin and the line file, spools both into a
+# private per-invocation temporary directory, and removes that directory on
+# exit; it spawns only POSIX text tools.
 
 LC_ALL=C
 export LC_ALL
@@ -112,18 +114,47 @@ if [ -z "$REPO_PATH" ]; then write_error 'aegis_guard: --repo is required'; fi
 # stdin: one UTF-8 JSON object, read once, capped at 8 MiB
 # ---------------------------------------------------------------------------
 
-payload=$(head -c $((MAX_STDIN_BYTES + 1)) 2>/dev/null)
-if [ ${#payload} -gt "$MAX_STDIN_BYTES" ]; then
+# A private spool directory is created once per invocation.  stdin and the line
+# policy are each copied into it byte-for-byte, and every later validation and
+# parse reads those snapshots.  This is what makes the size cap count raw bytes
+# (not bytes after a shell command substitution has already deleted NUL), makes
+# a raw NUL a blocking error instead of a silently deleted byte, and derives
+# policy_sha256 from exactly the bytes that were parsed.  It is removed on every
+# exit path.
+AEGIS_TMP=''
+cleanup_aegis_tmp() {
+    if [ -n "$AEGIS_TMP" ] && [ -d "$AEGIS_TMP" ]; then
+        rm -rf "$AEGIS_TMP"
+    fi
+}
+AEGIS_TMP=$(mktemp -d "${TMPDIR:-/tmp}/aegis_guard.XXXXXX" 2>/dev/null) || {
+    write_error 'aegis_guard: no secure temporary directory is available'
+}
+trap cleanup_aegis_tmp 0 1 2 15
+PAYLOAD_FILE=$AEGIS_TMP/stdin.json
+
+head -c $((MAX_STDIN_BYTES + 1)) > "$PAYLOAD_FILE" 2>/dev/null
+payload_bytes=$(wc -c < "$PAYLOAD_FILE" | tr -d ' \t')
+case "$payload_bytes" in
+    ''|*[!0-9]*) write_error 'aegis_guard: hook input could not be read' ;;
+esac
+if [ "$payload_bytes" -gt "$MAX_STDIN_BYTES" ]; then
     write_error 'aegis_guard: hook input is too large'
 fi
-if [ -z "$payload" ]; then
+if [ "$payload_bytes" -eq 0 ]; then
     write_error 'aegis_guard: hook input is empty'
 fi
+if od -An -v -tu1 "$PAYLOAD_FILE" | awk '
+    { for (i = 1; i <= NF; i++) if ($i == 0) { found = 1; exit } }
+    END { exit(found ? 0 : 1) }'; then
+    write_error 'aegis_guard: NUL is not allowed in hook input'
+fi
+payload=$(cat "$PAYLOAD_FILE")
 if [ -z "$(printf '%s' "$payload" | tr -d '[:space:]')" ]; then
     write_error 'aegis_guard: hook input is empty'
 fi
 if command -v iconv >/dev/null 2>&1; then
-    if ! printf '%s' "$payload" | iconv -f UTF-8 -t UTF-8 >/dev/null 2>&1; then
+    if ! iconv -f UTF-8 -t UTF-8 < "$PAYLOAD_FILE" >/dev/null 2>&1; then
         write_error 'aegis_guard: hook input is not valid UTF-8'
     fi
 fi
@@ -430,16 +461,27 @@ if [ ! -s "$LINES_PATH" ]; then
     write_error 'aegis_guard: line policy is an empty file'
 fi
 
-bom=$(head -c 3 "$LINES_PATH" | od -An -tx1 | tr -d ' \n')
+# Snapshot the line policy once.  Every validation, parse and digest below reads
+# this one byte-identical copy, so a file swapped between opens cannot produce a
+# decision from one content and a policy_sha256 from another.
+POLICY_FILE=$AEGIS_TMP/policy.lines
+if ! cat < "$LINES_PATH" > "$POLICY_FILE" 2>/dev/null; then
+    write_error "aegis_guard: line policy unreadable: $LINES_PATH"
+fi
+if [ ! -s "$POLICY_FILE" ]; then
+    write_error 'aegis_guard: line policy is an empty file'
+fi
+
+bom=$(head -c 3 "$POLICY_FILE" | od -An -tx1 | tr -d ' \n')
 if [ "$bom" = "efbbbf" ]; then
     write_error 'aegis_guard: a UTF-8 BOM is not allowed in a line file'
 fi
 if command -v iconv >/dev/null 2>&1; then
-    if ! iconv -f UTF-8 -t UTF-8 < "$LINES_PATH" >/dev/null 2>&1; then
+    if ! iconv -f UTF-8 -t UTF-8 < "$POLICY_FILE" >/dev/null 2>&1; then
         write_error 'aegis_guard: line policy is not valid UTF-8'
     fi
 fi
-byte_flags=$(od -An -v -tu1 "$LINES_PATH" | awk '
+byte_flags=$(od -An -v -tu1 "$POLICY_FILE" | awk '
     { for (i = 1; i <= NF; i++) { if ($i == 0) nul = 1; if ($i == 13) cr = 1 } }
     END { if (nul) printf "N"; if (cr) printf "C" }')
 case "$byte_flags" in
@@ -448,7 +490,7 @@ esac
 case "$byte_flags" in
     *C*) write_error 'aegis_guard: CR is not allowed in a line file' ;;
 esac
-last_byte=$(tail -c 1 "$LINES_PATH" | od -An -tu1 | tr -d ' \n')
+last_byte=$(tail -c 1 "$POLICY_FILE" | od -An -tu1 | tr -d ' \n')
 if [ "$last_byte" != "10" ]; then
     write_error 'aegis_guard: line file is missing final LF'
 fi
@@ -513,7 +555,7 @@ END {
 }
 '
 
-line_out=$(awk "$LINE_AWK" "$LINES_PATH")
+line_out=$(awk "$LINE_AWK" "$POLICY_FILE")
 line_rc=$?
 if [ "$line_rc" -ne 0 ]; then
     case "$line_out" in
@@ -611,11 +653,11 @@ LINES_IDENTITY=$PATH_IDENTITY
 # C:\repo\policy.lines), which would make $1 a 65-character string and turn
 # every Windows invocation into a spurious "line policy unreadable" error.
 if command -v sha256sum >/dev/null 2>&1; then
-    SHA=$(sha256sum < "$LINES_PATH" 2>/dev/null | awk '{print $1}')
+    SHA=$(sha256sum < "$POLICY_FILE" 2>/dev/null | awk '{print $1}')
 elif command -v shasum >/dev/null 2>&1; then
-    SHA=$(shasum -a 256 < "$LINES_PATH" 2>/dev/null | awk '{print $1}')
+    SHA=$(shasum -a 256 < "$POLICY_FILE" 2>/dev/null | awk '{print $1}')
 elif command -v openssl >/dev/null 2>&1; then
-    SHA=$(openssl dgst -sha256 < "$LINES_PATH" 2>/dev/null | awk '{print $NF}')
+    SHA=$(openssl dgst -sha256 < "$POLICY_FILE" 2>/dev/null | awk '{print $NF}')
 else
     write_error 'aegis_guard: no SHA-256 tool is available for the line file'
 fi
