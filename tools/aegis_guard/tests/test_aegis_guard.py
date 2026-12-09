@@ -272,6 +272,83 @@ class AegisGuardTests(unittest.TestCase):
                     self.check("Read", {"path": raw}), "denied by pattern"
                 )
 
+    @unittest.skipUnless(
+        os.name == "nt", "NTFS alternate data streams are Windows-only"
+    )
+    def test_deny_dotenv_alternate_data_stream_spellings(self) -> None:
+        # A stream suffix names the same file on NTFS, so every spelling must
+        # reach the built-in '**/.env' floor.
+        for raw in (
+            ".env",
+            ".env::$DATA",
+            ".env:$DATA",
+            ".env:secret",
+            ".env:config",
+        ):
+            with self.subTest(raw=raw):
+                self.assert_deny(
+                    self.check("Write", {"file_path": raw}),
+                    "denied by pattern",
+                )
+
+    @unittest.skipUnless(
+        os.name == "nt", "NTFS alternate data streams are Windows-only"
+    )
+    def test_deny_envrc_alternate_data_stream_spellings(self) -> None:
+        for raw in (
+            ".envrc",
+            ".envrc::$DATA",
+            ".envrc:$DATA",
+            ".envrc:secret",
+        ):
+            with self.subTest(raw=raw):
+                self.assert_deny(
+                    self.check("Write", {"file_path": raw}),
+                    "denied by pattern",
+                )
+
+    @unittest.skipUnless(
+        os.name == "nt", "NTFS alternate data streams are Windows-only"
+    )
+    def test_deny_stream_spelling_of_protected_policy(self) -> None:
+        # The ports fold the stream for the active-policy identity check too.
+        inner = self.repo / "inner-policy.json"
+        inner.write_text(
+            self.policy_path.read_text(encoding="utf-8"), encoding="utf-8"
+        )
+        code, out, err = self.invoke(
+            "check",
+            "--policy",
+            str(inner),
+            "--repo",
+            str(self.repo),
+            "--cwd",
+            str(self.repo),
+            "--tool",
+            "Write",
+            "--args-json",
+            json.dumps({"file_path": "inner-policy.json:$DATA"}),
+        )
+        payload = json.loads(out)
+        self.assertEqual(code, cli.EXIT_DENY, err)
+        self.assertIn("policy file is protected", payload["reason"])
+
+    def test_allow_benign_path_and_its_streams(self) -> None:
+        # The fold must not blanket-deny every name containing a colon.
+        (self.repo / "notes.txt").write_text("notes\n", encoding="utf-8")
+        for raw in ("notes.txt", "notes.txt:stream", "notes.txt::$DATA"):
+            with self.subTest(raw=raw):
+                self.assert_allow(self.check("Write", {"file_path": raw}))
+
+    def test_literal_colon_deny_is_not_lost(self) -> None:
+        # The fold adds a candidate; it must not replace the literal one, so
+        # a policy pattern that names a colon spelling keeps denying it.
+        self.write_policy(denied_paths=["**/*:stream"])
+        self.assert_deny(
+            self.check("Write", {"file_path": "notes.txt:stream"}),
+            "denied by pattern",
+        )
+
     def test_deny_ssh_paths(self) -> None:
         for raw in (".ssh/id_test", ".ssh", ".ssh/config"):
             with self.subTest(raw=raw):
