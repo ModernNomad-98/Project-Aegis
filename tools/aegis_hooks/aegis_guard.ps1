@@ -388,7 +388,31 @@ function Get-TargetParts([string]$Raw, [string]$Cwd, [string]$Repo) {
     return [pscustomobject]@{
         ambiguous = $false
         parts = @($parts)
+        target = $target
     }
+}
+
+function Get-FileIdentity([string]$Path) {
+    # Host file identity for an existing file (the volume/file ID fsutil
+    # reports).  Two names for the same object, including a hard link, return
+    # the same value.  $null means the identity could not be established.
+    if (-not [System.IO.File]::Exists($Path)) { return $null }
+    $identity = $null
+    try {
+        $output = & fsutil file queryfileid $Path 2>$null
+        if ($LASTEXITCODE -eq 0) {
+            foreach ($line in @($output)) {
+                if ([string]$line -match '(0x[0-9A-Fa-f]+)') {
+                    $identity = $Matches[1].ToLowerInvariant()
+                    break
+                }
+            }
+        }
+    }
+    catch {
+        $identity = $null
+    }
+    return $identity
 }
 
 function Get-ProtectedProblem([string]$Raw, [string]$Key, [string]$Cwd, [string]$Repo) {
@@ -412,6 +436,20 @@ function Get-ProtectedProblem([string]$Raw, [string]$Key, [string]$Cwd, [string]
         $final.StartsWith('.env.', [StringComparison]::Ordinal) -or
         $final.StartsWith('.envrc.', [StringComparison]::Ordinal)) {
         return ("protected path '.env' for {0}: {1}" -f $Key, $Raw)
+    }
+    # F3: the active line policy is authorization data.  Protect the file the
+    # port actually read by resolved path and by host file identity, so a
+    # --lines location outside the fixed protected names (config/policy.lines)
+    # and a hard link to it are both denied.
+    $target = [string]$resolved.target
+    if ($script:ActivePolicyPath.Length -gt 0 -and
+        [StringComparer]::OrdinalIgnoreCase.Equals($target, $script:ActivePolicyPath)) {
+        return ("protected path 'active line policy' for {0}: {1}" -f $Key, $Raw)
+    }
+    $identity = Get-FileIdentity $target
+    if ($null -ne $identity -and $null -ne $script:ActivePolicyIdentity -and
+        $identity -eq $script:ActivePolicyIdentity) {
+        return ("protected path 'active line policy' for {0}: {1}" -f $Key, $Raw)
     }
     return $null
 }
@@ -555,7 +593,21 @@ function Invoke-GuardPort {
     if (-not [System.IO.Directory]::Exists($repo)) {
         Write-ErrorObject ("aegis_guard: repository not found: " + $arguments['repo'])
     }
+    # Read stdin before any external helper: fsutil, used for file identity,
+    # consumes a redirected stdin handle.  No tool argument is checked before
+    # the active policy's resolved path and identity are recorded, so
+    # Get-ProtectedProblem can protect this exact object.
     $payload = Read-HookPayload
+    try {
+        $script:ActivePolicyPath = Resolve-HostPath ([System.IO.Path]::GetFullPath($arguments['lines']))
+    }
+    catch {
+        Write-ErrorObject ("aegis_guard: cannot resolve line policy: " + $arguments['lines'])
+    }
+    $script:ActivePolicyIdentity = Get-FileIdentity $script:ActivePolicyPath
+    if ($null -eq $script:ActivePolicyIdentity) {
+        Write-ErrorObject ("aegis_guard: cannot establish line-policy file identity: " + $arguments['lines'])
+    }
 
     $event = $null
     if ($payload.ContainsKey('hook_event_name')) { $event = $payload['hook_event_name'] }
