@@ -98,14 +98,42 @@ enforced in addition to `network_commands`: the program basenames
 `git clone`, `npm publish`, `npx publish`, `pip install`, `pip3 install`
 and `uv pip install`.
 The floor is deliberately **secrets-only**. It does not contain `.aegis/` or
-`.claude/settings*.json`: those are supplied by the policy that
-[`tools/aegis_claude`](../aegis_claude/README.md) writes, whose
-`denied_paths` includes `**/.aegis/**` and `**/.claude/settings.json`.
-**A hand-written policy that omits them leaves the Aegis control plane
-unprotected.** The hook ports in [`tools/aegis_hooks`](../aegis_hooks/README.md)
-do not share this dependency - they hard-code all three names as fixed
-constants. Whether the guard's floor should also gain them is an open
-question; this paragraph describes the behaviour as it is today.
+either `.claude` settings file: those are supplied by policy, not by the floor.
+The adapter default policy (`DEFAULT_POLICY` in `tools/aegis_claude/cli.py`;
+see the [adapter README](../aegis_claude/README.md)) lists
+`**/.aegis/**`, `**/.claude/settings.json` and
+`**/.claude/settings.local.json` in `denied_paths`. **A custom policy must
+preserve those three protections; the adapter default does that with the three
+`denied_paths` entries above.** `install` keeps an existing policy unchanged
+and never merges the default into it, so a hand-written policy that omits those
+protections leaves those paths unprotected on the JSON-guard path.
+The adapter default covers those two exact settings filenames; it does not
+cover every `settings*.json` name.
+
+The table separates the mechanisms. `Yes` means the mechanism protects the
+path; `No` means it does not. The `ps1` and `sh` rows describe each port
+after an operator registers it; the adapter's `install` registers neither.
+
+| Mechanism | `.aegis/**` | `.claude/settings.json` | `.claude/settings.local.json` | Other `settings*.json` | Where protection comes from |
+| --- | --- | --- | --- | --- | --- |
+| installed policy (adapter default) | Yes | Yes | Yes | No | `DEFAULT_POLICY` in the adapter CLI (`denied_paths`); `install` writes it only when no policy exists. |
+| custom policy | Only if preserved | Only if preserved | Only if preserved | Only if a matching pattern is added | The policy's own `denied_paths`; `install` keeps an existing policy unchanged. |
+| guard floor (JSON guard) | No | No | No | No | Built-in `DEFAULT_DENIED_PATHS`, always enforced; secrets-only. |
+| ps1 port | Yes | Yes | Yes | Yes | Fixed `protect-path` constants in the generated line file (normally `.aegis/policy.lines`), when the port is registered. |
+| sh port | Yes | Yes | Yes | Yes | The same fixed constants and generated line file as the `ps1` port. |
+
+The `ps1` and `sh` ports cover more than the JSON-guard path: their fixed
+constants protect all four columns, including when a custom policy omits the
+control-plane entries, and they cover every `settings*.json` name. That is a
+parity gap with the JSON guard, open as item 68 (the ports' wildcard versus the
+JSON guard's policy-supplied exact names). A global floor change is deferred
+pending a compatibility proposal; this section describes the behaviour as it
+is today.
+
+Independently of the rows above, `check` always denies a path argument that
+resolves to the loaded policy file itself, by path or file identity (step 4 of
+`check` behavior). That protects the policy file, normally
+`.aegis/policy.json`, not the rest of `.aegis/**`.
 
 ## The generated line policy: `aegis-policy-line/1`
 
