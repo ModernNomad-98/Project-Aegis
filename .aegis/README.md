@@ -1,6 +1,6 @@
 # Cleanup permit
 
-`AEGIS-DESTRUCTIVE-CLEANUP-001` requires a coordinator-created permit before a destructive cleanup. The project-level `.claude/settings.json` registers `tools/resource_audit/cleanup_hook.py` for Bash and points at `.aegis/cleanup-permit.json`.
+`AEGIS-DESTRUCTIVE-CLEANUP-001` requires a coordinator-created permit before a destructive cleanup. The intended project-level `.claude/settings.json` entry is provided in `tools/resource_audit/settings.example.json`; installing it changes a gate-guarded path and requires the owner's path grant. The hook points at `.aegis/cleanup-permit.json`.
 
 - If `.aegis/cleanup-permit.json` is absent, the hook denies every destructive cleanup; non-destructive Bash is unaffected.
 - `cleanup-permit.example.json` is an inert template with no approved resources. Do not rename it into place without coordinator approval.
