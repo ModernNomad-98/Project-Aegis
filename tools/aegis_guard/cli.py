@@ -372,9 +372,23 @@ def _resolve_target(base: Path, raw: str) -> Path:
         return candidate.resolve(strict=True)
     except FileNotFoundError:
         try:
-            return candidate.resolve(strict=False)
+            resolved = candidate.resolve(strict=False)
         except (OSError, RuntimeError, ValueError) as exc:
             raise GuardError(f"cannot resolve path {raw}: {exc}") from None
+        # Path.resolve delegates to ntpath.realpath when the target does not
+        # exist.  For a final component that looks like "a:$DATA", realpath
+        # joins the unresolved tail as if "a:" were a drive and returns a
+        # relative path; a relative result cannot be compared with the
+        # absolute repository.  Resolve the parent instead, so junctions and
+        # symlinks in the prefix are still followed, and append the final
+        # component as text: both pathlib and ntpath re-parse "a:$DATA" as a
+        # drive-relative path and would drop the resolved parent again.
+        if not resolved.is_absolute():
+            parent = candidate.parent.resolve(strict=False)
+            return Path(
+                os.path.normpath(os.fspath(parent) + os.sep + candidate.name)
+            )
+        return resolved
     except (OSError, RuntimeError, ValueError) as exc:
         raise GuardError(f"cannot resolve path {raw}: {exc}") from None
 
@@ -490,16 +504,19 @@ def _strip_alternate_data_stream(part: str) -> str:
     alternate data streams of ``.env``.  The host hook ports strip the same
     suffix from the final component before matching, so the JSON guard must
     inspect the base name too; otherwise the same file is protected under one
-    spelling and writable under another.  A drive letter is not a stream.
+    spelling and writable under another.
+
+    The caller passes one final path component, never a whole path, so the
+    first colon always starts the stream suffix.  A one-character name such as
+    ``a`` is an ordinary file name, and ``a:$DATA`` names its stream, so
+    treating the colon at index 1 as a drive-letter separator hid those base
+    names from the fold.
     """
 
-    for index, char in enumerate(part):
-        if char != ":":
-            continue
-        if index == 1 and part[0].isascii() and part[0].isalpha():
-            continue
-        return part[:index]
-    return part
+    index = part.find(":")
+    if index < 0:
+        return part
+    return part[:index]
 
 
 def _stream_folded_path(target: Path) -> Path | None:
@@ -519,6 +536,18 @@ def _stream_folded_path(target: Path) -> Path | None:
         return target.with_name(base)
     except ValueError:
         return None
+
+
+def _stream_spellings(path: Path) -> tuple[Path, ...]:
+    """Return the literal path and, on Windows, its stream-folded base.
+
+    Both sides of the active-policy comparison use this helper so a stream
+    spelling on either side names the same file as the literal spelling on the
+    other side.
+    """
+
+    folded = _stream_folded_path(path)
+    return (path,) if folded is None else (path, folded)
 
 
 def _denied_path_pattern(
@@ -753,13 +782,14 @@ def _path_problem(
     target = _resolve_target(cwd, raw)
     # A Windows stream spelling names the same file.  The ports fold it for
     # the active-policy comparison as well as for the fixed-name checks, so
-    # check the folded base too instead of only the literal spelling.
-    identity_candidates = [target]
-    folded = _stream_folded_path(target)
-    if folded is not None:
-        identity_candidates.append(folded)
-    for candidate in identity_candidates:
-        if _path_identity(candidate) == _path_identity(protected_policy) or (
+    # compare the folded base spellings instead of only the literal ones.  The
+    # protected policy side folds too, so the comparison is symmetric.
+    policy_spellings = _stream_spellings(protected_policy)
+    for candidate in _stream_spellings(target):
+        if any(
+            _path_identity(candidate) == _path_identity(protected)
+            for protected in policy_spellings
+        ) or (
             protected_identity is not None
             and _file_identity(candidate) == protected_identity
         ):
