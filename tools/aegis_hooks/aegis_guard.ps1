@@ -165,7 +165,10 @@ function Read-HookPayload {
         Write-ErrorObject 'aegis_guard: hook input is empty'
     }
     try {
-        $payload = $text | ConvertFrom-Json -AsHashtable
+        # -NoEnumerate keeps a JSON array root an array.  Without it, a
+        # single-element array is unwrapped to its element and passes the
+        # object check below (T9 clause 5).  Object values parse normally.
+        $payload = $text | ConvertFrom-Json -AsHashtable -NoEnumerate
     }
     catch {
         Write-ErrorObject ("aegis_guard: hook input is not valid JSON: " + $_.Exception.Message)
