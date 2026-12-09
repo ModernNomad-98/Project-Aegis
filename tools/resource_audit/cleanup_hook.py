@@ -6,10 +6,13 @@ input, extracts 'tool_name' and, for the Bash tool, 'tool_input.command', and
 denies a destructive cleanup call before the host executes it.
 
 It is a gate, not an executor: it never runs the proposed command. It reuses
-'cleanup_guard.py' for command classification, permit validation and inventory
-status rules. The Docker inventory callable is injectable, so the tests use
-fixture rows and never start a real daemon; production uses 'docker ps -a' and
-'docker volume ls' through 'cleanup_guard.SubprocessRunner'.
+'cleanup_guard.py' for command classification, permit validation, execution-time
+issuer-record verification and inventory status rules. Both the Docker inventory
+callable and the issuer fetcher are injectable, so the tests use fixture rows
+and a fake fetcher and never start a real daemon or reach the network;
+production uses 'docker ps -a' and 'docker volume ls' through
+'cleanup_guard.SubprocessRunner' and the GitHub issue-comment API through
+'cleanup_guard.github_issuer_fetcher'.
 
 Contract:
 
@@ -920,6 +923,7 @@ def _evaluate_inspection(
     checkout: Path | None = None,
     ledger_path: "str | Path | None" = None,
     reread: Callable[[], Sequence[cg.Resource]] | None = None,
+    issuer_fetcher: cg.IssuerFetcher | None = None,
 ) -> Decision:
     if inspection.unsafe:
         return Decision(
@@ -952,6 +956,10 @@ def _evaluate_inspection(
     static_errors = cg.policy_errors(policy)
     static_errors.extend(cg.validate_permit(permit, policy, current))
     static_errors.extend(cg.checkout_errors(permit, checkout))
+    # Verify the issuer record by fetching it before any inventory read; a
+    # forged login, a comment in another repository or an unavailable fetch
+    # denies. This is the same verifier the guard uses.
+    static_errors.extend(cg.verify_issuer(permit, issuer_fetcher))
     if ledger_path is not None:
         static_errors.extend(cg.permit_use_errors(ledger_path, permit))
     static_errors = list(dict.fromkeys(static_errors))
@@ -969,6 +977,7 @@ def _evaluate_inspection(
         executor=None,
         now=lambda: current,
         checkout=checkout,
+        issuer_fetcher=issuer_fetcher,
     )
     try:
         resources = inventory
@@ -1050,6 +1059,7 @@ def evaluate(
     checkout: Path | None = None,
     ledger_path: "str | Path | None" = None,
     reread: Callable[[], Sequence[cg.Resource]] | None = None,
+    issuer_fetcher: cg.IssuerFetcher | None = None,
 ) -> Decision:
     """Evaluate one payload without touching a real daemon or consuming a permit."""
 
@@ -1067,6 +1077,7 @@ def evaluate(
         checkout=checkout,
         ledger_path=ledger_path,
         reread=reread,
+        issuer_fetcher=issuer_fetcher,
     )
 
 
@@ -1161,6 +1172,7 @@ def main(
     runner: Callable[[Sequence[str]], str] | None = None,
     now: datetime | None = None,
     reread: Callable[[], Sequence[cg.Resource]] | None = None,
+    issuer_fetcher: cg.IssuerFetcher | None = None,
 ) -> int:
     """Run the hook. The keyword-only injections exist for hermetic tests."""
 
@@ -1198,11 +1210,20 @@ def main(
             if options.config
             else None
         )
-        ledger_path = (
-            _resolve_under_checkout(checkout, options.ledger, "--ledger")
-            if options.ledger
-            else checkout / cg.DEFAULT_LEDGER_PATH
-        )
+        # One canonical one-use ledger per checkout. A relative --ledger
+        # resolves against the checkout; any other file (inside or outside)
+        # denies, so a second attempt cannot pick a fresh ledger to evade the
+        # consumed permit or nonce.
+        try:
+            ledger_path = cg.resolve_checkout_ledger(checkout, options.ledger)
+        except cg.PermitError as exc:
+            return _write_deny(
+                deny_payload(
+                    str(exc),
+                    tool_name=inspection.tool_name,
+                    target=inspection.target,
+                )
+            )
         policy = build_policy(options.prefix, options.lane, permit, config_path)
         current = now or cg.utc_now()
         decision = _evaluate_inspection(
@@ -1215,6 +1236,7 @@ def main(
             checkout=checkout,
             ledger_path=ledger_path,
             reread=reread,
+            issuer_fetcher=issuer_fetcher,
         )
         if decision.allowed:
             # One-use: append the permit_id and nonce immediately before the

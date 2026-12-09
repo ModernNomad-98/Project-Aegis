@@ -40,6 +40,46 @@ CONTAINER_ID = "aaaaaaaaaaaa"
 POLICY = cg.Policy("waypoint-pm", "563-p16qa")
 _UNSET = object()
 
+_REAL_URLOPEN = cg.urllib.request.urlopen
+ISSUER_CALLS = []
+
+
+def _blocked_urlopen(*args, **kwargs):
+    raise AssertionError("a test attempted a real network fetch")
+
+
+def setUpModule():
+    cg.urllib.request.urlopen = _blocked_urlopen
+
+
+def tearDownModule():
+    cg.urllib.request.urlopen = _REAL_URLOPEN
+
+
+def issuer_comment(
+    comment_id=7564937071,
+    login="ModernNomad-98",
+    repo="ModernNomad-98/Project-Aegis",
+    number=910,
+):
+    return {
+        "id": comment_id,
+        "user": {"login": login},
+        "repository_url": "https://api.github.com/repos/" + repo,
+        "html_url": (
+            "https://github.com/" + repo + "/issues/" + str(number)
+            + "#issuecomment-" + str(comment_id)
+        ),
+        "issue_url": (
+            "https://api.github.com/repos/" + repo + "/issues/" + str(number)
+        ),
+    }
+
+
+def fake_issuer(url):
+    ISSUER_CALLS.append(url)
+    return issuer_comment()
+
 
 def fixture(name):
     return json.loads((FIXTURES / name).read_text(encoding="utf-8"))
@@ -96,6 +136,7 @@ class HookCase(unittest.TestCase):
         reread=None,
         checkout=None,
         ledger=None,
+        issuer_fetcher=fake_issuer,
     ):
         if checkout is None:
             with tempfile.TemporaryDirectory() as tmp:
@@ -116,6 +157,7 @@ class HookCase(unittest.TestCase):
                     runner=runner,
                     reread=reread,
                     ledger=ledger,
+                    issuer_fetcher=issuer_fetcher,
                 )
         return self._run_hook_at(
             checkout,
@@ -134,6 +176,7 @@ class HookCase(unittest.TestCase):
             runner=runner,
             reread=reread,
             ledger=ledger,
+            issuer_fetcher=issuer_fetcher,
         )
 
     def _run_hook_at(
@@ -155,6 +198,7 @@ class HookCase(unittest.TestCase):
         runner,
         reread,
         ledger,
+        issuer_fetcher,
     ):
         checkout = Path(checkout)
         argv = ["--checkout", str(checkout)]
@@ -195,6 +239,7 @@ class HookCase(unittest.TestCase):
                 runner=runner,
                 now=NOW,
                 reread=reread,
+                issuer_fetcher=issuer_fetcher,
             )
         return code, stdout.getvalue(), stderr.getvalue()
 
@@ -891,6 +936,7 @@ class HookPermitIdentityCases(HookCase):
                 stdin=io.StringIO(json.dumps(bash_payload("docker rm aaaaaaaaaaaa"))),
                 inventory=inventory("inventory_lane.json"),
                 now=NOW,
+                issuer_fetcher=fake_issuer,
             )
         payload = self.assert_denied(code, stdout.getvalue(), stderr.getvalue())
         self.assertIn("--checkout is required", payload["error"])
@@ -909,6 +955,7 @@ class HookPermitIdentityCases(HookCase):
                 stdin=io.StringIO(json.dumps(bash_payload("docker rm aaaaaaaaaaaa"))),
                 inventory=inventory("inventory_lane.json"),
                 now=NOW,
+                issuer_fetcher=fake_issuer,
             )
         payload = self.assert_denied(code, stdout.getvalue(), stderr.getvalue())
         self.assertIn("must be an absolute path", payload["error"])
@@ -936,6 +983,7 @@ class HookPermitIdentityCases(HookCase):
                     stdin=io.StringIO(json.dumps(bash_payload("docker rm aaaaaaaaaaaa"))),
                     inventory=inventory("inventory_lane.json"),
                     now=NOW,
+                    issuer_fetcher=fake_issuer,
                 )
             payload = self.assert_denied(code, stdout.getvalue(), stderr.getvalue())
         self.assertIn("outside --checkout", payload["error"])
@@ -981,6 +1029,7 @@ class HookDifferentCwdCases(HookCase):
                     ),
                     inventory=inventory("inventory_lane.json"),
                     now=NOW,
+                    issuer_fetcher=fake_issuer,
                 )
             self.assertEqual(code, 0)
             self.assertEqual(stdout.getvalue(), "")
@@ -991,6 +1040,141 @@ class HookDifferentCwdCases(HookCase):
             record = json.loads(ledger.read_text(encoding="utf-8").splitlines()[0])
             self.assertEqual(record["permit_id"], "CP-TEST-CONTAINER")
             self.assertEqual(cg.checkout_key(record["checkout"]), cg.checkout_key(checkout))
+
+class HookIssuerAndLedgerCases(HookCase):
+    """B1/B2: the hook verifies the live issuer record and one checkout ledger."""
+
+    def setUp(self):
+        ISSUER_CALLS.clear()
+
+    def issue_command(self):
+        return "supabase stop --project-id " + TARGET + " --no-backup"
+
+    def test_valid_comment_allows_and_calls_the_verifier(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            code, out, err = self.run_hook(
+                command="docker rm aaaaaaaaaaaa",
+                permit_name="permit_container.json",
+                checkout=Path(tmp),
+            )
+        self.assert_allowed(code, out, err)
+        expected_url = (
+            "https://api.github.com/repos/ModernNomad-98/Project-Aegis/"
+            "issues/comments/7564937071"
+        )
+        self.assertTrue(ISSUER_CALLS)
+        self.assertEqual(set(ISSUER_CALLS), {expected_url})
+
+    def test_forged_login_is_denied_before_inventory(self):
+        data = fixture("permit_lane_volumes.json")
+        data["issuer"] = dict(data["issuer"], login="forged-login")
+        calls = []
+
+        def runner(argv):
+            calls.append(list(argv))
+            raise AssertionError("a forged issuer must deny before inventory")
+
+        code, out, err = self.run_hook(
+            command=self.issue_command(),
+            permit_data=data,
+            inventory_override=None,
+            runner=runner,
+        )
+        self.assert_denied(code, out, err, "does not match issuer.login")
+        self.assertEqual(calls, [])
+
+    def test_other_repository_is_denied_before_fetching(self):
+        data = fixture("permit_lane_volumes.json")
+        data["issuer"] = dict(
+            data["issuer"],
+            record_url=(
+                "https://github.com/someone/Project-Aegis/issues/910"
+                "#issuecomment-7564937071"
+            ),
+        )
+        code, out, err = self.run_hook(
+            command=self.issue_command(),
+            permit_data=data,
+            inventory_override=None,
+        )
+        self.assert_denied(code, out, err, "is not this project's repository")
+        self.assertEqual(ISSUER_CALLS, [])
+
+    def test_nonexistent_comment_is_denied(self):
+        def missing(url):
+            ISSUER_CALLS.append(url)
+            raise cg.IssuerFetchError("GitHub returned HTTP 404")
+
+        code, out, err = self.run_hook(
+            command=self.issue_command(),
+            issuer_fetcher=missing,
+            inventory_override=None,
+        )
+        self.assert_denied(code, out, err, "could not be verified")
+
+    def test_unavailable_fetch_is_denied(self):
+        def offline(url):
+            ISSUER_CALLS.append(url)
+            raise OSError("network unreachable")
+
+        code, out, err = self.run_hook(
+            command=self.issue_command(),
+            issuer_fetcher=offline,
+            inventory_override=None,
+        )
+        self.assert_denied(code, out, err, "fetch is unavailable")
+
+    def test_out_of_checkout_ledger_is_denied(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            checkout = Path(tmp)
+            outside = Path(tmp) / "outside-ledger.json"
+            code, out, err = self.run_hook(
+                command="docker rm aaaaaaaaaaaa",
+                permit_name="permit_container.json",
+                checkout=checkout,
+                extra_args=("--ledger", str(outside)),
+            )
+        self.assert_denied(code, out, err, "checkout ledger")
+        self.assertFalse(outside.exists())
+
+    def test_alternate_in_checkout_ledger_is_denied(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            checkout = Path(tmp)
+            alternate = checkout / ".aegis" / "other-ledger.json"
+            code, out, err = self.run_hook(
+                command="docker rm aaaaaaaaaaaa",
+                permit_name="permit_container.json",
+                checkout=checkout,
+                extra_args=("--ledger", str(alternate)),
+            )
+        self.assert_denied(code, out, err, "checkout ledger")
+        self.assertFalse(alternate.exists())
+
+    def test_second_ledger_path_cannot_evade_replay(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            checkout = Path(tmp)
+            first = self.run_hook(
+                command="docker rm aaaaaaaaaaaa",
+                permit_name="permit_container.json",
+                checkout=checkout,
+            )
+            self.assert_allowed(*first)
+            alternate = checkout / ".aegis" / "alternate.json"
+            second = self.run_hook(
+                command="docker rm aaaaaaaaaaaa",
+                permit_name="permit_container.json",
+                checkout=checkout,
+                extra_args=("--ledger", str(alternate)),
+            )
+            self.assert_denied(*second, "checkout ledger")
+            third = self.run_hook(
+                command="docker rm aaaaaaaaaaaa",
+                permit_name="permit_container.json",
+                checkout=checkout,
+            )
+            self.assert_denied(*third, "already used")
+        self.assertFalse(alternate.exists())
+
 
 
 if __name__ == "__main__":

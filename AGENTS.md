@@ -98,10 +98,10 @@ are the audit handle because a container name can be renamed; a container whose
 name matches but whose labels are missing is not compliant. If a tool can set
 the correct `<prefix>-<item>` name but genuinely cannot attach labels, that is
 the only permitted naming exception: record a LABEL-ONLY exception in the Local
-resources ledger with the exact container ID, owner, item, tool and why labels
-cannot be set; classify the container UNKNOWN and retain it. A label-only
-exception MUST NOT be used for a container whose name is not `<prefix>-<item>`,
-and it never authorises deleting the container.
+resources ledger with the exact container ID, owner, item, tool, why labels
+cannot be set and a review date; classify the container UNKNOWN and retain it.
+A label-only exception MUST NOT be used for a container whose name is not
+`<prefix>-<item>`, and it never authorises deleting the container.
 **Compose project, fixed names and scaling.** A Compose definition MUST set its
 Compose project name to `<prefix>` using the top-level `name:` field
 (preferred) or `COMPOSE_PROJECT_NAME` (or `-p`), and MUST NOT rely on the
@@ -178,9 +178,14 @@ prohibited. The rule covers `supabase stop`, `docker rm`, `docker volume rm`,
 2. **Pre-cleanup inventory, filtered by the target.** Every row must match the
    approved app prefix and lane. Any foreign, shared or UNKNOWN row denies the
    cleanup.
-3. **Cleanup permit.** The coordinator approves a permit naming the coordinator,
-   the target ID, the exact resource list, whether volumes are allowed, and an
-   expiry. No permit, no call.
+3. **Cleanup permit.** The coordinator approves a permit carrying the issuer's
+   GitHub login and immutable issue/PR comment record, a unique nonce,
+   `one_use: true`, the absolute intended checkout, `created_at`, an expiry, the
+   target ID, the exact resource list and whether volumes are allowed. At
+   execution the guard or hook fetches that comment and requires its author to
+   equal the issuer login and its repository to be this project's repo; an
+   unavailable fetch denies. An approver name alone is not an identity. No
+   permit, no call.
 4. **Volumes preserved by default.** `--no-backup`, `-v`, `volume rm` and
    `compose down -v` require `permit.volumes=true` and an explicit target; they
    are never run against a shared, default or other-lane stack.
@@ -208,11 +213,16 @@ identity immediately before execution) and `audit`; `inventory` and `audit`
 are read-only by default and `run` executes only under a valid, unexpired,
 one-use permit. A permit must carry a verifiable issuer (a GitHub login plus an
 immutable issue/PR comment URL and numeric comment ID), a unique nonce,
-`one_use: true`, the absolute intended checkout, `created_at` and an expiry; an
-approver name alone is not an identity. The guard never chooses a target from
-configuration, requires the explicit `--project-id` or exact IDs, inventories
-before and after, records the permit use in the checkout's append-only ledger
-immediately before execution, and writes the ledger.
+`one_use: true`, the absolute intended checkout, `created_at` and an expiry; at
+execution the guard fetches the comment and requires its author to be that
+login and its repository to be this project's repo, and an unavailable fetch
+denies. An approver name alone is not an identity. The guard never chooses a
+target from configuration, requires the explicit `--project-id` or exact IDs,
+inventories before and after, records the permit use in the checkout's
+append-only ledger immediately before execution, and writes the ledger. The
+ledger must be exactly `<checkout>/.aegis/cleanup-ledger.json`; a different or
+out-of-checkout `--ledger` is denied, and reservation is serialized by an
+`O_CREAT|O_EXCL` lock file so two processes cannot both consume one permit.
 Good example: inventory the lane stack before touching `config.toml`; run
 `supabase stop --project-id <prefix>-<lane>-<purpose>` with volumes preserved;
 delete volumes only under a separate permit that sets `volumes=true` and names
@@ -225,7 +235,7 @@ hook is **NOT wired yet**. See
 section that lists containers (item, exact ID, name, Compose project and
 service, all three labels, owner and status), volumes and networks created for
 an item, scratch (item, canonical path and owner), label-only exceptions (exact
-ID, tool, why labels cannot be set, UNKNOWN status), deferred creations,
+ID, tool, why labels cannot be set, owner, review date, UNKNOWN status), deferred creations,
 retained resources with the reason, and one cleanup-ledger row per deletion with
 the audit evidence above. A deletion with no pre-deletion ledger row is a rule
 breach.

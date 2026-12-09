@@ -49,20 +49,24 @@ visible, never discovered later by surprise.
 6. **Local resources the task created.** Every Docker container the task
    created, with its exact container ID, `<prefix>-<item>` name, Compose project
    and service, and its `aegis.project`, `aegis.item` and `aegis.owner`
-   labels; every scratch path created or removed; every label-only exception and
-   deferred creation; and the cleanup ledger in `docs/project-state.md`. The
-   audit is a read-only inventory by default; a deletion is reported only when
-   cleanup was explicitly requested. A container or scratch item whose name,
-   labels, owner, identity or merge state cannot be established is recorded as
-   UNKNOWN, not omitted. Completion alone retains: an unmerged task reports its
-   resources as retained, not deleted. A destructive cleanup is reported
-   only with its `AEGIS-DESTRUCTIVE-CLEANUP-001` cleanup permit
-   (coordinator, target project ID, exact resource IDs, volumes allowed,
-   expiry), its target-filtered pre-cleanup inventory, its before/after
-   snapshots and its ledger row. A raw `supabase stop`, `docker rm`,
-   `docker volume rm`, prune or `docker compose down -v` command without a
-   permit is a hard-stop rule breach: the closeout gate denies it, and in
-   phase 2 a PreToolUse hook will deny it (that hook is not wired yet).
+   labels; every scratch path created or removed; every label-only exception
+   (with its owner and review date) and deferred creation; and the cleanup
+   ledger in `docs/project-state.md`. The audit is a read-only inventory by
+   default; a deletion is reported only when cleanup was explicitly requested.
+   A container or scratch item whose name, labels, owner, identity or merge
+   state cannot be established is recorded as UNKNOWN, not omitted. Completion
+   alone retains: an unmerged task reports its resources as retained, not
+   deleted. A destructive cleanup is reported only with its
+   `AEGIS-DESTRUCTIVE-CLEANUP-001` cleanup permit (issuer GitHub login and
+   immutable comment record, nonce, `one_use: true`, absolute checkout,
+   `created_at`, expiry, target project ID, exact resource IDs, volumes
+   allowed), its target-filtered pre-cleanup inventory, its before/after
+   snapshots and its ledger row. The permit's issuer record is verified at
+   execution time by fetching the comment; an unavailable fetch denies. A raw
+   `supabase stop`, `docker rm`, `docker volume rm`, prune or `docker compose
+   down -v` command without a permit is a hard-stop rule breach: the closeout
+   gate denies it, and in phase 2 a PreToolUse hook will deny it (that hook is
+   not wired yet).
 
 ## Workflow
 
@@ -86,17 +90,20 @@ visible, never discovered later by surprise.
 6. **Report local resources.** List every Docker container the task created
    with its exact container ID, `<prefix>-<item>` name, Compose project and
    service, and its `aegis.project`, `aegis.item` and `aegis.owner` labels;
-   every scratch path created and removed; every label-only exception and
-   deferred creation; the read-only audit performed (ownership, merge,
-   canonical containment, dependencies, uncommitted work, evidence); any
-   explicit cleanup and the immediate identity recheck before each deletion;
-   and the cleanup-ledger path in `docs/project-state.md`. Report a deletion
-   without a pre-deletion ledger row, merge evidence or an explicit cleanup
-   action as a rule breach. A destructive cleanup additionally names its
-   `AEGIS-DESTRUCTIVE-CLEANUP-001` permit (coordinator, target project ID,
-   exact resource IDs, volumes allowed, expiry), its target-filtered
-   pre-cleanup inventory and its before/after snapshots proving only the
-   named resources disappeared; a raw cleanup command without a permit is a
+   every scratch path created and removed; every label-only exception (with
+   owner and review date) and deferred creation; the read-only audit performed
+   (ownership, merge, canonical containment, dependencies, uncommitted work,
+   evidence); any explicit cleanup and the immediate identity recheck before
+   each deletion; and the cleanup-ledger path in `docs/project-state.md`.
+   Report a deletion without a pre-deletion ledger row, merge evidence or an
+   explicit cleanup action as a rule breach. A destructive cleanup
+   additionally names its `AEGIS-DESTRUCTIVE-CLEANUP-001` permit (issuer
+   GitHub login and immutable comment record, nonce, `one_use: true`, absolute
+   checkout, `created_at`, expiry, target project ID, exact resource IDs,
+   volumes allowed), its target-filtered pre-cleanup inventory and its
+   before/after snapshots proving only the named resources disappeared. The
+   issuer record is verified at execution time by fetching the comment; an
+   unavailable fetch denies. A raw cleanup command without a permit is a
    hard-stop rule breach and the closeout cannot pass while it stands, and
    phase 2 will add a PreToolUse hook (not wired yet). If the task is
    complete but unmerged, report every resource as retained. If nothing was
@@ -195,16 +202,19 @@ CLOSEOUT REPORT
 
 **Local resources item (required in section 5).** Section 5 also reports
 containers created (exact ID, name, Compose project/service and the three
-`aegis.*` labels), scratch created or removed, label-only exceptions, deferred
-creations, the read-only audit performed, any explicit cleanup with its
-immediate identity recheck, and the cleanup-ledger path. A deletion with no
-pre-deletion ledger row, merge evidence or explicit cleanup action is a rule
-breach. A destructive cleanup also names the `AEGIS-DESTRUCTIVE-CLEANUP-001`
-permit, target-filtered pre-cleanup inventory and before/after snapshots; a
-raw cleanup command without a permit is a hard-stop breach, not a pass. A
-completed but unmerged item retains its resources, and a resource whose
-owner, merge state, canonical containment or dependency is UNKNOWN is
-listed as retained.
+`aegis.*` labels), scratch created or removed, label-only exceptions (with
+owner and review date), deferred creations, the read-only audit performed, any
+explicit cleanup with its immediate identity recheck, and the cleanup-ledger
+path. A deletion with no pre-deletion ledger row, merge evidence or explicit
+cleanup action is a rule breach. A destructive cleanup also names the
+`AEGIS-DESTRUCTIVE-CLEANUP-001` permit (issuer login and immutable comment
+record, nonce, `one_use: true`, checkout, `created_at`, expiry, target and
+exact IDs), its target-filtered pre-cleanup inventory and its before/after
+snapshots; the issuer record is verified at execution time by fetching the
+comment, and an unavailable fetch denies. A raw cleanup command without a
+permit is a hard-stop breach, not a pass. A completed but unmerged item retains
+its resources, and a resource whose owner, merge state, canonical containment
+or dependency is UNKNOWN is listed as retained.
 
 ## Validation Checklist
 
@@ -235,14 +245,16 @@ listed as retained.
       NOT clean, and no pass/clean/complete review state is claimed from a partial read.
 - [ ] Section 5 reports local resources: exact container IDs, `<prefix>-<item>`
       names, Compose project/service, the three `aegis.*` labels, scratch paths,
-      label-only exceptions, deferred creations, the read-only audit, any
-      explicit cleanup with an immediate identity recheck, and the
-      cleanup-ledger path; completed-but-unmerged and UNKNOWN items are listed
-      as retained.
+      label-only exceptions with owner and review date, deferred creations, the
+      read-only audit, any explicit cleanup with an immediate identity recheck,
+      and the cleanup-ledger path; completed-but-unmerged and UNKNOWN items are
+      listed as retained.
 - [ ] Every destructive cleanup names its `AEGIS-DESTRUCTIVE-CLEANUP-001`
-      permit, explicit target, exact IDs, target-filtered inventory and
-      before/after proof; a raw command with no permit is reported as a
-      hard-stop breach, never as a completed cleanup.
+      permit (issuer login and immutable comment record, nonce, `one_use: true`,
+      checkout, `created_at`, expiry, explicit target and exact IDs), its
+      target-filtered inventory and its before/after proof; the issuer record
+      was fetched and verified at execution time; a raw command with no permit
+      is reported as a hard-stop breach, never as a completed cleanup.
 
 ## Gotchas
 

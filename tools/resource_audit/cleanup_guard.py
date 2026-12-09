@@ -8,15 +8,18 @@ inventory and approved by the coordinator.
 
 This module is dependency-free (Python standard library only). Docker and
 Supabase are reached only through injected callables, so the tests use fake
-runners and executors and never touch a real engine. The default commands are
-read-only: 'inventory' and 'audit' inspect; 'run' executes only with a valid
-permit and re-validates the exact command and inventory immediately before the
-call.
+runners and executors and never touch a real engine. The issuer comment is also
+reached through an injectable fetcher; production fetches the GitHub issue
+comment and the tests inject a fake, so no test uses the network. The default
+commands are read-only: 'inventory' and 'audit' inspect; 'run' executes only
+with a valid, execution-time-verified permit and re-validates the exact command
+and inventory immediately before the call.
 """
 
 from __future__ import annotations
 
 import argparse
+import contextlib
 import hashlib
 import json
 import os
@@ -25,6 +28,8 @@ import secrets
 import shlex
 import subprocess
 import sys
+import urllib.error
+import urllib.request
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -54,6 +59,15 @@ ISSUER_RECORD_RE = re.compile(
     r"^https://github\.com/(?P<owner>[A-Za-z0-9_.-]+)/(?P<repo>[A-Za-z0-9_.-]+)/"
     r"(?:issues|pull)/(?P<number>[1-9][0-9]*)#issuecomment-(?P<comment>[1-9][0-9]*)$"
 )
+# The only repository whose issue/PR comments can authorize a cleanup in this
+# project. A comment in any other repository is not this project's record,
+# even when its author matches the permit's issuer login.
+ISSUER_REPO = "ModernNomad-98/Project-Aegis"
+ISSUER_API_ROOT = "https://api.github.com"
+ISSUER_API_VERSION = "2022-11-28"
+ISSUER_FETCH_TIMEOUT = 15.0
+MAX_ISSUER_RECORD_BYTES = 1024 * 1024
+LEDGER_LOCK_SUFFIX = ".lock"
 NONCE_RE = re.compile(r"^[A-Za-z0-9._~-]{16,128}$")
 PLACEHOLDER_RE = re.compile(
     r"[<>]|placeholder|changeme|change-me|your[-_ ]?name|not-a-grant|"
@@ -64,6 +78,9 @@ PLACEHOLDER_ROLE_VALUES = frozenset({"self", "lane", "agent", "unknown", "none"}
 
 Runner = Callable[[Sequence[str]], str]
 Executor = Callable[[Sequence[str]], int]
+# A fetcher receives the GitHub API URL for one issue comment and returns the
+# decoded JSON object. Tests inject a fake so no test reaches the network.
+IssuerFetcher = Callable[[str], Mapping[str, Any]]
 
 
 class PermitError(ValueError):
@@ -72,6 +89,10 @@ class PermitError(ValueError):
 
 class InventoryError(RuntimeError):
     """The inventory runner failed or returned unreadable data."""
+
+
+class IssuerFetchError(RuntimeError):
+    """The issuer record could not be fetched or decoded; cleanup denies."""
 
 
 def utc_now() -> datetime:
@@ -522,6 +543,177 @@ def validate_permit(
         if created is not None and expiry <= created:
             errors.append("expiry must be after created_at")
     return errors
+
+
+def issuer_api_url(owner: str, repo: str, comment_id: int) -> str:
+    """The GitHub API URL for one issue/PR conversation comment."""
+
+    return f"{ISSUER_API_ROOT}/repos/{owner}/{repo}/issues/comments/{comment_id}"
+
+
+def github_issuer_fetcher(url: str, timeout: float = ISSUER_FETCH_TIMEOUT) -> Mapping[str, Any]:
+    """Fetch one GitHub issue comment; every failure is an IssuerFetchError.
+
+    This is the production fetcher. It uses the GitHub REST API endpoint
+    'repos/<owner>/<repo>/issues/comments/<id>' (which also serves pull-request
+    conversation comments). A token in GITHUB_TOKEN or GH_TOKEN is used when
+    present; no token is required for a public repository. No caller may treat
+    a failed fetch as an approval: the verifier turns every error into a deny.
+    """
+
+    headers = {
+        "Accept": "application/vnd.github+json",
+        "User-Agent": "aegis-cleanup-guard/1",
+        "X-GitHub-Api-Version": ISSUER_API_VERSION,
+    }
+    token = os.environ.get("GITHUB_TOKEN") or os.environ.get("GH_TOKEN")
+    if token:
+        headers["Authorization"] = "Bearer " + token
+    try:
+        request = urllib.request.Request(url, headers=headers, method="GET")
+        with urllib.request.urlopen(request, timeout=timeout) as response:
+            status = getattr(response, "status", None)
+            if status is not None and int(status) != 200:
+                raise IssuerFetchError(f"GitHub returned HTTP {status} for the issuer record")
+            raw = response.read(MAX_ISSUER_RECORD_BYTES + 1)
+    except IssuerFetchError:
+        raise
+    except urllib.error.HTTPError as exc:
+        try:
+            exc.close()
+        except Exception:
+            pass
+        raise IssuerFetchError(
+            f"GitHub returned HTTP {exc.code} for the issuer record"
+        ) from exc
+    except (urllib.error.URLError, TimeoutError, OSError, ValueError) as exc:
+        raise IssuerFetchError(f"the issuer record fetch failed: {exc}") from exc
+    if len(raw) > MAX_ISSUER_RECORD_BYTES:
+        raise IssuerFetchError("the issuer record response is too large")
+    try:
+        payload = json.loads(raw.decode("utf-8"))
+    except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+        raise IssuerFetchError(f"the issuer record is not valid JSON: {exc}") from exc
+    if not isinstance(payload, Mapping):
+        raise IssuerFetchError("the issuer record is not a JSON object")
+    return payload
+
+
+def verify_issuer(
+    permit: Permit,
+    fetcher: IssuerFetcher | None = None,
+    expected_repo: str = ISSUER_REPO,
+) -> list[str]:
+    """Verify the permit's issuer record at execution time, or deny.
+
+    The URL shape and the matching numeric IDs are structural checks only; a
+    caller can forge them. This function fetches the comment the permit names
+    and requires: the comment exists, its numeric ID is the permit's record ID,
+    its author is issuer.login, and both its repository and its HTML URL are
+    this project's repository. Any fetch error returns a denial reason (fail
+    closed); an unavailable fetch never passes.
+    """
+
+    record_url = permit.issuer_record_url.strip()
+    match = ISSUER_RECORD_RE.fullmatch(record_url)
+    if match is None:
+        return [
+            "issuer.record_url is not the immutable GitHub issue/PR comment "
+            "URL required for execution-time verification"
+        ]
+    owner = match.group("owner")
+    repo = match.group("repo")
+    number = int(match.group("number"))
+    comment_id = int(match.group("comment"))
+    expected = expected_repo.strip()
+    if f"{owner}/{repo}".casefold() != expected.casefold():
+        return [
+            f"issuer record repository {owner}/{repo!r} is not this project's "
+            f"repository {expected!r}; denying"
+        ]
+    if comment_id != permit.issuer_record_id:
+        return ["issuer.record_id must equal the comment ID in issuer.record_url"]
+    login = permit.issuer_login.strip()
+    if not login:
+        return ["issuer.login is required before the issuer record can be verified"]
+
+    active = fetcher if fetcher is not None else github_issuer_fetcher
+    try:
+        payload = active(issuer_api_url(owner, repo, comment_id))
+    except Exception as exc:  # fail closed on any fetch/injection failure
+        detail = str(exc).strip() or type(exc).__name__
+        return [
+            "issuer record could not be verified at execution time "
+            f"({detail}); denying because the fetch is unavailable"
+        ]
+    if not isinstance(payload, Mapping):
+        return ["issuer record verification returned a malformed payload; denying"]
+
+    returned_id = payload.get("id")
+    if isinstance(returned_id, bool) or not isinstance(returned_id, int) or returned_id != comment_id:
+        return [
+            f"issuer record verification returned comment ID {returned_id!r}, "
+            f"not {comment_id}; denying"
+        ]
+    user = payload.get("user")
+    author = user.get("login") if isinstance(user, Mapping) else None
+    if not isinstance(author, str) or author.strip().casefold() != login.casefold():
+        return [
+            f"issuer record author {author!r} does not match issuer.login "
+            f"{permit.issuer_login!r}; denying"
+        ]
+
+    repository_url = payload.get("repository_url")
+    expected_api_repo = f"{ISSUER_API_ROOT}/repos/{owner}/{repo}".casefold()
+    if (
+        not isinstance(repository_url, str)
+        or repository_url.strip().rstrip("/").casefold() != expected_api_repo
+    ):
+        return [
+            f"issuer record repository_url {repository_url!r} is not "
+            f"{owner}/{repo}; denying"
+        ]
+
+    html_url = payload.get("html_url")
+    if not isinstance(html_url, str) or not html_url.strip():
+        return ["issuer record html_url is missing; denying"]
+    html = html_url.strip()
+    html_match = re.fullmatch(
+        r"https://github\.com/(?P<owner>[^/]+)/(?P<repo>[^/]+)/"
+        r"(?:issues|pull)/(?P<number>[1-9][0-9]*)#issuecomment-(?P<comment>[1-9][0-9]*)",
+        html,
+        re.IGNORECASE,
+    )
+    if html_match is None:
+        return [
+            f"issuer record html_url {html_url!r} is not an issue/PR comment URL; denying"
+        ]
+    if f"{html_match.group('owner')}/{html_match.group('repo')}".casefold() != expected.casefold():
+        return [
+            f"issuer record html_url {html_url!r} is not in this project's "
+            f"repository {expected!r}; denying"
+        ]
+    if int(html_match.group("comment")) != comment_id:
+        return [
+            f"issuer record html_url {html_url!r} does not name comment {comment_id}; denying"
+        ]
+    if int(html_match.group("number")) != number:
+        return [
+            f"issuer record html_url {html_url!r} does not name the permitted "
+            f"issue/PR {number}; denying"
+        ]
+
+    issue_url = payload.get("issue_url")
+    expected_issue = f"{ISSUER_API_ROOT}/repos/{owner}/{repo}/issues/{number}".casefold()
+    if (
+        not isinstance(issue_url, str)
+        or issue_url.strip().rstrip("/").casefold() != expected_issue
+    ):
+        return [
+            f"issuer record issue_url {issue_url!r} does not name the permitted "
+            f"issue/PR {number}; denying"
+        ]
+    return []
 
 
 @dataclass(frozen=True)
@@ -1066,9 +1258,113 @@ def read_snapshot(path: "str | Path") -> tuple[Resource, ...]:
 
 
 def default_ledger_path(checkout: "str | Path") -> Path:
-    """The default append-only permit-use ledger for a checkout."""
+    """The canonical append-only permit-use ledger for a checkout."""
 
     return Path(checkout) / DEFAULT_LEDGER_PATH
+
+
+def resolve_checkout_ledger(
+    checkout: "str | Path", ledger_path: "str | Path | None" = None
+) -> Path:
+    """Resolve the one permitted ledger path for a checkout, or deny.
+
+    A one-use ledger is only meaningful when every attempt reads and writes the
+    same file. The canonical location is <checkout>/.aegis/cleanup-ledger.json;
+    a relative value resolves against the checkout, and any value that resolves
+    to a different file (including one outside the checkout) is denied. That
+    removes the 'try again with another --ledger' replay escape.
+    """
+
+    checkout_path = Path(checkout)
+    canonical = default_ledger_path(checkout_path)
+    canonical_key = checkout_key(canonical)
+    checkout_root = checkout_key(checkout_path)
+    try:
+        canonical_inside = bool(canonical_key) and bool(checkout_root) and Path(
+            canonical_key
+        ).is_relative_to(Path(checkout_root))
+    except (OSError, ValueError):
+        canonical_inside = False
+    if not canonical_inside:
+        raise PermitError(
+            "the one-use ledger must resolve inside the checkout "
+            f"{str(checkout_path)!r}; {str(canonical)!r} resolves outside it, "
+            "so it cannot prove one use"
+        )
+    if ledger_path is None:
+        return canonical
+    candidate = Path(ledger_path)
+    if not candidate.is_absolute():
+        candidate = checkout_path / candidate
+    candidate_key = checkout_key(candidate)
+    if not candidate_key or candidate_key != canonical_key:
+        raise PermitError(
+            "the one-use ledger must be the checkout ledger "
+            f"{str(canonical)!r}; {str(candidate)!r} is a different file or is "
+            "outside the checkout, so it cannot prove one use"
+        )
+    return canonical
+
+
+def ledger_lock_path(path: "str | Path") -> Path:
+    """The O_CREAT|O_EXCL reservation lock file beside one ledger."""
+
+    destination = Path(path)
+    return destination.with_name(destination.name + LEDGER_LOCK_SUFFIX)
+
+
+@contextlib.contextmanager
+def ledger_lock(path: "str | Path") -> Iterable[Path]:
+    """Hold the atomic reservation lock for one ledger, or deny.
+
+    The lock file is created with O_CREAT|O_EXCL, which is atomic: a second
+    process (or a stale lock left by a crashed one) gets FileExistsError and
+    denies instead of racing the replay check and the append. The lock is
+    removed only after the reservation row is written. A stale lock is not
+    stolen automatically: deleting it requires a human to prove no cleanup is
+    in progress, because silently stealing it would reopen the race.
+    """
+
+    lock = ledger_lock_path(path)
+    try:
+        lock.parent.mkdir(parents=True, exist_ok=True)
+    except OSError as exc:
+        raise PermitError(f"cannot create the ledger lock directory {lock.parent}: {exc}") from exc
+    try:
+        descriptor = os.open(
+            str(lock), os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600
+        )
+    except FileExistsError:
+        raise PermitError(
+            f"the one-use ledger {str(Path(path))!r} is locked by a concurrent "
+            f"reservation ({str(lock)!r}); denying rather than racing it"
+        ) from None
+    except OSError as exc:
+        raise PermitError(f"cannot create the ledger lock {str(lock)!r}: {exc}") from exc
+    try:
+        payload = json.dumps(
+            {"pid": os.getpid(), "created_at": utc_now().isoformat()},
+            sort_keys=True,
+            separators=(",", ":"),
+        )
+        try:
+            os.write(descriptor, payload.encode("utf-8"))
+        finally:
+            os.close(descriptor)
+        descriptor = -1
+        yield lock
+    finally:
+        if descriptor >= 0:
+            try:
+                os.close(descriptor)
+            except OSError:
+                pass
+        try:
+            lock.unlink()
+        except FileNotFoundError:
+            pass
+        except OSError:
+            pass
 
 
 def _ledger_record_digest(record: Mapping[str, Any]) -> str:
@@ -1123,8 +1419,8 @@ def read_ledger(path: "str | Path") -> tuple[dict[str, Any], ...]:
     return tuple(records)
 
 
-def append_ledger(path: "str | Path", record: Mapping[str, Any]) -> Path:
-    """Append one hash-chained record; the chain makes reordering detectable."""
+def _append_ledger_record(path: "str | Path", record: Mapping[str, Any]) -> Path:
+    """Append one hash-chained record; caller holds the reservation lock."""
 
     destination = Path(path)
     records = read_ledger(destination)
@@ -1136,6 +1432,13 @@ def append_ledger(path: "str | Path", record: Mapping[str, Any]) -> Path:
     with destination.open("a", encoding="utf-8", newline="\n") as handle:
         handle.write(json.dumps(payload, sort_keys=True, separators=(",", ":")) + "\n")
     return destination
+
+
+def append_ledger(path: "str | Path", record: Mapping[str, Any]) -> Path:
+    """Append one hash-chained record under the ledger reservation lock."""
+
+    with ledger_lock(path):
+        return _append_ledger_record(path, record)
 
 
 def write_ledger(path: "str | Path", record: Mapping[str, Any]) -> Path:
@@ -1186,41 +1489,47 @@ def reserve_permit(
     second attempt.
     """
 
-    errors = permit_use_errors(path, permit)
-    if errors:
-        raise PermitError("; ".join(errors))
-    if permit.one_use is not True:
-        raise PermitError("permit.one_use must be true before it can be consumed")
-    try:
-        expiry = parse_instant(permit.expiry)
-    except (TypeError, ValueError) as exc:
-        raise PermitError(f"permit.expiry is not an ISO-8601 instant: {exc}") from exc
-    if expiry <= now:
-        raise PermitError(f"permit expired at {permit.expiry}")
-    record = {
-        "schema": LEDGER_SCHEMA,
-        "rule_id": RULE_ID,
-        "action": "permit-use",
-        "status": "consumed",
-        "recorded_at": now.isoformat(),
-        "permit_id": permit.permit_id,
-        "nonce": permit.nonce,
-        "issuer": {
-            "login": permit.issuer_login,
-            "record_url": permit.issuer_record_url,
-            "record_id": permit.issuer_record_id,
-        },
-        "approver": permit.approver,
-        "target": permit.target,
-        "resources": list(permit.resources),
-        "volumes": permit.volumes,
-        "checkout": str(checkout),
-        "command": command,
-        "permit_created_at": permit.created_at,
-        "expiry": permit.expiry,
-        "source": source,
-    }
-    return append_ledger(path, record)
+    # The replay check and the append happen inside the O_CREAT|O_EXCL lock,
+    # so two processes cannot both observe an unused permit and both consume
+    # it. A second process denies at the lock (or, after the first releases it,
+    # at the replay check) instead of racing the write.
+    with ledger_lock(path):
+        errors = permit_use_errors(path, permit)
+        if errors:
+            raise PermitError("; ".join(errors))
+        if permit.one_use is not True:
+            raise PermitError("permit.one_use must be true before it can be consumed")
+        try:
+            expiry = parse_instant(permit.expiry)
+        except (TypeError, ValueError) as exc:
+            raise PermitError(f"permit.expiry is not an ISO-8601 instant: {exc}") from exc
+        if expiry <= now:
+            raise PermitError(f"permit expired at {permit.expiry}")
+        record = {
+            "schema": LEDGER_SCHEMA,
+            "rule_id": RULE_ID,
+            "action": "permit-use",
+            "status": "consumed",
+            "recorded_at": now.isoformat(),
+            "permit_id": permit.permit_id,
+            "nonce": permit.nonce,
+            "issuer": {
+                "login": permit.issuer_login,
+                "record_url": permit.issuer_record_url,
+                "record_id": permit.issuer_record_id,
+            },
+            "approver": permit.approver,
+            "target": permit.target,
+            "resources": list(permit.resources),
+            "volumes": permit.volumes,
+            "checkout": str(checkout),
+            "command": command,
+            "permit_created_at": permit.created_at,
+            "expiry": permit.expiry,
+            "source": source,
+            "ledger_lock": str(ledger_lock_path(path)),
+        }
+        return _append_ledger_record(path, record)
 
 
 def replacement_errors(
@@ -1330,11 +1639,17 @@ class Guard:
         executor: Executor | None = None,
         now: Callable[[], datetime] | None = None,
         checkout: "str | Path | None" = None,
+        issuer_fetcher: IssuerFetcher | None = None,
+        issuer_repo: str = ISSUER_REPO,
     ) -> None:
         self.runner = runner
         self.executor = executor
         self.now = now or utc_now
         self.checkout = Path(checkout) if checkout is not None else None
+        # None means the production GitHub fetcher. Tests inject a fake so no
+        # test process reaches the network.
+        self.issuer_fetcher = issuer_fetcher
+        self.issuer_repo = issuer_repo
 
     def inventory(self, target: str, policy: Policy) -> tuple[Resource, ...]:
         rows: list[dict[str, Any]] = []
@@ -1361,6 +1676,10 @@ class Guard:
         errors = policy_errors(policy)
         errors.extend(validate_permit(permit, policy, self.now()))
         errors.extend(checkout_errors(permit, self.checkout))
+        # Structural issuer fields are not evidence. Fetch the comment the
+        # permit names; an unreachable or mismatched record denies here, before
+        # any inventory read or executor call.
+        errors.extend(verify_issuer(permit, self.issuer_fetcher, self.issuer_repo))
         if ledger_path is not None:
             errors.extend(permit_use_errors(ledger_path, permit))
         return errors
@@ -1519,11 +1838,15 @@ class Guard:
         )
 
     def _ledger_path(self, ledger_path: "str | Path | None") -> Path | None:
-        if ledger_path is not None:
-            return Path(ledger_path)
-        if self.checkout is not None:
-            return default_ledger_path(self.checkout)
-        return None
+        if self.checkout is None:
+            if ledger_path is None:
+                return None
+            raise PermitError(
+                "the one-use ledger must resolve inside the checkout; pass an "
+                "explicit --checkout (the permit's checkout binding) before "
+                "naming a ledger"
+            )
+        return resolve_checkout_ledger(self.checkout, ledger_path)
 
     def run(
         self,
@@ -1534,13 +1857,17 @@ class Guard:
         snapshot_dir: "str | Path | None" = None,
         ledger_path: "str | Path | None" = None,
     ) -> RunResult:
-        ledger = self._ledger_path(ledger_path)
-        ledger_text = str(ledger) if ledger is not None else None
         plan = classify_command(command)
+        try:
+            ledger = self._ledger_path(ledger_path)
+        except PermitError as exc:
+            verdict = Verdict(False, (str(exc),), plan=plan)
+            return RunResult(False, False, None, verdict, None, None)
+        ledger_text = str(ledger) if ledger is not None else None
 
-        # Static permit fields, the checkout binding and a replayed permit are
-        # checked before the first inventory read, so a bad permit never even
-        # reaches Docker.
+        # Static permit fields, the issuer record, the checkout binding and a
+        # replayed permit are checked before the first inventory read, so a bad
+        # permit never even reaches Docker.
         pre_errors = self._static_errors(permit, policy, ledger)
         if pre_errors:
             verdict = Verdict(False, tuple(dict.fromkeys(pre_errors)), plan=plan)
@@ -1832,6 +2159,7 @@ def main(
     runner: Runner | None = None,
     executor: Executor | None = None,
     now: datetime | None = None,
+    issuer_fetcher: IssuerFetcher | None = None,
 ) -> int:
     parser = build_parser()
     args = parser.parse_args(argv)
@@ -1903,6 +2231,7 @@ def main(
                 executor or SubprocessExecutor(),
                 now=lambda: current,
                 checkout=checkout,
+                issuer_fetcher=issuer_fetcher,
             )
             result = guard.run(
                 args.command,

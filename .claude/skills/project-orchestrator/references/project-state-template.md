@@ -292,10 +292,14 @@ types exactly as defined above.
 > volume prune`, `docker compose down -v`, and any `--no-backup` /
 > `--volumes` / `-v` / `--prune`. Configuration/environment-derived targets,
 > `--all`, wildcards and volume deletion without separate approval are
-> prohibited. A permit records the coordinator, target ID, exact resource
-> list, whether volumes are allowed and an expiry; volumes are preserved
-> unless `permit.volumes=true`, and a before/after snapshot plus ledger row
-> must prove only the named resources disappeared. Use
+> prohibited. A permit records the issuer's GitHub login and immutable
+> comment record, a unique nonce, `one_use: true`, the absolute checkout,
+> `created_at`, an expiry, the target ID, exact resource list and volume
+> policy. At execution the guard fetches that comment and requires its author
+> to be the issuer login and its repository to be this project's repo; an
+> unavailable fetch denies. Volumes are preserved unless
+> `permit.volumes=true`, and a before/after snapshot plus ledger row must
+> prove only the named resources disappeared. Use
 > `tools/resource_audit/cleanup_guard.py` as the only permitted path; the
 > phase-2 PreToolUse hook is NOT wired yet.
 
@@ -303,11 +307,17 @@ types exactly as defined above.
 `project_prefix`: `<slug>`. The three label keys are fixed as
 `aegis.project`, `aegis.item` and `aegis.owner`.
 
-**Cleanup permits — coordinator approval before a destructive cleanup**
+**Cleanup permits — issuer approval before a destructive cleanup**
 
-| Permit ID | Approver (coordinator) | Target project ID | Exact resource IDs | Volumes allowed | Expiry | Exact command | Status |
-|-----------|------------------------|-------------------|--------------------|-----------------|--------|---------------|--------|
-| (none recorded) | — | — | — | — | — | — | — |
+The permit is schema `aegis.cleanup-permit/2`. `Approver` is an optional
+display label only; the issuer login plus the immutable comment record is the
+identity, and execution fetches that record. A row without the issuer record,
+nonce, `one_use: true`, checkout, `created_at` and a future expiry is not a
+usable permit.
+
+| Permit ID | Issuer login | Issuer comment record (URL / numeric ID) | Nonce | One-use | Checkout | Target project ID | Exact resource IDs | Volumes allowed | Created at | Expiry | Exact command | Approver label | Status |
+|-----------|--------------|-----------------------------------------|-------|---------|----------|-------------------|--------------------|-----------------|------------|--------|---------------|----------------|--------|
+| (none recorded) | — | — | — | — | — | — | — | — | — | — | — | — | — |
 
 **Containers**
 
@@ -329,9 +339,9 @@ types exactly as defined above.
 
 **Label-only exceptions — correctly named resource that cannot carry labels (UNKNOWN, retained)**
 
-| Item | Exact container ID | Container name | Tool | Why labels cannot be set | Owner | Status |
-|------|-------------------|----------------|------|--------------------------|-------|--------|
-| (none recorded) | — | — | — | — | — | — |
+| Item | Exact container ID | Container name | Tool | Why labels cannot be set | Owner | Review date | Status |
+|------|-------------------|----------------|------|--------------------------|-------|-------------|--------|
+| (none recorded) | — | — | — | — | — | — | — |
 
 **Deferred creation — prefix or name could not be set; nothing was created**
 

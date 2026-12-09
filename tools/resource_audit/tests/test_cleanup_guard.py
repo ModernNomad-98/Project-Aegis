@@ -5,6 +5,7 @@ real container engine or the Supabase CLI.
 """
 
 import contextlib
+import dataclasses
 import importlib.util
 import io
 import json
@@ -31,6 +32,24 @@ TARGET = "waypoint-pm-563-p16qa"
 POLICY = cg.Policy("waypoint-pm", "563-p16qa")
 CONFIG_POLICY = cg.Policy("waypoint-pm", "563-p16qa", "repo-default")
 
+_REAL_URLOPEN = cg.urllib.request.urlopen
+_REAL_GITHUB_FETCHER = cg.github_issuer_fetcher
+
+
+def _blocked_urlopen(*args, **kwargs):
+    raise AssertionError("a test attempted a real network fetch")
+
+
+def setUpModule():
+    # Belt and braces: every test injects a fake issuer fetcher, and a test
+    # that forgets one must not reach the network. The production-fetcher test
+    # patches this function locally.
+    cg.urllib.request.urlopen = _blocked_urlopen
+
+
+def tearDownModule():
+    cg.urllib.request.urlopen = _REAL_URLOPEN
+
 
 def fixture(name):
     return json.loads((FIXTURES / name).read_text(encoding="utf-8"))
@@ -44,9 +63,51 @@ def permit(name="permit_lane.json", **overrides):
 
 
 def permit_with(name="permit_lane.json", **changes):
-    import dataclasses
-
     return dataclasses.replace(permit(name), **changes)
+
+
+ISSUER_CALLS: list[str] = []
+
+
+def issuer_comment(
+    comment_id=7564937071,
+    login="ModernNomad-98",
+    repo="ModernNomad-98/Project-Aegis",
+    number=910,
+):
+    """A GitHub issue-comment payload shaped like the REST API response."""
+
+    return {
+        "id": comment_id,
+        "user": {"login": login},
+        "repository_url": "https://api.github.com/repos/" + repo,
+        "html_url": (
+            "https://github.com/" + repo + "/issues/" + str(number)
+            + "#issuecomment-" + str(comment_id)
+        ),
+        "issue_url": (
+            "https://api.github.com/repos/" + repo + "/issues/" + str(number)
+        ),
+    }
+
+
+def fake_issuer(url):
+    """Injected issuer fetcher: records the URL and returns a valid comment."""
+
+    ISSUER_CALLS.append(url)
+    return issuer_comment()
+
+
+def make_guard(active, executor=None, issuer_fetcher=fake_issuer, **kwargs):
+    """A Guard with a fake issuer fetcher, so tests never reach the network."""
+
+    return cg.Guard(
+        active,
+        executor if executor is not None else active.execute,
+        now=lambda: NOW,
+        issuer_fetcher=issuer_fetcher,
+        **kwargs,
+    )
 
 
 class FakeEngine:
@@ -93,7 +154,7 @@ class AcceptanceCases(unittest.TestCase):
 
     def check(self, command, permit_obj=None, policy=POLICY, engine_obj=None):
         active = engine_obj or engine("inventory_lane.json")
-        verdict = cg.Guard(active, active.execute, now=lambda: NOW).check(
+        verdict = make_guard(active).check(
             command, permit_obj or permit(), policy
         )
         return verdict, active
@@ -148,10 +209,11 @@ class AcceptanceCases(unittest.TestCase):
     def test_case_6_valid_lane_cleanup_with_permit_and_proof_is_allowed(self):
         active = engine("inventory_lane.json", remove={"aaaaaaaaaaaa"})
         with tempfile.TemporaryDirectory() as tmp:
-            ledger = Path(tmp) / "ledger.jsonl"
-            result = cg.Guard(active, active.execute, now=lambda: NOW).run(
+            checkout = Path(tmp)
+            ledger = cg.default_ledger_path(checkout)
+            result = make_guard(active, checkout=checkout).run(
                 "docker rm aaaaaaaaaaaa",
-                permit("permit_container.json"),
+                permit("permit_container.json", checkout=checkout),
                 POLICY,
                 ledger_path=ledger,
             )
@@ -178,10 +240,11 @@ class AcceptanceCases(unittest.TestCase):
             remove={"aaaaaaaaaaaa", "bbbbbbbbbbbb", "vol-lane-1"},
         )
         with tempfile.TemporaryDirectory() as tmp:
-            ledger = Path(tmp) / "ledger.jsonl"
-            result = cg.Guard(active, active.execute, now=lambda: NOW).run(
+            checkout = Path(tmp)
+            ledger = cg.default_ledger_path(checkout)
+            result = make_guard(active, checkout=checkout).run(
                 "supabase stop --project-id " + TARGET + " --no-backup",
-                permit("permit_lane_volumes.json"),
+                permit("permit_lane_volumes.json", checkout=checkout),
                 CONFIG_POLICY,
                 ledger_path=ledger,
             )
@@ -213,7 +276,7 @@ class AcceptanceCases(unittest.TestCase):
 class FixtureCases(unittest.TestCase):
     def test_foreign_object_denies_cleanup(self):
         active = engine("inventory_foreign.json")
-        verdict = cg.Guard(active, active.execute, now=lambda: NOW).check(
+        verdict = make_guard(active).check(
             "docker rm aaaaaaaaaaaa", permit("permit_container.json"), POLICY
         )
         self.assertFalse(verdict.allowed)
@@ -221,7 +284,7 @@ class FixtureCases(unittest.TestCase):
 
     def test_unknown_object_denies_cleanup(self):
         active = engine("inventory_unknown.json")
-        verdict = cg.Guard(active, active.execute, now=lambda: NOW).check(
+        verdict = make_guard(active).check(
             "docker rm aaaaaaaaaaaa", permit("permit_container.json"), POLICY
         )
         self.assertFalse(verdict.allowed)
@@ -229,7 +292,7 @@ class FixtureCases(unittest.TestCase):
 
     def test_shared_object_denies_cleanup(self):
         active = engine("inventory_shared.json")
-        verdict = cg.Guard(active, active.execute, now=lambda: NOW).check(
+        verdict = make_guard(active).check(
             "docker rm aaaaaaaaaaaa", permit("permit_container.json"), POLICY
         )
         self.assertFalse(verdict.allowed)
@@ -261,7 +324,7 @@ class FixtureCases(unittest.TestCase):
 
     def test_hard_denials_do_not_need_a_permit_to_be_read(self):
         active = engine("inventory_lane.json")
-        guard = cg.Guard(active, active.execute, now=lambda: NOW)
+        guard = make_guard(active)
         for command in (
             "docker system prune -a --volumes",
             "docker volume prune",
@@ -275,7 +338,7 @@ class FixtureCases(unittest.TestCase):
     def test_expired_permit_denies(self):
         expired = permit("permit_container.json", expiry="2026-12-09T17:00:00Z")
         active = engine("inventory_lane.json")
-        verdict = cg.Guard(active, active.execute, now=lambda: NOW).check(
+        verdict = make_guard(active).check(
             "docker rm aaaaaaaaaaaa", expired, POLICY
         )
         self.assertFalse(verdict.allowed)
@@ -284,7 +347,7 @@ class FixtureCases(unittest.TestCase):
     def test_lane_approver_is_not_the_coordinator(self):
         bad = permit("permit_container.json", approver="lane")
         active = engine("inventory_lane.json")
-        verdict = cg.Guard(active, active.execute, now=lambda: NOW).check(
+        verdict = make_guard(active).check(
             "docker rm aaaaaaaaaaaa", bad, POLICY
         )
         self.assertFalse(verdict.allowed)
@@ -312,7 +375,7 @@ class FixtureCases(unittest.TestCase):
 
     def test_container_name_is_not_an_exact_id(self):
         active = engine("inventory_lane.json")
-        verdict = cg.Guard(active, active.execute, now=lambda: NOW).check(
+        verdict = make_guard(active).check(
             "docker rm waypoint-pm-563-p16qa-db",
             permit(resources=["waypoint-pm-563-p16qa-db"]),
             POLICY,
@@ -323,16 +386,17 @@ class FixtureCases(unittest.TestCase):
     def test_volume_removal_needs_a_volumes_permit_and_exact_id(self):
         active = engine("inventory_lane.json", remove={"vol-lane-1"})
         with tempfile.TemporaryDirectory() as tmp:
-            result = cg.Guard(active, active.execute, now=lambda: NOW).run(
+            checkout = Path(tmp)
+            result = make_guard(active, checkout=checkout).run(
                 "docker volume rm vol-lane-1",
-                permit(resources=["vol-lane-1"], volumes=True),
+                permit(resources=["vol-lane-1"], volumes=True, checkout=checkout),
                 POLICY,
-                ledger_path=Path(tmp) / "ledger.json",
+                ledger_path=cg.default_ledger_path(checkout),
             )
         self.assertTrue(result.allowed)
         self.assertEqual(result.diff.disappeared, ("vol-lane-1",))
 
-        denied = cg.Guard(active, active.execute, now=lambda: NOW).check(
+        denied = make_guard(active).check(
             "docker volume rm vol-lane-1",
             permit(resources=["vol-lane-1"], volumes=False),
             POLICY,
@@ -373,7 +437,7 @@ class LabelRequirementCases(unittest.TestCase):
         for fixture_name, resource_id in self.PARTIAL_CASES:
             with self.subTest(fixture=fixture_name):
                 active = engine(fixture_name, remove={resource_id})
-                guard = cg.Guard(active, active.execute, now=lambda: NOW)
+                guard = make_guard(active)
                 command = "docker rm " + resource_id
                 denied = guard.check(
                     command, permit(resources=[resource_id]), POLICY
@@ -389,13 +453,14 @@ class LabelRequirementCases(unittest.TestCase):
 
     def test_full_required_labels_allow_execution(self):
         active = engine("inventory_labels_full.json", remove={"e22222222222"})
-        guard = cg.Guard(active, active.execute, now=lambda: NOW)
         with tempfile.TemporaryDirectory() as tmp:
+            checkout = Path(tmp)
+            guard = make_guard(active, checkout=checkout)
             result = guard.run(
                 "docker rm e22222222222",
-                permit(resources=["e22222222222"]),
+                permit(resources=["e22222222222"], checkout=checkout),
                 POLICY,
-                ledger_path=Path(tmp) / "ledger.json",
+                ledger_path=cg.default_ledger_path(checkout),
             )
         self.assertTrue(result.allowed)
         self.assertTrue(result.executed)
@@ -416,7 +481,7 @@ class LabelRequirementCases(unittest.TestCase):
             "inventory_unlabelled.json",
             remove={"aaaaaaaaaaaa", "bbbbbbbbbbbb", "vol-lane-1"},
         )
-        guard = cg.Guard(active, active.execute, now=lambda: NOW)
+        guard = make_guard(active)
         command = "supabase stop --project-id " + TARGET + " --no-backup"
         denied = guard.check(command, permit("permit_lane_volumes.json"), POLICY)
         self.assertFalse(denied.allowed)
@@ -435,7 +500,7 @@ class HardDenialCases(unittest.TestCase):
             "inventory_lane.json",
             remove={"aaaaaaaaaaaa", "bbbbbbbbbbbb", "vol-lane-1"},
         )
-        guard = cg.Guard(active, active.execute, now=lambda: NOW)
+        guard = make_guard(active)
         command = "supabase stop --project-id " + TARGET + " --prune"
         for permit_name in ("permit_lane.json", "permit_lane_volumes.json"):
             with self.subTest(permit=permit_name):
@@ -461,7 +526,7 @@ class HardDenialCases(unittest.TestCase):
                     "inventory_lane.json",
                     remove={"aaaaaaaaaaaa", "bbbbbbbbbbbb", "vol-lane-1"},
                 )
-                guard = cg.Guard(active, active.execute, now=lambda: NOW)
+                guard = make_guard(active)
                 verdict = guard.check(
                     command, permit("permit_lane_volumes.json"), POLICY
                 )
@@ -482,7 +547,7 @@ class HardDenialCases(unittest.TestCase):
             "inventory_lane.json",
             remove={"aaaaaaaaaaaa", "bbbbbbbbbbbb", "vol-lane-1"},
         )
-        guard = cg.Guard(active, active.execute, now=lambda: NOW)
+        guard = make_guard(active)
         verdict = guard.check(
             "docker compose -p " + TARGET + " down",
             permit("permit_lane_volumes.json"),
@@ -494,18 +559,19 @@ class HardDenialCases(unittest.TestCase):
 class LedgerAndCliCases(unittest.TestCase):
     def test_ledger_appends_denied_then_proved(self):
         active = engine("inventory_lane.json", remove={"aaaaaaaaaaaa"})
-        guard = cg.Guard(active, active.execute, now=lambda: NOW)
         with tempfile.TemporaryDirectory() as tmp:
-            ledger = Path(tmp) / "ledger.jsonl"
+            checkout = Path(tmp)
+            ledger = cg.default_ledger_path(checkout)
+            guard = make_guard(active, checkout=checkout)
             guard.run(
                 "supabase stop --workdir . --no-backup",
-                permit(),
+                permit(checkout=checkout),
                 POLICY,
                 ledger_path=ledger,
             )
             guard.run(
                 "docker rm aaaaaaaaaaaa",
-                permit("permit_container.json"),
+                permit("permit_container.json", checkout=checkout),
                 POLICY,
                 ledger_path=ledger,
             )
@@ -599,7 +665,8 @@ class LedgerAndCliCases(unittest.TestCase):
 
     def test_cli_permit_accepts_the_minimal_shape_and_run_still_needs_policy(self):
         with tempfile.TemporaryDirectory() as tmp:
-            destination = Path(tmp) / "permit.json"
+            checkout = Path(tmp)
+            destination = checkout / "permit.json"
             with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
                 code = cg.main(
                     [
@@ -607,7 +674,7 @@ class LedgerAndCliCases(unittest.TestCase):
                         "--target", TARGET,
                         "--resources", "aaaaaaaaaaaa",
                         "--no-volumes",
-                        "--checkout", str(CHECKOUT),
+                        "--checkout", str(checkout),
                         "--issuer-login", "ModernNomad-98",
                         "--issuer-record-url",
                         "https://github.com/ModernNomad-98/Project-Aegis/issues/910#issuecomment-7564937071",
@@ -626,13 +693,13 @@ class LedgerAndCliCases(unittest.TestCase):
                         "run",
                         "--permit", str(destination),
                         "--command", "docker rm aaaaaaaaaaaa",
-                        "--checkout", str(CHECKOUT),
+                        "--checkout", str(checkout),
                         "--dry-run",
-                        "--ledger", str(Path(tmp) / "ledger.jsonl"),
                     ],
                     runner=active,
                     executor=active.execute,
                     now=NOW,
+                    issuer_fetcher=fake_issuer,
                 )
             self.assertEqual(denied, 2)
             self.assertEqual(active.execute_calls, [])
@@ -666,11 +733,12 @@ class LedgerAndCliCases(unittest.TestCase):
             "subprocess.run", side_effect=AssertionError("real subprocess invoked")
         ):
             with tempfile.TemporaryDirectory() as tmp:
-                result = cg.Guard(active, active.execute, now=lambda: NOW).run(
+                checkout = Path(tmp)
+                result = make_guard(active, checkout=checkout).run(
                     "docker rm aaaaaaaaaaaa",
-                    permit("permit_container.json"),
+                    permit("permit_container.json", checkout=checkout),
                     POLICY,
-                    ledger_path=Path(tmp) / "ledger.json",
+                    ledger_path=cg.default_ledger_path(checkout),
                 )
         self.assertTrue(result.allowed)
         self.assertEqual(len(active.execute_calls), 1)
@@ -710,11 +778,16 @@ class PermitIdentityCases(unittest.TestCase):
     def run_denied(self, permit_obj, needle):
         active = engine("inventory_lane.json", remove={"aaaaaaaaaaaa"})
         with tempfile.TemporaryDirectory() as tmp:
-            result = cg.Guard(active, active.execute, now=lambda: NOW).run(
+            checkout = Path(tmp)
+            if str(permit_obj.checkout) == str(CHECKOUT):
+                # Bind a valid permit to the temp checkout so the ledger stays
+                # inside it; invalid-checkout cases keep their own value.
+                permit_obj = dataclasses.replace(permit_obj, checkout=str(checkout))
+            result = make_guard(active, checkout=checkout).run(
                 "docker rm aaaaaaaaaaaa",
                 permit_obj,
                 POLICY,
-                ledger_path=Path(tmp) / "ledger.json",
+                ledger_path=cg.default_ledger_path(checkout),
             )
         self.assertFalse(result.allowed)
         self.assertFalse(result.executed)
@@ -778,16 +851,12 @@ class PermitIdentityCases(unittest.TestCase):
     def test_wrong_checkout_is_denied_before_inventory(self):
         active = engine("inventory_lane.json")
         with tempfile.TemporaryDirectory() as tmp:
-            result = cg.Guard(
-                active,
-                active.execute,
-                now=lambda: NOW,
-                checkout=Path(tmp),
-            ).run(
+            checkout = Path(tmp)
+            result = make_guard(active, checkout=checkout).run(
                 "docker rm aaaaaaaaaaaa",
                 permit("permit_container.json"),
                 POLICY,
-                ledger_path=Path(tmp) / "ledger.json",
+                ledger_path=cg.default_ledger_path(checkout),
             )
         self.assertFalse(result.allowed)
         self.assertIn("does not match the intended checkout", " | ".join(result.verdict.reasons))
@@ -798,10 +867,11 @@ class PermitIdentityCases(unittest.TestCase):
 class ReplayAndObjectReplacementCases(unittest.TestCase):
     def test_second_use_of_the_same_permit_is_denied(self):
         active = engine("inventory_lane.json", remove={"aaaaaaaaaaaa"})
-        guard = cg.Guard(active, active.execute, now=lambda: NOW)
         with tempfile.TemporaryDirectory() as tmp:
-            ledger = Path(tmp) / "ledger.json"
-            permit_obj = permit("permit_container.json")
+            checkout = Path(tmp)
+            ledger = cg.default_ledger_path(checkout)
+            guard = make_guard(active, checkout=checkout)
+            permit_obj = permit("permit_container.json", checkout=checkout)
             first = guard.run(
                 "docker rm aaaaaaaaaaaa",
                 permit_obj,
@@ -823,10 +893,11 @@ class ReplayAndObjectReplacementCases(unittest.TestCase):
 
     def test_reused_nonce_with_a_new_permit_id_is_denied(self):
         active = engine("inventory_lane.json", remove={"aaaaaaaaaaaa"})
-        guard = cg.Guard(active, active.execute, now=lambda: NOW)
-        original = permit("permit_container.json")
         with tempfile.TemporaryDirectory() as tmp:
-            ledger = Path(tmp) / "ledger.json"
+            checkout = Path(tmp)
+            ledger = cg.default_ledger_path(checkout)
+            guard = make_guard(active, checkout=checkout)
+            original = permit("permit_container.json", checkout=checkout)
             first = guard.run(
                 "docker rm aaaaaaaaaaaa",
                 original,
@@ -834,7 +905,8 @@ class ReplayAndObjectReplacementCases(unittest.TestCase):
                 ledger_path=ledger,
             )
             self.assertTrue(first.allowed)
-            reused = permit_with(
+            reused = dataclasses.replace(
+                original,
                 permit_id="CP-REUSED-NONCE",
                 nonce=original.nonce,
             )
@@ -852,13 +924,14 @@ class ReplayAndObjectReplacementCases(unittest.TestCase):
         active = SequencedEngine(
             [fixture("inventory_lane.json"), fixture("inventory_replaced_same_name.json")]
         )
-        guard = cg.Guard(active, active.execute, now=lambda: NOW)
         with tempfile.TemporaryDirectory() as tmp:
+            checkout = Path(tmp)
+            guard = make_guard(active, checkout=checkout)
             result = guard.run(
                 "docker rm aaaaaaaaaaaa",
-                permit("permit_container.json"),
+                permit("permit_container.json", checkout=checkout),
                 POLICY,
-                ledger_path=Path(tmp) / "ledger.json",
+                ledger_path=cg.default_ledger_path(checkout),
             )
         self.assertFalse(result.allowed)
         self.assertFalse(result.executed)
@@ -869,13 +942,14 @@ class ReplayAndObjectReplacementCases(unittest.TestCase):
         active = SequencedEngine(
             [fixture("inventory_lane.json"), fixture("inventory_volume_replaced.json")]
         )
-        guard = cg.Guard(active, active.execute, now=lambda: NOW)
         with tempfile.TemporaryDirectory() as tmp:
+            checkout = Path(tmp)
+            guard = make_guard(active, checkout=checkout)
             result = guard.run(
                 "supabase stop --project-id " + TARGET + " --no-backup",
-                permit("permit_lane_volumes.json"),
+                permit("permit_lane_volumes.json", checkout=checkout),
                 POLICY,
-                ledger_path=Path(tmp) / "ledger.json",
+                ledger_path=cg.default_ledger_path(checkout),
             )
         self.assertFalse(result.allowed)
         self.assertFalse(result.executed)
@@ -894,11 +968,12 @@ class ReplayAndObjectReplacementCases(unittest.TestCase):
             return active.execute(argv)
 
         with tempfile.TemporaryDirectory() as tmp:
-            ledger = Path(tmp) / "ledger.json"
+            checkout = Path(tmp)
+            ledger = cg.default_ledger_path(checkout)
             observed["ledger"] = ledger
-            result = cg.Guard(active, executor, now=lambda: NOW).run(
+            result = make_guard(active, executor, checkout=checkout).run(
                 "docker rm aaaaaaaaaaaa",
-                permit("permit_container.json"),
+                permit("permit_container.json", checkout=checkout),
                 POLICY,
                 ledger_path=ledger,
             )
@@ -923,12 +998,9 @@ class ReplayAndObjectReplacementCases(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             checkout = Path(tmp)
             permit_obj = permit("permit_container.json", checkout=checkout)
-            result = cg.Guard(
-                active,
-                active.execute,
-                now=lambda: NOW,
-                checkout=checkout,
-            ).run("docker rm aaaaaaaaaaaa", permit_obj, POLICY)
+            result = make_guard(active, checkout=checkout).run(
+                "docker rm aaaaaaaaaaaa", permit_obj, POLICY
+            )
             default = cg.default_ledger_path(checkout)
             self.assertTrue(default.is_file(), default)
             self.assertEqual(default, checkout / ".aegis" / "cleanup-ledger.json")
@@ -954,12 +1026,13 @@ class ReplayAndObjectReplacementCases(unittest.TestCase):
                         "--permit", ".aegis/cleanup-permit.json",
                         "--checkout", str(checkout),
                         "--command", "supabase stop --project-id " + TARGET + " --no-backup",
-                        "--ledger", str(Path(tmp) / "ledger.json"),
+                        "--ledger", ".aegis/cleanup-ledger.json",
                         "--dry-run",
                     ],
                     runner=active,
                     executor=active.execute,
                     now=NOW,
+                    issuer_fetcher=fake_issuer,
                 )
             payload = json.loads(output.getvalue())
         self.assertEqual(code, 0)
@@ -1000,12 +1073,12 @@ class ReplayAndObjectReplacementCases(unittest.TestCase):
                         "--permit", str(permit_path),
                         "--checkout", str(checkout),
                         "--command", "supabase stop --project-id " + TARGET,
-                        "--ledger", str(Path(tmp) / "ledger.json"),
                         "--dry-run",
                     ],
                     runner=active,
                     executor=active.execute,
                     now=NOW,
+                    issuer_fetcher=fake_issuer,
                 )
             payload = json.loads(output.getvalue())
         self.assertEqual(code, 2)
@@ -1014,6 +1087,360 @@ class ReplayAndObjectReplacementCases(unittest.TestCase):
             "does not match the intended checkout",
             " | ".join(payload["verdict"]["reasons"]),
         )
+
+class IssuerVerificationCases(unittest.TestCase):
+    """B1: the issuer record is fetched and verified, not structural only."""
+
+    def setUp(self):
+        ISSUER_CALLS.clear()
+
+    def run_case(self, fetcher=fake_issuer, **permit_changes):
+        active = engine("inventory_lane.json", remove={"aaaaaaaaaaaa"})
+        with tempfile.TemporaryDirectory() as tmp:
+            checkout = Path(tmp)
+            permit_obj = permit("permit_container.json", checkout=checkout)
+            if permit_changes:
+                permit_obj = dataclasses.replace(permit_obj, **permit_changes)
+            result = make_guard(
+                active, checkout=checkout, issuer_fetcher=fetcher
+            ).run(
+                "docker rm aaaaaaaaaaaa",
+                permit_obj,
+                POLICY,
+                ledger_path=cg.default_ledger_path(checkout),
+            )
+        return result, active
+
+    def test_valid_comment_allows_execution_and_uses_the_api_endpoint(self):
+        result, active = self.run_case()
+        self.assertTrue(result.allowed)
+        self.assertTrue(result.executed)
+        self.assertEqual(active.execute_calls, [["docker", "rm", "aaaaaaaaaaaa"]])
+        expected_url = (
+            "https://api.github.com/repos/ModernNomad-98/Project-Aegis/"
+            "issues/comments/7564937071"
+        )
+        self.assertTrue(ISSUER_CALLS)
+        self.assertEqual(set(ISSUER_CALLS), {expected_url})
+
+    def test_forged_login_denies_before_inventory_and_execution(self):
+        result, active = self.run_case(issuer_login="forged-login")
+        self.assertFalse(result.allowed)
+        self.assertFalse(result.executed)
+        self.assertIn(
+            "does not match issuer.login", " | ".join(result.verdict.reasons)
+        )
+        self.assertEqual(active.inventory_calls, [])
+        self.assertEqual(active.execute_calls, [])
+
+    def test_other_repository_denies_before_fetching(self):
+        result, active = self.run_case(
+            issuer_record_url=(
+                "https://github.com/someone/Project-Aegis/issues/910"
+                "#issuecomment-7564937071"
+            )
+        )
+        self.assertFalse(result.allowed)
+        self.assertIn(
+            "is not this project's repository", " | ".join(result.verdict.reasons)
+        )
+        self.assertEqual(ISSUER_CALLS, [])
+        self.assertEqual(active.inventory_calls, [])
+        self.assertEqual(active.execute_calls, [])
+
+    def test_nonexistent_comment_denies(self):
+        def missing(url):
+            ISSUER_CALLS.append(url)
+            raise cg.IssuerFetchError("GitHub returned HTTP 404 for the issuer record")
+
+        result, active = self.run_case(fetcher=missing)
+        self.assertFalse(result.allowed)
+        self.assertFalse(result.executed)
+        self.assertIn("could not be verified", " | ".join(result.verdict.reasons))
+        self.assertIn("404", " | ".join(result.verdict.reasons))
+        self.assertEqual(active.inventory_calls, [])
+        self.assertEqual(active.execute_calls, [])
+
+    def test_unavailable_fetch_denies_rather_than_passing(self):
+        def offline(url):
+            ISSUER_CALLS.append(url)
+            raise OSError("network unreachable")
+
+        result, active = self.run_case(fetcher=offline)
+        self.assertFalse(result.allowed)
+        self.assertFalse(result.executed)
+        self.assertIn("fetch is unavailable", " | ".join(result.verdict.reasons))
+        self.assertEqual(active.inventory_calls, [])
+        self.assertEqual(active.execute_calls, [])
+
+    def test_fetched_author_mismatch_denies(self):
+        def wrong_author(url):
+            ISSUER_CALLS.append(url)
+            return issuer_comment(login="someone-else")
+
+        result, active = self.run_case(fetcher=wrong_author)
+        self.assertFalse(result.allowed)
+        self.assertIn(
+            "does not match issuer.login", " | ".join(result.verdict.reasons)
+        )
+        self.assertEqual(active.execute_calls, [])
+
+    def test_fetched_repository_mismatch_denies(self):
+        def wrong_repo(url):
+            ISSUER_CALLS.append(url)
+            return issuer_comment(repo="someone/elsewhere")
+
+        result, active = self.run_case(fetcher=wrong_repo)
+        self.assertFalse(result.allowed)
+        self.assertIn("repository_url", " | ".join(result.verdict.reasons))
+        self.assertEqual(active.execute_calls, [])
+
+    def test_fetched_comment_id_mismatch_denies(self):
+        def wrong_id(url):
+            ISSUER_CALLS.append(url)
+            return issuer_comment(comment_id=1)
+
+        result, active = self.run_case(fetcher=wrong_id)
+        self.assertFalse(result.allowed)
+        self.assertIn("comment ID", " | ".join(result.verdict.reasons))
+        self.assertEqual(active.execute_calls, [])
+
+    def test_injected_fetcher_means_no_network_call(self):
+        with mock.patch.object(
+            cg.urllib.request,
+            "urlopen",
+            side_effect=AssertionError("network used despite an injected fetcher"),
+        ):
+            result, active = self.run_case()
+        self.assertTrue(result.allowed)
+        self.assertTrue(ISSUER_CALLS)
+        self.assertEqual(len(active.execute_calls), 1)
+
+    def test_production_fetcher_calls_the_github_comment_api(self):
+        class FakeResponse:
+            status = 200
+
+            def __init__(self, payload):
+                self.payload = payload
+
+            def read(self, size=-1):
+                return json.dumps(self.payload).encode("utf-8")
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, exc_type, exc, traceback):
+                return False
+
+        url = (
+            "https://api.github.com/repos/ModernNomad-98/Project-Aegis/"
+            "issues/comments/7564937071"
+        )
+        with mock.patch.object(
+            cg.urllib.request,
+            "urlopen",
+            return_value=FakeResponse(issuer_comment()),
+        ) as opened:
+            payload = _REAL_GITHUB_FETCHER(url)
+        self.assertEqual(payload["id"], 7564937071)
+        request = opened.call_args.args[0]
+        self.assertEqual(request.full_url, url)
+        self.assertEqual(
+            request.get_header("Accept"), "application/vnd.github+json"
+        )
+
+    def test_production_fetcher_http_error_is_fetch_error(self):
+        import urllib.error
+
+        with mock.patch.object(
+            cg.urllib.request,
+            "urlopen",
+            side_effect=urllib.error.HTTPError(
+                "https://api.github.com/x", 404, "Not Found", {}, io.BytesIO(b"")
+            ),
+        ):
+            with self.assertRaises(cg.IssuerFetchError) as raised:
+                _REAL_GITHUB_FETCHER("https://api.github.com/x")
+        self.assertIn("404", str(raised.exception))
+
+
+class LedgerContainmentAndLockCases(unittest.TestCase):
+    """B2: one checkout ledger, and an atomic O_CREAT|O_EXCL reservation."""
+
+    def active_engine(self):
+        return engine("inventory_lane.json", remove={"aaaaaaaaaaaa"})
+
+    def test_out_of_checkout_ledger_is_denied(self):
+        active = self.active_engine()
+        with tempfile.TemporaryDirectory() as tmp:
+            checkout = Path(tmp) / "checkout"
+            checkout.mkdir()
+            outside = Path(tmp) / "outside-ledger.json"
+            result = make_guard(active, checkout=checkout).run(
+                "docker rm aaaaaaaaaaaa",
+                permit("permit_container.json", checkout=checkout),
+                POLICY,
+                ledger_path=outside,
+            )
+        self.assertFalse(result.allowed)
+        self.assertIn("checkout ledger", " | ".join(result.verdict.reasons))
+        self.assertEqual(active.execute_calls, [])
+        self.assertFalse(outside.exists())
+
+    def test_alternate_in_checkout_ledger_is_denied(self):
+        active = self.active_engine()
+        with tempfile.TemporaryDirectory() as tmp:
+            checkout = Path(tmp)
+            alternate = checkout / ".aegis" / "other-ledger.json"
+            result = make_guard(active, checkout=checkout).run(
+                "docker rm aaaaaaaaaaaa",
+                permit("permit_container.json", checkout=checkout),
+                POLICY,
+                ledger_path=alternate,
+            )
+        self.assertFalse(result.allowed)
+        self.assertIn("checkout ledger", " | ".join(result.verdict.reasons))
+        self.assertEqual(active.execute_calls, [])
+        self.assertFalse(alternate.exists())
+
+    def test_same_permit_with_two_ledger_paths_denies_the_second_use(self):
+        active = self.active_engine()
+        with tempfile.TemporaryDirectory() as tmp:
+            checkout = Path(tmp)
+            ledger = cg.default_ledger_path(checkout)
+            guard = make_guard(active, checkout=checkout)
+            permit_obj = permit("permit_container.json", checkout=checkout)
+            first = guard.run(
+                "docker rm aaaaaaaaaaaa", permit_obj, POLICY, ledger_path=ledger
+            )
+            self.assertTrue(first.allowed)
+            other_path = Path(tmp) / "elsewhere.json"
+            second = guard.run(
+                "docker rm aaaaaaaaaaaa", permit_obj, POLICY, ledger_path=other_path
+            )
+            self.assertFalse(second.allowed)
+            self.assertIn("checkout ledger", " | ".join(second.verdict.reasons))
+            third = guard.run(
+                "docker rm aaaaaaaaaaaa", permit_obj, POLICY, ledger_path=ledger
+            )
+            self.assertFalse(third.allowed)
+            self.assertIn("already used", " | ".join(third.verdict.reasons))
+        self.assertEqual(len(active.execute_calls), 1)
+        self.assertFalse(other_path.exists())
+
+    def test_reused_nonce_denies_regardless_of_ledger_path(self):
+        active = self.active_engine()
+        with tempfile.TemporaryDirectory() as tmp:
+            checkout = Path(tmp)
+            ledger = cg.default_ledger_path(checkout)
+            guard = make_guard(active, checkout=checkout)
+            original = permit("permit_container.json", checkout=checkout)
+            first = guard.run(
+                "docker rm aaaaaaaaaaaa", original, POLICY, ledger_path=ledger
+            )
+            self.assertTrue(first.allowed)
+            reused = dataclasses.replace(
+                original, permit_id="CP-REUSED-NONCE", nonce=original.nonce
+            )
+            wrong_path = guard.run(
+                "docker rm aaaaaaaaaaaa",
+                reused,
+                POLICY,
+                ledger_path=Path(tmp) / "other.json",
+            )
+            self.assertFalse(wrong_path.allowed)
+            canonical = guard.run(
+                "docker rm aaaaaaaaaaaa", reused, POLICY, ledger_path=ledger
+            )
+            self.assertFalse(canonical.allowed)
+            self.assertIn("nonce", " | ".join(canonical.verdict.reasons).lower())
+        self.assertEqual(len(active.execute_calls), 1)
+
+    def test_a_held_lock_denies_a_second_reservation(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            checkout = Path(tmp)
+            ledger = cg.default_ledger_path(checkout)
+            permit_obj = permit("permit_container.json", checkout=checkout)
+            lock = cg.ledger_lock_path(ledger)
+            lock.parent.mkdir(parents=True)
+            lock.write_text("held by a simulated second process", encoding="utf-8")
+            with self.assertRaises(cg.PermitError) as raised:
+                cg.reserve_permit(
+                    ledger,
+                    permit_obj,
+                    "docker rm aaaaaaaaaaaa",
+                    checkout,
+                    NOW,
+                )
+            self.assertIn("locked", str(raised.exception))
+            self.assertFalse(ledger.exists())
+            lock.unlink()
+            cg.reserve_permit(
+                ledger, permit_obj, "docker rm aaaaaaaaaaaa", checkout, NOW
+            )
+            self.assertTrue(ledger.is_file())
+            self.assertFalse(lock.exists())
+
+    def test_replay_check_runs_inside_the_lock(self):
+        observed = {}
+
+        def checking(path, permit_obj):
+            observed["lock_exists"] = cg.ledger_lock_path(path).exists()
+            return []
+
+        with tempfile.TemporaryDirectory() as tmp:
+            checkout = Path(tmp)
+            ledger = cg.default_ledger_path(checkout)
+            permit_obj = permit("permit_container.json", checkout=checkout)
+            with mock.patch.object(
+                cg, "permit_use_errors", side_effect=checking
+            ):
+                cg.reserve_permit(
+                    ledger,
+                    permit_obj,
+                    "docker rm aaaaaaaaaaaa",
+                    checkout,
+                    NOW,
+                )
+        self.assertTrue(observed["lock_exists"])
+
+    def test_threaded_concurrent_reservation_has_one_winner(self):
+        import threading
+
+        with tempfile.TemporaryDirectory() as tmp:
+            checkout = Path(tmp)
+            ledger = cg.default_ledger_path(checkout)
+            permit_obj = permit("permit_container.json", checkout=checkout)
+            barrier = threading.Barrier(2)
+            outcomes = []
+
+            def worker():
+                barrier.wait()
+                try:
+                    cg.reserve_permit(
+                        ledger,
+                        permit_obj,
+                        "docker rm aaaaaaaaaaaa",
+                        checkout,
+                        NOW,
+                    )
+                    outcomes.append("reserved")
+                except cg.PermitError:
+                    outcomes.append("denied")
+
+            threads = [threading.Thread(target=worker) for _ in range(2)]
+            for thread in threads:
+                thread.start()
+            for thread in threads:
+                thread.join()
+            records = [
+                record
+                for record in cg.read_ledger(ledger)
+                if record.get("action") == "permit-use"
+            ]
+        self.assertEqual(sorted(outcomes), ["denied", "reserved"])
+        self.assertEqual(len(records), 1)
+
 
 
 if __name__ == "__main__":

@@ -64,13 +64,16 @@ Then any other outputs, links, screenshots and the PR URL — whatever lets a
 human verify without rerunning everything.
 
 **Destructive cleanup evidence (`AEGIS-DESTRUCTIVE-CLEANUP-001`).** If the task
-ran a destructive cleanup, name the cleanup permit (coordinator, target project
-ID, exact resource IDs, volumes allowed, expiry), the target-filtered
-pre-cleanup inventory, the before/after snapshots, and the ledger row proving
-only the named resources disappeared. A raw `supabase stop`, `docker rm`,
-`docker volume rm`, prune or `docker compose down -v` command without a permit
-is a hard-stop rule breach; the closeout cannot pass while it stands. Phase 2
-adds a PreToolUse hook; it is not wired yet.
+ran a destructive cleanup, name the cleanup permit (issuer GitHub login and
+immutable comment record, nonce, `one_use: true`, absolute checkout,
+`created_at`, expiry, target project ID, exact resource IDs, volumes allowed),
+the target-filtered pre-cleanup inventory, the before/after snapshots, and the
+ledger row proving only the named resources disappeared. The issuer record must
+have been fetched and verified at execution time (author and repository); an
+unavailable fetch denies. A raw `supabase stop`, `docker rm`, `docker volume
+rm`, prune or `docker compose down -v` command without a permit is a hard-stop
+rule breach; the closeout cannot pass while it stands. Phase 2 adds a
+PreToolUse hook; it is not wired yet.
 
 **Remote-change evidence (required for push/ref/tag/branch/PR/comment/review/merge/check-run claims).**
 The evidence must be a **remote read-back**: the exact command and its observed output, quoting the
