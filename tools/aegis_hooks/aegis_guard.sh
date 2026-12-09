@@ -526,17 +526,37 @@ if [ -n "$line_out" ]; then
     ALLOW_LIST=$(printf '%s\n' "$line_out" | sed 's/^A://')
 fi
 
+# Physical resolution is mandatory: rule 1 protects the resolved target, so a
+# spelling that was not resolved (or could not be) must never reach check_path.
+# resolve_path sets RP_RESOLVED and returns non-zero when physical resolution is
+# unavailable or the resolver does not produce an absolute path; the callers
+# turn that into the port's typed blocking error.  It deliberately has no
+# lexical fallback.
+RP_RESOLVED=''
 resolve_path() {
-    if command -v realpath >/dev/null 2>&1; then
-        resolved=$(realpath -m -- "$1" 2>/dev/null) && { printf '%s' "$resolved"; return 0; }
+    RP_RESOLVED=''
+    if ! command -v realpath >/dev/null 2>&1; then
+        return 1
     fi
-    case "$1" in
-        /*) printf '%s' "$1" ;;
-        *) printf '%s/%s' "$PWD" "$1" ;;
+    if ! RP_RESOLVED=$(realpath -m -- "$1" 2>/dev/null); then
+        RP_RESOLVED=''
+        return 1
+    fi
+    case "$RP_RESOLVED" in
+        /*) ;;
+        [A-Za-z]:/*) ;;
+        *) RP_RESOLVED=''; return 1 ;;
     esac
+    return 0
+}
+resolve_required() {
+    if ! resolve_path "$1"; then
+        write_error "aegis_guard: cannot resolve path: $1"
+    fi
 }
 
-REPO_REAL=$(resolve_path "$REPO_PATH")
+resolve_required "$REPO_PATH"
+REPO_REAL=$RP_RESOLVED
 if [ ! -d "$REPO_REAL" ]; then
     write_error "aegis_guard: repository not found: $REPO_PATH"
 fi
@@ -544,8 +564,8 @@ if [ "$CWD_KIND" = "missing" ] || [ "$CWD_KIND" = "null" ] || [ -z "$CWD_VAL" ];
     CWD_REAL=$REPO_REAL
 else
     case "$CWD_VAL" in
-        /*) CWD_REAL=$(resolve_path "$CWD_VAL") ;;
-        *) CWD_REAL=$(resolve_path "$REPO_REAL/$CWD_VAL") ;;
+        /*) resolve_required "$CWD_VAL"; CWD_REAL=$RP_RESOLVED ;;
+        *) resolve_required "$REPO_REAL/$CWD_VAL"; CWD_REAL=$RP_RESOLVED ;;
     esac
 fi
 
@@ -580,7 +600,10 @@ check_path() {
         /*) cp_candidate=$cp_raw ;;
         *) cp_candidate=$CWD_REAL/$cp_raw ;;
     esac
-    cp_target=$(resolve_path "$cp_candidate")
+    if ! resolve_path "$cp_candidate"; then
+        write_error "aegis_guard: cannot resolve path for $cp_key: $cp_raw"
+    fi
+    cp_target=$RP_RESOLVED
     case "$cp_target" in
         "$REPO_REAL") cp_text='' ;;
         "$REPO_REAL"/*) cp_text=${cp_target#"$REPO_REAL"/} ;;
