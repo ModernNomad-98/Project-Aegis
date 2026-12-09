@@ -6,11 +6,13 @@ dependency-free Python (standard library only), and Docker/Supabase are reached
 only through injected callables, so the tests use fake engines and never touch a
 real Docker daemon or the Supabase CLI.
 
-**Phase 2 is not wired yet.** The PreToolUse hook that will deny a raw
-destructive command does not exist in this change. Until it is wired, the
-closeout gate is the enforcement point: a raw `supabase stop`, `docker rm`,
-`docker volume rm`, prune or `docker compose down -v` command with no permit is
-a hard-stop rule breach and the closeout cannot pass while it stands.
+**Phase 2 is implemented but not registered.** `tools/resource_audit/cleanup_hook.py`
+is the PreToolUse gate, but this change does not add it to `.claude/settings.json`
+or any other effective Claude Code settings file. Until the registration step
+below is installed, the closeout gate is the only enforcement: a raw
+`supabase stop`, `docker rm`, `docker volume rm`, prune or `docker compose down -v`
+command with no permit is a hard-stop rule breach and the closeout cannot pass
+while it stands.
 
 ## Why the hard stop exists
 
@@ -68,6 +70,113 @@ Hard denials regardless of any permit: a repo-default or non-prefix target,
 `--all`, `docker system prune`, `docker volume prune`, wildcard removal, a
 target read from configuration, and shared/default/other-lane cleanup.
 
+## Phase 2 PreToolUse hook
+
+`tools/resource_audit/cleanup_hook.py` is the tool-call-time gate. It reads one
+Claude Code PreToolUse event as a JSON object from standard input, extracts
+`tool_name` and, for `Bash`, `tool_input.command`, and classifies destructive
+cleanup. It reuses `cleanup_guard.py` for command classification, permit
+validation and inventory status rules; it does not keep a second copy of those
+rules.
+
+The hook gates `supabase stop`, `docker rm`, `docker container rm`,
+`docker volume rm`, `docker system prune`, `docker volume prune` (and other
+Docker prune spellings), `docker compose down` and `docker compose down -v`, and
+commands carrying `--no-backup`, `--volumes`, `-v` on a cleanup verb, or
+`--prune`. A non-destructive Bash call is allowed. A recognized non-Bash tool is
+allowed; an unknown tool name or a malformed PreToolUse shape is denied
+conservatively.
+
+### Hook command
+
+```text
+python -P -B tools/resource_audit/cleanup_hook.py \
+  --prefix <prefix> --lane <lane> \
+  --permit <permit.json> [--config <config.toml>]
+```
+
+`--prefix` and `--lane` are the approved policy. The hook also accepts their
+values from the permit when the command line omits them; if neither source is
+complete, a destructive call is denied. `--permit` is required for a destructive
+call: without it the hook denies, because no cleanup can be proven. `--config`
+is optional and is used only to detect the configured default target; it never
+chooses a target. A relative `--permit` or `--config` path resolves against the
+hook's working directory, so the registration command should use absolute paths.
+
+The hook never executes the proposed command. It reads the permit and, when
+`--permit` points at a valid file, performs the read-only `docker ps -a` and
+`docker volume ls` inventory through `cleanup_guard.SubprocessRunner`. Tests
+inject fixture inventory rows and never start Docker or Supabase.
+
+### Registration step (documented, NOT wired in this change)
+
+This change does not add a hook entry to `.claude/settings.json` or to any
+user-level Claude Code settings file. The owner or adapter installer must add
+the entry below to the effective settings, with matcher `Bash`, replacing the
+placeholders with the checkout path, prefix, lane and permit path:
+
+```json
+{
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "Bash",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python -P -B \"<checkout>/tools/resource_audit/cleanup_hook.py\" --prefix <prefix> --lane <lane> --permit \"<permit.json>\""
+          }
+        ]
+      }
+    ]
+  }
+}
+```
+
+Add `--config "<repo>/supabase/config.toml"` only when that file exists; a
+missing config file makes a destructive call deny. Quote any path that contains
+whitespace. **Until that entry is installed in the effective settings, the
+PreToolUse hook does not run and the closeout gate remains the only
+enforcement.** The settings entry is documented here; it is not wired by this
+change.
+
+### Deny contract
+
+| Outcome | Exit | Standard output | Standard error |
+| --- | --- | --- | --- |
+| allow | `0` | empty | empty |
+| deny | `2` | empty | exactly one JSON error object |
+
+A deny object has this shape (one line on standard error):
+
+```json
+{"allowed":false,"decision":"deny","error":"<first reason>","reasons":["<reason>"],"rule_id":"AEGIS-DESTRUCTIVE-CLEANUP-001","schema":"aegis.cleanup-hook-deny/1","target":"<target-or-null>","tool_name":"Bash"}
+```
+
+The hook denies malformed JSON, an empty or non-object payload, a missing or
+non-string `tool_name`, a non-object `tool_input`, a Bash call without a
+non-empty string command, an unknown tool name, a destructive command with no
+explicit target, no readable permit, an incomplete or invalid policy, an
+unreadable inventory, any foreign/shared/UNKNOWN inventory row, and any cleanup
+that the guard would deny. If the target, inventory or permit cannot be proven,
+the hook denies.
+
+### What the hook requires
+
+1. **Explicit immutable target.** `supabase stop` must name `--project-id`;
+   `docker rm` and `docker volume rm` must name exact IDs; `docker compose down`
+   must name `--project-name`/`-p`. A target that would come from
+   `supabase/config.toml`, an environment variable or a default is denied.
+2. **Target-filtered pre-cleanup inventory.** Every row must match the approved
+   prefix and lane. Any foreign, shared or UNKNOWN row denies.
+3. **Valid cleanup permit.** The permit must name the coordinator, the target,
+   the exact resource IDs, a JSON boolean `volumes`, and a future expiry.
+4. **Volumes preserved by default.** `--no-backup`, `--volumes`, `-v` on
+   `docker rm`, `volume rm` and `compose down -v` require
+   `permit.volumes=true`.
+5. **Prove or deny.** An unreadable inventory, a missing permit, a malformed
+   event or a target that does not match the policy denies before execution.
+
 ## Permit fields
 
 | Field | Meaning |
@@ -110,12 +219,15 @@ volume's Docker identifier.
 
 ```text
 python -m unittest discover -s tools/resource_audit/tests -p 'test_*.py' -v
-python scripts/validate-skills.py
+python -P -B scripts/validate-skills.py
 ```
 
-The test suite covers the seven owner acceptance cases, foreign/unknown/shared/
-changed fixtures, hard denials, permit expiry, the ledger and the CLI. No test
-starts Docker or Supabase.
+The test suite covers the seven guard acceptance cases, foreign/unknown/shared/
+changed fixtures, hard denials, permit expiry, the ledger and the guard CLI. It
+also covers the hook's eight owner cases, the allow/deny contract, malformed
+input, unknown tool shapes, command composition and the volume-permit rule. The
+hook tests inject fake inventory rows and permit fixtures; no test starts
+Docker or Supabase.
 
 ## Limits
 
@@ -124,6 +236,10 @@ starts Docker or Supabase.
 - `cli-named` classification is a name heuristic. Missing labels are reported
   as `cli-named` only when the name carries the prefix, lane and target; every
   other unlabelled row is `UNKNOWN` and retained.
-- This change does not wire the phase-2 PreToolUse hook, add a CI job, or make a
-  live Docker/Supabase call. It is independent of issue #1327 and the beginner
-  release path.
+- This change implements the phase-2 PreToolUse hook but does not register it in
+  any effective Claude Code settings file. Until the registration step above is
+  performed, the closeout gate remains the only enforcement. The change does not
+  add a CI job or make a live Docker/Supabase call in its tests.
+- The hook classifies the command text passed to the Bash tool. It is a
+  tool-call gate, not an operating-system sandbox: a process started by another
+  command can still reach Docker directly.

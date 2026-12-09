@@ -581,6 +581,7 @@ def _classify_docker(argv: Sequence[str]) -> CommandPlan:
             verb="rm",
             resource_args=resources,
             all_flag="--all" in tokens or "-a" in tokens,
+            volume_flag=any(token in {"-v", "--volumes"} for token in tokens),
         )
     if verb == "volume" and len(tokens) > 1 and tokens[1].lower() == "rm":
         resources = tuple(_positional(tokens[2:]))
