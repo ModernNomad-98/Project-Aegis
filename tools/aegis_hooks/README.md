@@ -24,13 +24,20 @@ containment.
 
 ## Prerequisites
 
-### Windows: PowerShell 7
+### Windows: PowerShell 7.3
 
-PowerShell 7 (`pwsh`) is a stated prerequisite, not something the port can
-assume: Windows PowerShell 5.1 is what ships with Windows. The `.ps1` port is
-written for PowerShell 7 and has no 5.1 code path. A missing `pwsh` must fail
-with a named message, and the port must never silently fall back to 5.1.
-Register the `pwsh` command shown below; do not register `powershell.exe`.
+PowerShell 7.3 or newer (`pwsh`) is required. Windows PowerShell 5.1 is what
+ships with Windows. The `.ps1` port has no 5.1 code path. A missing `pwsh`
+must fail with a named message, and the port must never silently fall back to
+5.1. Register the `pwsh` command shown below; do not register
+`powershell.exe`.
+
+PowerShell 7.0-7.2 are refused at startup with the JSON error contract and
+exit 2: their `ConvertFrom-Json -AsHashtable` key lookup is case-insensitive,
+so a key such as `FILE_PATH` can be read as `file_path` and a case-variant
+duplicate can shadow the real value. PowerShell 7.3 made the lookup ordinal.
+The script keeps `#Requires -Version 7.0` only so this refusal can use the
+contract exit code; `#Requires -Version 7.3` would exit 1.
 
 The port uses `fsutil file queryfileid` to identify an existing file. It runs
 after the hook payload is read, because `fsutil` consumes a redirected standard
@@ -58,9 +65,10 @@ forms.
 
 The host sends one `PreToolUse` JSON object on standard input. The object is
 `hook_event_name`, `tool_name`, `tool_input` and optional `cwd`; it is read
-once, capped at 8 MiB. Empty input, malformed JSON, a non-object root, NUL,
-invalid UTF-8 or an oversized body exits 2 with an error object. Both ports
-reject invalid UTF-8 unconditionally; the `.sh` validator does not use `iconv`.
+once, capped at 8 MiB. Empty input, malformed JSON, a non-object root, NUL
+(raw or a decoded U+0000 in any key or string value), invalid UTF-8 or an
+oversized body exits 2 with an error object. Both ports reject invalid UTF-8
+unconditionally; the `.sh` validator does not use `iconv`.
 
 The port needs both of these arguments:
 

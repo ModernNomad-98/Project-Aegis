@@ -1,6 +1,6 @@
 """P1 defense regressions for the WS3 guard ports.
 
-Three end-to-end regressions, each driven through the real hook port as a
+Five end-to-end regressions, each driven through the real hook port as a
 subprocess (one JSON payload on stdin; --lines/--repo on argv):
 
 1. JSON field scope.  A nested tool_input object inside an arbitrary array
@@ -27,6 +27,13 @@ subprocess (one JSON payload on stdin; --lines/--repo on argv):
    check, and a later array-valued command left an earlier allowed command in
    place.  Every recognized value must be recorded, and a duplicate key must
    replace the whole earlier value, not only its top-level entry.
+
+5. Decoded NUL and the PowerShell floor.  A JSON U+0000 escape survives the
+   raw-byte NUL check, and a tool_name such as "Bash<U+0000>" then skips every
+   Bash rule.  Any NUL in a decoded key or string value must be a typed error.
+   PowerShell 7.0-7.2 parse JSON object keys case-insensitively, so the ps1
+   port refuses those hosts at startup with the same JSON error contract,
+   before argv or stdin is read.
 
 The tests are deterministic and self-cleaning: every policy file, repository,
 symlink and junction lives under a fresh tempfile.mkdtemp() directory and is
@@ -127,6 +134,11 @@ def _payload(tool_name, tool_input):
         "cwd": ".",
     }
     return body
+
+
+def _ps_quote(value):
+    """Return *value* as a single-quoted PowerShell string literal."""
+    return "'" + str(value).replace("'", "''") + "'"
 
 
 def _single_json_line(data):
@@ -1611,6 +1623,201 @@ class TestPortContracts(unittest.TestCase):
             policy.read_bytes(), before,
             "R5: the active policy changed during the identity-unavailable state",
         )
+
+    def test_escaped_nul_in_any_decoded_field_is_a_typed_error(self):
+        """A JSON U+0000 escape decodes after the raw-byte NUL check.
+
+        The raw-byte check in Read-HookPayload cannot see an escaped NUL: the
+        bytes are valid JSON and ConvertFrom-Json turns the six-character
+        escape into U+0000.  A tool_name such as "Bash<U+0000>" is then not
+        "Bash", so every Bash rule is skipped and a command-carrying payload
+        would be allowed.  The contract is a typed error (exit 2, no decision)
+        for a NUL in any decoded key or string value, and the valid control
+        must still allow.
+        """
+        _require_port(self, "ps1")
+        workspace = _Workspace(self, "aegis-p1-nul-decoded-")
+        (workspace.path("repo") / "src").mkdir(parents=True)
+        workspace.path("policy.lines").write_bytes(_policy_bytes())
+        nul = "\\u0000"
+        error_cases = [
+            (
+                "tool_name 'Bash<U+0000>' with a git push command",
+                (
+                    '{"hook_event_name":"PreToolUse","tool_name":"Bash'
+                    + nul
+                    + '","tool_input":{"command":"git push"},"cwd":"."}'
+                ).encode("utf-8")
+                + b"\n",
+            ),
+            (
+                "literal NUL in the Bash command",
+                (
+                    b'{"hook_event_name":"PreToolUse","tool_name":"Bash",'
+                    b'"tool_input":{"command":"git status\x00"},"cwd":"."}'
+                )
+                + b"\n",
+            ),
+            (
+                "NUL in file_path",
+                (
+                    '{"hook_event_name":"PreToolUse","tool_name":"Write",'
+                    '"tool_input":{"file_path":"src/app.py' + nul
+                    + '"},"cwd":"."}'
+                ).encode("utf-8")
+                + b"\n",
+            ),
+            (
+                "NUL in cwd",
+                (
+                    '{"hook_event_name":"PreToolUse","tool_name":"Write",'
+                    '"tool_input":{"file_path":"src/app.py"},"cwd":".'
+                    + nul
+                    + '"}'
+                ).encode("utf-8")
+                + b"\n",
+            ),
+            (
+                "NUL in command",
+                (
+                    '{"hook_event_name":"PreToolUse","tool_name":"Bash",'
+                    '"tool_input":{"command":"git push' + nul
+                    + '"},"cwd":"."}'
+                ).encode("utf-8")
+                + b"\n",
+            ),
+            (
+                "NUL in a decoded key",
+                (
+                    '{"hook_event_name":"PreToolUse","tool_name":"Write",'
+                    '"tool_input":{"file_path' + nul
+                    + '":"src/app.py"},"cwd":"."}'
+                ).encode("utf-8")
+                + b"\n",
+            ),
+            (
+                "NUL inside an unrecognised array",
+                (
+                    '{"hook_event_name":"PreToolUse","tool_name":"Write",'
+                    '"tool_input":{"file_path":"src/app.py"},"cwd":".",'
+                    '"extra":["ok","bad' + nul + '"]}'
+                ).encode("utf-8")
+                + b"\n",
+            ),
+        ]
+        for label, body in error_cases:
+            with self.subTest(case=label):
+                result = _run_port_bytes(
+                    "ps1", workspace, "policy.lines", body
+                )
+                _assert_typed_error(
+                    self, result, f"decoded NUL ({label}) must be a typed error"
+                )
+                self.assertIn(
+                    "NUL",
+                    result.error_object.get("error", ""),
+                    f"decoded NUL ({label}) must name the NUL contract; "
+                    f"observed {result.describe()}",
+                )
+        valid = (
+            b'{"hook_event_name":"PreToolUse","tool_name":"Write",'
+            b'"tool_input":{"file_path":"src/app.py"},"cwd":"."}\n'
+        )
+        _assert_allow(
+            self,
+            _run_port_bytes("ps1", workspace, "policy.lines", valid),
+            "valid control without a NUL must still allow",
+        )
+
+
+class TestPowerShellVersionGate(unittest.TestCase):
+    """N2: PowerShell 7.0-7.2 JSON key lookup is not ordinal; refuse it.
+
+    The port keeps #Requires -Version 7.0 so a 7.0-7.2 host can be refused with
+    the JSON error contract (exit 2) instead of a #Requires failure (exit 1).
+    These tests dot-source the port to reach the internal gate; the script's
+    dot-source guard keeps its main invocation from running.  Invoke-GuardPort
+    accepts -Version as the documented internal test hook; production runs pass
+    no argument, so the gate reads $PSVersionTable.PSVersion.
+    """
+
+    def _run_script_command(self, body):
+        command = (
+            "$ErrorActionPreference = 'Stop'; . "
+            + _ps_quote(PORT_PATHS["ps1"])
+            + "; "
+            + body
+        )
+        try:
+            return subprocess.run(
+                [PWSH, "-NoProfile", "-NonInteractive", "-Command", command],
+                capture_output=True,
+                timeout=PORT_TIMEOUT_SECONDS,
+            )
+        except subprocess.TimeoutExpired:
+            self.fail("the PowerShell version-gate probe timed out")
+
+    def test_version_gate_boundary_is_7_3(self):
+        _require_port(self, "ps1")
+        completed = self._run_script_command(
+            "Write-Output ('7.2.999=' + (Test-SupportedPowerShellVersion "
+            "-Version '7.2.999')); "
+            "Write-Output ('7.3.0=' + (Test-SupportedPowerShellVersion "
+            "-Version '7.3.0')); "
+            "Write-Output ('current=' + (Test-SupportedPowerShellVersion))"
+        )
+        self.assertEqual(
+            completed.returncode, 0,
+            "the version-gate boundary probe must run; observed stderr: "
+            + completed.stderr.decode("utf-8", "replace"),
+        )
+        output = completed.stdout.decode("utf-8", "replace")
+        self.assertIn("7.2.999=False", output, output)
+        self.assertIn("7.3.0=True", output, output)
+        self.assertIn("current=True", output, output)
+
+    def test_startup_gate_refuses_powershell_before_7_3(self):
+        _require_port(self, "ps1")
+        # No --lines/--repo: the gate must run before argv validation, so a
+        # missing-argument error cannot stand in for the version refusal.
+        completed = self._run_script_command(
+            "Invoke-GuardPort -Version '7.2.0'"
+        )
+        self.assertEqual(
+            completed.returncode, 2,
+            "the unsupported-version path must exit 2 (the JSON contract), "
+            "not #Requires exit 1 or a PowerShell error; observed "
+            + f"exit={completed.returncode} stdout="
+            + repr(completed.stdout)
+            + " stderr="
+            + repr(completed.stderr),
+        )
+        self.assertEqual(
+            completed.stdout, b"",
+            "a refused startup must not write a decision to stdout",
+        )
+        error = _single_json_line(completed.stderr)
+        self.assertIsNotNone(
+            error,
+            "a refused startup must write exactly one JSON error object; "
+            f"observed {completed.stderr!r}",
+        )
+        message = error.get("error", "")
+        self.assertIn("PowerShell 7.3", message)
+        self.assertIn("7.2.0", message)
+
+    def test_supported_version_passes_the_gate(self):
+        _require_port(self, "ps1")
+        completed = self._run_script_command(
+            "Assert-SupportedPowerShellVersion -Version '7.3.0'; "
+            "Write-Output 'passed'"
+        )
+        self.assertEqual(
+            completed.returncode, 0,
+            "PowerShell 7.3.0 is the floor and must not be refused; observed "
+            + completed.stderr.decode("utf-8", "replace"),
+        )
+        self.assertIn("passed", completed.stdout.decode("utf-8", "replace"))
 
 
 class TestIdentityDegradation(unittest.TestCase):

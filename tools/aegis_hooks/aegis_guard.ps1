@@ -1,5 +1,9 @@
 #Requires -Version 7.0
-# aegis_guard.ps1 -- WS3 Stage C, phase C4: the PowerShell 7 hook port.
+# aegis_guard.ps1 -- WS3 Stage C, phase C4: the PowerShell 7.3+ hook port.
+#
+# #Requires stays at 7.0 so the N2 startup gate below can refuse 7.0-7.2 with
+# the JSON error contract at exit 2.  A #Requires -Version 7.3 failure would
+# exit 1, outside this port's 0/2 contract.
 #
 # Contract (plan 8.6): one hook JSON object on stdin, capped at 8 MiB;
 # --lines/--repo on argv; PreToolUse (and its aliases preToolUse/BeforeTool)
@@ -8,6 +12,9 @@
 # {"error": "..."} and one LF on stderr.  The process exits 0 for allow and 2
 # for every block (deny, malformed input, bad line file, unsupported event,
 # usage).  No other exit code is emitted.
+#
+# A raw NUL byte and a decoded U+0000 in any key or string value are both
+# refused (exit 2) before any rule reads a field.
 #
 # Rules 1-3 are the line policy's rules (plan 3):
 #   1. protect-path on the RESOLVED target: this port resolves the target with
@@ -41,6 +48,10 @@ $script:ActivePolicyComparablePath = ''
 $script:ActivePolicyIdentityUnavailable = $false
 $WindowsSuffixes = @('.exe', '.cmd', '.bat', '.com', '.ps1')
 $ScriptArguments = @($args)
+# N2: 7.3 made ConvertFrom-Json -AsHashtable key lookup ordinal.  Keep the
+# #Requires floor at 7.0 and refuse 7.0-7.2 with the JSON contract (exit 2)
+# instead of a #Requires failure (exit 1).
+$MinimumPowerShellVersion = [version]'7.3'
 
 # ---------------------------------------------------------------------------
 # Ordinal string comparison
@@ -84,6 +95,60 @@ function Write-DecisionObject([string]$Decision, [string]$Reason, [string]$Diges
     [Console]::Out.Write($line + "`n")
     if ([string]::Equals($Decision, 'allow', [StringComparison]::Ordinal)) { exit 0 }
     exit 2
+}
+
+# ---------------------------------------------------------------------------
+# N2: PowerShell 7.3 startup gate
+#
+# ConvertFrom-Json -AsHashtable returns a key table whose lookup is
+# case-insensitive on PowerShell 7.0-7.2 (ordinal from 7.3).  In 7.0-7.2 a
+# JSON key such as FILE_PATH can be read as file_path, and a case-variant
+# duplicate can shadow the real value, which is a fail-open path for rule 1.
+# #Requires -Version 7.3 would exit 1, outside the port's 0/2 contract, so the
+# floor stays 7.0 and this gate refuses an older host with the JSON error
+# object at exit 2.  Invoke-GuardPort's -Version parameter is the documented
+# test hook; production passes no argument, so the real host version is read.
+# ---------------------------------------------------------------------------
+
+function Test-SupportedPowerShellVersion {
+    param([version]$Version = $PSVersionTable.PSVersion)
+    return -not ($Version -lt $MinimumPowerShellVersion)
+}
+
+function Assert-SupportedPowerShellVersion {
+    param([version]$Version = $PSVersionTable.PSVersion)
+    if (-not (Test-SupportedPowerShellVersion -Version $Version)) {
+        Write-ErrorObject ("aegis_guard: PowerShell 7.3 or newer is required (found " +
+            $Version.ToString() + ')')
+    }
+}
+
+# N3: the raw-byte NUL check in Read-HookPayload cannot see a JSON escape.
+# ConvertFrom-Json turns \u0000 into U+0000 after that check, and the decoded
+# text is what every rule consumes.  A tool_name such as "Bash<U+0000>" is not
+# "Bash", so rule 2/3 are skipped for a command-carrying payload; the sh port
+# rejects the same input.  Walk dictionaries and arrays recursively and reject
+# a NUL in any decoded key or string value, so every field (tool_name, cwd,
+# command, path keys, and any unrecognised field) is covered by one check.
+function Test-ContainsNul {
+    param($Value)
+    if ($null -eq $Value) { return $false }
+    if ($Value -is [string]) {
+        return $Value.IndexOf([char]0) -ge 0
+    }
+    if ($Value -is [System.Collections.IDictionary]) {
+        foreach ($key in $Value.Keys) {
+            if (Test-ContainsNul ([string]$key)) { return $true }
+            if (Test-ContainsNul $Value[$key]) { return $true }
+        }
+        return $false
+    }
+    if ($Value -is [System.Collections.IEnumerable]) {
+        foreach ($item in $Value) {
+            if (Test-ContainsNul $item) { return $true }
+        }
+    }
+    return $false
 }
 
 # ---------------------------------------------------------------------------
@@ -175,6 +240,9 @@ function Read-HookPayload {
     }
     if (-not ($payload -is [System.Collections.IDictionary])) {
         Write-ErrorObject 'aegis_guard: hook input must be a JSON object'
+    }
+    if (Test-ContainsNul $payload) {
+        Write-ErrorObject 'aegis_guard: NUL is not allowed in hook input'
     }
     return $payload
 }
@@ -740,6 +808,8 @@ function Get-FixedGitSubcommand([string]$Command) {
 # ---------------------------------------------------------------------------
 
 function Invoke-GuardPort {
+    param([version]$Version = $PSVersionTable.PSVersion)
+    Assert-SupportedPowerShellVersion -Version $Version
     $arguments = Read-Arguments
     $policy = Read-LinePolicy $arguments['lines']
     try {
@@ -864,9 +934,14 @@ function Invoke-GuardPort {
     Write-DecisionObject 'allow' 'allowed by the line policy' $policy.sha256
 }
 
-try {
-    Invoke-GuardPort
-}
-catch {
-    Write-ErrorObject ("aegis_guard: unexpected error: " + $_.Exception.Message)
+# Dot-sourcing is the documented test seam: it defines the functions without
+# invoking the port.  A normal run ($MyInvocation.InvocationName is the script
+# path) always invokes the port.
+if ($MyInvocation.InvocationName -ne '.') {
+    try {
+        Invoke-GuardPort
+    }
+    catch {
+        Write-ErrorObject ("aegis_guard: unexpected error: " + $_.Exception.Message)
+    }
 }
