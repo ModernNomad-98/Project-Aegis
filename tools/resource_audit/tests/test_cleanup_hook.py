@@ -56,11 +56,31 @@ def tearDownModule():
     cg.urllib.request.urlopen = _REAL_URLOPEN
 
 
+BINDING_FIELDS = ("permit_id", "target", "resources", "volumes")
+
+
+def binding_text(permit_obj, **overrides):
+    """A comment binding block built independently of the production renderer."""
+
+    values = {
+        "permit_id": permit_obj.permit_id,
+        "target": permit_obj.target,
+        "resources": ", ".join(permit_obj.resources),
+        "volumes": "true" if permit_obj.volumes else "false",
+    }
+    values.update(overrides)
+    return "\n".join(
+        [cg.PERMIT_BINDING_MARKER]
+        + [f"{field}: {values[field]}" for field in BINDING_FIELDS]
+    )
+
+
 def issuer_comment(
     comment_id=7564937071,
     login="ModernNomad-98",
     repo="ModernNomad-98/Project-Aegis",
     number=910,
+    body=None,
 ):
     return {
         "id": comment_id,
@@ -73,12 +93,22 @@ def issuer_comment(
         "issue_url": (
             "https://api.github.com/repos/" + repo + "/issues/" + str(number)
         ),
+        "body": fake_issuer.body if body is None else body,
     }
 
 
-def fake_issuer(url):
-    ISSUER_CALLS.append(url)
-    return issuer_comment()
+class FakeIssuer:
+    """Injected fetcher whose body is set to the permit under test."""
+
+    def __init__(self):
+        self.body = ""
+
+    def __call__(self, url):
+        ISSUER_CALLS.append(url)
+        return issuer_comment(body=self.body)
+
+
+fake_issuer = FakeIssuer()
 
 
 def fixture(name):
@@ -214,6 +244,14 @@ class HookCase(unittest.TestCase):
                 data.update(permit_overrides or {})
             if bind_checkout:
                 data["checkout"] = str(checkout)
+            try:
+                fake_issuer.body = cg.permit_binding_block(
+                    cg.Permit.from_mapping(data)
+                )
+            except (cg.PermitError, TypeError, ValueError):
+                # A deliberately invalid permit denies before any fetch; an
+                # empty body keeps the fake fetcher state deterministic.
+                fake_issuer.body = ""
             destination = checkout / ".aegis" / "cleanup-permit.json"
             destination.parent.mkdir(parents=True, exist_ok=True)
             destination.write_text(json.dumps(data), encoding="utf-8")
@@ -1001,6 +1039,9 @@ class HookDifferentCwdCases(HookCase):
             (checkout / ".aegis").mkdir()
             data = fixture("permit_container.json")
             data["checkout"] = str(checkout)
+            fake_issuer.body = cg.permit_binding_block(
+                cg.Permit.from_mapping(data)
+            )
             (checkout / ".aegis" / "cleanup-permit.json").write_text(
                 json.dumps(data), encoding="utf-8"
             )
@@ -1174,6 +1215,118 @@ class HookIssuerAndLedgerCases(HookCase):
             )
             self.assert_denied(*third, "already used")
         self.assertFalse(alternate.exists())
+
+class HookIssuerBindingCases(HookCase):
+    """R1 option C half: the hook enforces the comment-body binding too."""
+
+    def setUp(self):
+        ISSUER_CALLS.clear()
+
+    def fail_runner(self, argv):
+        raise AssertionError(
+            "a binding denial must precede the inventory read: " + " ".join(argv)
+        )
+
+    def test_valid_block_allows(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            code, out, err = self.run_hook(
+                command="docker rm aaaaaaaaaaaa",
+                permit_name="permit_container.json",
+                checkout=Path(tmp),
+            )
+        self.assert_allowed(code, out, err)
+
+    def test_missing_block_denies_before_inventory(self):
+        def prose(url):
+            ISSUER_CALLS.append(url)
+            return issuer_comment(body="Approved without the canonical block.")
+
+        code, out, err = self.run_hook(
+            command="docker rm aaaaaaaaaaaa",
+            permit_name="permit_container.json",
+            issuer_fetcher=prose,
+            runner=self.fail_runner,
+            inventory_override=None,
+        )
+        self.assert_denied(code, out, err, "does not contain")
+
+    def test_duplicate_block_denies_before_inventory(self):
+        permit_obj = cg.Permit.from_mapping(fixture("permit_container.json"))
+        block = binding_text(permit_obj)
+
+        def duplicate(url):
+            ISSUER_CALLS.append(url)
+            return issuer_comment(body=block + "\n\n" + block)
+
+        code, out, err = self.run_hook(
+            command="docker rm aaaaaaaaaaaa",
+            permit_name="permit_container.json",
+            issuer_fetcher=duplicate,
+            runner=self.fail_runner,
+            inventory_override=None,
+        )
+        self.assert_denied(code, out, err, "exactly one is required")
+
+    def test_wrong_binding_values_deny_before_inventory(self):
+        permit_obj = cg.Permit.from_mapping(fixture("permit_container.json"))
+        cases = (
+            ("permit_id", "CP-OTHER", "binds permit_id"),
+            ("target", "waypoint-pm-563-other", "binds target"),
+            ("resources", "bbbbbbbbbbbb", "binds resources"),
+            ("volumes", "true", "binds volumes"),
+        )
+        for field, value, needle in cases:
+            with self.subTest(field=field):
+                def wrong(url, body=binding_text(permit_obj, **{field: value})):
+                    ISSUER_CALLS.append(url)
+                    return issuer_comment(body=body)
+
+                code, out, err = self.run_hook(
+                    command="docker rm aaaaaaaaaaaa",
+                    permit_name="permit_container.json",
+                    issuer_fetcher=wrong,
+                    runner=self.fail_runner,
+                    inventory_override=None,
+                )
+                self.assert_denied(code, out, err, needle)
+
+    def test_placeholder_values_deny_before_inventory(self):
+        permit_obj = cg.Permit.from_mapping(fixture("permit_container.json"))
+        cases = (
+            ("permit_id", "<permit-id>", "placeholder for permit_id"),
+            ("target", "<target>", "placeholder for target"),
+            ("resources", "<resource-id>", "placeholder for resources"),
+            ("volumes", "TODO", "placeholder for volumes"),
+        )
+        for field, value, needle in cases:
+            with self.subTest(field=field):
+                def placeholder(url, body=binding_text(permit_obj, **{field: value})):
+                    ISSUER_CALLS.append(url)
+                    return issuer_comment(body=body)
+
+                code, out, err = self.run_hook(
+                    command="docker rm aaaaaaaaaaaa",
+                    permit_name="permit_container.json",
+                    issuer_fetcher=placeholder,
+                    runner=self.fail_runner,
+                    inventory_override=None,
+                )
+                self.assert_denied(code, out, err, needle)
+
+    def test_hook_delegates_to_the_shared_verifier(self):
+        with mock.patch.object(
+            cg, "verify_issuer", wraps=cg.verify_issuer
+        ) as verifier:
+            with tempfile.TemporaryDirectory() as tmp:
+                code, out, err = self.run_hook(
+                    command="docker rm aaaaaaaaaaaa",
+                    permit_name="permit_container.json",
+                    checkout=Path(tmp),
+                )
+        self.assert_allowed(code, out, err)
+        # The hook calls the shared verifier once for the static check and
+        # again through Guard.check; any call proves it is not a second parser.
+        self.assertGreaterEqual(verifier.call_count, 1)
 
 
 

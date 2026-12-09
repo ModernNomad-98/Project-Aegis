@@ -22,8 +22,13 @@ the immutable issue/PR comment URL and numeric comment ID), a unique nonce,
 `one_use: true`, `created_at`, an `expiry`, and the absolute intended
 `checkout`. At execution the hook and the guard **fetch** the GitHub comment the
 permit names through the API, require its author to equal `issuer.login` and its
-repository/URL to be this project's Project-Aegis repository, and deny when the
-fetch is unavailable. The hook and the guard bind the permit to that checkout,
+repository/URL to be this project's Project-Aegis repository, and require that
+the fetched body carries exactly one canonical `AEGIS-CLEANUP-PERMIT` binding
+block naming this permit's `permit_id`, `target`, exact `resources` list and
+`volumes`; a missing, duplicate, placeholder, unparseable or mismatched block
+denies before any inventory read. The fetch must also be available: an offline,
+rate-limited or nonexistent comment denies. The hook and the guard bind the
+permit to that checkout,
 record the permit's `permit_id`/`nonce` in exactly
 `<checkout>/.aegis/cleanup-ledger.json` immediately before execution, serialize
 that reservation with an `O_CREAT|O_EXCL` lock file, and re-read the exact
@@ -73,6 +78,33 @@ one outside the checkout) denies. If a permit omits `project_prefix`/`lane`,
 `permit` writes it with a warning and `run` refuses until both are supplied;
 the permit alone is never enough.
 
+## Canonical issuer-comment binding block
+
+The approval comment must contain this block exactly once, carrying the values
+of the permit it authorizes:
+
+```text
+AEGIS-CLEANUP-PERMIT
+permit_id: CP-20261209T180000Z
+target: waypoint-pm-563-p16qa
+resources: aaaaaaaaaaaa, bbbbbbbbbbbb, vol-lane-1
+volumes: false
+```
+
+`cleanup_guard.py permit` prints the block to standard error after it writes
+the permit; paste it into the issuer comment unchanged. The verifier fetches
+the comment and requires the marker exactly once, immediately followed by the
+four lines in that order. `resources` must hold the permit's exact IDs in the
+permit's order, and `volumes` must be the literal `true` or `false`. A
+missing body, a missing or duplicate block, a placeholder value, an
+unparseable line and any mismatch deny before inventory or execution. The
+guard and the hook call the same `verify_issuer`/`binding_errors` code; there
+is no second parser.
+
+The block binds the comment to this exact operation. It does not establish
+issuer identity separation: it does not define an allowlist of accounts that
+may issue a permit, and it does not verify a signature. See Limits.
+
 ## What `run` checks
 
 1. **Verified issuer identity (execution time).** The permit's `issuer.login`
@@ -83,8 +115,12 @@ the permit alone is never enough.
    `https://api.github.com/repos/<owner>/<repo>/issues/comments/<id>`, requires
    that comment's numeric ID, author and issue/PR number to match, and requires
    its repository and HTML URL to be this project's `ModernNomad-98/Project-Aegis`
-   repository. A missing or placeholder issuer, another repository, a forged
-   login, a nonexistent comment or an unavailable fetch denies before any
+   repository. The fetched body must also contain exactly one canonical
+   `AEGIS-CLEANUP-PERMIT` binding block whose `permit_id`, `target`,
+   `resources` (exact IDs, permit order) and `volumes` equal the permit's; a
+   missing, duplicate, placeholder, unparseable or mismatched block denies. A
+   missing or placeholder issuer, another repository, a forged login, a
+   nonexistent comment or an unavailable fetch also denies before any
    inventory read. No network access in tests: a fake fetcher is injected.
 2. **One-use and no replay.** `permit.permit_id` and `permit.nonce` are looked
    up in the append-only ledger before inventory, and again inside the
@@ -269,9 +305,13 @@ the hook denies.
 1. **Verified issuer identity (execution time).** `issuer.login` plus an
    immutable `#issuecomment-<id>` URL whose numeric ID equals
    `issuer.record_id`. The hook fetches the comment through the GitHub API and
-   requires its author and repository/URL to match before inventory. A missing
-   or placeholder issuer, a bare approver name, another repository, a forged
-   login, a nonexistent comment or an unavailable fetch denies.
+   requires its author and repository/URL to match before inventory. It also
+   requires exactly one canonical `AEGIS-CLEANUP-PERMIT` binding block in the
+   fetched body, matching the permit's `permit_id`, `target`, exact
+   `resources` and `volumes`; missing, duplicate, placeholder, unparseable
+   and mismatched blocks deny. A missing or placeholder issuer, a bare approver
+   name, another repository, a forged login, a nonexistent comment or an
+   unavailable fetch also denies.
 2. **One-use permit and no replay.** The permit's `permit_id` and `nonce` must
    not already appear in the checkout's append-only ledger; an expired permit
    denies. A second use, a reused nonce or a permit already consumed denies.
@@ -317,6 +357,11 @@ the hook denies.
 | `expiry` | ISO-8601 instant; an expired permit is denied |
 | `project_prefix`, `lane` | Approved policy for the target |
 | `command` | Optional exact-command binding; a mismatch denies the run |
+
+The issuer comment is not a permit field, but it must repeat `permit_id`,
+`target`, `resources` (same IDs, same order) and `volumes` in the canonical
+binding block shown above. `permit` prints that block to standard error so the
+issuer can paste it; a comment edited to name a different operation denies.
 
 ## One-use permit ledger
 
@@ -380,7 +425,10 @@ volume's Docker identifier.
 2. Record the returned exact IDs, then ask the coordinator for a permit with
    `--no-volumes`, the absolute `--checkout`, the issuer login and the
    immutable comment URL that records the approval. The permit gets a unique
-   nonce, `one_use: true`, `created_at` and an expiry.
+   nonce, `one_use: true`, `created_at` and an expiry. Paste the canonical
+   `AEGIS-CLEANUP-PERMIT` binding block that `permit` prints into that
+   comment exactly once; the verifier parses the fetched body and requires an
+   exact match to the permit.
 3. Stop with volumes preserved: `supabase stop --project-id
    waypoint-pm-563-p16qa` (no `--no-backup`).
 4. Only for a separately approved volume deletion, issue a second permit with
@@ -401,7 +449,7 @@ python -m unittest discover -s tools/resource_audit/tests -p 'test_*.py' -v
 python -P -B scripts/validate-skills.py
 ```
 
-The suite is 150 tests (75 guard + 75 hook) at the v5.1 head. It covers the
+The suite is 169 tests (88 guard + 81 hook). It covers the
 seven guard acceptance cases, the three-required-label rule (full labels owned;
 project+lane, missing owner and missing item UNKNOWN with cleanup denied and no
 execution), unlabelled rows retained as UNKNOWN, foreign/unknown/shared/changed
@@ -411,9 +459,13 @@ lock, the replay check under the lock, and a two-thread concurrent reservation),
 execution-time issuer verification (valid comment allows; forged login, other
 repository, nonexistent comment, unavailable fetch, author/repository/ID
 mismatch and missing fields deny; the production API request is exercised with
-a mocked response and no network), checkout binding from a different working
-directory, object replacement (same name different ID and a replaced volume),
-the ledger and the guard CLI. It also
+a mocked response and no network), the comment-body binding (valid block allows;
+missing/empty body, missing block, duplicate block, placeholder, unparseable
+block, wrong `permit_id`/`target`/`resources`/`volumes` and reversed
+resource order deny before inventory and execution; the hook delegates to the
+same verifier), checkout binding from a different working directory, object
+replacement (same name different ID and a replaced volume), the ledger and the
+guard CLI. It also
 covers the hook's eight owner cases, the
 literal allow/deny exit contract through a real subprocess, malformed input,
 unknown tool shapes, the hardened shell spellings (environment assignments
@@ -438,11 +490,27 @@ Docker or Supabase.
 - The issuer record is verified at execution time by fetching the GitHub
   issue comment (`repos/<owner>/<repo>/issues/comments/<id>`) and requiring its
   author, repository, URL, issue/PR number and comment ID to match. Structural
-  URL shape alone is not evidence. The host must be able to reach
-  `api.github.com`; an offline or rate-limited fetch denies by design. A GitHub
-  token (`GITHUB_TOKEN` or `GH_TOKEN`) is used when present and is not required
-  for a public repository. All tests inject a fake fetcher and make no network
-  call.
+  URL shape alone is not evidence. The body must also contain exactly one
+  canonical `AEGIS-CLEANUP-PERMIT` binding block whose `permit_id`, `target`,
+  exact resource list in permit order and `volumes` equal the permit's; a
+  missing, duplicate, placeholder, unparseable or mismatched block denies. The
+  host must be able to reach `api.github.com`; an offline or rate-limited fetch
+  denies by design. A GitHub token (`GITHUB_TOKEN` or `GH_TOKEN`) is used when
+  present and is not required for a public repository. All tests inject a fake
+  fetcher and make no network call.
+- **Identity separation remains the monitor's R1 decision.** The binding block
+  proves that the fetched comment names this exact operation, so a genuine
+  comment cannot be reused to authorize a different target, resource list or
+  volume policy. It does not establish which accounts may issue a permit, and
+  it verifies no signature: the verifier still treats the permit's
+  `issuer.login` as the authority when that account authored the comment. A
+  permit file and a comment both controlled by the same untrusted account
+  remain self-consistent. GitHub comment bodies are editable (the numeric
+  comment ID is immutable), so the binding is re-read at execution, but it
+  binds the comment to the operation, not the operation to a separately
+  trusted identity. Choosing and implementing an issuer allowlist or a signed
+  key is the monitor's R1 decision; this change takes only the comment-body
+  half (option C half).
 - The one-use ledger is local and append-only with a hash chain, restricted to
   `<checkout>/.aegis/cleanup-ledger.json`. It detects an edited, reordered or
   removed row on the next read, but a user who can delete the whole file can

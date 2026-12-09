@@ -67,6 +67,13 @@ ISSUER_API_ROOT = "https://api.github.com"
 ISSUER_API_VERSION = "2022-11-28"
 ISSUER_FETCH_TIMEOUT = 15.0
 MAX_ISSUER_RECORD_BYTES = 1024 * 1024
+# The fetched comment must carry exactly one canonical binding block naming the
+# exact operation the permit authorizes. A comment whose author, repository and
+# URL are genuine can still approve a different target, resource list or volume
+# policy; the body block closes that gap. There is no second parser: the guard
+# and the hook both call verify_issuer, which calls binding_errors.
+PERMIT_BINDING_MARKER = "AEGIS-CLEANUP-PERMIT"
+PERMIT_BINDING_FIELDS = ("permit_id", "target", "resources", "volumes")
 LEDGER_LOCK_SUFFIX = ".lock"
 NONCE_RE = re.compile(r"^[A-Za-z0-9._~-]{16,128}$")
 PLACEHOLDER_RE = re.compile(
@@ -599,6 +606,146 @@ def github_issuer_fetcher(url: str, timeout: float = ISSUER_FETCH_TIMEOUT) -> Ma
     return payload
 
 
+def permit_binding_block(permit: Permit) -> str:
+    """Render the canonical binding block a permit's issuer comment must hold.
+
+    The block is five lines: the marker, then permit_id, target, resources and
+    volumes in that order. The resources line carries the permit's exact IDs in
+    the permit's order, and volumes is the literal true or false. An issuer
+    pastes this block into the approval comment; binding_errors parses it back
+    and requires an exact match to the permit.
+    """
+
+    return "\n".join(
+        (
+            PERMIT_BINDING_MARKER,
+            f"permit_id: {permit.permit_id}",
+            f"target: {permit.target}",
+            f"resources: {', '.join(permit.resources)}",
+            f"volumes: {'true' if permit.volumes else 'false'}",
+        )
+    )
+
+
+def _binding_line_value(line: str, field: str) -> str | None:
+    """Return the value of one canonical 'field: value' line, or None."""
+
+    prefix = f"{field}: "
+    text = line.strip()
+    if not text.startswith(prefix):
+        return None
+    return text[len(prefix):].strip()
+
+
+def binding_errors(permit: Permit, body: Any) -> list[str]:
+    """Require one canonical binding block in the fetched comment body.
+
+    The body must contain the marker exactly once, followed immediately by the
+    four canonical lines. Those lines must name this permit's permit_id, its
+    target, its exact resource IDs in the permit's order, and its volumes
+    boolean. A missing or unreadable body, a missing or duplicate block, a
+    placeholder, an unparseable line and any mismatch return a denial reason.
+    The caller denies on any non-empty result before an inventory read or an
+    executor call, so a comment reused for a different operation cannot
+    authorize this one.
+    """
+
+    if not isinstance(body, str) or not body.strip():
+        return [
+            "issuer record body is missing or empty; the canonical "
+            f"{PERMIT_BINDING_MARKER} binding block is required; denying"
+        ]
+    lines = body.splitlines()
+    marker_indexes = [
+        index for index, line in enumerate(lines)
+        if line.strip() == PERMIT_BINDING_MARKER
+    ]
+    if not marker_indexes:
+        return [
+            "issuer record body does not contain the canonical "
+            f"{PERMIT_BINDING_MARKER} binding block; denying"
+        ]
+    if len(marker_indexes) > 1:
+        return [
+            "issuer record body contains the canonical "
+            f"{PERMIT_BINDING_MARKER} binding block {len(marker_indexes)} times; "
+            "exactly one is required; denying"
+        ]
+    start = marker_indexes[0]
+    block_lines = lines[start + 1:start + 1 + len(PERMIT_BINDING_FIELDS)]
+    if len(block_lines) < len(PERMIT_BINDING_FIELDS):
+        return [
+            "issuer record body binding block cannot be parsed: the block is "
+            "incomplete; denying"
+        ]
+    values: dict[str, str] = {}
+    for offset, field in enumerate(PERMIT_BINDING_FIELDS):
+        value = _binding_line_value(block_lines[offset], field)
+        if value is None:
+            return [
+                "issuer record body binding block cannot be parsed: expected "
+                f"'{field}: <value>' on line {start + offset + 2} of the "
+                "comment; denying"
+            ]
+        if not value:
+            return [
+                "issuer record body binding block cannot be parsed: "
+                f"'{field}' is empty; denying"
+            ]
+        if _is_placeholder(value):
+            return [
+                "issuer record body binding block uses a placeholder for "
+                f"{field}; denying"
+            ]
+        values[field] = value
+
+    volumes_text = values["volumes"]
+    if volumes_text not in {"true", "false"}:
+        return [
+            "issuer record body binding block cannot be parsed: volumes must "
+            "be exactly 'true' or 'false'; denying"
+        ]
+    volume_value = volumes_text == "true"
+
+    resource_items = [item.strip() for item in values["resources"].split(",")]
+    if any(not item for item in resource_items):
+        return [
+            "issuer record body binding block cannot be parsed: resources "
+            "contains an empty ID; denying"
+        ]
+    for item in resource_items:
+        if _is_placeholder(item):
+            return [
+                "issuer record body binding block uses a placeholder for "
+                "resources; denying"
+            ]
+    resource_tuple = tuple(resource_items)
+
+    errors: list[str] = []
+    if values["permit_id"] != permit.permit_id.strip():
+        errors.append(
+            f"issuer record body binds permit_id {values['permit_id']!r}, not "
+            f"permit.permit_id {permit.permit_id!r}; denying"
+        )
+    if values["target"] != permit.target.strip():
+        errors.append(
+            f"issuer record body binds target {values['target']!r}, not "
+            f"permit.target {permit.target!r}; denying"
+        )
+    if resource_tuple != tuple(permit.resources):
+        errors.append(
+            "issuer record body binds resources "
+            f"{resource_tuple!r}, not permit.resources "
+            f"{tuple(permit.resources)!r}; denying"
+        )
+    if volume_value is not permit.volumes:
+        errors.append(
+            f"issuer record body binds volumes {volume_value!r}, not "
+            f"permit.volumes {permit.volumes!r}; denying"
+        )
+    return errors
+
+
 def verify_issuer(
     permit: Permit,
     fetcher: IssuerFetcher | None = None,
@@ -610,8 +757,10 @@ def verify_issuer(
     caller can forge them. This function fetches the comment the permit names
     and requires: the comment exists, its numeric ID is the permit's record ID,
     its author is issuer.login, and both its repository and its HTML URL are
-    this project's repository. Any fetch error returns a denial reason (fail
-    closed); an unavailable fetch never passes.
+    this project's repository. It then requires exactly one canonical binding
+    block whose permit_id, target, exact resource list and volumes equal the
+    permit's. Any fetch error returns a denial reason (fail closed); an
+    unavailable fetch never passes.
     """
 
     record_url = permit.issuer_record_url.strip()
@@ -713,7 +862,11 @@ def verify_issuer(
             f"issuer record issue_url {issue_url!r} does not name the permitted "
             f"issue/PR {number}; denying"
         ]
-    return []
+
+    # The identity checks above can be satisfied by a genuine comment that
+    # approves a different operation. Bind the fetched body itself to this
+    # permit's permit_id, target, exact resource list and volumes.
+    return binding_errors(permit, payload.get("body"))
 
 
 @dataclass(frozen=True)
@@ -2218,6 +2371,14 @@ def main(
                 _print({"rule_id": RULE_ID, "action": "permit", "allowed": True, "written": str(destination)})
             else:
                 _print(payload)
+            # The issuer must paste this exact block into the approval comment;
+            # the verifier parses the fetched body and requires a match.
+            print(
+                "permit: paste this canonical binding block into the issuer "
+                "comment exactly once:",
+                file=sys.stderr,
+            )
+            print(permit_binding_block(permit), file=sys.stderr)
             return 0
 
         if args.action == "run":

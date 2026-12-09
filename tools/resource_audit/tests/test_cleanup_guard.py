@@ -55,15 +55,38 @@ def fixture(name):
     return json.loads((FIXTURES / name).read_text(encoding="utf-8"))
 
 
+BINDING_FIELDS = ("permit_id", "target", "resources", "volumes")
+
+
+def binding_text(permit_obj, **overrides):
+    """A comment binding block built independently of the production renderer."""
+
+    values = {
+        "permit_id": permit_obj.permit_id,
+        "target": permit_obj.target,
+        "resources": ", ".join(permit_obj.resources),
+        "volumes": "true" if permit_obj.volumes else "false",
+    }
+    values.update(overrides)
+    return "\n".join(
+        [cg.PERMIT_BINDING_MARKER]
+        + [f"{field}: {values[field]}" for field in BINDING_FIELDS]
+    )
+
+
 def permit(name="permit_lane.json", **overrides):
     data = fixture(name)
     data.update(overrides)
     data["checkout"] = str(overrides.get("checkout", CHECKOUT))
-    return cg.Permit.from_mapping(data)
+    loaded = cg.Permit.from_mapping(data)
+    fake_issuer.body = cg.permit_binding_block(loaded)
+    return loaded
 
 
 def permit_with(name="permit_lane.json", **changes):
-    return dataclasses.replace(permit(name), **changes)
+    loaded = dataclasses.replace(permit(name), **changes)
+    fake_issuer.body = cg.permit_binding_block(loaded)
+    return loaded
 
 
 ISSUER_CALLS: list[str] = []
@@ -74,6 +97,7 @@ def issuer_comment(
     login="ModernNomad-98",
     repo="ModernNomad-98/Project-Aegis",
     number=910,
+    body=None,
 ):
     """A GitHub issue-comment payload shaped like the REST API response."""
 
@@ -88,14 +112,22 @@ def issuer_comment(
         "issue_url": (
             "https://api.github.com/repos/" + repo + "/issues/" + str(number)
         ),
+        "body": fake_issuer.body if body is None else body,
     }
 
 
-def fake_issuer(url):
-    """Injected issuer fetcher: records the URL and returns a valid comment."""
+class FakeIssuer:
+    """Injected fetcher whose body is set to the permit under test."""
 
-    ISSUER_CALLS.append(url)
-    return issuer_comment()
+    def __init__(self):
+        self.body = ""
+
+    def __call__(self, url):
+        ISSUER_CALLS.append(url)
+        return issuer_comment(body=self.body)
+
+
+fake_issuer = FakeIssuer()
 
 
 def make_guard(active, executor=None, issuer_fetcher=fake_issuer, **kwargs):
@@ -608,7 +640,8 @@ class LedgerAndCliCases(unittest.TestCase):
     def test_cli_permit_writes_an_explicit_boolean(self):
         with tempfile.TemporaryDirectory() as tmp:
             destination = Path(tmp) / "permit.json"
-            with contextlib.redirect_stdout(io.StringIO()):
+            errors = io.StringIO()
+            with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(errors):
                 code = cg.main(
                     [
                         "permit",
@@ -634,6 +667,12 @@ class LedgerAndCliCases(unittest.TestCase):
             self.assertIs(payload["one_use"], True)
             self.assertEqual(payload["checkout"], str(CHECKOUT))
             self.assertEqual(payload["issuer"]["record_id"], 7564937071)
+            self.assertIn(cg.PERMIT_BINDING_MARKER, errors.getvalue())
+            self.assertIn(
+                "permit_id: CP-20261209T180000Z", errors.getvalue()
+            )
+            self.assertIn("resources: aaaaaaaaaaaa", errors.getvalue())
+            self.assertIn("volumes: false", errors.getvalue())
 
     def test_cli_audit_is_read_only_and_accepts_only_named_disappearance(self):
         before = build("inventory_lane.json")
@@ -910,6 +949,7 @@ class ReplayAndObjectReplacementCases(unittest.TestCase):
                 permit_id="CP-REUSED-NONCE",
                 nonce=original.nonce,
             )
+            fake_issuer.body = cg.permit_binding_block(reused)
             second = guard.run(
                 "docker rm aaaaaaaaaaaa",
                 reused,
@@ -1013,6 +1053,9 @@ class ReplayAndObjectReplacementCases(unittest.TestCase):
             (checkout / ".aegis").mkdir(parents=True)
             data = fixture("permit_lane_volumes.json")
             data["checkout"] = str(checkout)
+            fake_issuer.body = cg.permit_binding_block(
+                cg.Permit.from_mapping(data)
+            )
             (checkout / ".aegis" / "cleanup-permit.json").write_text(
                 json.dumps(data), encoding="utf-8"
             )
@@ -1063,6 +1106,9 @@ class ReplayAndObjectReplacementCases(unittest.TestCase):
             checkout.mkdir()
             data = fixture("permit_lane_volumes.json")
             data["checkout"] = str(CHECKOUT)
+            fake_issuer.body = cg.permit_binding_block(
+                cg.Permit.from_mapping(data)
+            )
             permit_path = checkout / "permit.json"
             permit_path.write_text(json.dumps(data), encoding="utf-8")
             output = io.StringIO()
@@ -1101,6 +1147,7 @@ class IssuerVerificationCases(unittest.TestCase):
             permit_obj = permit("permit_container.json", checkout=checkout)
             if permit_changes:
                 permit_obj = dataclasses.replace(permit_obj, **permit_changes)
+                fake_issuer.body = cg.permit_binding_block(permit_obj)
             result = make_guard(
                 active, checkout=checkout, issuer_fetcher=fetcher
             ).run(
@@ -1264,6 +1311,187 @@ class IssuerVerificationCases(unittest.TestCase):
         self.assertIn("404", str(raised.exception))
 
 
+class IssuerBindingCases(unittest.TestCase):
+    """R1 option C half: the fetched comment body binds the exact operation."""
+
+    def setUp(self):
+        ISSUER_CALLS.clear()
+
+    def canonical_permit(self, name="permit_container.json", checkout=CHECKOUT):
+        return permit(name, checkout=checkout)
+
+    def run_with_body(self, body, permit_obj=None):
+        active = engine("inventory_lane.json", remove={"aaaaaaaaaaaa"})
+        with tempfile.TemporaryDirectory() as tmp:
+            checkout = Path(tmp)
+            if permit_obj is None:
+                permit_obj = self.canonical_permit(checkout=checkout)
+            else:
+                permit_obj = dataclasses.replace(permit_obj, checkout=str(checkout))
+            fetch = FakeIssuer()
+            fetch.body = body
+            result = make_guard(
+                active, checkout=checkout, issuer_fetcher=fetch
+            ).run(
+                "docker rm aaaaaaaaaaaa",
+                permit_obj,
+                POLICY,
+                ledger_path=cg.default_ledger_path(checkout),
+            )
+        return result, active
+
+    def assert_denied_before_inventory(self, body, needle, permit_obj=None):
+        result, active = self.run_with_body(body, permit_obj)
+        self.assertFalse(result.allowed)
+        self.assertFalse(result.executed)
+        self.assertIn(needle, " | ".join(result.verdict.reasons))
+        self.assertEqual(active.inventory_calls, [])
+        self.assertEqual(active.execute_calls, [])
+        return result
+
+    def test_canonical_renderer_matches_the_required_format(self):
+        permit_obj = self.canonical_permit()
+        self.assertEqual(
+            cg.permit_binding_block(permit_obj),
+            "\n".join(
+                (
+                    cg.PERMIT_BINDING_MARKER,
+                    "permit_id: CP-TEST-CONTAINER",
+                    "target: waypoint-pm-563-p16qa",
+                    "resources: aaaaaaaaaaaa",
+                    "volumes: false",
+                )
+            ),
+        )
+
+    def test_valid_block_inside_prose_allows_the_exact_operation(self):
+        active = engine("inventory_lane.json", remove={"aaaaaaaaaaaa"})
+        with tempfile.TemporaryDirectory() as tmp:
+            checkout = Path(tmp)
+            permit_obj = self.canonical_permit(checkout=checkout)
+            body = (
+                "Approved for the operation named below.\n\n"
+                + binding_text(permit_obj)
+                + "\n\nLimit: one use."
+            )
+            fetch = FakeIssuer()
+            fetch.body = body
+            result = make_guard(
+                active, checkout=checkout, issuer_fetcher=fetch
+            ).run(
+                "docker rm aaaaaaaaaaaa",
+                permit_obj,
+                POLICY,
+                ledger_path=cg.default_ledger_path(checkout),
+            )
+        self.assertTrue(result.allowed)
+        self.assertTrue(result.executed)
+        self.assertEqual(result.diff.disappeared, ("aaaaaaaaaaaa",))
+        self.assertEqual(active.execute_calls, [["docker", "rm", "aaaaaaaaaaaa"]])
+
+    def test_missing_block_denies_before_inventory(self):
+        permit_obj = self.canonical_permit()
+        self.assert_denied_before_inventory(
+            "Approved, but without the canonical block.", "does not contain", permit_obj
+        )
+
+    def test_empty_body_denies(self):
+        self.assert_denied_before_inventory("", "missing or empty")
+
+    def test_missing_body_field_denies(self):
+        def no_body(url):
+            ISSUER_CALLS.append(url)
+            payload = issuer_comment()
+            payload.pop("body")
+            return payload
+
+        active = engine("inventory_lane.json", remove={"aaaaaaaaaaaa"})
+        with tempfile.TemporaryDirectory() as tmp:
+            checkout = Path(tmp)
+            permit_obj = self.canonical_permit(checkout=checkout)
+            result = make_guard(
+                active, checkout=checkout, issuer_fetcher=no_body
+            ).run(
+                "docker rm aaaaaaaaaaaa",
+                permit_obj,
+                POLICY,
+                ledger_path=cg.default_ledger_path(checkout),
+            )
+        self.assertFalse(result.allowed)
+        self.assertIn("body is missing", " | ".join(result.verdict.reasons))
+        self.assertEqual(active.inventory_calls, [])
+
+    def test_duplicate_block_denies(self):
+        permit_obj = self.canonical_permit()
+        block = binding_text(permit_obj)
+        self.assert_denied_before_inventory(
+            block + "\n\n" + block, "exactly one is required", permit_obj
+        )
+
+    def test_wrong_permit_id_denies(self):
+        permit_obj = self.canonical_permit()
+        self.assert_denied_before_inventory(
+            binding_text(permit_obj, permit_id="CP-OTHER"), "binds permit_id", permit_obj
+        )
+
+    def test_wrong_target_denies(self):
+        permit_obj = self.canonical_permit()
+        self.assert_denied_before_inventory(
+            binding_text(permit_obj, target="waypoint-pm-563-other"),
+            "binds target",
+            permit_obj,
+        )
+
+    def test_wrong_resource_id_denies(self):
+        permit_obj = self.canonical_permit()
+        self.assert_denied_before_inventory(
+            binding_text(permit_obj, resources="bbbbbbbbbbbb"),
+            "binds resources",
+            permit_obj,
+        )
+
+    def test_resource_order_is_part_of_the_binding(self):
+        permit_obj = self.canonical_permit("permit_lane.json")
+        reordered = ", ".join(reversed(permit_obj.resources))
+        self.assert_denied_before_inventory(
+            binding_text(permit_obj, resources=reordered),
+            "binds resources",
+            permit_obj,
+        )
+
+    def test_wrong_volumes_denies(self):
+        permit_obj = self.canonical_permit()
+        self.assert_denied_before_inventory(
+            binding_text(permit_obj, volumes="true"), "binds volumes", permit_obj
+        )
+
+    def test_placeholder_values_deny(self):
+        permit_obj = self.canonical_permit()
+        cases = (
+            ("permit_id", "<permit-id>", "placeholder for permit_id"),
+            ("target", "<target>", "placeholder for target"),
+            ("resources", "<resource-id>", "placeholder for resources"),
+            ("volumes", "TODO", "placeholder for volumes"),
+        )
+        for field, value, needle in cases:
+            with self.subTest(field=field):
+                self.assert_denied_before_inventory(
+                    binding_text(permit_obj, **{field: value}), needle, permit_obj
+                )
+
+    def test_unparseable_block_denies(self):
+        permit_obj = self.canonical_permit()
+        self.assert_denied_before_inventory(
+            binding_text(permit_obj).replace("target: ", "target "),
+            "cannot be parsed",
+            permit_obj,
+        )
+        incomplete = binding_text(permit_obj).replace("\nvolumes: false", "")
+        self.assert_denied_before_inventory(
+            incomplete, "block is incomplete", permit_obj
+        )
+
+
 class LedgerContainmentAndLockCases(unittest.TestCase):
     """B2: one checkout ledger, and an atomic O_CREAT|O_EXCL reservation."""
 
@@ -1342,6 +1570,7 @@ class LedgerContainmentAndLockCases(unittest.TestCase):
             reused = dataclasses.replace(
                 original, permit_id="CP-REUSED-NONCE", nonce=original.nonce
             )
+            fake_issuer.body = cg.permit_binding_block(reused)
             wrong_path = guard.run(
                 "docker rm aaaaaaaaaaaa",
                 reused,
