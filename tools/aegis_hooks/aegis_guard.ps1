@@ -1,3 +1,4 @@
+#Requires -Version 7.0
 # aegis_guard.ps1 -- WS3 Stage C, phase C4: the PowerShell 7 hook port.
 #
 # Contract (plan 8.6): one hook JSON object on stdin, capped at 8 MiB;
