@@ -97,6 +97,91 @@ enforced in addition to `network_commands`: the program basenames
 `scp` and `sftp`; and the subcommand patterns `git push`, `git fetch`,
 `git clone`, `npm publish`, `npx publish`, `pip install`, `pip3 install`
 and `uv pip install`.
+The floor is deliberately **secrets-only**. It does not contain `.aegis/` or
+either `.claude` settings file: those are supplied by policy, not by the floor.
+The adapter default policy (`DEFAULT_POLICY` in `tools/aegis_claude/cli.py`;
+see the [adapter README](../aegis_claude/README.md)) lists
+`**/.aegis/**`, `**/.claude/settings.json` and
+`**/.claude/settings.local.json` in `denied_paths`. **A custom policy must
+preserve those three protections; the adapter default does that with the three
+`denied_paths` entries above.** `install` keeps an existing policy unchanged
+and never merges the default into it, so a hand-written policy that omits those
+protections leaves those paths unprotected on the JSON-guard path.
+The adapter default covers those two exact settings filenames; it does not
+cover every `settings*.json` name.
+
+The table separates the mechanisms. `Yes` means the mechanism protects the
+path; `No` means it does not. The `ps1` and `sh` rows describe each port
+after an operator registers it; the adapter's `install` registers neither.
+
+| Mechanism | `.aegis/**` | `.claude/settings.json` | `.claude/settings.local.json` | Other `settings*.json` | Where protection comes from |
+| --- | --- | --- | --- | --- | --- |
+| installed policy (adapter default) | Yes | Yes | Yes | No | `DEFAULT_POLICY` in the adapter CLI (`denied_paths`); `install` writes it only when no policy exists. |
+| custom policy | Only if preserved | Only if preserved | Only if preserved | Only if a matching pattern is added | The policy's own `denied_paths`; `install` keeps an existing policy unchanged. |
+| guard floor (JSON guard) | No | No | No | No | Built-in `DEFAULT_DENIED_PATHS`, always enforced; secrets-only. |
+| ps1 port | Yes | Yes | Yes | Yes | Fixed `protect-path` constants in the generated line file (normally `.aegis/policy.lines`), when the port is registered. |
+| sh port | Yes | Yes | Yes | Yes | The same fixed constants and generated line file as the `ps1` port. |
+
+The `ps1` and `sh` ports cover more than the JSON-guard path: their fixed
+constants protect all four columns, including when a custom policy omits the
+control-plane entries, and they cover every `settings*.json` name. That is a
+parity gap with the JSON guard, open as item 68 (the ports' wildcard versus the
+JSON guard's policy-supplied exact names). A global floor change is deferred
+pending a compatibility proposal; this section describes the behaviour as it
+is today.
+
+Independently of the rows above, `check` always denies a path argument that
+resolves to the loaded policy file itself, by path or file identity (step 4 of
+`check` behavior). That protects the policy file, normally
+`.aegis/policy.json`, not the rest of `.aegis/**`.
+
+## The generated line policy: `aegis-policy-line/1`
+
+The JSON policy above is canonical. The hook ports in
+[`tools/aegis_hooks`](../aegis_hooks/README.md) do not read JSON; they read a
+generated line file that carries only the three shared rules. It is a
+projection, not a second source of truth, and it is never hand-edited. Only
+`bash_allowlist` is projected from the JSON, plus the fixed constants; the
+other policy fields are deliberately not in the line file.
+`tools/aegis_guard/line_policy.py` is the only generator and parser, and the
+adapter's `install` (see the [adapter README](../aegis_claude/README.md)) is
+the only writer.
+
+```text
+aegis-policy-line/1
+protect-path .aegis/
+protect-path .claude/settings*.json
+protect-path .env
+allow-bash git status
+allow-bash python -m unittest
+```
+
+The generated file is exactly the version line, the three fixed `protect-path`
+lines in that order, and one `allow-bash` line for each `bash_allowlist` entry
+in JSON order. The version line is the line grammar's own
+`aegis-policy-line/1` token, not a copy of the JSON `schema` field. The three
+`protect-path` values are the only accepted values; all three are required
+exactly once, and a missing, duplicate or different value is an error.
+
+`allow-bash` keeps the command text verbatim after the single delimiter space:
+no trimming, unquoting, case folding or shell tokenisation. `#` in column one
+starts a comment; a `#` in a value is literal text. The file is UTF-8
+without BOM, LF only, ends with LF, has no blank lines and no unknown
+directives, and has no control characters in a value. An empty `allow-bash`
+value is an error. Duplicate `allow-bash` entries are kept in order.
+
+`line_policy.render` refuses an entry it cannot represent (empty, non-string,
+control character, or not encodable as UTF-8) with a `ProjectionError` naming
+the entry index, and the code point when there is one; no line file is written.
+`line_policy.parse` enforces the same grammar, and `line_policy.digest` is the
+SHA-256 over the exact line-file bytes that the ports report as `policy_sha256`.
+The module also holds the reference `decide` oracle used by the port tests.
+The Python guard stays JSON-only: `tools/aegis_guard/cli.py` does not import
+`line_policy`, and a static test asserts that.
+
+To change the line file, edit `bash_allowlist` in the JSON policy and re-run
+the adapter's `install`; an edit to the generated file is overwritten and
+does not change the policy.
 
 ## `check` behavior
 

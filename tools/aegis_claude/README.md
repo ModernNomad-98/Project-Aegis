@@ -51,6 +51,10 @@ python -m tools.aegis_claude --version
   resolved and case-folded path comparison.
 - <code>P</code> is the policy path. <code>install</code> creates a default
   policy there when the file is absent; an existing policy is never rewritten.
+  A policy path ending in <code>.lines</code> (case-insensitively) is not
+  supported: the generated line file would be that same path, so
+  <code>install</code> refuses it as a usage error (exit <code>2</code>) and
+  writes nothing. Use a JSON name such as <code>.aegis/policy.json</code>.
 - <code>--force</code> replaces an existing Aegis Claude hook with the freshly
   rendered command. It never removes or rewrites a foreign hook.
 
@@ -179,6 +183,53 @@ settings write. Backups are deliberately retained after
 <code>uninstall</code> so an operator can inspect or restore them manually;
 <code>uninstall</code> does not overwrite current settings with a backup.
 
+### Generated line policy
+
+<code>install</code> is the only writer of the generated line file. It sits
+beside the JSON policy with the suffix replaced by <code>.lines</code>
+(<code>R/.aegis/policy.lines</code> for the default policy). On every run it
+renders the file from <code>bash_allowlist</code>, writes it atomically, reads
+it back, parses it and compares the projection with the JSON. Because the
+suffix is replaced rather than appended, a policy path that itself ends in
+<code>.lines</code> would name the line file; <code>install</code> refuses that
+path with exit <code>2</code> instead of overwriting or unlinking the policy.
+On Windows the final component is folded first, so trailing-dot and
+trailing-space aliases such as <code>policy.lines.</code> and
+<code>policy.lines </code> are refused the same way.
+
+If the readable policy is invalid or its allow list cannot be projected,
+<code>install</code> prints <code>line policy not emitted: &lt;reason&gt;</code>
+to standard error, removes any stale line file, leaves the JSON and settings to
+the same handling as before, and exits <code>0</code>. If that stale file
+cannot be removed, <code>install</code> reports the removal detail and exits
+<code>1</code> instead: a leftover line file would keep its old allow rules
+active. If the line-policy module itself is unavailable, <code>install</code>
+cannot render or validate the projection: it prints <code>line policy not
+emitted: the line policy module is unavailable</code> and leaves any existing
+line file in place rather than treating the missing generator as evidence that
+the file is stale. A policy that fails the adapter's own validation is still
+handled as above. A transitive import failure inside that module is not masked
+this way: it stops <code>install</code> with the import error instead of
+silently disabling line support. A failure while writing or validating the
+generated file itself removes that file and exits <code>1</code>. After
+editing the policy, run <code>install</code> to regenerate the pair; the hooks
+and <code>uninstall</code> do not read it.
+
+### Opt-in hook ports
+
+The generated line file has a second consumer that this adapter does not
+install: the hook ports in [`tools/aegis_hooks`](../aegis_hooks/README.md).
+They evaluate the three shared rules - protected paths, the exact-command
+allow list, and the unconditional `git push` / `git merge` denial - and nothing
+else. <code>install</code> never registers them, and they are not part of the
+<code>tools.aegis_claude.hook</code> entry this adapter writes; registering a
+port is a separate manual settings edit described in that README.
+
+Use a port only where the adapter's own hook cannot run - for example a shell
+that is not Python - and treat it as a narrower predicate, not as a
+replacement. The ports are L2 policy checks: not an operating-system sandbox,
+and not containment.
+
 ## Hook behavior
 
 The hook reads one JSON object from standard input. Malformed input, an
@@ -305,7 +356,13 @@ refused without a write.
 - the named Aegis checkout still has <code>tools/aegis_guard/__main__.py</code>
   and <code>tools/aegis_claude/hook.py</code>;
 - the policy exists, parses, has schema <code>aegis.policy/1</code>, and
-  carries the expected fields.
+  carries the expected fields;
+- when the generated line file exists, it parses and equals the projection of
+  <code>bash_allowlist</code>. Pair drift is a distinct failure naming entries
+  only in the line file (a removal the file still allows) and entries only in
+  the JSON (an addition the file does not yet allow). An absent line file is
+  information, not a failure; an unprojectable policy is information when no
+  line file exists and a failure when one does (that file is stale).
 
 After the configuration checks, doctor runs the same read-only Guard session
 command as the hook, once, with the trusted running checkout and policy — only
@@ -390,7 +447,16 @@ controls; a fake-executor observer; and a bypass-once drill that removes the
 session step in a temporary copy, observes the proposed Write run, restores the
 step and observes the same call blocked. Doctor tests cover its three states,
 the full session state, the runner timeout/spawn state, one cause and one
-recovery line, and read-only behavior. The suite makes no network call.
+recovery line, and read-only behavior. Line-policy tests cover the install
+write and read-back, regeneration, the unprojectable warning that removes a
+stale file and still exits 0, the module-unavailable warning that keeps an
+existing line file, the absent-file doctor information, pair drift in both
+directions, byte-only drift behind an identical parsed projection, a malformed
+line file, the hard failure that keeps a stale file when unlink fails, refusal
+of valid, invalid, case-variant and Win32 trailing-dot/space
+<code>*.lines</code> policy paths, and the import boundary that degrades only
+for a genuinely absent module and fails loudly for a broken one. The suite
+makes no network call.
 
 ## Limits
 
@@ -400,6 +466,11 @@ recovery line, and read-only behavior. The suite makes no network call.
   session. The adapter makes no L1 session-gate claim; only the
   <code>PreToolUse</code> L2 tool gate is effective. Use an external OS or
   container sandbox where containment is required.
+- **A stale line file is fail-open on removals until install runs.** The ports
+  read only the generated line file, not the JSON. After removing an entry from
+  the policy, run <code>install</code> before relying on the ports;
+  <code>doctor</code> reports the resulting pair drift and names the entry that
+  is still allowed, but it does not regenerate the file.
 - **SessionStart is host-dependent and advisory.** The hook returns the
   documented exit code, but a host may ignore it. The adapter's contract is the
   exit code; a host that ignores it is not constrained.

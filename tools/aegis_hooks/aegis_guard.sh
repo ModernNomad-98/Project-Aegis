@@ -1,0 +1,1234 @@
+#!/bin/sh
+# aegis_guard.sh -- WS3 Stage C, phase C5: the POSIX sh hook port.
+#
+# Contract (plan 8.6): one hook JSON object on stdin, capped at 8 MiB;
+# --lines/--repo on argv; PreToolUse (and its aliases preToolUse/BeforeTool)
+# only.  A decision is exactly one JSON object {decision, reason,
+# policy_sha256} and one LF on stdout.  An error is exactly one JSON object
+# {"error": "..."} and one LF on stderr.  The process exits 0 for allow and 2
+# for every block (deny, malformed input, bad line file, unsupported event,
+# usage).  No other exit code is emitted.
+#
+# Rules 1-3 are the line policy's rules (plan 3):
+#   1. protect-path on the RESOLVED target: this port uses the host realpath so
+#      symlinked prefixes are seen, because the reference oracle has no I/O by
+#      contract (delta 5.3).
+#   2. Bash: the exact command text must equal an allow-bash value (plan 5.6:
+#      text, not the guard's token list; the port is the narrower predicate).
+#   3. fixed: deny git push and git merge regardless of the allow-list.
+#
+# No commit, merge, installer, network or repository file-writing action is
+# performed.  The script reads stdin and the line file, spools both into a
+# private per-invocation temporary directory, and removes that directory on
+# exit; it spawns only POSIX text tools.
+
+LC_ALL=C
+export LC_ALL
+set -u
+set -f
+umask 077
+
+VERSION_TOKEN='aegis-policy-line/1'
+MAX_STDIN_BYTES=8388608
+TAB=$(printf '\t')
+
+# Strict UTF-8 validation with a byte state machine.  od is POSIX and always
+# present; iconv is optional, and glibc's conversion accepts obsolete five-byte
+# forms, overlongs and UTF-8-encoded surrogates, so it cannot be the validator.
+# The state (need, lo, hi) carries across od's output lines; failure is recorded
+# in bad and returned from END because an exit in the main block is overridden
+# by END in awk.
+utf8_valid() {
+    od -An -v -tu1 "$1" 2>/dev/null | awk '
+    BEGIN { need = 0; lo = 128; hi = 191; bad = 0 }
+    {
+        for (i = 1; i <= NF; i++) {
+            b = $i + 0
+            if (bad) continue
+            if (need == 0) {
+                if (b <= 127) continue
+                else if (b >= 194 && b <= 223) { need = 1; lo = 128; hi = 191 }
+                else if (b == 224) { need = 2; lo = 160; hi = 191 }
+                else if (b >= 225 && b <= 236) { need = 2; lo = 128; hi = 191 }
+                else if (b == 237) { need = 2; lo = 128; hi = 159 }
+                else if (b >= 238 && b <= 239) { need = 2; lo = 128; hi = 191 }
+                else if (b == 240) { need = 3; lo = 144; hi = 191 }
+                else if (b >= 241 && b <= 243) { need = 3; lo = 128; hi = 191 }
+                else if (b == 244) { need = 3; lo = 128; hi = 143 }
+                else bad = 1
+            } else {
+                if (b < lo || b > hi) bad = 1
+                else { need--; lo = 128; hi = 191 }
+            }
+        }
+    }
+    END { exit(bad || need != 0 ? 1 : 0) }
+    '
+}
+
+# ---------------------------------------------------------------------------
+# output helpers
+# ---------------------------------------------------------------------------
+
+json_escape() {
+    AEGIS_TEXT=$1 LC_ALL=C awk '
+        BEGIN {
+            s = ENVIRON["AEGIS_TEXT"]
+            for (i = 1; i < 256; i++) ord[sprintf("%c", i)] = i
+            out = ""
+            for (i = 1; i <= length(s); i++) {
+                c = substr(s, i, 1)
+                n = ord[c]
+                if (c == "\\") out = out "\\\\"
+                else if (c == "\"") out = out "\\\""
+                else if (n < 32 || n == 127) out = out sprintf("\\u%04x", n)
+                else out = out c
+            }
+            printf "%s", out
+        }'
+}
+
+write_error() {
+    escaped=$(json_escape "$1")
+    printf '{"error":"%s"}\n' "$escaped" >&2
+    exit 2
+}
+
+write_decision() {
+    decision=$1
+    reason=$2
+    digest=$3
+    escaped=$(json_escape "$reason")
+    printf '{"decision":"%s","reason":"%s","policy_sha256":"%s"}\n' \
+        "$decision" "$escaped" "$digest"
+    if [ "$decision" = "allow" ]; then
+        exit 0
+    fi
+    exit 2
+}
+
+deny() {
+    write_decision deny "$1" "$SHA"
+}
+
+# ---------------------------------------------------------------------------
+# argv
+# ---------------------------------------------------------------------------
+
+LINES_PATH=''
+REPO_PATH=''
+while [ $# -gt 0 ]; do
+    case "$1" in
+        --lines)
+            if [ $# -lt 2 ]; then write_error 'aegis_guard: --lines requires a path'; fi
+            LINES_PATH=$2
+            shift 2
+            ;;
+        --repo)
+            if [ $# -lt 2 ]; then write_error 'aegis_guard: --repo requires a path'; fi
+            REPO_PATH=$2
+            shift 2
+            ;;
+        --lines=*)
+            LINES_PATH=${1#--lines=}
+            shift
+            ;;
+        --repo=*)
+            REPO_PATH=${1#--repo=}
+            shift
+            ;;
+        *)
+            write_error "aegis_guard: unknown argument: $1"
+            ;;
+    esac
+done
+if [ -z "$LINES_PATH" ]; then write_error 'aegis_guard: --lines is required'; fi
+if [ -z "$REPO_PATH" ]; then write_error 'aegis_guard: --repo is required'; fi
+
+# ---------------------------------------------------------------------------
+# stdin: one UTF-8 JSON object, read once, capped at 8 MiB
+# ---------------------------------------------------------------------------
+
+# A private spool directory is created once per invocation.  stdin and the line
+# policy are each copied into it byte-for-byte, and every later validation and
+# parse reads those snapshots.  This is what makes the size cap count raw bytes
+# (not bytes after a shell command substitution has already deleted NUL), makes
+# a raw NUL a blocking error instead of a silently deleted byte, and derives
+# policy_sha256 from exactly the bytes that were parsed.  It is removed on every
+# exit path.
+AEGIS_TMP=''
+cleanup_aegis_tmp() {
+    if [ -n "$AEGIS_TMP" ] && [ -d "$AEGIS_TMP" ]; then
+        rm -rf "$AEGIS_TMP"
+    fi
+}
+AEGIS_TMP=$(mktemp -d "${TMPDIR:-/tmp}/aegis_guard.XXXXXX" 2>/dev/null) || {
+    write_error 'aegis_guard: no secure temporary directory is available'
+}
+trap cleanup_aegis_tmp 0 1 2 15
+PAYLOAD_FILE=$AEGIS_TMP/stdin.json
+
+# noclobber makes this an exclusive create: the 0700 mktemp directory already
+# limits access, and set -C additionally refuses a same-user pre-planted file or
+# symlink in the window between mktemp -d and the write.
+if ! ( set -C; head -c $((MAX_STDIN_BYTES + 1)) > "$PAYLOAD_FILE" ) 2>/dev/null; then
+    write_error 'aegis_guard: cannot create private stdin spool'
+fi
+payload_bytes=$(wc -c < "$PAYLOAD_FILE" | tr -d ' \t')
+case "$payload_bytes" in
+    ''|*[!0-9]*) write_error 'aegis_guard: hook input could not be read' ;;
+esac
+if [ "$payload_bytes" -gt "$MAX_STDIN_BYTES" ]; then
+    write_error 'aegis_guard: hook input is too large'
+fi
+if [ "$payload_bytes" -eq 0 ]; then
+    write_error 'aegis_guard: hook input is empty'
+fi
+if od -An -v -tu1 "$PAYLOAD_FILE" | awk '
+    { for (i = 1; i <= NF; i++) if ($i == 0) { found = 1; exit } }
+    END { exit(found ? 0 : 1) }'; then
+    write_error 'aegis_guard: NUL is not allowed in hook input'
+fi
+payload=$(cat "$PAYLOAD_FILE")
+if [ -z "$(printf '%s' "$payload" | tr -d '[:space:]')" ]; then
+    write_error 'aegis_guard: hook input is empty'
+fi
+if ! utf8_valid "$PAYLOAD_FILE"; then
+    write_error 'aegis_guard: hook input is not valid UTF-8'
+fi
+
+JSON_AWK='
+function fail(msg) { print "E:" msg; failed = 1; exit 1 }
+function utf8(cp) {
+    if (cp == 0) { has_nul = 1; return "?" }
+    if (cp < 128) return sprintf("%c", cp)
+    if (cp < 2048) return sprintf("%c%c", 192 + int(cp / 64), 128 + cp % 64)
+    if (cp < 65536) return sprintf("%c%c%c", 224 + int(cp / 4096), 128 + int(cp / 64) % 64, 128 + cp % 64)
+    if (cp < 1114112) return sprintf("%c%c%c%c", 240 + int(cp / 262144), 128 + int(cp / 4096) % 64, 128 + int(cp / 64) % 64, 128 + cp % 64)
+    return "?"
+}
+function hex4(   i, ch, cp, d) {
+    cp = 0
+    for (i = 0; i < 4; i++) {
+        pos++
+        ch = tolower(substr(s, pos, 1))
+        d = index("0123456789abcdef", ch) - 1
+        if (d < 0) fail("invalid unicode escape")
+        cp = cp * 16 + d
+    }
+    return cp
+}
+function skipws(   c) {
+    while (pos <= n) {
+        c = substr(s, pos, 1)
+        if (c == " " || c == "\t" || c == "\n" || c == "\r") pos++
+        else break
+    }
+}
+# The recognised payload paths are derived from the structural key chain, not
+# from a flattened dotted string.  A JSON key that literally contains dots (for
+# example "tool_input.command" at the envelope root) is therefore only a key;
+# it can never stand in for a nested field.  LEVEL is the depth of the value
+# being parsed (root object = 0, its fields = 1, tool_input fields = 2), and
+# KEY[1..LEVEL] is the actual key chain.  An array is stored as kind "array"
+# at its own recognised path; IGNORED is non-zero while its elements are
+# parsed, so no element can update a recognised field no matter how deeply it
+# is nested.
+function recognized(level,   first, second) {
+    if (level == 1) {
+        first = KEY[1]
+        if (first == "hook_event_name" || first == "tool_name" ||
+            first == "cwd" || first == "tool_input") return first
+        return ""
+    }
+    if (level == 2) {
+        first = KEY[1]
+        second = KEY[2]
+        if (first != "tool_input") return ""
+        if (second == "path" || second == "file_path" ||
+            second == "notebook_path" || second == "command")
+            return "tool_input." second
+        return ""
+    }
+    return ""
+}
+function store(kind, value,   path, k, n, doomed, i) {
+    if (IGNORED > 0) return
+    path = recognized(LEVEL)
+    if (path == "") return
+    # Structural last-wins: a duplicate key replaces the whole earlier value,
+    # so entries recorded below this path describe a value that no longer
+    # exists and must not survive the reassignment.  Collect the doomed keys
+    # first: deleting an element while its array is being traversed is not
+    # portable across POSIX awk implementations.
+    n = 0
+    for (k in K) {
+        if (index(k, path ".") == 1) doomed[++n] = k
+    }
+    for (i = 1; i <= n; i++) {
+        delete K[doomed[i]]
+        delete V[doomed[i]]
+    }
+    K[path] = kind
+    V[path] = value
+}
+function parse_string(   out, c, e, cp, lo, save, code) {
+    pos++
+    out = ""
+    while (pos <= n) {
+        c = substr(s, pos, 1)
+        if (c == "\"") { pos++; g_str = out; return }
+        if (c == "\\") {
+            pos++
+            if (pos > n) fail("unterminated string")
+            e = substr(s, pos, 1)
+            if (e == "\"") out = out "\""
+            else if (e == "\\") out = out "\\"
+            else if (e == "/") out = out "/"
+            else if (e == "b") out = out sprintf("%c", 8)
+            else if (e == "f") out = out sprintf("%c", 12)
+            else if (e == "n") out = out sprintf("%c", 10)
+            else if (e == "r") out = out sprintf("%c", 13)
+            else if (e == "t") out = out sprintf("%c", 9)
+            else if (e == "u") {
+                cp = hex4()
+                if (cp >= 55296 && cp <= 56319) {
+                    save = pos
+                    if (substr(s, pos + 1, 2) == "\\u") {
+                        pos += 2
+                        lo = hex4()
+                        if (lo >= 56320 && lo <= 57343) {
+                            cp = 65536 + (cp - 55296) * 1024 + (lo - 56320)
+                        } else {
+                            pos = save
+                            cp = 65533
+                        }
+                    } else {
+                        cp = 65533
+                    }
+                } else if (cp >= 56320 && cp <= 57343) {
+                    cp = 65533
+                }
+                out = out utf8(cp)
+            }
+            else fail("invalid escape")
+            pos++
+            continue
+        }
+        code = ORD[c]
+        if (code < 32) fail("raw control character in a string")
+        out = out c
+        pos++
+    }
+    fail("unterminated string")
+}
+function parse_number(   c) {
+    if (substr(s, pos, 1) == "-") pos++
+    c = substr(s, pos, 1)
+    if (c == "0") pos++
+    else if (c ~ /[1-9]/) { while (substr(s, pos, 1) ~ /[0-9]/) pos++ }
+    else fail("invalid number")
+    if (substr(s, pos, 1) == ".") {
+        pos++
+        if (substr(s, pos, 1) !~ /[0-9]/) fail("invalid number")
+        while (substr(s, pos, 1) ~ /[0-9]/) pos++
+    }
+    c = substr(s, pos, 1)
+    if (c == "e" || c == "E") {
+        pos++
+        c = substr(s, pos, 1)
+        if (c == "+" || c == "-") pos++
+        if (substr(s, pos, 1) !~ /[0-9]/) fail("invalid number")
+        while (substr(s, pos, 1) ~ /[0-9]/) pos++
+    }
+}
+function expect_lit(lit,   i) {
+    for (i = 1; i <= length(lit); i++) {
+        if (substr(s, pos, 1) != substr(lit, i, 1)) fail("invalid literal")
+        pos++
+    }
+}
+function parse_array(level,   c) {
+    pos++
+    LEVEL = level
+    # A recognized array-valued field has kind "array", it is not absent.
+    # Record the array before suppressing element stores, so the shell type
+    # checks see the array (and a later array replaces an earlier string)
+    # instead of leaving a protected value looking missing.
+    store("array", "")
+    IGNORED++
+    skipws()
+    if (substr(s, pos, 1) == "]") { IGNORED--; pos++; return }
+    while (1) {
+        # Elements are structural noise: parse each one in its own scope and
+        # suppress every store until the array is complete.  The parser stays
+        # total: every element is still read and validated.
+        parse_value(level + 1)
+        skipws()
+        c = substr(s, pos, 1)
+        if (c == ",") { pos++; continue }
+        if (c == "]") { IGNORED--; pos++; return }
+        IGNORED--
+        fail("expected a comma or a closing bracket")
+    }
+}
+function parse_object(level,   c, key) {
+    pos++
+    LEVEL = level
+    store("object", "")
+    skipws()
+    if (substr(s, pos, 1) == "}") { pos++; return }
+    while (1) {
+        skipws()
+        if (substr(s, pos, 1) != "\"") fail("object key must be a string")
+        parse_string()
+        key = g_str
+        skipws()
+        if (substr(s, pos, 1) != ":") fail("expected a colon")
+        pos++
+        KEY[level + 1] = key
+        parse_value(level + 1)
+        skipws()
+        c = substr(s, pos, 1)
+        if (c == ",") { pos++; continue }
+        if (c == "}") { pos++; return }
+        fail("expected a comma or a closing brace")
+    }
+}
+function parse_value(level,   c) {
+    skipws()
+    if (pos > n) fail("unexpected end of input")
+    c = substr(s, pos, 1)
+    LEVEL = level
+    if (c == "\"") { parse_string(); store("string", g_str); return }
+    if (c == "{") { parse_object(level); return }
+    if (c == "[") { parse_array(level); return }
+    if (c == "t") { expect_lit("true"); store("bool", ""); return }
+    if (c == "f") { expect_lit("false"); store("bool", ""); return }
+    if (c == "n") { expect_lit("null"); store("null", ""); return }
+    if (c == "-" || c ~ /[0-9]/) { parse_number(); store("number", ""); return }
+    fail("unexpected character")
+}
+function shell_escape(v,   out, i, c, code) {
+    out = ""
+    for (i = 1; i <= length(v); i++) {
+        c = substr(v, i, 1)
+        code = ORD[c]
+        if (c == "\\") out = out "\\\\"
+        else if (code == 10) out = out "\\n"
+        else if (code == 13) out = out "\\r"
+        else if (code == 9) out = out "\\t"
+        else if (code < 32 || code == 127) out = out "\\0" sprintf("%03o", code)
+        else out = out c
+    }
+    return out
+}
+function emit(path,   k, v) {
+    if (!(path in K)) return
+    k = K[path]
+    if (k == "string") v = V[path]
+    else v = ""
+    printf "K:%s\t%s\t%s\n", path, k, shell_escape(v)
+}
+BEGIN {
+    for (i = 1; i < 256; i++) ORD[sprintf("%c", i)] = i
+    pos = 1
+    n = 0
+    failed = 0
+    has_nul = 0
+    LEVEL = 0
+    IGNORED = 0
+}
+{ s = s $0 "\n" }
+END {
+    if (failed) exit 1
+    n = length(s)
+    skipws()
+    if (pos > n) fail("hook input is empty")
+    if (substr(s, pos, 1) != "{") fail("hook input must be a JSON object")
+    parse_value(0)
+    skipws()
+    if (pos <= n) fail("trailing data after the JSON object")
+    if (has_nul) fail("NUL is not allowed in hook input")
+    emit("hook_event_name")
+    emit("tool_name")
+    emit("cwd")
+    emit("tool_input")
+    emit("tool_input.path")
+    emit("tool_input.file_path")
+    emit("tool_input.notebook_path")
+    emit("tool_input.command")
+    exit 0
+}
+'
+
+json_out=$(printf '%s\n' "$payload" | awk "$JSON_AWK")
+json_rc=$?
+if [ "$json_rc" -ne 0 ]; then
+    case "$json_out" in
+        E:*) write_error "aegis_guard: ${json_out#E:}" ;;
+        *) write_error 'aegis_guard: hook input is not valid JSON' ;;
+    esac
+fi
+
+EVENT_KIND=missing; EVENT_VAL=''
+TOOL_KIND=missing; TOOL_VAL=''
+CWD_KIND=missing; CWD_VAL=''
+TI_KIND=missing
+K_PATH_KIND=missing; K_PATH_VAL=''
+K_FILE_KIND=missing; K_FILE_VAL=''
+K_NOTE_KIND=missing; K_NOTE_VAL=''
+CMD_KIND=missing; CMD_VAL=''
+
+while IFS= read -r record; do
+    [ -z "$record" ] && continue
+    record=${record#K:}
+    key=${record%%"$TAB"*}
+    rest=${record#*"$TAB"}
+    kind=${rest%%"$TAB"*}
+    esc=${rest#*"$TAB"}
+    # B3: a bare command substitution strips every trailing LF, so a command
+    # ending in one compared equal to one without it.  Append a non-LF sentinel
+    # before the substitution and remove exactly that sentinel afterwards.
+    cmp=$(printf '%b.' "$esc")
+    value=${cmp%.}
+    case "$key" in
+        hook_event_name) EVENT_KIND=$kind; EVENT_VAL=$value ;;
+        tool_name) TOOL_KIND=$kind; TOOL_VAL=$value ;;
+        cwd) CWD_KIND=$kind; CWD_VAL=$value ;;
+        tool_input) TI_KIND=$kind ;;
+        tool_input.path) K_PATH_KIND=$kind; K_PATH_VAL=$value ;;
+        tool_input.file_path) K_FILE_KIND=$kind; K_FILE_VAL=$value ;;
+        tool_input.notebook_path) K_NOTE_KIND=$kind; K_NOTE_VAL=$value ;;
+        tool_input.command) CMD_KIND=$kind; CMD_VAL=$value ;;
+    esac
+done <<AEGIS_JSON_RECORDS
+$json_out
+AEGIS_JSON_RECORDS
+
+if [ "$EVENT_KIND" != "string" ] || [ -z "$EVENT_VAL" ]; then
+    write_error "aegis_guard: hook input field 'hook_event_name' is required"
+fi
+case "$EVENT_VAL" in
+    PreToolUse|preToolUse|BeforeTool) ;;
+    *) write_error "aegis_guard: unsupported hook event: $EVENT_VAL" ;;
+esac
+if [ "$TOOL_KIND" != "string" ]; then
+    write_error "aegis_guard: hook input field 'tool_name' must be a non-empty string"
+fi
+case "$TOOL_VAL" in
+    *[![:space:]]*) ;;
+    *) write_error "aegis_guard: hook input field 'tool_name' must be a non-empty string" ;;
+esac
+if [ "$TI_KIND" != "object" ]; then
+    write_error "aegis_guard: hook input field 'tool_input' must be a JSON object"
+fi
+if [ "$CWD_KIND" != "missing" ] && [ "$CWD_KIND" != "null" ] && [ "$CWD_KIND" != "string" ]; then
+    write_error "aegis_guard: hook input field 'cwd' must be a string or null"
+fi
+
+# ---------------------------------------------------------------------------
+# line file: byte checks first, then the G1-G11 parser
+# ---------------------------------------------------------------------------
+
+if [ -d "$LINES_PATH" ]; then
+    write_error "aegis_guard: line policy is not a file: $LINES_PATH"
+fi
+if [ ! -e "$LINES_PATH" ]; then
+    write_error "aegis_guard: line policy not found: $LINES_PATH"
+fi
+if [ ! -r "$LINES_PATH" ]; then
+    write_error "aegis_guard: line policy unreadable: $LINES_PATH"
+fi
+if [ ! -s "$LINES_PATH" ]; then
+    write_error 'aegis_guard: line policy is an empty file'
+fi
+
+# Snapshot the line policy once.  Every validation, parse and digest below reads
+# this one byte-identical copy, so a file swapped between opens cannot produce a
+# decision from one content and a policy_sha256 from another.
+POLICY_FILE=$AEGIS_TMP/policy.lines
+if ! ( set -C; cat < "$LINES_PATH" > "$POLICY_FILE" ) 2>/dev/null; then
+    write_error "aegis_guard: cannot create private line-policy spool: $LINES_PATH"
+fi
+if [ ! -s "$POLICY_FILE" ]; then
+    write_error 'aegis_guard: line policy is an empty file'
+fi
+
+bom=$(head -c 3 "$POLICY_FILE" | od -An -tx1 | tr -d ' \n')
+if [ "$bom" = "efbbbf" ]; then
+    write_error 'aegis_guard: a UTF-8 BOM is not allowed in a line file'
+fi
+if ! utf8_valid "$POLICY_FILE"; then
+    write_error 'aegis_guard: line policy is not valid UTF-8'
+fi
+byte_flags=$(od -An -v -tu1 "$POLICY_FILE" | awk '
+    { for (i = 1; i <= NF; i++) { if ($i == 0) nul = 1; if ($i == 13) cr = 1 } }
+    END { if (nul) printf "N"; if (cr) printf "C" }')
+case "$byte_flags" in
+    *N*) write_error 'aegis_guard: NUL is not allowed in a line file' ;;
+esac
+case "$byte_flags" in
+    *C*) write_error 'aegis_guard: CR is not allowed in a line file' ;;
+esac
+last_byte=$(tail -c 1 "$POLICY_FILE" | od -An -tu1 | tr -d ' \n')
+if [ "$last_byte" != "10" ]; then
+    write_error 'aegis_guard: line file is missing final LF'
+fi
+
+LINE_AWK='
+function fail(msg) { print "E:" msg; failed = 1; exit 1 }
+function control_codepoint(value,   i, c, code) {
+    for (i = 1; i <= length(value); i++) {
+        c = substr(value, i, 1)
+        code = ORD[c]
+        if (code < 32 || code == 127) return code
+    }
+    if (index(value, sprintf("%c%c", 194, 133))) return 133
+    if (index(value, sprintf("%c%c%c", 226, 128, 168))) return 8232
+    if (index(value, sprintf("%c%c%c", 226, 128, 169))) return 8233
+    return -1
+}
+BEGIN {
+    for (i = 1; i < 256; i++) ORD[sprintf("%c", i)] = i
+    allowcount = 0
+    failed = 0
+    seen[".aegis/"] = 0
+    seen[".claude/settings*.json"] = 0
+    seen[".env"] = 0
+    version = "aegis-policy-line/1"
+}
+NR == 1 {
+    if ($0 == version) next
+    if (substr($0, 1, 1) == "#") fail("missing version token (line 1)")
+    if (index($0, "aegis-policy-line/") == 1) fail("unsupported version (line 1)")
+    fail("missing version token (line 1)")
+}
+NR > 1 {
+    line = $0
+    if (line == "") fail("blank line at line " NR)
+    if (substr(line, 1, 1) == "#") next
+    if (line == version) fail("duplicate version line " NR)
+    delimiter = index(line, " ")
+    if (delimiter == 0) fail("directive without value (line " NR ")")
+    name = substr(line, 1, delimiter - 1)
+    value = substr(line, delimiter + 1)
+    if (name != "protect-path" && name != "allow-bash") fail("unknown directive: " name " (line " NR ")")
+    codepoint = control_codepoint(value)
+    if (codepoint >= 0) {
+        fail(sprintf("control character U+%04X in a value (line %d)", codepoint, NR))
+    }
+    if (name == "protect-path") {
+        if (!(value in seen)) fail("unknown protect-path value: " value " (line " NR ")")
+        if (seen[value]) fail("duplicate protect-path value: " value " (line " NR ")")
+        seen[value] = 1
+        next
+    }
+    if (value == "") fail("allow-bash with empty value (line " NR ")")
+    allow[++allowcount] = value
+}
+END {
+    if (failed) exit 1
+    if (!seen[".aegis/"]) fail("missing protect-path line: .aegis/")
+    if (!seen[".claude/settings*.json"]) fail("missing protect-path line: .claude/settings*.json")
+    if (!seen[".env"]) fail("missing protect-path line: .env")
+    for (i = 1; i <= allowcount; i++) printf "A:%s\n", allow[i]
+}
+'
+
+line_out=$(awk "$LINE_AWK" "$POLICY_FILE")
+line_rc=$?
+if [ "$line_rc" -ne 0 ]; then
+    case "$line_out" in
+        E:*) write_error "aegis_guard: ${line_out#E:}" ;;
+        *) write_error 'aegis_guard: line policy could not be parsed' ;;
+    esac
+fi
+ALLOW_LIST=''
+if [ -n "$line_out" ]; then
+    ALLOW_LIST=$(printf '%s\n' "$line_out" | sed 's/^A://')
+fi
+
+# Physical resolution is mandatory: rule 1 protects the resolved target, so a
+# spelling that was not resolved (or could not be) must never reach check_path.
+# resolve_path sets RP_RESOLVED and returns non-zero when physical resolution is
+# unavailable or the resolver does not produce an absolute path; the callers
+# turn that into the port's typed blocking error.  It deliberately has no
+# lexical fallback.
+# realpath(1) is not portable: GNU coreutils has -e/-m, while macOS and
+# FreeBSD accept only -q.  Detect the GNU spelling once.  The BSD fallback uses
+# plain realpath for existing paths (it follows symlinks) and cd + pwd -P on the
+# deepest existing ancestor for a path that does not exist yet.
+REALPATH_GNU=0
+if command -v realpath >/dev/null 2>&1; then
+    if realpath -e -- / >/dev/null 2>&1 &&
+        realpath -m -- "/.aegis_guard_probe_$$" >/dev/null 2>&1; then
+        REALPATH_GNU=1
+    fi
+fi
+RP_RESOLVED=''
+resolve_path() {
+    RP_RESOLVED=''
+    if ! command -v realpath >/dev/null 2>&1; then
+        return 1
+    fi
+    if [ "$REALPATH_GNU" -eq 1 ]; then
+        if [ -e "$1" ] || [ -L "$1" ]; then
+            # Existing target: strict physical resolution.  GNU realpath -e
+            # fails on a symlink loop; realpath -m can return rc 0 with the
+            # unresolved spelling, which must never be trusted.
+            if ! RP_RESOLVED=$(realpath -e -- "$1" 2>/dev/null); then
+                RP_RESOLVED=''
+                return 1
+            fi
+        else
+            # Non-existent target (a Write may create it).  Verify the deepest
+            # existing ancestor physically, then let -m resolve the remainder.
+            rp_probe=$1
+            case "$rp_probe" in
+                /*) ;;
+                [A-Za-z]:/*) ;;
+                *) rp_probe=$PWD/$rp_probe ;;
+            esac
+            while [ ! -e "$rp_probe" ] && [ ! -L "$rp_probe" ]; do
+                case "$rp_probe" in
+                    */*)
+                        rp_parent=${rp_probe%/*}
+                        if [ -z "$rp_parent" ]; then rp_parent=/; fi
+                        ;;
+                    *) rp_parent='' ;;
+                esac
+                if [ -z "$rp_parent" ] || [ "$rp_parent" = "$rp_probe" ]; then
+                    rp_parent=''
+                    break
+                fi
+                rp_probe=$rp_parent
+            done
+            case "$rp_probe" in
+                [A-Za-z]:|[A-Za-z]:/) rp_probe='' ;;
+            esac
+            if [ -n "$rp_probe" ]; then
+                if ! realpath -e -- "$rp_probe" >/dev/null 2>&1; then
+                    RP_RESOLVED=''
+                    return 1
+                fi
+            fi
+            if ! RP_RESOLVED=$(realpath -m -- "$1" 2>/dev/null); then
+                RP_RESOLVED=''
+                return 1
+            fi
+        fi
+    elif [ -e "$1" ] || [ -L "$1" ]; then
+        # BSD/macOS: plain realpath resolves an existing path and follows
+        # symlinks; it fails on a loop or a broken link, which is the desired
+        # fail-closed answer.
+        if ! RP_RESOLVED=$(realpath "$1" 2>/dev/null); then
+            RP_RESOLVED=''
+            return 1
+        fi
+    else
+        # BSD/macOS: resolve the deepest existing ancestor physically and keep
+        # the remaining lexical suffix.  cd fails on a loop/broken ancestor.
+        rp_abs=$1
+        case "$rp_abs" in
+            /*) ;;
+            *) rp_abs=$PWD/$rp_abs ;;
+        esac
+        rp_probe=$rp_abs
+        while [ ! -e "$rp_probe" ] && [ ! -L "$rp_probe" ]; do
+            case "$rp_probe" in
+                */*)
+                    rp_parent=${rp_probe%/*}
+                    if [ -z "$rp_parent" ]; then rp_parent=/; fi
+                    ;;
+                *) rp_parent='' ;;
+            esac
+            if [ -z "$rp_parent" ] || [ "$rp_parent" = "$rp_probe" ]; then
+                rp_parent=''
+                break
+            fi
+            rp_probe=$rp_parent
+        done
+        if [ -z "$rp_probe" ]; then
+            RP_RESOLVED=''
+            return 1
+        fi
+        if ! rp_ancestor=$(cd "$rp_probe" 2>/dev/null && pwd -P); then
+            RP_RESOLVED=''
+            return 1
+        fi
+        rp_remainder=${rp_abs#"$rp_probe"}
+        rp_remainder=${rp_remainder#/}
+        if [ -n "$rp_remainder" ]; then
+            RP_RESOLVED=$rp_ancestor/$rp_remainder
+        else
+            RP_RESOLVED=$rp_ancestor
+        fi
+    fi
+    case "$RP_RESOLVED" in
+        /*) ;;
+        [A-Za-z]:/*) ;;
+        *) RP_RESOLVED=''; return 1 ;;
+    esac
+    return 0
+}
+resolve_required() {
+    if ! resolve_path "$1"; then
+        write_error "aegis_guard: cannot resolve path: $1"
+    fi
+}
+
+resolve_required "$REPO_PATH"
+REPO_REAL=$RP_RESOLVED
+if [ ! -d "$REPO_REAL" ]; then
+    write_error "aegis_guard: repository not found: $REPO_PATH"
+fi
+if [ "$CWD_KIND" = "missing" ] || [ "$CWD_KIND" = "null" ] || [ -z "$CWD_VAL" ]; then
+    CWD_REAL=$REPO_REAL
+else
+    # The guard contract folds Windows separators before matching, and the
+    # oracle does the same before it splits a path.  A cwd spelled with
+    # backslashes must resolve to the same components, or a relative
+    # file_path under "sub\.claude" cannot reach the parent-name check.
+    CWD_SPELLING=$(printf '%s' "$CWD_VAL" | tr '\\' '/')
+    case "$CWD_SPELLING" in
+        /*|[A-Za-z]:/*) resolve_required "$CWD_SPELLING"; CWD_REAL=$RP_RESOLVED ;;
+        *) resolve_required "$REPO_REAL/$CWD_SPELLING"; CWD_REAL=$RP_RESOLVED ;;
+    esac
+fi
+
+# The active line policy is authorization data.  Resolve the file the port is
+# actually reading, and record its host file identity, so rule 1 can protect
+# that exact object even when --lines lives outside the fixed protected-name
+# patterns (for example config/policy.lines).  A path-only match is not enough:
+# a hard link has a different spelling and the same file identity.
+#
+# The identity probe is lazy: only a path check consults the identity, so a
+# request that carries no path must still be decided when stat is unavailable
+# (review finding N4; the ps1 port behaves the same way).  The probe runs on
+# the first check_path call and records its answer here; check_path turns an
+# unavailable record into the typed identity error below.
+resolve_required "$LINES_PATH"
+LINES_REAL=$RP_RESOLVED
+PATH_IDENTITY=''
+LINES_IDENTITY=''
+LINES_IDENTITY_STATE=0  # 0 not probed, 1 available, 2 unavailable
+path_identity() {
+    PATH_IDENTITY=''
+    if ! command -v stat >/dev/null 2>&1; then
+        return 1
+    fi
+    pi_value=$(stat -c '%d:%i' "$1" 2>/dev/null)
+    case "$pi_value" in
+        ''|*[!0-9:]*) pi_value='' ;;
+    esac
+    if [ -z "$pi_value" ]; then
+        # BSD/macOS stat spelling; GNU stat -f prints filesystem data, which
+        # the numeric pattern above rejects, so this branch cannot confuse the
+        # two.
+        pi_value=$(stat -f '%d:%i' "$1" 2>/dev/null)
+        case "$pi_value" in
+            ''|*[!0-9:]*) pi_value='' ;;
+        esac
+    fi
+    if [ -z "$pi_value" ]; then
+        return 1
+    fi
+    PATH_IDENTITY=$pi_value
+    return 0
+}
+ensure_line_identity() {
+    if [ "$LINES_IDENTITY_STATE" -ne 0 ]; then
+        return 0
+    fi
+    if path_identity "$LINES_REAL"; then
+        LINES_IDENTITY=$PATH_IDENTITY
+        LINES_IDENTITY_STATE=1
+    else
+        LINES_IDENTITY_STATE=2
+    fi
+    return 0
+}
+
+# Hash through stdin, not by filename: GNU coreutils prefixes the output with a
+# backslash when the filename needs escaping (a Windows spelling such as
+# C:\repo\policy.lines), which would make $1 a 65-character string and turn
+# every Windows invocation into a spurious "line policy unreadable" error.
+if command -v sha256sum >/dev/null 2>&1; then
+    SHA=$(sha256sum < "$POLICY_FILE" 2>/dev/null | awk '{print $1}')
+elif command -v shasum >/dev/null 2>&1; then
+    SHA=$(shasum -a 256 < "$POLICY_FILE" 2>/dev/null | awk '{print $1}')
+elif command -v openssl >/dev/null 2>&1; then
+    SHA=$(openssl dgst -sha256 < "$POLICY_FILE" 2>/dev/null | awk '{print $NF}')
+else
+    write_error 'aegis_guard: no SHA-256 tool is available for the line file'
+fi
+if [ ${#SHA} -ne 64 ]; then
+    write_error "aegis_guard: line policy unreadable: $LINES_PATH"
+fi
+
+# ---------------------------------------------------------------------------
+# rule 1: protect-path on the resolved target
+# ---------------------------------------------------------------------------
+
+CP_PROBLEM=''
+check_path() {
+    cp_key=$1
+    cp_raw=$2
+    CP_PROBLEM=''
+    # A path decision cannot rule out a hard-link alias of the active policy
+    # without its identity, so a path-bearing request fails closed here.  A
+    # pathless request never reaches this point and is decided normally.
+    ensure_line_identity
+    if [ "$LINES_IDENTITY_STATE" -eq 2 ]; then
+        write_error "aegis_guard: cannot establish line-policy file identity: $LINES_PATH"
+    fi
+    case "$cp_raw" in
+        *[[:cntrl:]]*)
+            write_error "aegis_guard: argument '$cp_key' must not contain control characters"
+            ;;
+    esac
+    # The guard matches components after folding "\" to "/", and the oracle
+    # does the same before it splits the path.  A backslash spelling therefore
+    # names the same target as its slash spelling; resolving it literally would
+    # hide ".claude\settings.json" behind one component and skip the check.
+    # A drive-absolute or UNC spelling is absolute after the fold.
+    cp_spelling=$(printf '%s' "$cp_raw" | tr '\\' '/')
+    case "$cp_spelling" in
+        /*|[A-Za-z]:/*) cp_candidate=$cp_spelling ;;
+        *) cp_candidate=$CWD_REAL/$cp_spelling ;;
+    esac
+    if ! resolve_path "$cp_candidate"; then
+        write_error "aegis_guard: cannot resolve path for $cp_key: $cp_raw"
+    fi
+    cp_target=$RP_RESOLVED
+    # Windows default-stream spelling: realpath turns "policy.lines::$DATA"
+    # into ".../policy.lines::", and stat of that spelling fails.  For the
+    # active-policy comparison use the base leaf the default stream names, i.e.
+    # the same fold the fixed-name checks already apply to the final component.
+    cp_policy_target=$cp_target
+    case "$cp_policy_target" in
+        */*)
+            cp_policy_dir=${cp_policy_target%/*}
+            cp_policy_leaf=${cp_policy_target##*/}
+            cp_policy_leaf=$(printf '%s' "$cp_policy_leaf" | sed 's/[ .]*$//')
+            case "$cp_policy_leaf" in
+                *:*) cp_policy_leaf=${cp_policy_leaf%%:*} ;;
+            esac
+            cp_policy_target=$cp_policy_dir/$cp_policy_leaf
+            ;;
+    esac
+    case "$cp_target" in
+        "$REPO_REAL") cp_text='' ;;
+        "$REPO_REAL"/*) cp_text=${cp_target#"$REPO_REAL"/} ;;
+        *) cp_text=$cp_target ;;
+    esac
+    cp_parts=''
+    cp_parent=''
+    cp_final=''
+    cp_count=0
+    old_ifs=$IFS
+    IFS=/
+    set -- $cp_text
+    IFS=$old_ifs
+    for cp_part in "$@"; do
+        [ -z "$cp_part" ] && continue
+        [ "$cp_part" = "." ] && continue
+        if [ "$cp_part" = ".." ]; then
+            CP_PROBLEM="ambiguous path component for $cp_key: $cp_raw"
+            return 0
+        fi
+        cp_folded=$(printf '%s' "$cp_part" | sed 's/[ .]*$//')
+        if [ -z "$cp_folded" ] || [ "$cp_folded" = ".." ]; then
+            CP_PROBLEM="ambiguous path component for $cp_key: $cp_raw"
+            return 0
+        fi
+        cp_folded=$(printf '%s' "$cp_folded" | tr '[:upper:]' '[:lower:]')
+        # B2 parity: str.casefold() mappings whose output is entirely ASCII
+        # (U+00DF, U+1E9E, U+017F and the six Latin ligatures).  LC_ALL=C tr
+        # folds only ASCII, so these are applied explicitly; every other
+        # differing casefold mapping produces a non-ASCII code point and cannot
+        # match the ASCII protected constants.
+        cp_folded=$(printf '%s' "$cp_folded" | sed 's/ß/ss/g; s/ẞ/ss/g; s/ſ/s/g; s/ﬀ/ff/g; s/ﬁ/fi/g; s/ﬂ/fl/g; s/ﬃ/ffi/g; s/ﬄ/ffl/g; s/ﬅ/st/g; s/ﬆ/st/g')
+        cp_parent=$cp_final
+        cp_final=$cp_folded
+        cp_parts="$cp_parts$cp_folded
+"
+        cp_count=$((cp_count + 1))
+    done
+    if [ "$cp_count" -eq 0 ]; then return 0; fi
+    case "$cp_final" in
+        [A-Za-z]:*) ;;
+        *:*) cp_final=${cp_final%%:*} ;;
+    esac
+    cp_final=$(printf '%s' "$cp_final" | sed 's/[ .]*$//')
+    if [ -z "$cp_final" ] || [ "$cp_final" = ".." ]; then
+        CP_PROBLEM="ambiguous path component for $cp_key: $cp_raw"
+        return 0
+    fi
+    while IFS= read -r cp_component; do
+        if [ "$cp_component" = ".aegis" ]; then
+            CP_PROBLEM="protected path '.aegis/' for $cp_key: $cp_raw"
+            return 0
+        fi
+    done <<AEGIS_PARTS_EOF
+$cp_parts
+AEGIS_PARTS_EOF
+    if [ "$cp_final" = ".aegis" ]; then
+        CP_PROBLEM="protected path '.aegis/' for $cp_key: $cp_raw"
+        return 0
+    fi
+    if [ "$cp_parent" = ".claude" ]; then
+        case "$cp_final" in
+            settings*.json)
+                CP_PROBLEM="protected path '.claude/settings*.json' for $cp_key: $cp_raw"
+                return 0
+                ;;
+        esac
+    fi
+    case "$cp_final" in
+        .env|.envrc|.env.*|.envrc.*)
+            CP_PROBLEM="protected path '.env' for $cp_key: $cp_raw"
+            return 0
+            ;;
+    esac
+    # F3: the file the port is currently treating as its authorization data is
+    # protected by resolved path and (when the target exists) by host file
+    # identity, not only by the fixed names above.  A hard link or a spelling
+    # outside the protected-name patterns therefore cannot rewrite the active
+    # policy.
+    if [ "$cp_target" = "$LINES_REAL" ] || [ "$cp_policy_target" = "$LINES_REAL" ]; then
+        CP_PROBLEM="protected path 'active line policy' for $cp_key: $cp_raw"
+        return 0
+    fi
+    cp_identity=''
+    if [ -e "$cp_policy_target" ] || [ -L "$cp_policy_target" ]; then
+        # An existing target whose identity cannot be established might be the
+        # active policy through a hard link.  A failed per-target stat must not
+        # silently skip the comparison; deny and name the argument.
+        if ! path_identity "$cp_policy_target"; then
+            CP_PROBLEM="active line policy identity could not be checked for $cp_key: $cp_raw"
+            return 0
+        fi
+        cp_identity=$PATH_IDENTITY
+        if [ -n "$LINES_IDENTITY" ] && [ "$cp_identity" = "$LINES_IDENTITY" ]; then
+            CP_PROBLEM="protected path 'active line policy' for $cp_key: $cp_raw"
+            return 0
+        fi
+    fi
+    return 0
+}
+
+if [ "$K_PATH_KIND" != "missing" ]; then
+    if [ "$K_PATH_KIND" != "string" ] || [ -z "$K_PATH_VAL" ]; then
+        deny "argument 'path' must be a non-empty string"
+    fi
+    check_path path "$K_PATH_VAL"
+    if [ -n "$CP_PROBLEM" ]; then deny "$CP_PROBLEM"; fi
+fi
+if [ "$K_FILE_KIND" != "missing" ]; then
+    if [ "$K_FILE_KIND" != "string" ] || [ -z "$K_FILE_VAL" ]; then
+        deny "argument 'file_path' must be a non-empty string"
+    fi
+    check_path file_path "$K_FILE_VAL"
+    if [ -n "$CP_PROBLEM" ]; then deny "$CP_PROBLEM"; fi
+fi
+if [ "$K_NOTE_KIND" != "missing" ]; then
+    if [ "$K_NOTE_KIND" != "string" ] || [ -z "$K_NOTE_VAL" ]; then
+        deny "argument 'notebook_path' must be a non-empty string"
+    fi
+    check_path notebook_path "$K_NOTE_VAL"
+    if [ -n "$CP_PROBLEM" ]; then deny "$CP_PROBLEM"; fi
+fi
+
+# ---------------------------------------------------------------------------
+# rules 2 and 3: Bash text allow-list and the fixed git rules
+# ---------------------------------------------------------------------------
+
+# Rule 3 tokenisation reproduces Python's shlex.split(posix=False), the
+# oracle's rule-3 reading (line_policy._command_tokens): whitespace separates
+# tokens; a quote opens a quoted token only as the token's first character, and
+# its matching quote ENDS the token, so "git"push is the tokens "git" and push;
+# a quote after the first character is literal, and a backslash is an ordinary
+# character (non-POSIX shlex does not process escapes).  An unterminated quote
+# has no reading and is denied fail-closed, never skipped.
+FIXED_SUBCOMMAND=''
+FIXED_ERROR=''
+FIXED_AWK='
+function is_space(c) {
+    return c == " " || c == "\t" || c == "\r" || c == "\n"
+}
+function trim_py_ws(t,   changed, n, k, w, L) {
+    # Python str.strip() whitespace, byte-wise under LC_ALL=C: the oracle
+    # strips Unicode whitespace around a token, and a token that folds to git
+    # or push must do the same here (fail-closed parity, B1-R1).
+    changed = 1
+    while (changed) {
+        changed = 0
+        n = length(t)
+        if (n == 0) break
+        if ((substr(t, 1, 1)) in PYWS) { t = substr(t, 2); changed = 1; continue }
+        if ((substr(t, n, 1)) in PYWS) { t = substr(t, 1, n - 1); changed = 1; continue }
+        for (k = 1; k <= WSN; k++) {
+            w = WSSEQ[k]
+            L = length(w)
+            if (substr(t, 1, L) == w) { t = substr(t, L + 1); changed = 1; break }
+            if (n >= L && substr(t, n - L + 1, L) == w) {
+                t = substr(t, 1, n - L); changed = 1; break
+            }
+        }
+    }
+    return t
+}
+function strip_surrounding_quotes(t,   first, last) {
+    t = trim_py_ws(t)
+    if (length(t) >= 2) {
+        first = substr(t, 1, 1)
+        last = substr(t, length(t), 1)
+        if (first == last && (first == sq || first == dq)) {
+            t = substr(t, 2, length(t) - 2)
+        }
+    }
+    return t
+}
+function ascii_casefold(t) {
+    # str.casefold() mappings whose output is entirely ASCII (U+00DF, U+1E9E,
+    # U+017F and the six Latin ligatures).  LC_ALL=C tolower folds only ASCII,
+    # so these are applied explicitly; every other differing casefold mapping
+    # produces a non-ASCII code point and cannot match the ASCII constants.
+    gsub(/ß/, "ss", t)
+    gsub(/ẞ/, "ss", t)
+    gsub(/ſ/, "s", t)
+    gsub(/ﬀ/, "ff", t)
+    gsub(/ﬁ/, "fi", t)
+    gsub(/ﬂ/, "fl", t)
+    gsub(/ﬃ/, "ffi", t)
+    gsub(/ﬄ/, "ffl", t)
+    gsub(/ﬅ/, "st", t)
+    gsub(/ﬆ/, "st", t)
+    return t
+}
+function token_basename(tok,   t, base, i, slash, lower) {
+    t = strip_surrounding_quotes(tok)
+    gsub(/\\/, "/", t)
+    t = trim_py_ws(t)
+    slash = 0
+    for (i = 1; i <= length(t); i++) {
+        if (substr(t, i, 1) == "/") slash = i
+    }
+    base = (slash ? substr(t, slash + 1) : t)
+    gsub("^[" sq dq "]+", "", base)
+    gsub("[" sq dq "]+$", "", base)
+    sub(/^[({&!]+/, "", base)
+    lower = ascii_casefold(tolower(base))
+    if (lower ~ /\.exe$/) lower = substr(lower, 1, length(lower) - 4)
+    else if (lower ~ /\.cmd$/) lower = substr(lower, 1, length(lower) - 4)
+    else if (lower ~ /\.bat$/) lower = substr(lower, 1, length(lower) - 4)
+    else if (lower ~ /\.com$/) lower = substr(lower, 1, length(lower) - 4)
+    else if (lower ~ /\.ps1$/) lower = substr(lower, 1, length(lower) - 4)
+    return lower
+}
+BEGIN {
+    for (i = 9; i <= 13; i++) PYWS[sprintf("%c", i)] = 1
+    for (i = 28; i <= 32; i++) PYWS[sprintf("%c", i)] = 1
+    WSN = 0
+    WSSEQ[++WSN] = sprintf("%c%c", 194, 133)
+    WSSEQ[++WSN] = sprintf("%c%c", 194, 160)
+    WSSEQ[++WSN] = sprintf("%c%c%c", 225, 154, 128)
+    for (i = 0; i <= 10; i++) WSSEQ[++WSN] = sprintf("%c%c%c", 226, 128, 128 + i)
+    WSSEQ[++WSN] = sprintf("%c%c%c", 226, 128, 168)
+    WSSEQ[++WSN] = sprintf("%c%c%c", 226, 128, 169)
+    WSSEQ[++WSN] = sprintf("%c%c%c", 226, 128, 175)
+    WSSEQ[++WSN] = sprintf("%c%c%c", 226, 129, 159)
+    WSSEQ[++WSN] = sprintf("%c%c%c", 227, 128, 128)
+}
+{ s = s $0 "\n" }
+END {
+    if (substr(s, length(s), 1) == "\n") s = substr(s, 1, length(s) - 1)
+    n = length(s)
+    i = 1
+    count = 0
+    # Tokenise the whole command first: shlex either returns every token or
+    # raises, so an unterminated quote anywhere (even after a git push) must
+    # take the fail-closed path, never a partial rule-3 read.
+    while (i <= n) {
+        c = substr(s, i, 1)
+        if (is_space(c)) { i++; continue }
+        if (c == sq || c == dq) {
+            q = c
+            start = i
+            i++
+            while (i <= n && substr(s, i, 1) != q) i++
+            if (i > n) {
+                print "E:unbalanced " (q == sq ? "single" : "double") " quote"
+                exit 1
+            }
+            i++
+            TOK[++count] = substr(s, start, i - start)
+        } else {
+            start = i
+            while (i <= n && !is_space(substr(s, i, 1))) i++
+            TOK[++count] = substr(s, start, i - start)
+        }
+    }
+    seen_git = 0
+    for (k = 1; k <= count; k++) {
+        name = token_basename(TOK[k])
+        if (seen_git && (name == "push" || name == "merge")) {
+            print "D:" name
+            exit 0
+        }
+        if (name == "git") seen_git = 1
+    }
+    print "A:"
+}'
+fixed_git_subcommand() {
+    FIXED_SUBCOMMAND=''
+    FIXED_ERROR=''
+    fixed_out=$(printf '%s\n' "$1" | awk -v sq="'" -v dq='"' "$FIXED_AWK")
+    fixed_rc=$?
+    if [ "$fixed_rc" -ne 0 ]; then
+        case "$fixed_out" in
+            E:*) FIXED_ERROR=${fixed_out#E:} ;;
+            *) FIXED_ERROR='the command could not be tokenised' ;;
+        esac
+        return 0
+    fi
+    case "$fixed_out" in
+        D:push|D:merge) FIXED_SUBCOMMAND=${fixed_out#D:} ;;
+        *) FIXED_SUBCOMMAND='' ;;
+    esac
+    return 0
+}
+
+if [ "$TOOL_VAL" = "Bash" ]; then
+    if [ "$CMD_KIND" = "missing" ] || [ "$CMD_KIND" = "null" ]; then
+        deny 'Bash requires a command in the line-file allow list'
+    fi
+    if [ "$CMD_KIND" != "string" ]; then
+        deny 'Bash command must be a string'
+    fi
+    fixed_git_subcommand "$CMD_VAL"
+    if [ -n "$FIXED_ERROR" ]; then
+        deny "fixed rule could not be checked safely: $FIXED_ERROR"
+    fi
+    if [ -n "$FIXED_SUBCOMMAND" ]; then
+        deny "fixed rule rejected: git $FIXED_SUBCOMMAND"
+    fi
+    allowed=0
+    if [ -n "$ALLOW_LIST" ]; then
+        while IFS= read -r entry; do
+            if [ "$CMD_VAL" = "$entry" ]; then
+                allowed=1
+                break
+            fi
+        done <<AEGIS_ALLOW_EOF
+$ALLOW_LIST
+AEGIS_ALLOW_EOF
+    fi
+    if [ "$allowed" -ne 1 ]; then
+        deny 'Bash command is not on the line-file allow list'
+    fi
+fi
+
+write_decision allow 'allowed by the line policy' "$SHA"
