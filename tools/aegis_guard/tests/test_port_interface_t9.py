@@ -17,11 +17,15 @@ the observable contract, never merely that a process ran:
 * the observed exit code is in {0, 2} in every run.
 
 UNRUN is never PASS.  A selected port whose script or interpreter is absent,
-the Windows ACL d03-unreadable case (owned by the POSIX lane), the
-chmod-000 case under root, and the sh UTF-8 assertion when iconv is absent
-are all reported as UNRUN with the reason, and never counted as a pass.  The
-module prints one "t9-run <case> <port>: PASS|FAIL|UNRUN" line per outcome
-and a summary at module teardown.
+the chmod-000 unreadable case under root, and a Windows host that cannot set
+the deny-read ACE without elevation are reported as UNRUN with the reason,
+and never counted as a pass.  The module prints one
+"t9-run <case> <port>: PASS|FAIL|UNRUN" line per outcome and a summary at
+module teardown.
+
+The UTF-8 rows do not depend on iconv: the sh port validates UTF-8 itself,
+so its clause 3 rows must run when iconv is absent.  Clause 3 also carries a
+valid four-byte code point as the positive control.
 
 Port selection follows test_port_defenses.py: both ports run by default;
 AEGIS_TEST_PORTS=ps1 or AEGIS_TEST_PORTS=sh narrows a run to one lane.
@@ -105,6 +109,19 @@ _INVALID_UTF8_IN_STRING = (
     b'"tool_input":{"file_path":"src/app.py"},"cwd":".",'
     b'"note":"\xff"}'
 )
+#: A valid four-byte UTF-8 code point (U+1F600) in a string value.  A UTF-8
+#: validator must accept it; rejecting all non-ASCII would fail this control.
+_VALID_4BYTE_BODY = (
+    json.dumps(
+        {
+            **BENIGN_PAYLOAD,
+            "tool_input": {"file_path": "src/\U0001F600.py"},
+        },
+        separators=(",", ":"),
+        ensure_ascii=False,
+    ).encode("utf-8")
+    + b"\n"
+)
 
 
 @dataclass(frozen=True)
@@ -118,7 +135,6 @@ class Case:
     argv_shape: str = "full"
     lines_variant: str = "valid"
     error_contains: str = ""
-    requires_iconv: bool = False
     note: str = ""
 
 
@@ -144,8 +160,14 @@ CASES = (
         _INVALID_UTF8_IN_STRING,
         "error",
         error_contains="not valid UTF-8",
-        requires_iconv=True,
         note="valid JSON shape, invalid UTF-8 byte; a lenient decoder decides",
+    ),
+    Case(
+        "t9-03c-valid-4-byte-utf8",
+        3,
+        _VALID_4BYTE_BODY,
+        "allow",
+        note="positive control: a valid four-byte UTF-8 file_path is accepted",
     ),
     Case(
         "t9-04-over-8-mib-valid-json",
@@ -288,8 +310,105 @@ def _interpreter_available(port):
     return shutil.which(interpreter) is not None
 
 
-def _iconv_available():
-    return shutil.which("iconv") is not None
+class _AclUnavailable(Exception):
+    """The Windows deny-read ACE could not be established."""
+
+
+_WINDOWS_ACL_CHECKED = False
+_WINDOWS_ACL_REASON = None
+
+
+def _windows_acl_deny_reason():
+    """Return why a deny-read ACE is unavailable, or None when it works.
+
+    The check is cached: the probe writes a temporary file, denies the current
+    user read access with icacls, proves that a read now fails, then removes
+    the ACE.  A host that cannot do that without elevation is UNRUN for
+    clause 12.
+    """
+    global _WINDOWS_ACL_CHECKED, _WINDOWS_ACL_REASON
+    if os.name != "nt" or _WINDOWS_ACL_CHECKED:
+        return _WINDOWS_ACL_REASON
+    _WINDOWS_ACL_CHECKED = True
+    user = os.environ.get("USERNAME", "")
+    icacls = shutil.which("icacls")
+    if not user or icacls is None:
+        _WINDOWS_ACL_REASON = (
+            "icacls and USERNAME are needed to set a deny-read ACE without "
+            "elevation"
+        )
+        return _WINDOWS_ACL_REASON
+    try:
+        with tempfile.TemporaryDirectory(prefix="aegis-t9-acl-") as root:
+            probe = Path(root) / "probe.txt"
+            probe.write_bytes(b"probe")
+            denied = subprocess.run(
+                [icacls, str(probe), "/deny", user + ":(R)"],
+                capture_output=True,
+                timeout=120,
+            )
+            if denied.returncode != 0:
+                _WINDOWS_ACL_REASON = (
+                    "icacls /deny failed without elevation (exit "
+                    + str(denied.returncode) + ")"
+                )
+                return _WINDOWS_ACL_REASON
+            try:
+                try:
+                    probe.read_bytes()
+                except OSError:
+                    blocked = True
+                else:
+                    blocked = False
+            finally:
+                subprocess.run(
+                    [icacls, str(probe), "/remove:d", user],
+                    capture_output=True,
+                    timeout=120,
+                )
+    except (OSError, subprocess.SubprocessError) as exc:
+        _WINDOWS_ACL_REASON = (
+            "the Windows deny-read ACE probe failed: " + str(exc)
+        )
+        return _WINDOWS_ACL_REASON
+    if not blocked:
+        _WINDOWS_ACL_REASON = (
+            "the Windows deny-read ACE did not block a read of the probe file"
+        )
+    return _WINDOWS_ACL_REASON
+
+
+def _set_windows_deny_read(path):
+    """Deny the current user read access to *path*, or raise _AclUnavailable."""
+    user = os.environ.get("USERNAME", "")
+    icacls = shutil.which("icacls")
+    if not user or icacls is None:
+        raise _AclUnavailable(
+            "icacls and USERNAME are needed to set a deny-read ACE"
+        )
+    completed = subprocess.run(
+        [icacls, str(path), "/deny", user + ":(R)"],
+        capture_output=True,
+        timeout=120,
+    )
+    if completed.returncode != 0:
+        raise _AclUnavailable(
+            "icacls /deny failed without elevation (exit "
+            + str(completed.returncode) + ")"
+        )
+
+
+def _clear_windows_deny_read(path):
+    """Remove the current user's deny ACE from *path*, if it can be done."""
+    user = os.environ.get("USERNAME", "")
+    icacls = shutil.which("icacls")
+    if not user or icacls is None:
+        return
+    subprocess.run(
+        [icacls, str(path), "/remove:d", user],
+        capture_output=True,
+        timeout=120,
+    )
 
 
 def _port_path(port, path):
@@ -312,17 +431,11 @@ def _unrun_reason(case, port):
         )
     if case.lines_variant == "unreadable":
         if os.name == "nt":
-            return (
-                "the Windows ACL unreadable case is owned by the POSIX lane "
-                "(d03-unreadable)"
-            )
-        if hasattr(os, "geteuid") and os.geteuid() == 0:
+            acl_reason = _windows_acl_deny_reason()
+            if acl_reason is not None:
+                return acl_reason
+        elif hasattr(os, "geteuid") and os.geteuid() == 0:
             return "root can read a chmod-000 file, so the case is not exercised"
-    if case.requires_iconv and port == "sh" and not _iconv_available():
-        return (
-            "'iconv' is absent, so the sh port does not validate UTF-8 "
-            "(README: Registration)"
-        )
     return None
 
 
@@ -355,6 +468,7 @@ class _Workspace:
     """A throw-away repository, line file and isolated temp directory."""
 
     def __init__(self, test_case, case):
+        self.test_case = test_case
         self.root = Path(tempfile.mkdtemp(prefix="aegis-t9-"))
         test_case.addCleanup(self._cleanup)
         self.repo = self.root / "repo"
@@ -377,7 +491,13 @@ class _Workspace:
             self.lines.mkdir()
         elif variant == "unreadable":
             self.lines.write_bytes(POLICY_BYTES)
-            os.chmod(self.lines, 0o000)
+            if os.name == "nt":
+                _set_windows_deny_read(self.lines)
+                self.test_case.addCleanup(
+                    _clear_windows_deny_read, self.lines
+                )
+            else:
+                os.chmod(self.lines, 0o000)
         else:  # pragma: no cover - the table is validated by the last test
             raise AssertionError(f"unknown line-file variant: {variant!r}")
 
@@ -537,7 +657,11 @@ def _assert_error(test_case, case, port, result):
 
 
 def _execute(test_case, case, port, extra=None):
-    workspace = _Workspace(test_case, case)
+    try:
+        workspace = _Workspace(test_case, case)
+    except _AclUnavailable as exc:
+        _record(case.case_id, port, "UNRUN", str(exc))
+        test_case.skipTest("UNRUN: " + str(exc))
     result = None
     try:
         result = _run_port(port, workspace, case)
@@ -769,9 +893,9 @@ class TestPortInterfaceT9(unittest.TestCase):
         self.assertIn(
             b"\xff", _case_by_id("t9-03b-invalid-utf8-in-string").body
         )
-        self.assertTrue(
-            _case_by_id("t9-03b-invalid-utf8-in-string").requires_iconv
-        )
+        four_byte = _case_by_id("t9-03c-valid-4-byte-utf8")
+        self.assertEqual(four_byte.expectation, "allow")
+        self.assertIn("\U0001F600".encode("utf-8"), four_byte.body)
         for clause in (10, 11, 12, 16, 17):
             for case in (row for row in CASES if row.clause == clause):
                 self.assertTrue(
