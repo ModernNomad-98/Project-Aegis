@@ -22,10 +22,17 @@ import re
 import shlex
 import subprocess
 import sys
+import tempfile
+from collections import Counter
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Callable, Sequence
+
+try:
+    from tools.aegis_guard import line_policy
+except ImportError:  # a checkout without the generator: line support is additive
+    line_policy = None  # type: ignore[assignment]
 
 from . import (
     BACKUP_DIR_REL,
@@ -46,6 +53,7 @@ ADOPT_MODULE = "tools.aegis_adopt"
 SESSION_TIMEOUT_SECONDS = 120
 HOOK_MODULE_REL = Path("tools/aegis_claude/hook.py")
 DEFAULT_POLICY_REL = Path(".aegis/policy.json")
+LINE_POLICY_SUFFIX = ".lines"
 
 REQUIRED_POLICY_FIELDS = (
     "schema",
@@ -110,6 +118,10 @@ class AdapterError(Exception):
     """A validation or filesystem error. The CLI prints it and exits 1."""
 
 
+class UsageError(Exception):
+    """An argument error detected after parsing. The CLI prints it and exits 2."""
+
+
 @dataclass(frozen=True)
 class HookRef:
     """One of our hook objects, with its enclosing group's matcher."""
@@ -123,6 +135,35 @@ def default_policy() -> dict[str, Any]:
     """Return a fresh copy of the documented default policy."""
 
     return copy.deepcopy(DEFAULT_POLICY)
+
+
+def line_policy_path(policy: Path) -> Path:
+    """Return the generated line file that sits beside the JSON policy."""
+
+    return policy.with_suffix(LINE_POLICY_SUFFIX)
+
+
+def _line_policy_is_policy(policy: Path) -> bool:
+    """True when the generated line path is the policy path itself.
+
+    A ``*.lines`` policy maps to itself under :func:`line_policy_path`, so
+    writing the projection would overwrite the policy and removing a stale
+    line file would unlink it. Compare resolved, case-folded paths so a case
+    variant is refused on a case-insensitive filesystem as well. A path that
+    cannot be resolved falls back to its literal form, which still catches the
+    exact suffix collision.
+    """
+
+    line_path = line_policy_path(policy)
+    try:
+        line_text = os.path.realpath(os.fspath(line_path))
+        policy_text = os.path.realpath(os.fspath(policy))
+    except (OSError, ValueError):
+        line_text = os.fspath(line_path)
+        policy_text = os.fspath(policy)
+    return os.path.normcase(line_text).casefold() == os.path.normcase(
+        policy_text
+    ).casefold()
 
 
 def _say(message: str) -> None:
@@ -335,6 +376,100 @@ def _write_default_policy(path: Path) -> None:
     _write_bytes(path, text.encode("utf-8"))
 
 
+def _write_line_policy(path: Path, data: bytes) -> None:
+    """Write the line file atomically: same-directory temp, then replace."""
+
+    temporary: str | None = None
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        descriptor, temporary = tempfile.mkstemp(
+            dir=path.parent, prefix=path.name + ".", suffix=".tmp"
+        )
+        with os.fdopen(descriptor, "wb") as handle:
+            handle.write(data)
+            handle.flush()
+            os.fsync(handle.fileno())
+        os.replace(temporary, path)
+        temporary = None
+    except (OSError, ValueError) as exc:
+        detail = getattr(exc, "strerror", None) or str(exc)
+        raise AdapterError(f"cannot write line policy {path}: {detail}") from None
+    finally:
+        if temporary is not None:
+            try:
+                os.unlink(temporary)
+            except OSError:
+                pass
+
+
+def _remove_line_policy(path: Path) -> str | None:
+    """Remove a line file; return an error detail, or None when it is gone."""
+
+    try:
+        path.unlink()
+    except FileNotFoundError:
+        return None
+    except (OSError, ValueError) as exc:
+        return getattr(exc, "strerror", None) or str(exc)
+    return None
+
+
+def _regenerate_line_policy(policy: Path, data: dict[str, Any]) -> None:
+    """Render, write, read back and pair-validate the line file.
+
+    An unprojectable allow list is a warning, not an install failure: the stale
+    file is removed and the JSON and settings stay exactly as today. A failure
+    of the generated artefact itself (write, read-back, parse or projection
+    mismatch) removes the file and raises, because it is not a policy failure.
+    """
+
+    line_path = line_policy_path(policy)
+    if line_policy is None:
+        detail = _remove_line_policy(line_path)
+        message = (
+            "line policy not emitted: the line policy module is unavailable"
+        )
+        if detail is not None:
+            message += f"; could not remove stale line file: {detail}"
+        print(message, file=sys.stderr)
+        return
+    entries = data.get("bash_allowlist", [])
+    try:
+        rendered = line_policy.render(entries)
+    except line_policy.ProjectionError as exc:
+        detail = _remove_line_policy(line_path)
+        message = f"line policy not emitted: {exc}"
+        if detail is not None:
+            message += f"; could not remove stale line file: {detail}"
+        print(message, file=sys.stderr)
+        return
+    try:
+        _write_line_policy(line_path, rendered)
+        readback = line_path.read_bytes()
+        parsed = line_policy.parse(readback)
+    except (OSError, ValueError, AdapterError) as exc:
+        detail = _remove_line_policy(line_path)
+        message = f"line policy: {exc}"
+        if detail is not None:
+            message += f"; could not remove stale line file: {detail}"
+        raise AdapterError(message) from None
+    if readback != rendered:
+        detail = _remove_line_policy(line_path)
+        message = "line policy: read-back bytes differ from the projection"
+        if detail is not None:
+            message += f"; could not remove stale line file: {detail}"
+        raise AdapterError(message)
+    if parsed.allow_bash != tuple(entries):
+        detail = _remove_line_policy(line_path)
+        message = (
+            "line policy: read-back projection differs from the JSON "
+            "allow list"
+        )
+        if detail is not None:
+            message += f"; could not remove stale line file: {detail}"
+        raise AdapterError(message)
+
+
 def _timestamp() -> str:
     return datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S%fZ")
 
@@ -406,6 +541,13 @@ def install(
             f"{GUARD_MAIN_REL.as_posix()}: {aegis}"
         )
     policy = _target_path(policy_raw, "policy")
+    if _line_policy_is_policy(policy):
+        raise UsageError(
+            "a *.lines policy path is not supported: install derives the "
+            f"generated line file by replacing the suffix with "
+            f"'{LINE_POLICY_SUFFIX}', so this path is the line file itself: "
+            f"{policy}; use a JSON policy name such as .aegis/policy.json"
+        )
     if policy.exists():
         if not policy.is_file():
             raise AdapterError(f"policy path is not a file: {policy}")
@@ -425,6 +567,26 @@ def install(
     policy_created = not policy.exists()
     if policy_created:
         _write_default_policy(policy)
+        policy_data = default_policy()
+        policy_problem = None
+    else:
+        try:
+            policy_data = _read_json_object(policy, "policy")
+        except AdapterError as exc:
+            policy_data = None
+            policy_problem = str(exc)
+        else:
+            policy_problem = _policy_data_problem(policy_data, policy)
+
+    line_path = line_policy_path(policy)
+    if policy_problem is not None:
+        detail = _remove_line_policy(line_path)
+        message = f"line policy not emitted: {policy_problem}"
+        if detail is not None:
+            message += f"; could not remove stale line file: {detail}"
+        print(message, file=sys.stderr)
+    else:
+        _regenerate_line_policy(policy, policy_data)
 
     backup: Path | None = None
     if changed:
@@ -521,13 +683,16 @@ def uninstall(repo_raw: str) -> int:
     return EXIT_OK
 
 
-def _policy_problem(path: Path) -> str | None:
-    try:
-        if not path.is_file():
-            return f"policy is missing or not a file: {path}"
-        data = _read_json_object(path, "policy")
-    except AdapterError as exc:
-        return str(exc)
+def _policy_data_problem(data: dict[str, Any], path: Path) -> str | None:
+    """The adapter's policy checks, without three stricter guard checks.
+
+    Omits the guard loader's V7 check (a ``bash_allowlist`` entry that is blank
+    after strip), V9 (``denied_paths`` glob compilation) and V10
+    (``required_session_files`` normalisation). The omission is observable: a
+    policy with ``"bash_allowlist": ["   "]`` installs with exit 0 and projects
+    the blank entry, but the guard rejects it when it loads the policy.
+    """
+
     if data.get("schema") != POLICY_SCHEMA:
         return f"policy schema is not {POLICY_SCHEMA}: {path}"
     missing = [field for field in REQUIRED_POLICY_FIELDS if field not in data]
@@ -554,6 +719,16 @@ def _policy_problem(path: Path) -> str | None:
             if "\x00" in item:
                 return f"policy field '{field}' item {index} must not contain NUL"
     return None
+
+
+def _policy_problem(path: Path) -> str | None:
+    try:
+        if not path.is_file():
+            return f"policy is missing or not a file: {path}"
+        data = _read_json_object(path, "policy")
+    except AdapterError as exc:
+        return str(exc)
+    return _policy_data_problem(data, path)
 
 
 def _same_path(left: Path, right: Path) -> bool:
@@ -819,6 +994,92 @@ def _run_session_check(
     return result.returncode, result.stdout or "", result.stderr or ""
 
 
+def _line_policy_finding(
+    policy: Path, policy_problem: str | None
+) -> tuple[str, str] | None:
+    """Compare the generated line file with the JSON policy's projection.
+
+    Returns (kind, message) where kind is ``ok``, ``info`` or ``fail``, or None
+    when there is nothing to report. Absence is information, not a failure; an
+    unprojectable policy is information when no line file exists and a failure
+    when one does; a parsed line file must equal the projection exactly.
+    """
+
+    line_path = line_policy_path(policy)
+    exists = line_path.exists()
+    if policy_problem is not None:
+        if exists:
+            return "fail", f"line policy: stale or unverifiable: {line_path}"
+        return None
+    if line_policy is None:
+        if exists:
+            return (
+                "fail",
+                f"line policy: unverifiable: {line_path}: "
+                "the line policy module is unavailable",
+            )
+        return "info", "line policy: unavailable: the line policy module is missing"
+    try:
+        data = _read_json_object(policy, "policy")
+    except AdapterError as exc:
+        if exists:
+            return "fail", f"line policy: stale or unverifiable: {exc}"
+        return None
+    problem = _policy_data_problem(data, policy)
+    if problem is not None:
+        if exists:
+            return "fail", f"line policy: stale or unverifiable: {problem}"
+        return None
+    entries = data.get("bash_allowlist", [])
+    try:
+        expected = line_policy.render(entries)
+    except line_policy.ProjectionError as exc:
+        message = f"line policy: not projectable: {exc}"
+        return ("fail" if exists else "info"), message
+    if not exists:
+        return "info", f"line policy not installed: {line_path}"
+    if not line_path.is_file():
+        return "fail", f"line policy: not a file: {line_path}"
+    try:
+        actual = line_path.read_bytes()
+    except (OSError, ValueError) as exc:
+        detail = getattr(exc, "strerror", None) or str(exc)
+        return "fail", f"line policy: unreadable: {line_path}: {detail}"
+    try:
+        parsed = line_policy.parse(actual)
+    except line_policy.LinePolicyError as exc:
+        return "fail", f"line policy: parse error: {exc}"
+    expected_entries = tuple(entries)
+    if parsed.allow_bash != expected_entries:
+        only_line = sorted(
+            (Counter(parsed.allow_bash) - Counter(expected_entries)).elements()
+        )
+        only_json = sorted(
+            (Counter(expected_entries) - Counter(parsed.allow_bash)).elements()
+        )
+        parts: list[str] = []
+        if only_line:
+            parts.append(
+                "entries only in the line file: "
+                + ", ".join(repr(value) for value in only_line)
+            )
+        if only_json:
+            parts.append(
+                "entries only in the JSON: "
+                + ", ".join(repr(value) for value in only_json)
+            )
+        if not parts:
+            parts.append("the allow-list order differs")
+        return "fail", "line policy: pair drift: " + "; ".join(parts)
+    if actual != expected:
+        return (
+            "fail",
+            "line policy: pair drift: the line file bytes are not the "
+            f"projection: {line_path}",
+        )
+    return "ok", f"line policy: {line_path}"
+
+
 def doctor(repo_raw: str) -> int:
     """Read-only checks. Print OK/WARN/FAIL lines and return 0 or 1."""
 
@@ -850,6 +1111,7 @@ def doctor(repo_raw: str) -> int:
     reported_guards: set[Path] = set()
     reported_hooks: set[Path] = set()
     reported_policies: set[Path] = set()
+    reported_line_policies: set[str] = set()
     parsed_hooks: list[tuple[str, ParsedHook]] = []
     multiple_refs: list[tuple[str, int]] = []
     for event in ("SessionStart", "PreToolUse"):
@@ -892,6 +1154,18 @@ def doctor(repo_raw: str) -> int:
             elif parsed.policy not in reported_policies:
                 reported_policies.add(parsed.policy)
                 _say(f"OK   policy: {parsed.policy}")
+            line_key = str(parsed.policy)
+            if line_key not in reported_line_policies:
+                reported_line_policies.add(line_key)
+                finding = _line_policy_finding(parsed.policy, policy_problem)
+                if finding is not None:
+                    kind, message = finding
+                    if kind == "fail":
+                        fail(message)
+                    elif kind == "info":
+                        _say(f"INFO {message}")
+                    else:
+                        _say(f"OK   {message}")
 
     _warn(
         "SessionStart: advisory and may be ignored; observed Claude Code "
@@ -1066,6 +1340,9 @@ def main(argv: Sequence[str] | None = None) -> int:
         if namespace.command == "doctor":
             return doctor(namespace.repo)
         raise AdapterError(f"unknown command: {namespace.command}")
+    except UsageError as exc:
+        print(f"{TOOL_NAME}: error: {exc}", file=sys.stderr)
+        return EXIT_USAGE
     except AdapterError as exc:
         print(f"{TOOL_NAME}: error: {exc}", file=sys.stderr)
         return EXIT_FAIL
