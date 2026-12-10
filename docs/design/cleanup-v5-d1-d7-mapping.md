@@ -18,19 +18,34 @@ Docker, Supabase or GitHub call is made by this change or its tests.
 ## v5.4 audit response (B1, B2, M1, M2)
 
 This branch starts at local v5.3 commit `cff7c688` (base main `358453ce`) and
-fixes the four v5.3 audit findings without changing the permit schema or
-authorizing a live cleanup.
+fixes the four v5.3 audit findings without authorizing a live cleanup. The
+v5.5 response below adds one signed permit field, `resource_kinds`.
 
 | Finding | Fix | Evidence |
 | --- | --- | --- |
 | **B1 — caller-selectable trust anchor.** | The coordinator trust store path is a constant (`%PROGRAMDATA%\Aegis\coordinator-keys.json` on Windows, `/etc/aegis/coordinator-keys.json` elsewhere). `--coordinator-keys` and `AEGIS_COORDINATOR_KEYS` are refused, an absent store denies, and the store must be a real file outside the checkout that is owned by Administrators/SYSTEM (Windows owner SID plus a DACL scan for non-coordinator write ACEs) or uid 0 with no group/other write (POSIX). | `cleanup_signing.py` (`secure_path_errors`, `_windows_path_security_errors`, `_posix_path_security_errors`); `coordinator_keys_path`, `load_trusted_store`, `signing_errors` in `cleanup_guard.py`; `TrustAnchorCases` in `test_cleanup_guard.py`. |
-| **B2 — alternate state roots and ledger truncation.** | The state root is a constant; `--state-dir` and `AEGIS_CLEANUP_STATE_DIR` are refused, so a permit cannot reserve in state A and state B. Every ledger append advances a forward-integrity anchor beside the ledger, an HMAC over the canonical ledger path, head hash and row count using a coordinator-only key outside the lane. Truncating the last permit-use row changes the head and row count and denies the replay. | `default_state_root`, `resolve_state_root`, `read_anchor_key`, `verify_ledger_anchor`, `write_ledger_anchor`, `reserve_permit`, `append_ledger` in `cleanup_guard.py`; `ForwardIntegrityCases` in `test_cleanup_guard.py`. |
+| **B2 — alternate state roots and ledger truncation.** | The state root is a constant; `--state-dir` and `AEGIS_CLEANUP_STATE_DIR` are refused, so a permit cannot reserve in state A and state B. Every ledger append advances a forward-integrity anchor in the separate fixed coordinator directory `cleanup-anchors`, not in the state root, an HMAC over the canonical ledger path, head hash and row count using a coordinator-only key outside the lane. Truncating the last permit-use row changes the head and row count and denies the replay. | `default_state_root`, `resolve_state_root`, `read_anchor_key`, `verify_ledger_anchor`, `write_ledger_anchor`, `reserve_permit`, `append_ledger` in `cleanup_guard.py`; `ForwardIntegrityCases` in `test_cleanup_guard.py`. |
 | **M1 — volume identity was name-only.** | Inventory reads `docker volume inspect` for every listed volume and requires `CreatedAt`; `Resource.identity` includes `CreatedAt`, driver, labels and status. A volume re-created with the same name and labels is detected between the pre-check and pre-execution reads, retained, and the name-addressed `docker volume rm` does not execute. | `Resource`, `Guard.inventory`, `replacement_errors`; `docker_volume_inspect.json`; `VolumeIdentityCases` in `test_cleanup_guard.py`. |
 | **M2 — R3 pointer not containment-checked.** | `closeout_review.py` requires `--repository-root` and marks an absolute pointer that resolves inside the repository, or a relative pointer that resolves inside it, `unverified`. | `evidence_ledger_status`, `_inside_repository`, `review_state`, `main` in `closeout_review.py`; `EvidenceLedgerCases` in `test_closeout_review.py`. |
 
-The suite is 241 tests (122 guard + 84 hook + 16 signing + 19 closeout), all
+The suite is 288 tests (151 guard + 84 hook + 28 signing + 25 closeout), all
 local and fixture-based: no test reaches Docker, Supabase or the network. The
 shared validator `python -P -B scripts/validate-skills.py` also passes.
+
+## v5.5 audit response (B1-1, B2-1a, B2-1b, M1-2, V1-1a, DOC-1)
+
+The v5.5 audit found a Windows operability blocker in the ancestor walk and a
+volume-classification gap. This branch fixes both without authorizing a live
+cleanup:
+
+| Finding | Fix | Evidence |
+| --- | --- | --- |
+| **B1-1 — every fixed Windows path denied.** | The owner/ACL check is bounded to the fixed coordinator root (`%PROGRAMDATA%\Aegis`; `/etc/aegis` and `/var/lib/aegis` on POSIX) and its descendants. The root must be coordinator-owned and grant no lane write/delete; only the root's immediate parent is checked, and only for `FILE_DELETE_CHILD`. `C:\`, `C:\ProgramData`, `/etc` and `/var/lib` are OS-owned deployment anchors and are not required to be coordinator-owned. The residual parent-write risk is documented. | `cleanup_signing.py` (`default_coordinator_root`, `secure_path_errors`, `_windows_delete_child_errors`); `state_root_errors`, `coordinator_dir_errors`, `anchor_key_errors`, `load_trusted_store`; `PathSecurityCases` in `test_cleanup_signing.py`; `TrustAnchorCases` in `test_cleanup_guard.py`. |
+| **B2-1b — immediate parent unchecked.** | The bounded check walks the root and every descendant used by the guard, so the state root and anchor directory are checked together with their immediate parent (the coordinator root); a lane delete-child grant on the root's parent denies. | `secure_path_errors`; `test_bounded_chain_checks_the_root_and_descendants_only`, `test_real_path_delete_child_grant_on_root_parent_is_denied`. |
+| **B2-1a — silent 0-row genesis.** | `initialize_ledger_anchor` now requires `expect_rows` and refuses a missing or empty ledger. A deliberate fresh deployment must pass `--allow-empty-genesis` and `--expect-rows 0`; no genesis anchor is created implicitly. | `initialize_ledger_anchor`, `migrate-ledger` CLI; `test_migration_refuses_a_missing_or_empty_ledger_by_default`, `test_migration_allows_an_explicit_empty_genesis`. |
+| **M1-2 — hex-named volume treated as a container ID.** | Permit resources carry a signed `resource_kinds` map classified from the read-only inventory, never from the name. Identity capture, permit validation and the first-inventory comparison all use the inventory kind, so a volume named like a 12-64 hex container ID requires the same identity binding as any other volume. | `Permit.resource_kinds`, `validate_permit`, `capture_missing_identities`, `permit_identity_errors`; `VolumeIdentityCases` hex-name tests. |
+| **V1-1a — positive ACL test mocked.** | A real-path positive test creates a temporary coordinator root with a real Windows DACL that denies lane write and loads the real trust store; a real-path lane-owned negative keeps fail-closed behavior. The host cannot set an owner to Administrators without SeRestorePrivilege, so the positive test supplies the test account's SID as the coordinator identity and the boundary is documented. | `test_real_path_coordinator_acl_is_accepted`, `test_real_path_lane_owned_root_fails_closed`, `test_coordinator_owned_store_is_accepted`. |
+| **DOC-1 — stale design and provisioning text.** | The anchor is described as the separate fixed coordinator directory, the suite count is refreshed, and the Windows provisioning block sets owner, inheritance and explicit ACEs on the root, state root, anchor directory, trust store, seed and anchor key. | This file; `tools/resource_audit/README.md` provisioning block. |
 
 ## Plan v2 decisions (D1-D7)
 
@@ -72,6 +87,12 @@ shared validator `python -P -B scripts/validate-skills.py` also passes.
   The project cleanup ledger, the external evidence ledger and the closeout
   review remain the independent records. A stale lock denies until a human
   proves no cleanup is running and removes it; the guard never steals a lock.
+- **M1-1a post-immediate replacement window is documented, not closed.** The
+  guard compares the permit's identity at the first inventory and again at the
+  immediate pre-execution read, but `docker volume rm` addresses a name and has
+  no daemon-level object reference. A volume replaced after that last read and
+  before the executor runs can still be deleted. This is a narrow residual
+  carried from v5.4; the change does not claim the whole M1 window is closed.
 - **Scratch identity is deferred.** The guard has no scratch inventory, canonical
   containment proof or scratch identity comparison. AGENTS.md's canonical-path
   rule remains a human and closeout obligation; no code in this change enforces

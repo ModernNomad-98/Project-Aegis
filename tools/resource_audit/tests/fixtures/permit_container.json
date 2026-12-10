@@ -14,6 +14,9 @@
   "resources": [
     "aaaaaaaaaaaa"
   ],
+  "resource_kinds": {
+    "aaaaaaaaaaaa": "container"
+  },
   "volumes": false,
   "scope": {
     "checkout": "<absolute-checkout>",

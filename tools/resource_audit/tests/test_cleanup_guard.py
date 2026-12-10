@@ -5,6 +5,7 @@ real container engine or the Supabase CLI.
 """
 
 import contextlib
+import csv
 import dataclasses
 import importlib.util
 import io
@@ -186,7 +187,13 @@ def init_ledger(ledger, *, origin="test"):
     ledger = Path(ledger)
     ledger.parent.mkdir(parents=True, exist_ok=True)
     if not cg.anchor_path(ledger).exists():
-        cg.initialize_ledger_anchor(ledger, origin=origin, now=NOW)
+        cg.initialize_ledger_anchor(
+            ledger,
+            origin=origin,
+            expect_rows=len(cg.read_ledger(ledger)),
+            allow_empty_genesis=True,
+            now=NOW,
+        )
 
 
 def make_guard(active, executor=None, issuer_fetcher=fake_issuer, **kwargs):
@@ -749,6 +756,7 @@ class LedgerAndCliCases(unittest.TestCase):
         self.assertEqual(active.execute_calls, [])
 
     def test_cli_permit_writes_an_explicit_boolean(self):
+        active = engine("inventory_lane.json")
         with tempfile.TemporaryDirectory() as tmp:
             destination = Path(tmp) / "permit.json"
             errors = io.StringIO()
@@ -769,6 +777,7 @@ class LedgerAndCliCases(unittest.TestCase):
                         "--signing-key-file", str(permit_support.SEED_FILE),
                         "--out", str(destination),
                     ],
+                    runner=active,
                     now=NOW,
                 )
             self.assertEqual(code, 0)
@@ -2209,6 +2218,8 @@ class ForwardIntegrityCases(unittest.TestCase):
             state.mkdir()
             with mock.patch.object(
                 cg, "state_root_errors", _ORIGINAL_TEST_HOOKS["state_root_errors"]
+            ), mock.patch.object(
+                cg.signing, "default_coordinator_root", return_value=root
             ):
                 with self.assertRaises(cg.PermitError) as raised:
                     cg.resolve_trusted_ledger(checkout, None, state)
@@ -2327,9 +2338,13 @@ class ForwardIntegrityCases(unittest.TestCase):
                 cg,
                 "coordinator_dir_errors",
                 _ORIGINAL_TEST_HOOKS["coordinator_dir_errors"],
+            ), mock.patch.object(
+                cg.signing, "default_coordinator_root", return_value=root
             ):
                 with self.assertRaises(cg.PermitError) as raised:
-                    cg.initialize_ledger_anchor(ledger)
+                    cg.initialize_ledger_anchor(
+                        ledger, expect_rows=0, allow_empty_genesis=True
+                    )
         message = str(raised.exception).lower()
         self.assertTrue(
             "owned by" in message
@@ -2400,6 +2415,79 @@ class ForwardIntegrityCases(unittest.TestCase):
             )
             self.assertEqual(len(cg.read_ledger(ledger)), 71)
 
+    def test_migration_refuses_a_missing_or_empty_ledger_by_default(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            checkout = root / "checkout"
+            checkout.mkdir()
+            state = root / "state"
+            state.mkdir()
+            ledger = cg.default_ledger_path(checkout, state)
+            with self.assertRaises(cg.PermitError) as raised:
+                cg.initialize_ledger_anchor(ledger, expect_rows=0)
+            self.assertIn("missing or empty", str(raised.exception))
+            self.assertFalse(cg.anchor_path(ledger).exists())
+            ledger.write_text("", encoding="utf-8")
+            with self.assertRaises(cg.PermitError) as raised:
+                cg.initialize_ledger_anchor(ledger, expect_rows=0)
+            self.assertIn("missing or empty", str(raised.exception))
+            self.assertFalse(cg.anchor_path(ledger).exists())
+
+    def test_migration_allows_an_explicit_empty_genesis(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            checkout = root / "checkout"
+            checkout.mkdir()
+            state = root / "state"
+            state.mkdir()
+            ledger = cg.default_ledger_path(checkout, state)
+            anchor = cg.initialize_ledger_anchor(
+                ledger,
+                origin="genesis",
+                expect_rows=0,
+                allow_empty_genesis=True,
+            )
+            payload = json.loads(anchor.read_text(encoding="utf-8"))
+            self.assertEqual(payload["sequence"], 0)
+            self.assertEqual(payload["origin"], "genesis")
+
+    def test_migrate_ledger_cli_refuses_empty_without_the_explicit_flag(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            checkout = Path(tmp)
+            output = io.StringIO()
+            with contextlib.redirect_stdout(output):
+                code = cg.main(
+                    [
+                        "migrate-ledger",
+                        "--checkout", str(checkout),
+                        "--expect-rows", "0",
+                    ],
+                    now=NOW,
+                )
+            self.assertEqual(code, 2)
+            payload = json.loads(output.getvalue())
+            self.assertFalse(payload["allowed"])
+            self.assertIn("missing or empty", " ".join(payload["errors"]))
+
+    def test_migrate_ledger_cli_allows_explicit_empty_genesis(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            checkout = Path(tmp)
+            output = io.StringIO()
+            with contextlib.redirect_stdout(output):
+                code = cg.main(
+                    [
+                        "migrate-ledger",
+                        "--checkout", str(checkout),
+                        "--expect-rows", "0",
+                        "--allow-empty-genesis",
+                    ],
+                    now=NOW,
+                )
+            self.assertEqual(code, 0)
+            payload = json.loads(output.getvalue())
+            self.assertTrue(payload["allowed"])
+            self.assertEqual(payload["rows"], 0)
+
     def test_migration_refuses_a_wrong_count_and_an_existing_anchor(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
@@ -2437,9 +2525,13 @@ class ForwardIntegrityCases(unittest.TestCase):
             ledger = cg.default_ledger_path(checkout, state)
             with mock.patch.object(
                 cg, "state_root_errors", _ORIGINAL_TEST_HOOKS["state_root_errors"]
+            ), mock.patch.object(
+                cg.signing, "default_coordinator_root", return_value=root
             ):
                 with self.assertRaises(cg.PermitError) as raised:
-                    cg.initialize_ledger_anchor(ledger)
+                    cg.initialize_ledger_anchor(
+                        ledger, expect_rows=0, allow_empty_genesis=True
+                    )
             self.assertTrue(
                 any(
                     needle in str(raised.exception).lower()
@@ -2501,6 +2593,10 @@ class SignedPermitCases(unittest.TestCase):
             ("nonce", "nonce-tampered-000001"),
             ("lane", "other-lane"),
             ("checkout", str(CHECKOUT / "other")),
+            (
+                "resource_kinds",
+                (("aaaaaaaaaaaa", "volume"),),
+            ),
         )
         for field, value in cases:
             with self.subTest(field=field):
@@ -2636,6 +2732,8 @@ class TrustAnchorCases(unittest.TestCase):
             lane_store.write_bytes(permit_support.TRUST_STORE.read_bytes())
             with mock.patch.object(
                 cg, "default_coordinator_keys_path", return_value=lane_store
+            ), mock.patch.object(
+                cg.signing, "default_coordinator_root", return_value=Path(tmp)
             ), self._production_store():
                 errors = cg.signing_errors(
                     self._signed_permit_with_key(permit_support.TEST_SEED)
@@ -2673,24 +2771,53 @@ class TrustAnchorCases(unittest.TestCase):
                 cg.load_trusted_store(CHECKOUT)
         self.assertIn("inside the checkout", str(raised.exception))
 
+    @unittest.skipUnless(os.name == "nt", "real Windows ACL loader test")
     def test_coordinator_owned_store_is_accepted(self):
-        # The filtered audit/test token cannot set a temporary file's owner to
-        # BUILTIN\Administrators. Simulate the OS checker accepting a
-        # coordinator-owned store, and prove the rest of the path is accepted;
-        # coordinator_acl_errors (test_cleanup_signing) proves the owner/DACL
-        # policy itself accepts that descriptor.
-        if os.name == "nt":
-            checker_name = "_windows_path_security_errors"
-        else:
-            checker_name = "_posix_path_security_errors"
+        # A real temporary root and store with a real coordinator-only DACL.
+        # The host cannot set the owner to BUILTIN\Administrators (no
+        # SeRestorePrivilege), so the test account's SID is supplied as the
+        # coordinator identity; the production default remains
+        # Administrators/SYSTEM. The OS checker is not mocked.
+        output = subprocess.check_output(
+            ["whoami", "/user", "/fo", "csv", "/nh"], text=True
+        )
+        sid = next(csv.reader(io.StringIO(output)))[1].strip()
         with tempfile.TemporaryDirectory() as tmp:
-            store = Path(tmp) / "coordinator-keys.json"
+            parent = Path(tmp) / "parent"
+            root = parent / "Aegis"
+            root.mkdir(parents=True)
+            store = root / "coordinator-keys.json"
             store.write_bytes(permit_support.TRUST_STORE.read_bytes())
+            for target in (parent, root, store):
+                grant = f"*{sid}:(OI)(CI)F" if target.is_dir() else f"*{sid}:F"
+                system = (
+                    "*S-1-5-18:(OI)(CI)F"
+                    if target.is_dir()
+                    else "*S-1-5-18:F"
+                )
+                applied = subprocess.run(
+                    [
+                        "icacls", str(target), "/inheritance:r",
+                        "/grant:r", grant, system,
+                    ],
+                    capture_output=True,
+                    text=True,
+                    check=False,
+                )
+                if applied.returncode != 0:
+                    self.skipTest(
+                        "this host cannot set a coordinator-only ACL: "
+                        + (applied.stderr.strip() or applied.stdout.strip())
+                    )
             with mock.patch.object(
                 cg, "default_coordinator_keys_path", return_value=store
             ), mock.patch.object(
-                cg.signing, checker_name, return_value=[]
-            ):
+                cg.signing, "default_coordinator_root", return_value=root
+            ), mock.patch.object(
+                cg.signing,
+                "COORDINATOR_SIDS",
+                frozenset({sid, "S-1-5-18", "S-1-5-32-544"}),
+            ), self._production_store():
                 trusted = cg.load_trusted_store(CHECKOUT)
         self.assertEqual(trusted, permit_support.TRUSTED_KEYS)
 
@@ -2711,7 +2838,10 @@ class TrustAnchorCases(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             store = Path(tmp) / "coordinator-keys.json"
             store.write_bytes(permit_support.TRUST_STORE.read_bytes())
-            errors = cg.signing.secure_path_errors(store)
+            with mock.patch.object(
+                cg.signing, "default_coordinator_root", return_value=Path(tmp)
+            ):
+                errors = cg.signing.secure_path_errors(store)
         self.assertTrue(errors)
         if os.name == "nt":
             self.assertTrue(
@@ -2765,6 +2895,8 @@ class AnchorKeyCases(unittest.TestCase):
                 _ORIGINAL_TEST_HOOKS["coordinator_dir_errors"],
             ), mock.patch.object(
                 cg, "anchor_key_errors", _ORIGINAL_TEST_HOOKS["anchor_key_errors"]
+            ), mock.patch.object(
+                cg.signing, "default_coordinator_root", return_value=Path(tmp)
             ):
                 with self.assertRaises(cg.PermitError) as raised:
                     cg.read_anchor_key()
@@ -2868,10 +3000,12 @@ class VolumeIdentityCases(unittest.TestCase):
     class Engine:
         VOLUME_NAME = "waypoint-pm-563-p16qa_db"
 
-        def __init__(self, created_at):
+        def __init__(self, created_at, name=None):
             self.created_at = list(created_at)
             self.inventory_calls = []
             self.execute_calls = []
+            if name is not None:
+                self.VOLUME_NAME = name
 
         def __call__(self, argv):
             argv = list(argv)
@@ -2915,12 +3049,13 @@ class VolumeIdentityCases(unittest.TestCase):
             active.inventory_calls,
         )
 
-    def _identity(self, created_at):
+    def _identity(self, created_at, name=None):
+        name = name or self.VOLUME
         detail = fixture("docker_volume_inspect.json")[0]
         return cg.Resource(
             kind="volume",
-            id=self.VOLUME,
-            name=self.VOLUME,
+            id=name,
+            name=name,
             labels=cg._labels(detail["Labels"]),
             status="owned",
             target=TARGET,
@@ -3033,6 +3168,76 @@ class VolumeIdentityCases(unittest.TestCase):
         self.assertTrue(
             any("no expected identity hash" in item for item in errors), errors
         )
+
+    def test_hex_named_volume_requires_an_identity_in_permit_validation(self):
+        hex_volume = "deadbeefdead"
+        permit_obj = permit(
+            "permit_lane_volumes.json",
+            resources=(hex_volume,),
+            resource_identities={},
+            resource_kinds={hex_volume: "volume"},
+            volumes=True,
+        )
+        errors = cg.validate_permit(permit_obj, POLICY, NOW)
+        self.assertTrue(
+            any(
+                "volume 'deadbeefdead' has no expected identity hash" in item
+                for item in errors
+            ),
+            errors,
+        )
+
+    def test_hex_named_volume_is_captured_as_a_volume_at_issuance(self):
+        hex_volume = "deadbeefdead"
+        active = self.Engine(["2026-12-09T17:55:31Z"], name=hex_volume)
+        with tempfile.TemporaryDirectory() as tmp:
+            destination = Path(tmp) / "permit.json"
+            with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+                code = cg.main(
+                    [
+                        "permit",
+                        "--target", TARGET,
+                        "--resources", hex_volume,
+                        "--volumes",
+                        "--checkout", str(CHECKOUT),
+                        "--issuer-login", "ModernNomad-98",
+                        "--issuer-record-url",
+                        "https://github.com/ModernNomad-98/Project-Aegis/issues/910#issuecomment-7564937071",
+                        "--expiry", "2026-12-09T20:00:00Z",
+                        "--prefix", "waypoint-pm",
+                        "--lane", "563-p16qa",
+                        "--signing-key-file", str(permit_support.SEED_FILE),
+                        "--out", str(destination),
+                    ],
+                    runner=active,
+                    now=NOW,
+                )
+            self.assertEqual(code, 0)
+            payload = json.loads(destination.read_text(encoding="utf-8"))
+        self.assertEqual(payload["resource_kinds"], {hex_volume: "volume"})
+        self.assertEqual(
+            payload["resource_identities"][hex_volume],
+            self._identity("2026-12-09T17:55:31Z", name=hex_volume),
+        )
+
+    def test_hex_named_volume_declared_as_a_container_is_denied_at_first_inventory(self):
+        hex_volume = "deadbeefdead"
+        active = self.Engine(["2026-12-09T17:55:31Z"], name=hex_volume)
+        permit_obj = permit(
+            "permit_lane_volumes.json",
+            resources=(hex_volume,),
+            resource_identities={},
+            resource_kinds={hex_volume: "container"},
+            volumes=True,
+        )
+        verdict = make_guard(active).check(
+            "docker volume rm " + hex_volume, permit_obj, POLICY
+        )
+        self.assertFalse(verdict.allowed)
+        joined = " | ".join(verdict.reasons)
+        self.assertIn("not declared as a volume", joined)
+        self.assertIn("retained", joined)
+        self.assertEqual(active.execute_calls, [])
 
 
 class AmbiguousIdentityCases(unittest.TestCase):

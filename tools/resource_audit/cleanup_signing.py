@@ -250,6 +250,15 @@ def fingerprint(raw_public: bytes) -> str:
 # refuses a store whose owner or ACL lets the lane control it. Windows checks
 # the owner SID and every write-capable allow ACE in the DACL; POSIX checks the
 # owner uid and the group/other write bits on the file and its parent.
+#
+# Checks are bounded to the fixed coordinator root (C:\ProgramData\Aegis on
+# Windows, or the /etc/aegis and /var/lib/aegis trees on POSIX) and its
+# descendants. C:\ and C:\ProgramData are deployment anchors owned by the OS
+# with standard create rights that a coordinator cannot provision away; they
+# are not required to be coordinator-owned. The root itself must be
+# coordinator-owned with no lane write or delete grant. Only the root's
+# immediate parent is inspected, and only for a delete-child grant that would
+# let a lane remove or rename the root.
 # ---------------------------------------------------------------------------
 
 COORDINATOR_SIDS = frozenset({"S-1-5-32-544", "S-1-5-18"})  # Administrators, SYSTEM
@@ -273,6 +282,7 @@ _WIN_WRITE_MASK = (
     | 0x00080000  # WRITE_OWNER
     | 0x10000000  # GENERIC_ALL
     | 0x40000000  # GENERIC_WRITE
+    | 0x02000000  # MAXIMUM_ALLOWED
 )
 # The anchor key is an HMAC secret, not a public trust store. A non-coordinator
 # account that can read it can forge the ledger anchor.
@@ -286,6 +296,33 @@ _WIN_READ_MASK = (
 )
 _WIN_ACE_ALLOWED = 0
 _WIN_ACE_DENIED = 1
+_WIN_FILE_DELETE_CHILD = 0x00000040
+_WIN_GENERIC_ALL = 0x10000000
+_WIN_MAXIMUM_ALLOWED = 0x02000000
+_WIN_CREATOR_OWNER = "S-1-3-0"
+_WIN_OWNER_RIGHTS = "S-1-3-4"
+
+
+def default_coordinator_root(path: "str | Path | None" = None) -> Path:
+    """The fixed coordinator root whose descendants may be checked.
+
+    Windows keeps every fixed coordinator path under C:\\ProgramData\\Aegis.
+    POSIX keeps the trust store and anchors under /etc/aegis and the ledger
+    under /var/lib/aegis, so the root is selected from the path being checked.
+    The location is a constant, never an environment lookup or a command-line
+    option.
+    """
+
+    if os.name == "nt":
+        return Path(r"C:\ProgramData") / "Aegis"
+    candidate = Path(path) if path is not None else Path("/etc/aegis")
+    for root in (Path("/var/lib/aegis"), Path("/etc/aegis")):
+        try:
+            if candidate == root or candidate.is_relative_to(root):
+                return root
+        except (OSError, ValueError):
+            continue
+    return Path("/etc/aegis")
 
 
 class _AclSizeInformation(ctypes.Structure):
@@ -335,6 +372,7 @@ def coordinator_acl_errors(
     aces: "list[tuple[int, int, str]] | None",
     *,
     require_private_read: bool = False,
+    coordinator_sids: "frozenset[str] | None" = None,
 ) -> list[str]:
     """Evaluate a Windows owner SID and DACL against the coordinator policy.
 
@@ -348,8 +386,12 @@ def coordinator_acl_errors(
     mask cannot be read safely fails closed.
     """
 
+    owner_sids = (
+        COORDINATOR_SIDS if coordinator_sids is None else frozenset(coordinator_sids)
+    )
+    trustees = owner_sids | frozenset({_WIN_CREATOR_OWNER, _WIN_OWNER_RIGHTS})
     errors: list[str] = []
-    if owner_sid not in COORDINATOR_SIDS:
+    if owner_sid not in owner_sids:
         errors.append(
             f"the coordinator path {label!r} is owned by {owner_sid!r}, not the "
             "coordinator (Administrators or SYSTEM); denying"
@@ -369,7 +411,7 @@ def coordinator_acl_errors(
                 "that cannot be proven read-only; denying"
             )
             continue
-        if mask & _WIN_WRITE_MASK and trustee not in COORDINATOR_TRUSTEE_SIDS:
+        if mask & _WIN_WRITE_MASK and trustee not in trustees:
             errors.append(
                 f"the coordinator path {label!r} grants write access to "
                 f"{trustee!r}; a lane-writable coordinator path is refused"
@@ -377,7 +419,7 @@ def coordinator_acl_errors(
         if (
             require_private_read
             and mask & _WIN_READ_MASK
-            and trustee not in COORDINATOR_TRUSTEE_SIDS
+            and trustee not in trustees
         ):
             errors.append(
                 f"the coordinator path {label!r} grants read access to "
@@ -386,13 +428,17 @@ def coordinator_acl_errors(
     return errors
 
 
-def _windows_path_security_errors(
-    path: Path, *, require_private_read: bool = False
-) -> list[str]:
-    """Owner SID and DACL checks for one Windows path."""
+def _windows_acl_entries(
+    path: Path,
+) -> "tuple[str, list[tuple[int, int, str]] | None, list[str]]":
+    """Read one Windows owner SID and DACL entries.
+
+    Returns a tuple of (owner_sid, aces, errors). aces is None for a NULL DACL.
+    An unreadable security descriptor or ACE fails closed through errors.
+    """
 
     if os.name != "nt":
-        return []
+        return "", None, []
     import ctypes as _ctypes
 
     advapi32 = _ctypes.WinDLL("advapi32", use_last_error=True)
@@ -423,14 +469,15 @@ def _windows_path_security_errors(
         _ctypes.byref(descriptor),
     )
     if result != 0:
-        return [
+        return "", None, [
             f"the coordinator path {str(path)!r} has no readable Windows "
             f"security descriptor (error {result}); denying"
         ]
     errors: list[str] = []
+    owner_sid = ""
+    aces: list[tuple[int, int, str]] | None = None
     try:
         owner_sid = _windows_sid_string(advapi32, owner.value)
-        aces: list[tuple[int, int, str]] | None = None
         if dacl.value:
             aces = []
             size = _AclSizeInformation()
@@ -471,17 +518,72 @@ def _windows_path_security_errors(
                 sid_pointer = _ctypes.addressof(ace) + _AccessAllowedAce.SidStart.offset
                 trustee = _windows_sid_string(advapi32, sid_pointer)
                 aces.append((int(ace.Header.AceType), int(ace.Mask), trustee))
-        errors.extend(
-            coordinator_acl_errors(
-                str(path),
-                owner_sid,
-                aces,
-                require_private_read=require_private_read,
-            )
-        )
     finally:
         if descriptor.value:
             kernel32.LocalFree(descriptor)
+    return owner_sid, aces, errors
+
+
+def _windows_path_security_errors(
+    path: Path,
+    *,
+    require_private_read: bool = False,
+    coordinator_sids: "frozenset[str] | None" = None,
+) -> list[str]:
+    """Owner SID and DACL checks for one Windows path."""
+
+    if os.name != "nt":
+        return []
+    owner_sid, aces, errors = _windows_acl_entries(Path(path))
+    if errors:
+        return list(dict.fromkeys(errors))
+    errors.extend(
+        coordinator_acl_errors(
+            str(path),
+            owner_sid,
+            aces,
+            require_private_read=require_private_read,
+            coordinator_sids=coordinator_sids,
+        )
+    )
+    return list(dict.fromkeys(errors))
+
+
+def _windows_delete_child_errors(
+    path: Path, *, coordinator_sids: "frozenset[str] | None" = None
+) -> list[str]:
+    """Deny a lane grant of FILE_DELETE_CHILD on the coordinator root's parent."""
+
+    if os.name != "nt":
+        return []
+    _, aces, errors = _windows_acl_entries(Path(path))
+    if errors:
+        return list(dict.fromkeys(errors))
+    owner_sids = (
+        COORDINATOR_SIDS if coordinator_sids is None else frozenset(coordinator_sids)
+    )
+    trustees = owner_sids | frozenset({_WIN_CREATOR_OWNER, _WIN_OWNER_RIGHTS})
+    for ace_type, mask, trustee in aces or []:
+        if ace_type == _WIN_ACE_DENIED:
+            continue
+        if ace_type != _WIN_ACE_ALLOWED:
+            errors.append(
+                f"the coordinator root's parent {str(path)!r} has an ACL entry "
+                f"type {ace_type} that cannot be proven delete-child-safe; denying"
+            )
+            continue
+        # GENERIC_ALL grants every file right, including FILE_DELETE_CHILD;
+        # a parent ACE carrying it must be treated as a delete-child grant.
+        if (
+            mask
+            & (_WIN_FILE_DELETE_CHILD | _WIN_GENERIC_ALL | _WIN_MAXIMUM_ALLOWED)
+            and trustee not in trustees
+        ):
+            errors.append(
+                f"the coordinator root's parent {str(path)!r} grants "
+                f"delete-child access to {trustee!r}; a lane could remove or "
+                "rename the coordinator root"
+            )
     return list(dict.fromkeys(errors))
 
 
@@ -525,23 +627,66 @@ def _posix_path_security_errors(
     )
 
 
+def _posix_delete_child_errors(path: Path) -> list[str]:
+    """Deny a group/world-writable parent that can remove the coordinator root."""
+
+    if os.name == "nt":
+        return []
+    try:
+        info = path.stat()
+    except OSError as exc:
+        return [f"cannot stat the coordinator root's parent {str(path)!r}: {exc}"]
+    if stat.S_IMODE(info.st_mode) & 0o022:
+        return [
+            f"the coordinator root's parent {str(path)!r} is group- or "
+            "world-writable; a lane could remove or replace the coordinator root"
+        ]
+    return []
+
+
+def _delete_child_errors(
+    path: Path, *, coordinator_sids: "frozenset[str] | None" = None
+) -> list[str]:
+    if os.name == "nt":
+        return _windows_delete_child_errors(path, coordinator_sids=coordinator_sids)
+    return _posix_delete_child_errors(path)
+
+
+def _path_security_errors(
+    path: Path,
+    *,
+    require_private_read: bool = False,
+    coordinator_sids: "frozenset[str] | None" = None,
+) -> list[str]:
+    if os.name == "nt":
+        return _windows_path_security_errors(
+            path,
+            require_private_read=require_private_read,
+            coordinator_sids=coordinator_sids,
+        )
+    return _posix_path_security_errors(
+        path, require_private_read=require_private_read
+    )
+
+
 def secure_path_errors(
     path: "str | Path",
     *,
-    require_parent: bool = True,
+    coordinator_root: "str | Path | None" = None,
     require_private_read: bool = False,
-    check_ancestors: bool = False,
+    coordinator_sids: "frozenset[str] | None" = None,
 ) -> list[str]:
     """Deny a coordinator path a lane could own or rewrite.
 
-    A symlink is refused outright: resolving it would let a lane point the
-    fixed coordinator location at a file it created. The file and, by default,
-    its parent directory must be coordinator-owned and not lane-writable. When
-    check_ancestors is set, every ancestor is checked too, so a lane-writable
-    intermediate directory (the v5.4 B1-2 gap) cannot be hidden behind an
-    otherwise secure leaf. A NULL DACL and FILE_DELETE_CHILD are denied, and
-    require_private_read additionally refuses a non-coordinator read ACE/mode
-    for a secret such as the ledger anchor key.
+    The check is bounded to the fixed coordinator root and its descendants: the
+    root, each intermediate directory down to the leaf, and the root's
+    immediate parent for a FILE_DELETE_CHILD grant. The OS-owned ancestors
+    above that root (C:\\ and C:\\ProgramData on Windows) are deployment anchors:
+    a coordinator cannot provision their standard create rights away, so they
+    are not required to be coordinator-owned. A symlink, a NULL DACL, a
+    lane write/delete ACE, and a non-coordinator read ACE on a secret all deny.
+    require_private_read applies to the leaf only: a world-readable intermediate
+    directory does not reject a 0600 secret.
     """
 
     source = Path(path)
@@ -559,23 +704,47 @@ def secure_path_errors(
             f"the coordinator path {str(source)!r} resolves to {str(resolved)!r}; "
             "a redirected coordinator path is refused"
         ]
-    errors: list[str] = []
-    checker = (
-        _windows_path_security_errors
-        if os.name == "nt"
-        else _posix_path_security_errors
+    root = (
+        Path(coordinator_root)
+        if coordinator_root is not None
+        else default_coordinator_root(resolved)
     )
-    errors.extend(checker(resolved, require_private_read=require_private_read))
-    if require_parent:
-        # A parent grants create/delete/rename, not read of this file; read
-        # confidentiality applies to the leaf secret only, so a world-readable
-        # intermediate directory does not reject a 0600 key.
-        errors.extend(checker(resolved.parent, require_private_read=False))
-    if check_ancestors:
-        for ancestor in resolved.parents:
-            if ancestor == resolved.parent:
-                continue
-            errors.extend(checker(ancestor, require_private_read=False))
+    try:
+        if root.is_symlink():
+            return [f"the coordinator root {str(root)!r} is a symlink; denying"]
+        root_resolved = root.resolve(strict=True)
+    except OSError as exc:
+        return [f"the coordinator root {str(root)!r} cannot be resolved: {exc}"]
+    if not root_resolved.is_dir():
+        return [f"the coordinator root {str(root)!r} is not a directory"]
+    try:
+        relative = resolved.relative_to(root_resolved)
+    except ValueError:
+        return [
+            f"the coordinator path {str(resolved)!r} is outside the fixed "
+            f"coordinator root {str(root_resolved)!r}; the guard checks only "
+            "that root and its descendants"
+        ]
+    chain = [root_resolved]
+    for part in relative.parts:
+        chain.append(chain[-1] / part)
+    errors: list[str] = []
+    for index, node in enumerate(chain):
+        errors.extend(
+            _path_security_errors(
+                node,
+                require_private_read=require_private_read
+                and index == len(chain) - 1,
+                coordinator_sids=coordinator_sids,
+            )
+        )
+    parent = root_resolved.parent
+    if parent != root_resolved:
+        # A parent's create rights are not enough to remove the root; only a
+        # delete-child grant lets a lane rename or delete it. This is the one
+        # check above the root, and it deliberately does not require the OS
+        # parent to be coordinator-owned.
+        errors.extend(_delete_child_errors(parent, coordinator_sids=coordinator_sids))
     return list(dict.fromkeys(errors))
 
 

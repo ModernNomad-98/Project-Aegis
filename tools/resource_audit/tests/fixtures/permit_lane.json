@@ -19,6 +19,11 @@
   "resource_identities": {
     "vol-lane-1": "344f7ee71d525dc1d8438af5423d9eb8267bf5b257a505e4a7fa04f6372aad0a"
   },
+  "resource_kinds": {
+    "aaaaaaaaaaaa": "container",
+    "bbbbbbbbbbbb": "container",
+    "vol-lane-1": "volume"
+  },
   "volumes": false,
   "scope": {
     "checkout": "<absolute-checkout>",

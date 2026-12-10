@@ -214,8 +214,9 @@ one-use ledger and the exact object identity immediately before execution) and
 `audit`; `inventory` and `audit` are read-only by default and `run` executes
 only under a valid, unexpired, one-use permit. A permit must carry a
 coordinator-only Ed25519 signature over the exact operation (`permit_id`,
-`target`, the ordered `resources`, the expected `resource_identities` hash
-captured at issuance for each name-addressed volume, `volumes`, the signed
+`target`, the ordered `resources`, the inventory-derived `resource_kinds`
+for each resource, the expected `resource_identities` hash captured at
+issuance for each volume, `volumes`, the signed
 `scope`, `expiry` and `nonce`), verified against an active coordinator key in
 a trust store outside every checkout; a self-generated, unregistered, revoked
 or mismatched key denies before the fetch, inventory or execution. Lane agents
@@ -233,15 +234,22 @@ exactly `<fixed-state-root>/cleanup-ledger.json` in the fixed coordinator state
 directory outside every checkout (`%PROGRAMDATA%\Aegis\cleanup-state` on
 Windows, `/var/lib/aegis/cleanup-state` elsewhere). The state root cannot be
 selected: `--state-dir` and the `AEGIS_CLEANUP_STATE_DIR` environment variable
-are refused. Its owner/ACL and the anchor's are checked, and a lane-owned state
-root denies. A checkout-local, redirected or different `--ledger` is denied,
+are refused. The fixed coordinator root (`%PROGRAMDATA%\Aegis` on Windows)
+and the state root, anchor directory, anchor file, trust store and anchor key
+below it are checked for a coordinator owner and no lane write/delete ACE; only
+the root's immediate parent is checked, and only for a `FILE_DELETE_CHILD`
+grant, so `C:\` and `C:\ProgramData` need not be coordinator-owned. A
+lane-owned state root denies. A checkout-local, redirected or different
+`--ledger` is denied,
 and reservation is serialized by an `O_CREAT|O_EXCL` lock file so two
 processes, including two checkouts addressing the same resources, cannot both
 consume one permit. The forward-integrity anchor lives in the separate fixed
 coordinator directory `%PROGRAMDATA%\Aegis\cleanup-anchors` (or
 `/etc/aegis/cleanup-anchors`), not in the state root; a missing anchor denies
-and is never recreated implicitly, and `migrate-ledger` backfills an existing
-hash-chain-verified ledger once. A principal that can write the coordinator
+and is never recreated implicitly; `migrate-ledger` backfills an existing
+hash-chain-verified ledger once, requires `--expect-rows`, and refuses a
+missing or empty ledger unless `--allow-empty-genesis` is explicit. A principal
+that can write the coordinator
 anchor directory or replace the anchor key is outside the enforced threat
 model.
 Good example: inventory the lane stack before touching `config.toml`; run

@@ -290,32 +290,191 @@ class PathSecurityCases(unittest.TestCase):
             )
         )
 
-    def test_secure_path_checks_every_ancestor(self):
-        if os.name != "nt":
-            self.skipTest("the ancestor wiring test uses the Windows checker")
+    def test_bounded_chain_checks_the_root_and_descendants_only(self):
         from unittest import mock
 
         with tempfile.TemporaryDirectory() as tmp:
-            leaf = Path(tmp) / "coordinator"
-            leaf.mkdir()
+            root = Path(tmp) / "Aegis"
+            state = root / "cleanup-state"
+            state.mkdir(parents=True)
             seen = []
+            delete_child_seen = []
 
-            parent = leaf.parent.resolve()
-
-            def checker(path, *, require_private_read=False):
+            def checker(path, *, require_private_read=False, coordinator_sids=None):
                 seen.append(Path(path))
-                return (
-                    ["an ancestor is lane-writable"]
-                    if Path(path) == parent
-                    else []
-                )
+                return []
+
+            def delete_checker(path, *, coordinator_sids=None):
+                delete_child_seen.append(Path(path))
+                return []
 
             with mock.patch.object(
-                signing, "_windows_path_security_errors", side_effect=checker
+                signing, "_path_security_errors", side_effect=checker
+            ), mock.patch.object(
+                signing, "_delete_child_errors", side_effect=delete_checker
             ):
-                errors = signing.secure_path_errors(leaf, check_ancestors=True)
-        self.assertIn("an ancestor is lane-writable", errors)
-        self.assertIn(parent, seen)
+                errors = signing.secure_path_errors(state, coordinator_root=root)
+        self.assertEqual(errors, [])
+        self.assertEqual(
+            [path.resolve() for path in seen],
+            [root.resolve(), state.resolve()],
+        )
+        # The only check above the root is the root's immediate parent for a
+        # delete-child grant. C:\, C:\ProgramData and every other ancestor are
+        # deliberately not inspected.
+        self.assertEqual(
+            [path.resolve() for path in delete_child_seen],
+            [Path(tmp).resolve()],
+        )
+
+    def test_path_outside_the_coordinator_root_is_denied_without_an_ancestor_walk(self):
+        from unittest import mock
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / "Aegis"
+            root.mkdir()
+            outside = Path(tmp) / "elsewhere"
+            outside.mkdir()
+            seen = []
+
+            def checker(path, *, require_private_read=False, coordinator_sids=None):
+                seen.append(Path(path))
+                return []
+
+            with mock.patch.object(
+                signing, "_path_security_errors", side_effect=checker
+            ):
+                errors = signing.secure_path_errors(outside, coordinator_root=root)
+        self.assertTrue(
+            any("outside the fixed coordinator root" in item for item in errors),
+            errors,
+        )
+        self.assertEqual(seen, [])
+
+    @staticmethod
+    def _current_sid():
+        import csv
+        import io
+        import subprocess
+
+        output = subprocess.check_output(
+            ["whoami", "/user", "/fo", "csv", "/nh"], text=True
+        )
+        return next(csv.reader(io.StringIO(output)))[1].strip()
+
+    @staticmethod
+    def _icacls(*arguments):
+        import subprocess
+
+        return subprocess.run(
+            ["icacls", *arguments], capture_output=True, text=True, check=False
+        )
+
+    @unittest.skipUnless(os.name == "nt", "Windows ACL test")
+    def test_real_path_coordinator_acl_is_accepted(self):
+        """A real temporary root with a lane-denying DACL passes the check.
+
+        This host's filtered administrator cannot set a file's owner to
+        BUILTIN\\Administrators (no SeRestorePrivilege), so the test account's
+        SID is supplied as the coordinator identity while the production
+        default remains Administrators/SYSTEM. The DACL, descriptor parsing,
+        bounded root walk and delete-child check are all real OS operations.
+        """
+
+        sid = self._current_sid()
+        coordinators = frozenset({sid, "S-1-5-18", "S-1-5-32-544"})
+        with tempfile.TemporaryDirectory() as tmp:
+            parent = Path(tmp) / "parent"
+            root = parent / "Aegis"
+            state = root / "cleanup-state"
+            state.mkdir(parents=True)
+            # Bind the parent too, so the root's delete-child check does not
+            # depend on the host's %TEMP% ACL.
+            for target in (parent, root):
+                result = self._icacls(
+                    str(target),
+                    "/inheritance:r",
+                    "/grant:r",
+                    f"*{sid}:(OI)(CI)F",
+                    "*S-1-5-18:(OI)(CI)F",
+                )
+                if result.returncode != 0:
+                    self.skipTest(
+                        "this host cannot set a coordinator-only ACL: "
+                        + (result.stderr.strip() or result.stdout.strip())
+                    )
+            errors = signing.secure_path_errors(
+                state, coordinator_root=root, coordinator_sids=coordinators
+            )
+            self.assertEqual(errors, [])
+            # The real DACL scan must refuse a real lane write grant.
+            granted = self._icacls(
+                str(root), "/grant", "*S-1-5-32-545:(OI)(CI)(M)"
+            )
+            self.assertEqual(
+                granted.returncode, 0, granted.stderr or granted.stdout
+            )
+            refused = signing.secure_path_errors(
+                state, coordinator_root=root, coordinator_sids=coordinators
+            )
+        self.assertTrue(
+            any(
+                "S-1-5-32-545" in item and "write access" in item
+                for item in refused
+            ),
+            refused,
+        )
+
+    @unittest.skipUnless(os.name == "nt", "Windows ACL test")
+    def test_real_path_lane_owned_root_fails_closed(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / "Aegis"
+            state = root / "cleanup-state"
+            state.mkdir(parents=True)
+            errors = signing.secure_path_errors(
+                state, coordinator_root=root
+            )
+        self.assertTrue(any("owned by" in item for item in errors), errors)
+
+    @unittest.skipUnless(os.name == "nt", "Windows ACL test")
+    def test_real_path_delete_child_grant_on_root_parent_is_denied(self):
+        sid = self._current_sid()
+        coordinators = frozenset({sid, "S-1-5-18", "S-1-5-32-544"})
+        with tempfile.TemporaryDirectory() as tmp:
+            parent = Path(tmp) / "parent"
+            root = parent / "Aegis"
+            state = root / "cleanup-state"
+            state.mkdir(parents=True)
+            parent_acl = self._icacls(
+                str(parent),
+                "/inheritance:r",
+                "/grant:r",
+                f"*{sid}:(OI)(CI)F",
+                "*S-1-5-18:(OI)(CI)F",
+                "*S-1-5-32-545:(DC)",
+            )
+            root_acl = self._icacls(
+                str(root),
+                "/inheritance:r",
+                "/grant:r",
+                f"*{sid}:(OI)(CI)F",
+                "*S-1-5-18:(OI)(CI)F",
+            )
+            if parent_acl.returncode != 0 or root_acl.returncode != 0:
+                self.skipTest(
+                    "this host cannot set a coordinator-only ACL: "
+                    + (parent_acl.stderr or root_acl.stderr).strip()
+                )
+            errors = signing.secure_path_errors(
+                state, coordinator_root=root, coordinator_sids=coordinators
+            )
+        self.assertTrue(
+            any(
+                "delete-child" in item and "S-1-5-32-545" in item
+                for item in errors
+            ),
+            errors,
+        )
 
 
 class SeedFileCases(unittest.TestCase):

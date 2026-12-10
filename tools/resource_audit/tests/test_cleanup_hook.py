@@ -276,7 +276,11 @@ class HookCase(unittest.TestCase):
         state_ledger = cg.default_ledger_path(checkout)
         if not cg.anchor_path(state_ledger).exists():
             cg.initialize_ledger_anchor(
-                state_ledger, origin="hook-test", now=cg.utc_now()
+                state_ledger,
+                origin="hook-test",
+                expect_rows=0,
+                allow_empty_genesis=True,
+                now=cg.utc_now(),
             )
         argv = ["--checkout", str(checkout)]
         if prefix is not None:
@@ -1195,7 +1199,11 @@ class HookDifferentCwdCases(HookCase):
             state = root / "state"
             state.mkdir()
             cg.initialize_ledger_anchor(
-                state / cg.TRUSTED_LEDGER_NAME, origin="hook-test", now=cg.utc_now()
+                state / cg.TRUSTED_LEDGER_NAME,
+                origin="hook-test",
+                expect_rows=0,
+                allow_empty_genesis=True,
+                now=cg.utc_now(),
             )
             data = permit_support.make_data(
                 "permit_container.json", checkout=checkout

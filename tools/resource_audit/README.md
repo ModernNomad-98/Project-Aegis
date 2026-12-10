@@ -60,8 +60,9 @@ or `/etc/aegis/cleanup-anchors/<ledger-hash>.anchor.json`), an HMAC over the exa
 ledger path, head hash, row count and origin using the coordinator-only key
 `%PROGRAMDATA%\Aegis\cleanup-ledger-anchor.key` (or
 `/etc/aegis/cleanup-ledger-anchor.key`). The anchor is outside the lane-writable
-state root, and the guard checks the anchor directory's owner/ACL on every read
-and write. Truncating the last permit-use row changes the head and row count, so
+state root, and the guard checks the fixed coordinator root and every descendant
+it uses on every read and write, plus the root's immediate parent for a
+delete-child grant. Truncating the last permit-use row changes the head and row count, so
 the next reservation denies before replay; a missing anchor is never recreated
 implicitly (delete-both denies), a bad MAC and an anchor copied from another
 ledger also deny. The append and the anchor write are separate file operations,
@@ -69,10 +70,15 @@ so a crash in the narrow window between them leaves a ledger that denies until
 the coordinator restores or backfills the anchor (fail closed). The
 `migrate-ledger --checkout ... --expect-rows N` command backfills the fixed
 anchor for an existing hash-chain-verified ledger without deleting or rewriting
-any row. Both layers re-read the exact target identity immediately before
+any row. A missing or empty ledger is refused; a deliberate fresh deployment
+must pass `--allow-empty-genesis` and `--expect-rows 0`. Both layers re-read the exact target identity immediately before
 execution; a volume that was already a replacement at the first inventory is
 denied because the permit carries the identity hash captured at issuance, and
-an object whose replacement cannot be distinguished is retained (R2).
+an object whose replacement cannot be distinguished is retained (R2). A
+replacement created after the immediate pre-execution read and before the
+name-addressed `docker volume rm` is a **documented residual (M1-1a)**: the
+Docker CLI addresses a volume name and has no daemon-level object reference, so
+this last window is not closed.
 
 ## Why the hard stop exists
 
@@ -438,7 +444,8 @@ the hook denies.
 | `scope.command` | Optional exact-command binding; a mismatch denies the run |
 | `target` | Explicit `<prefix>-<lane>[-<purpose>]` project ID |
 | `resources` | Exact container/volume IDs in permit order; no wildcards |
-| `resource_identities` | Map of exact resource ID to the 64-hex object identity hash captured at issuance; required for a name-addressed volume and included in the coordinator signature |
+| `resource_kinds` | Map of exact resource ID to `container` or `volume`, taken from the read-only inventory at issuance (never from the resource name); included in the coordinator signature |
+| `resource_identities` | Map of exact resource ID to the 64-hex object identity hash captured at issuance; required for a resource the inventory classifies as a volume and included in the coordinator signature |
 | `volumes` | JSON boolean; must be explicit |
 | `created_at` | ISO-8601 issue instant; a future value is denied |
 | `expiry` | ISO-8601 instant; an expired permit is denied |
@@ -447,9 +454,11 @@ the hook denies.
 | `signature.fingerprint` | `sha256:` plus the hex SHA-256 of the public key; must be an active entry in the coordinator trust store |
 | `signature.value` | Base64 of the 64-byte signature over the canonical operation payload |
 
-The issuer comment is not a permit field, but it must repeat `permit_id`,
-`target`, `resources` (same IDs, same order) and `volumes` in the canonical
-binding block shown above. `permit` prints that block to standard error so the
+A permit issued before `resource_kinds` existed has no inventory kind and is
+refused; re-issue it so the kind and the volume identity are captured from the
+read-only inventory. The issuer comment is not a permit field, but it must
+repeat `permit_id`, `target`, `resources` (same IDs, same order) and
+`volumes` in the canonical binding block shown above. `permit` prints that block to standard error so the
 issuer can paste it; a comment edited to name a different operation denies.
 
 ## One-use permit ledger
@@ -482,7 +491,8 @@ truncated or replaced no longer matches the anchor, so `permit-use` replay
 denies even when the remaining rows are individually valid; deleting the ledger
 and the anchor both denies because the guard never creates a genesis anchor
 implicitly. `migrate-ledger` is the only initializer and it never rewrites a
-row. The HMAC key never enters the ledger.
+row; it refuses a missing or empty ledger unless `--allow-empty-genesis` is
+explicitly supplied. The HMAC key never enters the ledger.
 
 Reservation is atomic. The guard creates `<ledger>.lock` with
 `O_CREAT|O_EXCL`, then reads the ledger, checks `permit_id`/`nonce`, and appends
@@ -592,7 +602,7 @@ python -m unittest discover -s tools/resource_audit/tests -p 'test_*.py' -v
 python -P -B scripts/validate-skills.py
 ```
 
-The suite is 277 tests (144 guard + 84 hook + 24 signing + 25 closeout). It
+The suite is 288 tests (151 guard + 84 hook + 28 signing + 25 closeout). It
 covers the seven guard acceptance cases, the three-required-label rule (full
 labels owned; project+lane, missing owner and missing item UNKNOWN with cleanup
 denied and no execution), unlabelled rows retained as UNKNOWN,
@@ -636,8 +646,9 @@ denial, rollback and delete-both denial, a 70-row anchor migration, a crash
 after the claim, the permit-time volume identity and first-inventory
 replacement denial, the full inspect-shape identity, UNC/device/8.3/junction
 evidence-pointer aliases, repository-root existence, a due review date making
-`ok` false, the pure coordinator-owned ACL acceptance path, NULL DACL and
-FILE_DELETE_CHILD/ancestor checks, anchor-key creation order and read privacy,
+`ok` false, a real-path coordinator-owned ACL acceptance test, a real-path
+lane-owned denial, NULL DACL and bounded root/delete-child checks, anchor-key
+creation order and read privacy,
 a trust-store symlink, the restored signature-before-inventory-and-fetch test
 and the restored inside-checkout store test. The hook tests inject fake
 inventory rows and permit fixtures; no test starts Docker or Supabase.
@@ -680,39 +691,60 @@ inventory rows and permit fixtures; no test starts Docker or Supabase.
   a checkout. The hash chain detects an edited or reordered row. The HMAC anchor
   now lives in a separate fixed coordinator directory
   (`%PROGRAMDATA%\Aegis\cleanup-anchors` or `/etc/aegis/cleanup-anchors`),
-  not beside the ledger, and the guard checks the state root, the anchor
-  directory, the anchor file, the trust store, the anchor key and their
-  ancestors. A lane-writable state root or anchor directory, a NULL DACL, a
-  FILE_DELETE_CHILD grant, a non-coordinator read ACE or mode on the anchor key,
-  and a symlink all deny. The anchor is initialized once by `migrate-ledger`;
-  implicit genesis creation is disabled, so deleting both the ledger and its
-  anchor denies instead of resetting one-use history. A principal that can
-  write the coordinator anchor directory or replace the anchor key is outside
-  the enforced threat model. The guard process must be able to read the key and
-  write the anchor directory without making either lane-readable; provision the
-  paths with the commands below and run the guard under an account the
-  coordinator ACL admits. The project cleanup ledger, the external evidence
-  ledger and the closeout review remain the independent records. The claim is
-  appended under an `O_CREAT|O_EXCL` lock before execution, so a crash after the
-  claim burns the permit rather than allowing a retry. A stale lock denies until
-  a human removes it; that is a deliberate fail-closed availability cost, not a
-  silent lock steal. Two checkouts addressing the same resources share the
-  ledger and lock, so exactly one reservation succeeds.
+  not beside the ledger. The guard checks the fixed coordinator root
+  (`%PROGRAMDATA%\Aegis`, `/etc/aegis`, `/var/lib/aegis`) and every
+  descendant it uses: the state root, the anchor directory, the anchor file, the
+  trust store and the anchor key. A lane-writable root or descendant, a NULL
+  DACL, a lane write/delete ACE, a non-coordinator read ACE or mode on the anchor
+  key, and a symlink all deny. It checks only the root's immediate parent, and
+  only for a `FILE_DELETE_CHILD` grant; `C:\`, `C:\ProgramData`, `/etc` and
+  `/var/lib` are OS-owned deployment anchors and are **not** required to be
+  coordinator-owned. **Residual parent-write risk:** a principal that can write
+  the root's parent can create new entries there, or race provisioning before
+  the root has its explicit owner and DACL; it cannot delete or rename a
+  properly provisioned root unless that parent's DACL grants it
+  `FILE_DELETE_CHILD`, which the guard checks. Run the guard as the elevated
+  coordinator account; a principal that can rewrite the root's own owner or DACL
+  is the coordinator and is outside the enforced threat model. The anchor is
+  initialized once by `migrate-ledger`; implicit genesis creation is disabled,
+  so deleting both the ledger and its anchor denies instead of resetting one-use
+  history. The guard process must be able to read the key and write the anchor
+  directory without making either lane-readable; provision the paths with the
+  commands below and run the guard under the coordinator account. The project
+  cleanup ledger, the external evidence ledger and the closeout review remain the
+  independent records. The claim is appended under an `O_CREAT|O_EXCL` lock
+  before execution, so a crash after the claim burns the permit rather than
+  allowing a retry. A stale lock denies until a human removes it; that is a
+  deliberate fail-closed availability cost, not a silent lock steal. Two
+  checkouts addressing the same resources share the ledger and lock, so exactly
+  one reservation succeeds.
 
   **Provisioning commands (run as an elevated/SYSTEM coordinator, not a lane).**
-  Windows PowerShell:
+  Windows PowerShell (`$root` is the fixed coordinator root):
 
   ```powershell
-  New-Item -ItemType Directory -Force C:\ProgramData\Aegis\cleanup-state, C:\ProgramData\Aegis\cleanup-anchors
-  icacls C:\ProgramData\Aegis /inheritance:r /grant:r "BUILTIN\Administrators:(OI)(CI)F" "NT AUTHORITY\SYSTEM:(OI)(CI)F"
-  icacls C:\ProgramData\Aegis\cleanup-state /inheritance:r /grant:r "BUILTIN\Administrators:(OI)(CI)F" "NT AUTHORITY\SYSTEM:(OI)(CI)F"
-  icacls C:\ProgramData\Aegis\cleanup-anchors /inheritance:r /grant:r "BUILTIN\Administrators:(OI)(CI)F" "NT AUTHORITY\SYSTEM:(OI)(CI)F"
-  icacls C:\ProgramData\Aegis /setowner "BUILTIN\Administrators"
+  $root = 'C:\ProgramData\Aegis'
+  New-Item -ItemType Directory -Force "$root\cleanup-state", "$root\cleanup-anchors"
+  icacls $root /inheritance:r /grant:r "BUILTIN\Administrators:(OI)(CI)F" "NT AUTHORITY\SYSTEM:(OI)(CI)F"
+  icacls "$root\cleanup-state" /inheritance:r /grant:r "BUILTIN\Administrators:(OI)(CI)F" "NT AUTHORITY\SYSTEM:(OI)(CI)F"
+  icacls "$root\cleanup-anchors" /inheritance:r /grant:r "BUILTIN\Administrators:(OI)(CI)F" "NT AUTHORITY\SYSTEM:(OI)(CI)F"
+  icacls $root /setowner "BUILTIN\Administrators"
+  icacls "$root\cleanup-state" /setowner "BUILTIN\Administrators"
+  icacls "$root\cleanup-anchors" /setowner "BUILTIN\Administrators"
+  python tools/resource_audit/cleanup_signing.py generate --seed-file "$root\coordinator-seed.json" --trust-store "$root\coordinator-keys.json"
+  icacls "$root\coordinator-seed.json" /inheritance:r /grant:r "BUILTIN\Administrators:F" "NT AUTHORITY\SYSTEM:F"
+  icacls "$root\coordinator-keys.json" /inheritance:r /grant:r "BUILTIN\Administrators:F" "NT AUTHORITY\SYSTEM:F"
+  icacls "$root\coordinator-seed.json" /setowner "BUILTIN\Administrators"
+  icacls "$root\coordinator-keys.json" /setowner "BUILTIN\Administrators"
+  python -c "import os; open(r'$root\cleanup-ledger-anchor.key', 'w').write(os.urandom(32).hex())"
+  icacls "$root\cleanup-ledger-anchor.key" /inheritance:r /grant:r "BUILTIN\Administrators:F" "NT AUTHORITY\SYSTEM:F"
+  icacls "$root\cleanup-ledger-anchor.key" /setowner "BUILTIN\Administrators"
   ```
 
   POSIX:
 
   ```sh
+  sudo install -d -o root -g root -m 0755 /var/lib/aegis
   sudo install -d -o root -g root -m 0700 /etc/aegis /etc/aegis/cleanup-anchors /var/lib/aegis/cleanup-state
   sudo sh -c 'umask 077; od -An -N32 -tx1 /dev/urandom | tr -d " \n" > /etc/aegis/cleanup-ledger-anchor.key'
   sudo chown root:root /etc/aegis/cleanup-ledger-anchor.key
@@ -720,14 +752,17 @@ inventory rows and permit fixtures; no test starts Docker or Supabase.
   sudo python3 tools/resource_audit/cleanup_signing.py generate --seed-file /etc/aegis/coordinator-seed.json --trust-store /etc/aegis/coordinator-keys.json
   ```
 
-  On Windows, provision the store and key with a coordinator-owned owner. A
-  normal administrator's own file is owned by that user's SID, which the guard
-  refuses; `icacls /setowner` needs an elevated token with SeRestorePrivilege
-  (a filtered administrator receives "This security ID may not be assigned as
-  the owner of this object"). The v5.4 audit could not set a temporary file's
-  owner for that reason, so the positive ACL path is proved by the pure
-  `coordinator_acl_errors`/`posix_mode_errors` tests rather than by a live
-  owner change on this host.
+  On Windows, the owner must be Administrators or SYSTEM. A normal
+  administrator's own file is owned by that user's SID, which the guard refuses;
+  `icacls /setowner` needs an elevated token with SeRestorePrivilege (a filtered
+  administrator receives "This security ID may not be assigned as the owner of
+  this object"). This host's filtered agent token cannot set that owner, so the
+  suite's real-path positive test supplies the test account's SID as the
+  coordinator identity while still exercising a real temporary root, a real
+  DACL, the real descriptor parser and the real bounded check; the production
+  owner policy is proved by the pure `coordinator_acl_errors` test plus a
+  real-path lane-owned negative. It is not a claim of a live owner change on
+  this host.
 - **R3 retention is a checked record, not deletion authority.** A label-only
   exception is always `UNKNOWN` and retained; a missing review date is an
   explicit retention reason, and an absent or malformed external-evidence

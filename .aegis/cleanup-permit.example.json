@@ -13,6 +13,7 @@
   "target": "aegis",
   "resources": [],
   "resource_identities": {},
+  "resource_kinds": {},
   "volumes": false,
   "scope": {
     "checkout": "<absolute-checkout>",

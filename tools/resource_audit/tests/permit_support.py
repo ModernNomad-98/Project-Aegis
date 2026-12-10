@@ -52,6 +52,12 @@ def template(name):
     return json.loads((HERE / "fixtures" / name).read_text(encoding="utf-8"))
 
 
+def _default_fixture_kind(resource_id):
+    """Fixture convenience only; production classifies from the inventory."""
+
+    return "container" if _CONTAINER_ID_RE.fullmatch(resource_id) else "volume"
+
+
 def make_data(name, **overrides):
     """Apply overrides, moving scope fields into permit.scope."""
 
@@ -65,8 +71,16 @@ def make_data(name, **overrides):
             scope[field] = value
     data["scope"] = scope
     data.update(overrides)
+    resources = list(data.get("resources") or [])
+    kinds = dict(data.get("resource_kinds") or {})
+    for resource_id in resources:
+        kinds.setdefault(resource_id, _default_fixture_kind(resource_id))
+    data["resource_kinds"] = {
+        resource_id: kinds[resource_id]
+        for resource_id in resources
+        if resource_id in kinds
+    }
     if "resources" in overrides and "resource_identities" not in overrides:
-        resources = list(overrides["resources"])
         identities = {
             key: value
             for key, value in (data.get("resource_identities") or {}).items()

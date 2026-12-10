@@ -220,6 +220,10 @@ class Permit:
     # inspect-derived identity could delete a replacement created before the
     # guard's first inventory read. Container IDs are immutable and may omit it.
     resource_identities: tuple[tuple[str, str], ...] = ()
+    # The inventory-derived object type for each resource, keyed by the exact
+    # resource ID. A name that looks like a 12-64 hex container ID is a volume
+    # when the inventory says it is; a name is never the classifier.
+    resource_kinds: tuple[tuple[str, str], ...] = ()
     issuer_login: str = ""
     issuer_record_url: str = ""
     issuer_record_id: int = 0
@@ -367,6 +371,32 @@ class Permit:
         elif not isinstance(approver, str):
             raise PermitError("permit.approver must be a string when present")
 
+        raw_kinds = data.get("resource_kinds", {})
+        if raw_kinds is None:
+            raw_kinds = {}
+        if not isinstance(raw_kinds, Mapping):
+            raise PermitError(
+                "permit.resource_kinds must be an object mapping an exact "
+                "resource ID to 'container' or 'volume'"
+            )
+        resource_set = {str(item).strip() for item in resources}
+        kinds: list[tuple[str, str]] = []
+        for resource_id, kind in raw_kinds.items():
+            key = str(resource_id).strip()
+            value = str(kind).strip().lower()
+            if not key:
+                raise PermitError("permit.resource_kinds has an empty resource ID")
+            if key not in resource_set:
+                raise PermitError(
+                    f"permit.resource_kinds names {key!r}, which is not in resources"
+                )
+            if value not in {"container", "volume"}:
+                raise PermitError(
+                    "permit.resource_kinds values must be 'container' or 'volume' "
+                    f"(got {value!r} for {key!r})"
+                )
+            kinds.append((key, value))
+
         raw_identities = data.get("resource_identities", {})
         if raw_identities is None:
             raw_identities = {}
@@ -395,6 +425,7 @@ class Permit:
             volumes=volumes,
             expiry=expiry.strip(),
             resource_identities=tuple(identities),
+            resource_kinds=tuple(kinds),
             issuer_login=login.strip(),
             issuer_record_url=record_url.strip(),
             issuer_record_id=record_id,
@@ -428,6 +459,14 @@ class Permit:
                 return value
         return ""
 
+    def kind_for(self, resource_id: str) -> str:
+        """The inventory-derived resource kind, or '' when undeclared."""
+
+        for key, value in self.resource_kinds:
+            if key == resource_id:
+                return value
+        return ""
+
     def signing_fields(self) -> dict[str, Any]:
         """The exact operation the coordinator signature covers."""
 
@@ -437,6 +476,7 @@ class Permit:
             "target": self.target,
             "resources": list(self.resources),
             "resource_identities": dict(self.resource_identities),
+            "resource_kinds": dict(self.resource_kinds),
             "volumes": self.volumes,
             "scope": self.signed_scope(),
             "expiry": self.expiry,
@@ -473,6 +513,7 @@ class Permit:
             "target": self.target,
             "resources": list(self.resources),
             "resource_identities": dict(self.resource_identities),
+            "resource_kinds": dict(self.resource_kinds),
             "volumes": self.volumes,
             "scope": self.signed_scope(),
             "expiry": self.expiry,
@@ -716,20 +757,37 @@ def validate_permit(
             "resource_identities names resource(s) that are not in resources: "
             + ", ".join(undeclared_identities)
         )
+    kind_ids = {key for key, _ in permit.resource_kinds}
+    undeclared_kinds = sorted(kind_ids - seen)
+    if undeclared_kinds:
+        errors.append(
+            "resource_kinds names resource(s) that are not in resources: "
+            + ", ".join(undeclared_kinds)
+        )
     for resource in permit.resources:
         expected = permit.identity_for(resource)
-        if not expected:
-            if CONTAINER_ID_RE.fullmatch(resource):
-                # A container ID is already the immutable object address; the
-                # identity hash is optional for containers and required for a
-                # name-addressed volume.
-                continue
+        declared = permit.kind_for(resource)
+        if not declared:
+            if require_target_policy:
+                errors.append(
+                    f"resource {resource!r} has no declared inventory kind; a "
+                    "permit must classify every resource as a container or a "
+                    "volume from the read-only inventory, never from its name"
+                )
+        elif declared == "volume":
+            if not expected:
+                errors.append(
+                    f"volume {resource!r} has no expected identity hash; a "
+                    "volume name is not an identity, so the permit must bind "
+                    "the inspect-derived identity captured at issuance"
+                )
+        elif declared == "container" and expected:
             errors.append(
-                f"resource {resource!r} has no expected identity hash; a volume "
-                "name is not an identity, so the permit must bind the "
-                "inspect-derived identity captured at issuance"
+                f"container {resource!r} carries an identity hash; a container "
+                "ID is the immutable object address and its status is mutable, "
+                "so only a name-addressed volume may bind an identity"
             )
-        elif not IDENTITY_RE.fullmatch(expected):
+        if expected and not IDENTITY_RE.fullmatch(expected):
             errors.append(
                 f"resource {resource!r} has a malformed identity hash"
             )
@@ -810,7 +868,7 @@ def load_trusted_store(
     """
 
     path = coordinator_keys_path(None)
-    security = signing.secure_path_errors(path, check_ancestors=True)
+    security = signing.secure_path_errors(path)
     if security:
         raise PermitError("; ".join(security))
     if checkout is not None:
@@ -1917,7 +1975,9 @@ def state_root_errors(path: "str | Path") -> list[str]:
 
     The ledger lives here, but the anchor does not. The state root is still
     checked because a lane-owned root can replace the ledger file; the separate
-    anchor is what makes a truncation or ledger replacement detectable.
+    anchor is what makes a truncation or ledger replacement detectable. The
+    check is bounded to the fixed coordinator root and its descendants, and the
+    root's immediate parent is checked only for a delete-child grant.
     """
 
     source = Path(path)
@@ -1930,9 +1990,7 @@ def state_root_errors(path: "str | Path") -> list[str]:
         ]
     if not source.is_dir():
         return [f"the trusted state root {str(source)!r} is not a directory"]
-    return signing.secure_path_errors(
-        source, require_parent=False, check_ancestors=True
-    )
+    return signing.secure_path_errors(source)
 
 
 def _paths_overlap(left: Path, right: Path) -> bool:
@@ -2102,12 +2160,14 @@ def anchor_path(path: "str | Path") -> Path:
 
 
 def coordinator_dir_errors(path: "str | Path") -> list[str]:
-    """Require an existing, coordinator-owned directory and its ancestors.
+    """Require an existing, coordinator-owned directory under the fixed root.
 
     Used for the fixed anchor directory and the anchor key's parent. The
     directory must already be provisioned: the guard never creates a
     coordinator path because a lane-created directory cannot become a
-    coordinator-owned one merely by being used.
+    coordinator-owned one merely by being used. The check covers the fixed
+    coordinator root and its descendants, plus only the root's immediate parent
+    for a delete-child grant; it never walks up to the drive root.
     """
 
     source = Path(path)
@@ -2120,9 +2180,7 @@ def coordinator_dir_errors(path: "str | Path") -> list[str]:
         ]
     if not source.is_dir():
         return [f"the coordinator directory {str(source)!r} is not a directory"]
-    return signing.secure_path_errors(
-        source, require_parent=False, check_ancestors=True
-    )
+    return signing.secure_path_errors(source)
 
 
 def anchor_path_errors(path: "str | Path") -> list[str]:
@@ -2134,9 +2192,7 @@ def anchor_path_errors(path: "str | Path") -> list[str]:
         errors.append(f"the ledger anchor {str(destination)!r} is a symlink; denying")
     elif destination.exists():
         errors.extend(
-            signing.secure_path_errors(
-                destination, require_parent=False, check_ancestors=False
-            )
+            signing.secure_path_errors(destination)
         )
     return list(dict.fromkeys(errors))
 
@@ -2144,9 +2200,7 @@ def anchor_path_errors(path: "str | Path") -> list[str]:
 def anchor_key_errors(path: "str | Path") -> list[str]:
     """Security check for the anchor key, including read confidentiality."""
 
-    return signing.secure_path_errors(
-        path, require_private_read=True, check_ancestors=True
-    )
+    return signing.secure_path_errors(path, require_private_read=True)
 
 
 def read_anchor_key() -> bytes:
@@ -2266,6 +2320,7 @@ def initialize_ledger_anchor(
     *,
     origin: str = "initialize",
     expect_rows: int | None = None,
+    allow_empty_genesis: bool = False,
     now: datetime | None = None,
 ) -> Path:
     """Backfill the fixed anchor for an existing, hash-chain-verified ledger.
@@ -2273,11 +2328,32 @@ def initialize_ledger_anchor(
     This is the migration path for a ledger written before the fixed anchor
     existed (for example the retained 70-row test ledger). It never deletes or
     rewrites a ledger row. It refuses an existing anchor, a lane-owned state
-    root or anchor directory, and a row count different from expect_rows.
+    root or anchor directory, an unnamed row count, and a row count different
+    from expect_rows. A missing or empty ledger is refused even with
+    expect_rows=0: a genesis anchor is written only when the caller passes the
+    explicit allow_empty_genesis=True for a deliberate fresh deployment.
     """
 
     records = read_ledger(ledger)
-    if expect_rows is not None and len(records) != expect_rows:
+    if expect_rows is None:
+        raise PermitError(
+            "expect_rows is required: migrate-ledger must name the exact row "
+            "count it is anchoring"
+        )
+    if not records:
+        if not allow_empty_genesis:
+            raise PermitError(
+                f"the ledger {str(ledger)!r} is missing or empty; migrate-ledger "
+                "backfills an existing hash-chain-verified ledger and will not "
+                "create a genesis anchor implicitly (pass --allow-empty-genesis "
+                "only for a deliberate fresh deployment)"
+            )
+        if expect_rows != 0:
+            raise PermitError(
+                "an empty ledger has 0 row(s), not the expected "
+                f"{expect_rows}; refusing to anchor a different ledger"
+            )
+    elif len(records) != expect_rows:
         raise PermitError(
             f"the ledger has {len(records)} row(s), not the expected "
             f"{expect_rows}; refusing to anchor a different ledger"
@@ -2593,34 +2669,65 @@ def identity_ambiguity_errors(resources: Sequence["Resource"]) -> tuple[str, ...
 def permit_identity_errors(
     permit: Permit, resources: Sequence["Resource"]
 ) -> tuple[str, ...]:
-    """Deny a resource whose first inventory identity is not the permit's.
+    """Compare the permit's inventory-typed resources with the first inventory.
 
     A permit binds the inspect-derived identity of each name-addressed volume
     at issuance. If the volume was replaced before the guard's very first
     inventory read, there is no before/after difference to detect; this
     comparison is the only proof that the object about to be deleted is the
-    object the coordinator approved. The check runs on the first inventory and
-    again on the immediate pre-execution read.
+    object the coordinator approved. The inventory's own kind decides what is a
+    volume: a hex-looking name is not treated as a container ID. The check runs
+    on the first inventory and again on the immediate pre-execution read.
     """
 
     errors: list[str] = []
     by_id = {resource.id: resource for resource in resources}
     for resource_id in permit.resources:
-        expected = permit.identity_for(resource_id)
-        if not expected:
-            continue
         found = by_id.get(resource_id)
         if found is None:
             continue
-        actual = found.identity()
-        if actual != expected:
+        declared = permit.kind_for(resource_id)
+        expected = permit.identity_for(resource_id)
+        if found.kind == "volume":
+            if declared != "volume":
+                errors.append(
+                    f"volume {resource_id!r} is not declared as a volume in the "
+                    "permit; the inventory classifies it as a volume, so a name "
+                    "that looks like a container ID cannot bypass the identity "
+                    "binding; cleanup is denied and every object is retained"
+                )
+                continue
+            if not expected:
+                errors.append(
+                    f"volume {resource_id!r} has no expected identity hash in "
+                    "the permit; a replacement before the first inventory "
+                    "cannot be distinguished, so cleanup is denied and every "
+                    "object is retained"
+                )
+                continue
+            actual = found.identity()
+            if actual != expected:
+                errors.append(
+                    f"volume {resource_id!r} in the pre-cleanup inventory is "
+                    "not the object the permit was issued for (expected identity "
+                    f"{expected}, found {actual}); it was replaced before the "
+                    "first inventory, so cleanup is denied and every object is "
+                    "retained"
+                )
+        elif found.kind == "container":
+            if declared not in {"", "container"}:
+                errors.append(
+                    f"inventory classifies {resource_id!r} as a container but "
+                    f"the permit declares it as {declared!r}; cleanup is denied "
+                    "and every object is retained"
+                )
+        else:
             errors.append(
-                f"{found.kind} {resource_id!r} in the pre-cleanup inventory is "
-                "not the object the permit was issued for (expected identity "
-                f"{expected}, found {actual}); it was replaced before the first "
-                "inventory, so cleanup is denied and every object is retained"
+                f"inventory classifies {resource_id!r} as {found.kind!r}, which "
+                "is not a container or a volume; cleanup is denied and every "
+                "object is retained"
             )
-    return tuple(errors)
+    return tuple(dict.fromkeys(errors))
 
 
 def replacement_errors(
@@ -3354,35 +3461,67 @@ def capture_missing_identities(
     runner: Runner,
     checkout: "str | Path",
 ) -> Permit:
-    """Bind a name-addressed resource's identity from a read-only inventory.
+    """Classify every permitted resource from a read-only inventory.
 
-    The permit command calls this at issuance when a volume identity was not
-    supplied explicitly. It performs only the guard's read-only inventory and
-    refuses when the resource is absent, so a permit can never be issued with a
-    name but no identity.
+    The permit command calls this at issuance. The inventory's own kind, not
+    the resource name, decides whether an object is a container or a volume:
+    a volume whose name is a 12-64 hex string is still a volume and gets the
+    same inspect-derived identity binding as any other volume. The function
+    only reads the inventory; it refuses when a resource is absent or
+    ambiguous, so a permit can never be signed with an unclassified object.
     """
 
-    missing = [
-        resource_id
-        for resource_id in permit.resources
-        if not permit.identity_for(resource_id)
-        and not CONTAINER_ID_RE.fullmatch(resource_id)
-    ]
-    if not missing:
-        return permit
     guard = Guard(runner, checkout=Path(checkout))
     resources = guard.inventory(permit.target, policy)
-    by_id = {resource.id: resource for resource in resources}
-    pairs = list(permit.resource_identities)
-    for resource_id in missing:
-        found = by_id.get(resource_id)
-        if found is None:
+    by_id: dict[str, list[Resource]] = {}
+    for resource in resources:
+        by_id.setdefault(resource.id, []).append(resource)
+    kinds = dict(permit.resource_kinds)
+    pairs = dict(permit.resource_identities)
+    for resource_id in permit.resources:
+        matches = by_id.get(resource_id) or []
+        if not matches:
             raise PermitError(
-                f"cannot capture the identity of {resource_id!r}: it is absent "
-                "from the read-only inventory, so a permit for it cannot be signed"
+                f"cannot classify {resource_id!r}: it is absent from the "
+                "read-only inventory, so a permit for it cannot be signed"
             )
-        pairs.append((resource_id, found.identity()))
-    return replace(permit, resource_identities=tuple(pairs))
+        if len(matches) > 1:
+            raise PermitError(
+                f"cannot classify {resource_id!r}: {len(matches)} inventory "
+                "rows share that ID; the object is ambiguous and retained"
+            )
+        found = matches[0]
+        declared = kinds.get(resource_id)
+        if declared is not None and declared != found.kind:
+            raise PermitError(
+                f"permit declares {resource_id!r} as {declared!r} but the "
+                f"inventory classifies it as {found.kind!r}"
+            )
+        kinds[resource_id] = found.kind
+        if found.kind == "volume":
+            expected = found.identity()
+            if resource_id in pairs and pairs[resource_id] != expected:
+                raise PermitError(
+                    f"the supplied identity for volume {resource_id!r} is not "
+                    "the inspect-derived identity in the read-only inventory"
+                )
+            pairs[resource_id] = expected
+        elif resource_id in pairs:
+            raise PermitError(
+                f"container {resource_id!r} carries an identity hash; a "
+                "container ID is the immutable address and only a "
+                "name-addressed volume may bind an identity"
+            )
+    ordered_pairs = tuple(
+        (resource_id, pairs[resource_id])
+        for resource_id in permit.resources
+        if resource_id in pairs
+    )
+    return replace(
+        permit,
+        resource_kinds=tuple(sorted(kinds.items())),
+        resource_identities=ordered_pairs,
+    )
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -3466,7 +3605,15 @@ def build_parser() -> argparse.ArgumentParser:
     migrate.add_argument(
         "--expect-rows",
         type=int,
-        help="refuse unless the verified ledger has exactly this many rows",
+        help="exact row count to anchor; required for an existing ledger",
+    )
+    migrate.add_argument(
+        "--allow-empty-genesis",
+        action="store_true",
+        help=(
+            "explicitly allow a 0-row genesis anchor for a deliberate fresh "
+            "deployment; a missing or empty ledger is refused without it"
+        ),
     )
     migrate.add_argument("--dry-run", action="store_true", help="report only; write no anchor")
 
@@ -3517,6 +3664,17 @@ def main(
             permit = _permit_from_args(args, current)
             policy = Policy(args.prefix or permit.project_prefix, args.lane or permit.lane)
             complete_policy = bool(policy.project_prefix and policy.lane)
+            if args.volumes is None:
+                # Validate the explicit consent before reading the inventory:
+                # a structurally invalid permit must not depend on Docker being
+                # reachable.
+                _print({
+                    "rule_id": RULE_ID,
+                    "action": "permit",
+                    "allowed": False,
+                    "errors": ["volumes must be an explicit boolean"],
+                })
+                return 2
             if complete_policy:
                 try:
                     permit = capture_missing_identities(
@@ -3631,15 +3789,40 @@ def main(
         if args.action == "migrate-ledger":
             ledger = resolve_trusted_ledger(checkout, args.ledger)
             records = read_ledger(ledger)
-            if args.expect_rows is not None and len(records) != args.expect_rows:
+            expected = args.expect_rows
+            errors: list[str] = []
+            if not records:
+                if not args.allow_empty_genesis:
+                    errors.append(
+                        f"the ledger {str(ledger)!r} is missing or empty; "
+                        "migrate-ledger backfills an existing hash-chain-verified "
+                        "ledger and will not create a genesis anchor implicitly "
+                        "(pass --allow-empty-genesis only for a deliberate fresh "
+                        "deployment)"
+                    )
+                elif expected is not None and expected != 0:
+                    errors.append(
+                        "an empty ledger has 0 row(s), not the expected "
+                        f"{expected}; refusing to anchor a different ledger"
+                    )
+                else:
+                    expected = 0
+            elif expected is None:
+                errors.append(
+                    "expect_rows is required: migrate-ledger must name the exact "
+                    f"row count it is anchoring (the ledger has {len(records)})"
+                )
+            elif len(records) != expected:
+                errors.append(
+                    f"the ledger has {len(records)} row(s), not the expected "
+                    f"{expected}; refusing to anchor a different ledger"
+                )
+            if errors:
                 _print({
                     "rule_id": RULE_ID,
                     "action": "migrate-ledger",
                     "allowed": False,
-                    "errors": [
-                        f"the ledger has {len(records)} row(s), not the expected "
-                        f"{args.expect_rows}; refusing to anchor a different ledger"
-                    ],
+                    "errors": errors,
                 })
                 return 2
             destination = anchor_path(ledger)
@@ -3659,8 +3842,9 @@ def main(
                 return 0
             written = initialize_ledger_anchor(
                 ledger,
-                origin="migration",
-                expect_rows=args.expect_rows,
+                origin=("genesis" if not records else "migration"),
+                expect_rows=expected,
+                allow_empty_genesis=args.allow_empty_genesis,
                 now=current,
             )
             _print({
