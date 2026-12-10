@@ -206,23 +206,52 @@ not independently verified it. Evidence path:
 **Cleanup guard is the only permitted path (reference).**
 `tools/resource_audit/cleanup_guard.py` is the only permitted way to perform a
 destructive cleanup under this rule. Its commands are `inventory --target`,
-`permit --target --resources --volumes --checkout --issuer-login
---issuer-record-url --expiry`, `run --permit --checkout` (which re-validates
-the exact command, the checkout binding, the one-use ledger and the exact object
-identity immediately before execution) and `audit`; `inventory` and `audit`
-are read-only by default and `run` executes only under a valid, unexpired,
-one-use permit. A permit must carry a verifiable issuer (a GitHub login plus an
-immutable issue/PR comment URL and numeric comment ID), a unique nonce,
-`one_use: true`, the absolute intended checkout, `created_at` and an expiry; at
-execution the guard fetches the comment and requires its author to be that
-login and its repository to be this project's repo, and an unavailable fetch
+`permit --target --resources --resource-identity --volumes --checkout
+--issuer-login --issuer-record-url --expiry --signing-key-file`,
+`migrate-ledger --checkout --expect-rows`, `run --permit --checkout`
+(which re-validates the signature, the exact command, the checkout binding, the
+one-use ledger and the exact object identity immediately before execution) and
+`audit`; `inventory` and `audit` are read-only by default and `run` executes
+only under a valid, unexpired, one-use permit. A permit must carry a
+coordinator-only Ed25519 signature over the exact operation (`permit_id`,
+`target`, the ordered `resources`, the inventory-derived `resource_kinds`
+for each resource, the expected `resource_identities` hash captured at
+issuance for each volume, `volumes`, the signed
+`scope`, `expiry` and `nonce`), verified against an active coordinator key in
+a trust store outside every checkout; a self-generated, unregistered, revoked
+or mismatched key denies before the fetch, inventory or execution. Lane agents
+do not hold the coordinator private seed. The permit also carries a verifiable issuer (a GitHub
+login plus an immutable issue/PR comment URL and numeric comment ID), a unique
+nonce, `one_use: true`, `created_at` and an expiry; at execution the guard
+fetches the comment and requires the fields the real issue-comment payload
+contains (`id`, `user.login`, `html_url`, `issue_url`, `body`), with
+`repository_url` optional and checked only when present. An unavailable fetch
 denies. An approver name alone is not an identity. The guard never chooses a
 target from configuration, requires the explicit `--project-id` or exact IDs,
-inventories before and after, records the permit use in the checkout's
-append-only ledger immediately before execution, and writes the ledger. The
-ledger must be exactly `<checkout>/.aegis/cleanup-ledger.json`; a different or
-out-of-checkout `--ledger` is denied, and reservation is serialized by an
-`O_CREAT|O_EXCL` lock file so two processes cannot both consume one permit.
+inventories before and after, records the permit use in the shared trusted
+ledger immediately before execution, and writes the ledger. The ledger must be
+exactly `<fixed-state-root>/cleanup-ledger.json` in the fixed coordinator state
+directory outside every checkout (`%PROGRAMDATA%\Aegis\cleanup-state` on
+Windows, `/var/lib/aegis/cleanup-state` elsewhere). The state root cannot be
+selected: `--state-dir` and the `AEGIS_CLEANUP_STATE_DIR` environment variable
+are refused. The fixed coordinator root (`%PROGRAMDATA%\Aegis` on Windows)
+and the state root, anchor directory, anchor file, trust store and anchor key
+below it are checked for a coordinator owner and no lane write/delete ACE; only
+the root's immediate parent is checked, and only for a `FILE_DELETE_CHILD`
+grant, so `C:\` and `C:\ProgramData` need not be coordinator-owned. A
+lane-owned state root denies. A checkout-local, redirected or different
+`--ledger` is denied,
+and reservation is serialized by an `O_CREAT|O_EXCL` lock file so two
+processes, including two checkouts addressing the same resources, cannot both
+consume one permit. The forward-integrity anchor lives in the separate fixed
+coordinator directory `%PROGRAMDATA%\Aegis\cleanup-anchors` (or
+`/etc/aegis/cleanup-anchors`), not in the state root; a missing anchor denies
+and is never recreated implicitly; `migrate-ledger` backfills an existing
+hash-chain-verified ledger once, requires `--expect-rows`, and refuses a
+missing or empty ledger unless `--allow-empty-genesis` is explicit. A principal
+that can write the coordinator
+anchor directory or replace the anchor key is outside the enforced threat
+model.
 Good example: inventory the lane stack before touching `config.toml`; run
 `supabase stop --project-id <prefix>-<lane>-<purpose>` with volumes preserved;
 delete volumes only under a separate permit that sets `volumes=true` and names
@@ -238,7 +267,12 @@ an item, scratch (item, canonical path and owner), label-only exceptions (exact
 ID, tool, why labels cannot be set, owner, review date, UNKNOWN status), deferred creations,
 retained resources with the reason, and one cleanup-ledger row per deletion with
 the audit evidence above. A deletion with no pre-deletion ledger row is a rule
-breach.
+breach. A label-only exception with a missing or unparseable review date stays
+UNKNOWN and retained, and cannot be treated as reviewed. The source-library
+evidence ledger is external to the repository: the evidence custodian supplies
+exactly one pointer (absolute path or HTTPS URL plus a `sha256:` digest) or
+records it as unverified, and a missing or malformed pointer is `unverified`,
+never evidence.
 **Existing resources are grandfathered.** Containers, volumes, networks and
 scratch created before this rule took effect MAY keep their existing names and
 labels and MUST NOT be renamed, relabelled, restarted, stopped or deleted solely

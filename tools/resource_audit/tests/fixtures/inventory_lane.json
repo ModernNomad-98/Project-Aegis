@@ -33,6 +33,11 @@
       "aegis.lane": "563-p16qa",
       "aegis.owner": "lane/563-p16qa",
       "aegis.target": "waypoint-pm-563-p16qa"
-    }
+    },
+    "created_at": "2026-12-09T00:00:00Z",
+    "driver": "local",
+    "mountpoint": "/var/lib/docker/volumes/supabase_db_waypoint-pm-563-p16qa/_data",
+    "options": null,
+    "scope": "local"
   }
 ]

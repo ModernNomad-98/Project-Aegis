@@ -5,17 +5,23 @@ real container engine or the Supabase CLI.
 """
 
 import contextlib
+import csv
 import dataclasses
 import importlib.util
 import io
 import json
+import os
 import subprocess
 import sys
 import tempfile
+import textwrap
 import unittest
 from datetime import datetime, timezone
 from pathlib import Path
 from unittest import mock
+
+import permit_support
+import windows_acl_support
 
 ROOT = Path(__file__).resolve().parents[1]
 CHECKOUT = ROOT.parents[1]
@@ -40,15 +46,49 @@ def _blocked_urlopen(*args, **kwargs):
     raise AssertionError("a test attempted a real network fetch")
 
 
+_ORIGINAL_TEST_HOOKS = {}
+
+
 def setUpModule():
     # Belt and braces: every test injects a fake issuer fetcher, and a test
     # that forgets one must not reach the network. The production-fetcher test
     # patches this function locally.
     cg.urllib.request.urlopen = _blocked_urlopen
+    # Disposable trust store, anchor key and state roots for the suite. The
+    # dedicated B1/B2 tests temporarily restore the production functions to
+    # prove the fail-closed paths.
+    _ORIGINAL_TEST_HOOKS.update(
+        {
+            "default_coordinator_keys_path": cg.default_coordinator_keys_path,
+            "load_trusted_store": cg.load_trusted_store,
+            "default_anchor_key_path": cg.default_anchor_key_path,
+            "anchor_key_errors": cg.anchor_key_errors,
+            "default_anchor_dir": cg.default_anchor_dir,
+            "anchor_path_errors": cg.anchor_path_errors,
+            "coordinator_dir_errors": cg.coordinator_dir_errors,
+            "state_root_errors": cg.state_root_errors,
+            "default_state_root": cg.default_state_root,
+        }
+    )
+    cg.default_state_root = lambda checkout=None: Path(
+        tempfile.mkdtemp(prefix="aegis-cleanup-v55-state-")
+    )
+    cg.default_coordinator_keys_path = lambda: permit_support.TRUST_STORE
+    cg.load_trusted_store = lambda checkout=None: permit_support.TRUSTED_KEYS
+    cg.default_anchor_key_path = lambda: permit_support.ANCHOR_KEY
+    cg.anchor_key_errors = lambda path: []
+    cg.default_anchor_dir = lambda: permit_support.ANCHOR_DIR
+    cg.anchor_path_errors = lambda path: []
+    cg.coordinator_dir_errors = lambda path: []
+    cg.state_root_errors = lambda path: []
+    cg._ALLOW_TEST_STATE_ROOT = True
 
 
 def tearDownModule():
     cg.urllib.request.urlopen = _REAL_URLOPEN
+    for name, value in _ORIGINAL_TEST_HOOKS.items():
+        setattr(cg, name, value)
+    cg._ALLOW_TEST_STATE_ROOT = False
 
 
 def fixture(name):
@@ -75,17 +115,22 @@ def binding_text(permit_obj, **overrides):
 
 
 def permit(name="permit_lane.json", **overrides):
-    data = fixture(name)
-    data.update(overrides)
-    data["checkout"] = str(overrides.get("checkout", CHECKOUT))
-    loaded = cg.Permit.from_mapping(data)
+    overrides.setdefault("checkout", str(CHECKOUT))
+    loaded = permit_support.signed_permit(cg, name, **overrides)
+    fake_issuer.body = cg.permit_binding_block(loaded)
+    return loaded
+
+
+def re_sign(permit_obj):
+    """Re-sign a deliberately modified permit with the disposable test key."""
+
+    loaded = permit_obj.sign(permit_support.TEST_SEED)
     fake_issuer.body = cg.permit_binding_block(loaded)
     return loaded
 
 
 def permit_with(name="permit_lane.json", **changes):
-    loaded = dataclasses.replace(permit(name), **changes)
-    fake_issuer.body = cg.permit_binding_block(loaded)
+    loaded = re_sign(dataclasses.replace(permit(name), **changes))
     return loaded
 
 
@@ -130,9 +175,44 @@ class FakeIssuer:
 fake_issuer = FakeIssuer()
 
 
+def _state_for(checkout):
+    """A sibling trusted state root: outside the checkout and disposable."""
+
+    path = Path(checkout)
+    return path.parent / (path.name + "-aegis-state")
+
+
+def init_ledger(ledger, *, origin="test"):
+    """Initialize the fixed coordinator anchor for a disposable test ledger."""
+
+    ledger = Path(ledger)
+    ledger.parent.mkdir(parents=True, exist_ok=True)
+    if not cg.anchor_path(ledger).exists():
+        cg.initialize_ledger_anchor(
+            ledger,
+            origin=origin,
+            expect_rows=len(cg.read_ledger(ledger)),
+            allow_empty_genesis=True,
+            now=NOW,
+        )
+
+
 def make_guard(active, executor=None, issuer_fetcher=fake_issuer, **kwargs):
     """A Guard with a fake issuer fetcher, so tests never reach the network."""
 
+    if kwargs.get("checkout") is not None:
+        if "state_dir" not in kwargs:
+            kwargs["state_dir"] = _state_for(kwargs["checkout"])
+        state = Path(kwargs["state_dir"])
+        state.mkdir(parents=True, exist_ok=True)
+        try:
+            ledger = _default_ledger_path(kwargs["checkout"], state)
+        except cg.PermitError:
+            # Tests that deliberately use an invalid root assert the guard's
+            # denial; do not mask it with test setup.
+            ledger = None
+        if ledger is not None:
+            init_ledger(ledger)
     return cg.Guard(
         active,
         executor if executor is not None else active.execute,
@@ -140,6 +220,21 @@ def make_guard(active, executor=None, issuer_fetcher=fake_issuer, **kwargs):
         issuer_fetcher=issuer_fetcher,
         **kwargs,
     )
+
+
+# Tests that call cg.default_ledger_path(checkout) without a state root get the
+# same disposable sibling root the guard uses, never the host's real state
+# directory. The production resolver is unchanged.
+_default_ledger_path = cg.default_ledger_path
+
+
+def _isolated_default_ledger_path(checkout, state_dir=None):
+    state = Path(state_dir) if state_dir is not None else _state_for(checkout)
+    state.mkdir(parents=True, exist_ok=True)
+    return _default_ledger_path(checkout, state)
+
+
+cg.default_ledger_path = _isolated_default_ledger_path
 
 
 class FakeEngine:
@@ -152,6 +247,25 @@ class FakeEngine:
         self.inventory_calls = []
         self.execute_calls = []
 
+    def _volume_detail(self, name):
+        for row in self.volumes:
+            if name in (row.get("Name"), row.get("name"), row.get("id")):
+                created = (
+                    row.get("CreatedAt")
+                    or row.get("created_at")
+                    or "2026-12-09T00:00:00Z"
+                )
+                return {
+                    "CreatedAt": created,
+                    "Driver": row.get("Driver") or row.get("driver") or "local",
+                    "Labels": row.get("Labels") or row.get("labels") or {},
+                    "Mountpoint": "/var/lib/docker/volumes/" + name + "/_data",
+                    "Name": name,
+                    "Options": None,
+                    "Scope": "local",
+                }
+        return None
+
     def __call__(self, argv):
         argv = list(argv)
         self.inventory_calls.append(argv)
@@ -159,6 +273,11 @@ class FakeEngine:
             rows = self.containers
         elif argv[:3] == ["docker", "volume", "ls"]:
             rows = self.volumes
+        elif argv[:3] == ["docker", "volume", "inspect"]:
+            detail = self._volume_detail(argv[3])
+            if detail is None:
+                raise AssertionError("unexpected volume inspect: " + " ".join(argv))
+            return json.dumps([detail])
         else:
             raise AssertionError("unexpected inventory command: " + " ".join(argv))
         return "\n".join(json.dumps(row) for row in rows)
@@ -638,6 +757,7 @@ class LedgerAndCliCases(unittest.TestCase):
         self.assertEqual(active.execute_calls, [])
 
     def test_cli_permit_writes_an_explicit_boolean(self):
+        active = engine("inventory_lane.json")
         with tempfile.TemporaryDirectory() as tmp:
             destination = Path(tmp) / "permit.json"
             errors = io.StringIO()
@@ -655,8 +775,10 @@ class LedgerAndCliCases(unittest.TestCase):
                         "--expiry", "2026-12-09T20:00:00Z",
                         "--prefix", "waypoint-pm",
                         "--lane", "563-p16qa",
+                        "--signing-key-file", str(permit_support.SEED_FILE),
                         "--out", str(destination),
                     ],
+                    runner=active,
                     now=NOW,
                 )
             self.assertEqual(code, 0)
@@ -665,7 +787,7 @@ class LedgerAndCliCases(unittest.TestCase):
             self.assertEqual(payload["target"], TARGET)
             self.assertEqual(payload["schema"], cg.PERMIT_SCHEMA)
             self.assertIs(payload["one_use"], True)
-            self.assertEqual(payload["checkout"], str(CHECKOUT))
+            self.assertEqual(payload["scope"]["checkout"], str(CHECKOUT))
             self.assertEqual(payload["issuer"]["record_id"], 7564937071)
             self.assertIn(cg.PERMIT_BINDING_MARKER, errors.getvalue())
             self.assertIn(
@@ -704,8 +826,12 @@ class LedgerAndCliCases(unittest.TestCase):
 
     def test_cli_permit_accepts_the_minimal_shape_and_run_still_needs_policy(self):
         with tempfile.TemporaryDirectory() as tmp:
-            checkout = Path(tmp)
-            destination = checkout / "permit.json"
+            root = Path(tmp)
+            checkout = root / "checkout"
+            checkout.mkdir()
+            state = root / "state"
+            state.mkdir()
+            destination = root / "permit.json"
             with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
                 code = cg.main(
                     [
@@ -718,6 +844,7 @@ class LedgerAndCliCases(unittest.TestCase):
                         "--issuer-record-url",
                         "https://github.com/ModernNomad-98/Project-Aegis/issues/910#issuecomment-7564937071",
                         "--expiry", "2026-12-09T20:00:00Z",
+                        "--signing-key-file", str(permit_support.SEED_FILE),
                         "--out", str(destination),
                     ],
                     now=NOW,
@@ -741,6 +868,40 @@ class LedgerAndCliCases(unittest.TestCase):
                     issuer_fetcher=fake_issuer,
                 )
             self.assertEqual(denied, 2)
+            self.assertEqual(active.execute_calls, [])
+
+
+    def test_cli_permit_captures_a_volume_identity_at_issuance(self):
+        active = engine("inventory_lane.json")
+        with tempfile.TemporaryDirectory() as tmp:
+            destination = Path(tmp) / "permit.json"
+            with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+                code = cg.main(
+                    [
+                        "permit",
+                        "--target", TARGET,
+                        "--resources", "vol-lane-1",
+                        "--volumes",
+                        "--checkout", str(CHECKOUT),
+                        "--issuer-login", "ModernNomad-98",
+                        "--issuer-record-url",
+                        "https://github.com/ModernNomad-98/Project-Aegis/issues/910#issuecomment-7564937071",
+                        "--expiry", "2026-12-09T20:00:00Z",
+                        "--prefix", "waypoint-pm",
+                        "--lane", "563-p16qa",
+                        "--signing-key-file", str(permit_support.SEED_FILE),
+                        "--out", str(destination),
+                    ],
+                    runner=active,
+                    now=NOW,
+                )
+            self.assertEqual(code, 0)
+            payload = json.loads(destination.read_text(encoding="utf-8"))
+            self.assertIn("vol-lane-1", payload["resource_identities"])
+            self.assertEqual(
+                payload["resource_identities"]["vol-lane-1"],
+                permit_support.template("permit_lane.json")["resource_identities"]["vol-lane-1"],
+            )
             self.assertEqual(active.execute_calls, [])
 
     def test_cli_permit_requires_an_explicit_volumes_boolean(self):
@@ -797,11 +958,36 @@ class SequencedEngine(FakeEngine):
         self.inventory_calls.append(argv)
         rows = self.snapshots[min(self.read_index, len(self.snapshots) - 1)]
         if argv[:3] == ["docker", "volume", "ls"]:
+            self._last_volume_rows = rows
             self.read_index += 1
         if argv[:2] == ["docker", "ps"]:
             kind = "container"
         elif argv[:3] == ["docker", "volume", "ls"]:
             kind = "volume"
+        elif argv[:3] == ["docker", "volume", "inspect"]:
+            name = argv[3]
+            for row in getattr(self, "_last_volume_rows", rows):
+                if row.get("kind") == "volume" and name in (
+                    row.get("Name"),
+                    row.get("name"),
+                    row.get("id"),
+                ):
+                    return json.dumps(
+                        [
+                            {
+                                "CreatedAt": row.get("CreatedAt")
+                                or row.get("created_at")
+                                or "2026-12-09T00:00:00Z",
+                                "Driver": row.get("Driver") or "local",
+                                "Labels": row.get("Labels") or row.get("labels") or {},
+                                "Mountpoint": "/var/lib/docker/volumes/" + name + "/_data",
+                                "Name": name,
+                                "Options": None,
+                                "Scope": "local",
+                            }
+                        ]
+                    )
+            raise AssertionError("unexpected volume inspect: " + " ".join(argv))
         else:
             raise AssertionError("unexpected inventory command: " + " ".join(argv))
         return "\n".join(json.dumps(row) for row in rows if row.get("kind") == kind)
@@ -870,7 +1056,7 @@ class PermitIdentityCases(unittest.TestCase):
         data["schema"] = "aegis.cleanup-permit/1"
         with self.assertRaises(cg.PermitError) as raised:
             cg.Permit.from_mapping(data)
-        self.assertIn("v1 permit", str(raised.exception))
+        self.assertIn("v1 or v2 permit", str(raised.exception))
 
     def test_nonexistent_absolute_checkout_is_denied(self):
         self.run_denied(
@@ -944,12 +1130,13 @@ class ReplayAndObjectReplacementCases(unittest.TestCase):
                 ledger_path=ledger,
             )
             self.assertTrue(first.allowed)
-            reused = dataclasses.replace(
-                original,
-                permit_id="CP-REUSED-NONCE",
-                nonce=original.nonce,
+            reused = re_sign(
+                dataclasses.replace(
+                    original,
+                    permit_id="CP-REUSED-NONCE",
+                    nonce=original.nonce,
+                )
             )
-            fake_issuer.body = cg.permit_binding_block(reused)
             second = guard.run(
                 "docker rm aaaaaaaaaaaa",
                 reused,
@@ -1033,7 +1220,7 @@ class ReplayAndObjectReplacementCases(unittest.TestCase):
         )
         self.assertEqual(len(active.execute_calls), 1)
 
-    def test_default_ledger_is_under_the_checkout(self):
+    def test_default_ledger_is_in_the_trusted_state_root(self):
         active = engine("inventory_lane.json", remove={"aaaaaaaaaaaa"})
         with tempfile.TemporaryDirectory() as tmp:
             checkout = Path(tmp)
@@ -1043,23 +1230,33 @@ class ReplayAndObjectReplacementCases(unittest.TestCase):
             )
             default = cg.default_ledger_path(checkout)
             self.assertTrue(default.is_file(), default)
-            self.assertEqual(default, checkout / ".aegis" / "cleanup-ledger.json")
+            self.assertEqual(
+                cg.checkout_key(default.parent), cg.checkout_key(_state_for(checkout))
+            )
+            self.assertFalse(
+                Path(cg.checkout_key(default)).is_relative_to(
+                    Path(cg.checkout_key(checkout))
+                )
+            )
         self.assertTrue(result.allowed)
 
     def test_cli_run_resolves_relative_permit_against_checkout_from_another_cwd(self):
         active = engine("inventory_lane.json")
         with tempfile.TemporaryDirectory() as tmp:
-            checkout = Path(tmp) / "checkout"
+            root = Path(tmp)
+            checkout = root / "checkout"
             (checkout / ".aegis").mkdir(parents=True)
-            data = fixture("permit_lane_volumes.json")
-            data["checkout"] = str(checkout)
-            fake_issuer.body = cg.permit_binding_block(
-                cg.Permit.from_mapping(data)
+            state = root / "state"
+            state.mkdir()
+            data = permit_support.make_data(
+                "permit_lane_volumes.json", checkout=checkout
             )
+            signed = cg.Permit.from_mapping(data).sign(permit_support.TEST_SEED)
+            fake_issuer.body = cg.permit_binding_block(signed)
             (checkout / ".aegis" / "cleanup-permit.json").write_text(
-                json.dumps(data), encoding="utf-8"
+                json.dumps(signed.to_dict()), encoding="utf-8"
             )
-            elsewhere = Path(tmp) / "elsewhere"
+            elsewhere = root / "elsewhere"
             elsewhere.mkdir()
             output = io.StringIO()
             with contextlib.chdir(elsewhere), contextlib.redirect_stdout(output):
@@ -1069,7 +1266,6 @@ class ReplayAndObjectReplacementCases(unittest.TestCase):
                         "--permit", ".aegis/cleanup-permit.json",
                         "--checkout", str(checkout),
                         "--command", "supabase stop --project-id " + TARGET + " --no-backup",
-                        "--ledger", ".aegis/cleanup-ledger.json",
                         "--dry-run",
                     ],
                     runner=active,
@@ -1078,7 +1274,7 @@ class ReplayAndObjectReplacementCases(unittest.TestCase):
                     issuer_fetcher=fake_issuer,
                 )
             payload = json.loads(output.getvalue())
-        self.assertEqual(code, 0)
+        self.assertEqual(code, 0, payload)
         self.assertTrue(payload["allowed"])
         self.assertEqual(active.execute_calls, [])
 
@@ -1097,20 +1293,26 @@ class ReplayAndObjectReplacementCases(unittest.TestCase):
             '"<absolute-checkout>/tools/resource_audit/cleanup_hook.py"', command
         )
         self.assertIn('"<absolute-checkout>/.aegis/cleanup-permit.json"', command)
+        self.assertNotIn("--coordinator-keys", command)
+        self.assertNotIn("--state-dir", command)
         self.assertNotIn('"<checkout>', command)
+        self.assertNotIn(".aegis/cleanup-ledger.json", command)
 
     def test_cli_wrong_checkout_is_denied(self):
         active = engine("inventory_lane.json")
         with tempfile.TemporaryDirectory() as tmp:
-            checkout = Path(tmp) / "checkout"
+            root = Path(tmp)
+            checkout = root / "checkout"
             checkout.mkdir()
-            data = fixture("permit_lane_volumes.json")
-            data["checkout"] = str(CHECKOUT)
-            fake_issuer.body = cg.permit_binding_block(
-                cg.Permit.from_mapping(data)
+            state = root / "state"
+            state.mkdir()
+            data = permit_support.make_data(
+                "permit_lane_volumes.json", checkout=CHECKOUT
             )
-            permit_path = checkout / "permit.json"
-            permit_path.write_text(json.dumps(data), encoding="utf-8")
+            signed = cg.Permit.from_mapping(data).sign(permit_support.TEST_SEED)
+            fake_issuer.body = cg.permit_binding_block(signed)
+            permit_path = root / "permit.json"
+            permit_path.write_text(json.dumps(signed.to_dict()), encoding="utf-8")
             output = io.StringIO()
             with contextlib.redirect_stdout(output):
                 code = cg.main(
@@ -1133,9 +1335,6 @@ class ReplayAndObjectReplacementCases(unittest.TestCase):
             "does not match the intended checkout",
             " | ".join(payload["verdict"]["reasons"]),
         )
-
-class IssuerVerificationCases(unittest.TestCase):
-    """B1: the issuer record is fetched and verified, not structural only."""
 
     def setUp(self):
         ISSUER_CALLS.clear()
@@ -1327,7 +1526,9 @@ class IssuerBindingCases(unittest.TestCase):
             if permit_obj is None:
                 permit_obj = self.canonical_permit(checkout=checkout)
             else:
-                permit_obj = dataclasses.replace(permit_obj, checkout=str(checkout))
+                permit_obj = re_sign(
+                    dataclasses.replace(permit_obj, checkout=str(checkout))
+                )
             fetch = FakeIssuer()
             fetch.body = body
             result = make_guard(
@@ -1493,91 +1694,205 @@ class IssuerBindingCases(unittest.TestCase):
 
 
 class LedgerContainmentAndLockCases(unittest.TestCase):
-    """B2: one checkout ledger, and an atomic O_CREAT|O_EXCL reservation."""
+    """R2: one shared trusted ledger outside every checkout, one reservation."""
 
     def active_engine(self):
         return engine("inventory_lane.json", remove={"aaaaaaaaaaaa"})
 
-    def test_out_of_checkout_ledger_is_denied(self):
+    def test_checkout_local_ledger_is_denied(self):
         active = self.active_engine()
         with tempfile.TemporaryDirectory() as tmp:
-            checkout = Path(tmp) / "checkout"
+            root = Path(tmp)
+            checkout = root / "checkout"
             checkout.mkdir()
-            outside = Path(tmp) / "outside-ledger.json"
-            result = make_guard(active, checkout=checkout).run(
+            state = root / "state"
+            state.mkdir()
+            local = checkout / ".aegis" / "cleanup-ledger.json"
+            result = make_guard(active, checkout=checkout, state_dir=state).run(
+                "docker rm aaaaaaaaaaaa",
+                permit("permit_container.json", checkout=checkout),
+                POLICY,
+                ledger_path=local,
+            )
+        self.assertFalse(result.allowed)
+        self.assertIn("shared trusted ledger", " | ".join(result.verdict.reasons))
+        self.assertEqual(active.execute_calls, [])
+        self.assertFalse(local.exists())
+
+    def test_redirected_ledger_outside_trusted_root_is_denied(self):
+        active = self.active_engine()
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            checkout = root / "checkout"
+            checkout.mkdir()
+            state = root / "state"
+            state.mkdir()
+            outside = root / "outside-ledger.json"
+            result = make_guard(active, checkout=checkout, state_dir=state).run(
                 "docker rm aaaaaaaaaaaa",
                 permit("permit_container.json", checkout=checkout),
                 POLICY,
                 ledger_path=outside,
             )
         self.assertFalse(result.allowed)
-        self.assertIn("checkout ledger", " | ".join(result.verdict.reasons))
+        self.assertIn("shared trusted ledger", " | ".join(result.verdict.reasons))
         self.assertEqual(active.execute_calls, [])
         self.assertFalse(outside.exists())
 
-    def test_alternate_in_checkout_ledger_is_denied(self):
+    def test_state_root_inside_the_checkout_is_denied(self):
         active = self.active_engine()
         with tempfile.TemporaryDirectory() as tmp:
             checkout = Path(tmp)
-            alternate = checkout / ".aegis" / "other-ledger.json"
-            result = make_guard(active, checkout=checkout).run(
+            state = checkout / "lane-state"
+            state.mkdir()
+            result = make_guard(active, checkout=checkout, state_dir=state).run(
                 "docker rm aaaaaaaaaaaa",
                 permit("permit_container.json", checkout=checkout),
                 POLICY,
-                ledger_path=alternate,
             )
         self.assertFalse(result.allowed)
-        self.assertIn("checkout ledger", " | ".join(result.verdict.reasons))
+        self.assertIn("overlaps the checkout", " | ".join(result.verdict.reasons))
         self.assertEqual(active.execute_calls, [])
-        self.assertFalse(alternate.exists())
 
-    def test_same_permit_with_two_ledger_paths_denies_the_second_use(self):
+    def test_relative_state_root_is_denied(self):
+        with self.assertRaises(cg.PermitError) as raised:
+            cg.resolve_trusted_ledger(CHECKOUT, None, "relative-state")
+        self.assertIn("must be an absolute path", str(raised.exception))
+
+    def test_symlinked_ledger_redirect_is_denied(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            checkout = root / "checkout"
+            checkout.mkdir()
+            state = root / "state"
+            state.mkdir()
+            outside = root / "outside.json"
+            outside.write_text("", encoding="utf-8")
+            link = state / cg.TRUSTED_LEDGER_NAME
+            try:
+                os.symlink(outside, link)
+            except (OSError, NotImplementedError):
+                self.skipTest("this host cannot create a symlink for the redirect test")
+            with self.assertRaises(cg.PermitError) as raised:
+                cg.resolve_trusted_ledger(checkout, None, state)
+        self.assertIn("outside the trusted state directory", str(raised.exception))
+
+    def test_shared_ledger_denies_second_checkout_replay(self):
         active = self.active_engine()
         with tempfile.TemporaryDirectory() as tmp:
-            checkout = Path(tmp)
-            ledger = cg.default_ledger_path(checkout)
-            guard = make_guard(active, checkout=checkout)
-            permit_obj = permit("permit_container.json", checkout=checkout)
-            first = guard.run(
-                "docker rm aaaaaaaaaaaa", permit_obj, POLICY, ledger_path=ledger
-            )
+            root = Path(tmp)
+            first_checkout = root / "checkout-a"
+            second_checkout = root / "checkout-b"
+            first_checkout.mkdir()
+            second_checkout.mkdir()
+            state = root / "state"
+            state.mkdir()
+            permit_obj = permit("permit_container.json", checkout=first_checkout)
+            first = make_guard(
+                active, checkout=first_checkout, state_dir=state
+            ).run("docker rm aaaaaaaaaaaa", permit_obj, POLICY)
             self.assertTrue(first.allowed)
-            other_path = Path(tmp) / "elsewhere.json"
-            second = guard.run(
-                "docker rm aaaaaaaaaaaa", permit_obj, POLICY, ledger_path=other_path
+            second = make_guard(
+                active, checkout=second_checkout, state_dir=state
+            ).run("docker rm aaaaaaaaaaaa", permit_obj, POLICY)
+            ledger = cg.default_ledger_path(first_checkout, state)
+            self.assertEqual(
+                cg.checkout_key(ledger.parent), cg.checkout_key(state)
             )
-            self.assertFalse(second.allowed)
-            self.assertIn("checkout ledger", " | ".join(second.verdict.reasons))
-            third = guard.run(
-                "docker rm aaaaaaaaaaaa", permit_obj, POLICY, ledger_path=ledger
-            )
-            self.assertFalse(third.allowed)
-            self.assertIn("already used", " | ".join(third.verdict.reasons))
+            self.assertEqual(second.ledger_path, str(ledger))
+            records = [
+                record
+                for record in cg.read_ledger(ledger)
+                if record.get("action") == "permit-use"
+            ]
+            self.assertEqual(len(records), 1)
+            self.assertEqual(records[0]["resource_scope"], cg.resource_scope_key(permit_obj))
+        self.assertFalse(second.allowed)
+        self.assertIn("already used", " | ".join(second.verdict.reasons))
         self.assertEqual(len(active.execute_calls), 1)
-        self.assertFalse(other_path.exists())
 
-    def test_reused_nonce_denies_regardless_of_ledger_path(self):
+    def test_two_checkouts_with_the_same_permit_id_share_one_reservation(self):
+        first_engine = self.active_engine()
+        second_engine = self.active_engine()
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            checkout_a = root / "checkout-a"
+            checkout_b = root / "checkout-b"
+            checkout_a.mkdir()
+            checkout_b.mkdir()
+            state = root / "state"
+            state.mkdir()
+            permit_a = permit("permit_container.json", checkout=checkout_a)
+            permit_b = re_sign(
+                dataclasses.replace(permit_a, checkout=str(checkout_b))
+            )
+            first = make_guard(
+                first_engine, checkout=checkout_a, state_dir=state
+            ).run("docker rm aaaaaaaaaaaa", permit_a, POLICY)
+            second = make_guard(
+                second_engine, checkout=checkout_b, state_dir=state
+            ).run("docker rm aaaaaaaaaaaa", permit_b, POLICY)
+        self.assertTrue(first.allowed)
+        self.assertFalse(second.allowed)
+        self.assertIn("already used", " | ".join(second.verdict.reasons))
+        self.assertEqual(second_engine.inventory_calls, [])
+        self.assertEqual(len(first_engine.execute_calls), 1)
+        self.assertEqual(second_engine.execute_calls, [])
+
+    def test_shared_ledger_denies_replayed_permit_from_second_checkout(self):
         active = self.active_engine()
         with tempfile.TemporaryDirectory() as tmp:
-            checkout = Path(tmp)
-            ledger = cg.default_ledger_path(checkout)
-            guard = make_guard(active, checkout=checkout)
+            root = Path(tmp)
+            first_checkout = root / "checkout-a"
+            second_checkout = root / "checkout-b"
+            first_checkout.mkdir()
+            second_checkout.mkdir()
+            state = root / "state"
+            state.mkdir()
+            permit_obj = permit("permit_container.json", checkout=first_checkout)
+            first_ledger = cg.default_ledger_path(first_checkout, state)
+            init_ledger(first_ledger)
+            cg.reserve_permit(
+                first_ledger,
+                permit_obj,
+                "docker rm aaaaaaaaaaaa",
+                first_checkout,
+                NOW,
+            )
+            replay = make_guard(
+                active, checkout=second_checkout, state_dir=state
+            ).run("docker rm aaaaaaaaaaaa", permit_obj, POLICY)
+        self.assertFalse(replay.allowed)
+        self.assertIn("already used", " | ".join(replay.verdict.reasons))
+        self.assertEqual(active.inventory_calls, [])
+
+    def test_reused_nonce_denies_in_shared_ledger(self):
+        active = self.active_engine()
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            checkout = root / "checkout"
+            checkout.mkdir()
+            state = root / "state"
+            state.mkdir()
+            ledger = cg.default_ledger_path(checkout, state)
+            guard = make_guard(active, checkout=checkout, state_dir=state)
             original = permit("permit_container.json", checkout=checkout)
             first = guard.run(
                 "docker rm aaaaaaaaaaaa", original, POLICY, ledger_path=ledger
             )
             self.assertTrue(first.allowed)
-            reused = dataclasses.replace(
-                original, permit_id="CP-REUSED-NONCE", nonce=original.nonce
+            reused = re_sign(
+                dataclasses.replace(
+                    original, permit_id="CP-REUSED-NONCE", nonce=original.nonce
+                )
             )
-            fake_issuer.body = cg.permit_binding_block(reused)
-            wrong_path = guard.run(
+            redirect = guard.run(
                 "docker rm aaaaaaaaaaaa",
                 reused,
                 POLICY,
-                ledger_path=Path(tmp) / "other.json",
+                ledger_path=root / "other.json",
             )
-            self.assertFalse(wrong_path.allowed)
+            self.assertFalse(redirect.allowed)
             canonical = guard.run(
                 "docker rm aaaaaaaaaaaa", reused, POLICY, ledger_path=ledger
             )
@@ -1587,11 +1902,16 @@ class LedgerContainmentAndLockCases(unittest.TestCase):
 
     def test_a_held_lock_denies_a_second_reservation(self):
         with tempfile.TemporaryDirectory() as tmp:
-            checkout = Path(tmp)
-            ledger = cg.default_ledger_path(checkout)
+            root = Path(tmp)
+            checkout = root / "checkout"
+            checkout.mkdir()
+            state = root / "state"
+            state.mkdir()
+            ledger = cg.default_ledger_path(checkout, state)
+            init_ledger(ledger)
             permit_obj = permit("permit_container.json", checkout=checkout)
             lock = cg.ledger_lock_path(ledger)
-            lock.parent.mkdir(parents=True)
+            lock.parent.mkdir(parents=True, exist_ok=True)
             lock.write_text("held by a simulated second process", encoding="utf-8")
             with self.assertRaises(cg.PermitError) as raised:
                 cg.reserve_permit(
@@ -1618,8 +1938,13 @@ class LedgerContainmentAndLockCases(unittest.TestCase):
             return []
 
         with tempfile.TemporaryDirectory() as tmp:
-            checkout = Path(tmp)
-            ledger = cg.default_ledger_path(checkout)
+            root = Path(tmp)
+            checkout = root / "checkout"
+            checkout.mkdir()
+            state = root / "state"
+            state.mkdir()
+            ledger = cg.default_ledger_path(checkout, state)
+            init_ledger(ledger)
             permit_obj = permit("permit_container.json", checkout=checkout)
             with mock.patch.object(
                 cg, "permit_use_errors", side_effect=checking
@@ -1637,13 +1962,20 @@ class LedgerContainmentAndLockCases(unittest.TestCase):
         import threading
 
         with tempfile.TemporaryDirectory() as tmp:
-            checkout = Path(tmp)
-            ledger = cg.default_ledger_path(checkout)
-            permit_obj = permit("permit_container.json", checkout=checkout)
+            root = Path(tmp)
+            checkout_a = root / "checkout-a"
+            checkout_b = root / "checkout-b"
+            checkout_a.mkdir()
+            checkout_b.mkdir()
+            state = root / "state"
+            state.mkdir()
+            ledger = cg.default_ledger_path(checkout_a, state)
+            init_ledger(ledger)
+            permit_obj = permit("permit_container.json", checkout=checkout_a)
             barrier = threading.Barrier(2)
             outcomes = []
 
-            def worker():
+            def worker(checkout):
                 barrier.wait()
                 try:
                     cg.reserve_permit(
@@ -1657,7 +1989,10 @@ class LedgerContainmentAndLockCases(unittest.TestCase):
                 except cg.PermitError:
                     outcomes.append("denied")
 
-            threads = [threading.Thread(target=worker) for _ in range(2)]
+            threads = [
+                threading.Thread(target=worker, args=(checkout_a,)),
+                threading.Thread(target=worker, args=(checkout_b,)),
+            ]
             for thread in threads:
                 thread.start()
             for thread in threads:
@@ -1670,6 +2005,1432 @@ class LedgerContainmentAndLockCases(unittest.TestCase):
         self.assertEqual(sorted(outcomes), ["denied", "reserved"])
         self.assertEqual(len(records), 1)
 
+    def test_two_checkout_processes_have_exactly_one_winner(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            checkout_a = root / "checkout-a"
+            checkout_b = root / "checkout-b"
+            checkout_a.mkdir()
+            checkout_b.mkdir()
+            state = root / "state"
+            state.mkdir()
+            ledger = cg.default_ledger_path(checkout_a, state)
+            init_ledger(ledger)
+            permit_obj = permit("permit_container.json", checkout=checkout_a)
+            permit_file = root / "permit.json"
+            permit_file.write_text(
+                json.dumps(permit_obj.to_dict()), encoding="utf-8"
+            )
+            go = root / "go"
+            script = textwrap.dedent(
+                f"""
+                import sys, time
+                from pathlib import Path
+                sys.path.insert(0, {str(ROOT)!r})
+                import cleanup_guard as cg
+                cg.default_anchor_key_path = lambda: Path(sys.argv[5])
+                cg.anchor_key_errors = lambda path: []
+                cg.default_anchor_dir = lambda: Path(sys.argv[6])
+                cg.anchor_path_errors = lambda path: []
+                cg.coordinator_dir_errors = lambda path: []
+                cg.state_root_errors = lambda path: []
+                go = Path(sys.argv[1])
+                deadline = time.time() + 20
+                while not go.exists():
+                    if time.time() > deadline:
+                        raise SystemExit(3)
+                    time.sleep(0.005)
+                permit = cg.load_permit(sys.argv[2])
+                try:
+                    cg.reserve_permit(
+                        Path(sys.argv[3]),
+                        permit,
+                        "docker rm aaaaaaaaaaaa",
+                        Path(sys.argv[4]),
+                        cg.parse_instant("2026-12-09T18:00:00Z"),
+                    )
+                except cg.PermitError:
+                    raise SystemExit(1)
+                raise SystemExit(0)
+                """
+            )
+            processes = [
+                subprocess.Popen(
+                    [
+                        sys.executable,
+                        "-c",
+                        script,
+                        str(go),
+                        str(permit_file),
+                        str(ledger),
+                        str(checkout),
+                        str(permit_support.ANCHOR_KEY),
+                        str(permit_support.ANCHOR_DIR),
+                    ],
+                    stdout=subprocess.PIPE,
+                    stderr=subprocess.PIPE,
+                )
+                for checkout in (checkout_a, checkout_b)
+            ]
+            go.write_text("go", encoding="utf-8")
+            codes = [process.wait(timeout=60) for process in processes]
+            errors = [
+                process.stderr.read().decode("utf-8", errors="replace")
+                for process in processes
+            ]
+            for process in processes:
+                process.stdout.close()
+                process.stderr.close()
+            records = [
+                record
+                for record in cg.read_ledger(ledger)
+                if record.get("action") == "permit-use"
+            ]
+        self.assertEqual(sorted(codes), [0, 1], (codes, errors))
+        self.assertEqual(len(records), 1)
+        self.assertEqual(records[0]["permit_id"], permit_obj.permit_id)
+
+
+class ForwardIntegrityCases(unittest.TestCase):
+    """B2: one fixed state root and an anchored ledger tail."""
+
+    def test_alternate_state_roots_are_refused(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            checkout = root / "checkout"
+            checkout.mkdir()
+            first = root / "state-a"
+            second = root / "state-b"
+            first.mkdir()
+            second.mkdir()
+            with mock.patch.object(cg, "_ALLOW_TEST_STATE_ROOT", False):
+                for selected in (first, second):
+                    with self.subTest(root=selected.name):
+                        with self.assertRaises(cg.PermitError) as raised:
+                            cg.resolve_trusted_ledger(checkout, None, selected)
+                        self.assertIn(
+                            "alternate cleanup state root",
+                            str(raised.exception),
+                        )
+
+    def test_environment_state_root_is_refused(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            checkout = Path(tmp)
+            with mock.patch.dict(
+                os.environ, {cg.TRUSTED_STATE_ENV: str(Path(tmp) / "state-b")}
+            ):
+                with self.assertRaises(cg.PermitError) as raised:
+                    cg.resolve_trusted_ledger(checkout, None)
+        self.assertIn("environment-selected", str(raised.exception))
+
+    def test_truncating_the_last_permit_use_row_is_detected(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            checkout = root / "checkout"
+            checkout.mkdir()
+            state = root / "state"
+            state.mkdir()
+            ledger = cg.default_ledger_path(checkout, state)
+            init_ledger(ledger)
+            permit_obj = permit("permit_container.json", checkout=checkout)
+            cg.reserve_permit(
+                ledger, permit_obj, "docker rm aaaaaaaaaaaa", checkout, NOW
+            )
+            self.assertEqual(len(cg.read_ledger(ledger)), 1)
+            self.assertTrue(cg.anchor_path(ledger).is_file())
+            # Remove the last (and only) permit-use row. The hash chain alone
+            # would look valid because the remaining file is empty.
+            ledger.write_text("", encoding="utf-8")
+            with self.assertRaises(cg.PermitError) as raised:
+                cg.reserve_permit(
+                    ledger, permit_obj, "docker rm aaaaaaaaaaaa", checkout, NOW
+                )
+            message = str(raised.exception).lower()
+        self.assertTrue(
+            "forward-integrity anchor" in message
+            or "truncated" in message
+            or "row count" in message,
+            message,
+        )
+
+    def test_replay_after_truncating_the_last_row_is_denied(self):
+        active = engine("inventory_lane.json", remove={"aaaaaaaaaaaa"})
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            checkout = root / "checkout"
+            checkout.mkdir()
+            state = root / "state"
+            state.mkdir()
+            ledger = cg.default_ledger_path(checkout, state)
+            init_ledger(ledger)
+            permit_obj = permit("permit_container.json", checkout=checkout)
+            cg.reserve_permit(
+                ledger, permit_obj, "docker rm aaaaaaaaaaaa", checkout, NOW
+            )
+            # Truncate the last permit-use row. The remaining file is empty and
+            # its hash chain would look valid; only the anchor can prove it.
+            rows = ledger.read_text(encoding="utf-8").splitlines()
+            self.assertEqual(len(rows), 1)
+            ledger.write_text("", encoding="utf-8")
+            second = make_guard(
+                active, checkout=checkout, state_dir=state
+            ).run("docker rm aaaaaaaaaaaa", permit_obj, POLICY)
+        self.assertFalse(second.allowed)
+        self.assertIn(
+            "forward-integrity anchor",
+            " | ".join(second.verdict.reasons).lower(),
+        )
+        self.assertEqual(active.execute_calls, [])
+
+    def test_an_anchor_copied_from_another_ledger_is_denied(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            first = root / "first-ledger.json"
+            second = root / "second-ledger.json"
+            permit_obj = permit("permit_container.json", checkout=CHECKOUT)
+            init_ledger(first)
+            cg.reserve_permit(first, permit_obj, "docker rm aaaaaaaaaaaa", CHECKOUT, NOW)
+            cg.anchor_path(second).write_bytes(cg.anchor_path(first).read_bytes())
+            with self.assertRaises(cg.PermitError) as raised:
+                cg.reserve_permit(
+                    second, permit_obj, "docker rm aaaaaaaaaaaa", CHECKOUT, NOW
+                )
+        self.assertIn("different ledger", str(raised.exception))
+
+    def test_anchor_lives_outside_the_lane_writable_state_root(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            checkout = root / "checkout"
+            checkout.mkdir()
+            state = root / "state"
+            state.mkdir()
+            ledger = cg.default_ledger_path(checkout, state)
+            anchor = cg.anchor_path(ledger)
+            self.assertEqual(anchor.parent, permit_support.ANCHOR_DIR)
+            self.assertFalse(anchor.is_relative_to(state))
+            self.assertNotEqual(anchor.parent, ledger.parent)
+
+    def test_state_root_security_is_checked(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            parent = Path(tmp) / "parent"
+            with windows_acl_support.lane_default_owner():
+                root = parent / "Aegis"
+                checkout = root / "checkout"
+                checkout.mkdir(parents=True)
+                state = root / "state"
+                state.mkdir(parents=True)
+            windows_acl_support.protect_parent(parent)
+            with mock.patch.object(
+                cg, "state_root_errors", _ORIGINAL_TEST_HOOKS["state_root_errors"]
+            ), mock.patch.object(
+                cg.signing, "default_coordinator_root", return_value=root
+            ):
+                with self.assertRaises(cg.PermitError) as raised:
+                    cg.resolve_trusted_ledger(checkout, None, state)
+        message = str(raised.exception).lower()
+        self.assertTrue(
+            "owned by" in message
+            or "write access" in message
+            or "uid" in message
+            or "writable" in message
+            or "absent" in message,
+            message,
+        )
+
+    def test_state_root_rollback_of_ledger_and_legacy_anchor_is_denied(self):
+        active = engine("inventory_lane.json", remove={"aaaaaaaaaaaa"})
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            checkout = root / "checkout"
+            checkout.mkdir()
+            state = root / "state"
+            state.mkdir()
+            ledger = cg.default_ledger_path(checkout, state)
+            init_ledger(ledger)
+            genesis = cg.anchor_path(ledger).read_bytes()
+            permit_obj = permit("permit_container.json", checkout=checkout)
+            cg.reserve_permit(
+                ledger, permit_obj, "docker rm aaaaaaaaaaaa", checkout, NOW
+            )
+            # A lane that can write the state root can truncate the ledger and
+            # restore the legacy beside-the-ledger anchor. The guard must read
+            # only the fixed coordinator-side anchor, whose sequence now differs.
+            ledger.write_text("", encoding="utf-8")
+            ledger.with_name(ledger.name + cg.ANCHOR_SUFFIX).write_bytes(genesis)
+            with self.assertRaises(cg.PermitError) as raised:
+                cg.reserve_permit(
+                    ledger, permit_obj, "docker rm aaaaaaaaaaaa", checkout, NOW
+                )
+            result = make_guard(
+                active, checkout=checkout, state_dir=state
+            ).run("docker rm aaaaaaaaaaaa", permit_obj, POLICY)
+        self.assertTrue(
+            "row count" in str(raised.exception).lower()
+            or "ledger head" in str(raised.exception).lower()
+        )
+        self.assertFalse(result.allowed)
+        self.assertEqual(active.execute_calls, [])
+
+    def test_delete_both_ledger_and_state_root_anchor_is_denied(self):
+        active = engine("inventory_lane.json", remove={"aaaaaaaaaaaa"})
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            checkout = root / "checkout"
+            checkout.mkdir()
+            state = root / "state"
+            state.mkdir()
+            ledger = cg.default_ledger_path(checkout, state)
+            init_ledger(ledger)
+            permit_obj = permit("permit_container.json", checkout=checkout)
+            cg.reserve_permit(
+                ledger, permit_obj, "docker rm aaaaaaaaaaaa", checkout, NOW
+            )
+            ledger.unlink()
+            legacy = ledger.with_name(ledger.name + cg.ANCHOR_SUFFIX)
+            if legacy.exists():
+                legacy.unlink()
+            result = make_guard(
+                active, checkout=checkout, state_dir=state
+            ).run("docker rm aaaaaaaaaaaa", permit_obj, POLICY)
+        self.assertFalse(result.allowed)
+        self.assertTrue(
+            "row count" in " | ".join(result.verdict.reasons).lower()
+            or "ledger head" in " | ".join(result.verdict.reasons).lower()
+        )
+        self.assertEqual(active.execute_calls, [])
+
+    def test_delete_both_ledger_and_its_anchor_is_denied(self):
+        active = engine("inventory_lane.json", remove={"aaaaaaaaaaaa"})
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            checkout = root / "checkout"
+            checkout.mkdir()
+            state = root / "state"
+            state.mkdir()
+            ledger = cg.default_ledger_path(checkout, state)
+            init_ledger(ledger)
+            permit_obj = permit("permit_container.json", checkout=checkout)
+            cg.reserve_permit(
+                ledger, permit_obj, "docker rm aaaaaaaaaaaa", checkout, NOW
+            )
+            guard = make_guard(active, checkout=checkout, state_dir=state)
+            ledger.unlink()
+            cg.anchor_path(ledger).unlink()
+            result = guard.run("docker rm aaaaaaaaaaaa", permit_obj, POLICY)
+        self.assertFalse(result.allowed)
+        self.assertIn(
+            "no forward-integrity anchor",
+            " | ".join(result.verdict.reasons).lower(),
+        )
+        self.assertEqual(active.execute_calls, [])
+
+    def test_lane_writable_anchor_directory_is_denied(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            parent = Path(tmp) / "parent"
+            with windows_acl_support.lane_default_owner():
+                root = parent / "Aegis"
+                checkout = root / "checkout"
+                checkout.mkdir(parents=True)
+                state = root / "state"
+                state.mkdir(parents=True)
+                anchor_dir = root / "lane-anchors"
+                anchor_dir.mkdir()
+            ledger = cg.default_ledger_path(checkout, state)
+            windows_acl_support.protect_parent(parent)
+            with mock.patch.object(
+                cg, "default_anchor_dir", return_value=anchor_dir
+            ), mock.patch.object(
+                cg, "anchor_path_errors", _ORIGINAL_TEST_HOOKS["anchor_path_errors"]
+            ), mock.patch.object(
+                cg,
+                "coordinator_dir_errors",
+                _ORIGINAL_TEST_HOOKS["coordinator_dir_errors"],
+            ), mock.patch.object(
+                cg.signing, "default_coordinator_root", return_value=root
+            ):
+                with self.assertRaises(cg.PermitError) as raised:
+                    cg.initialize_ledger_anchor(
+                        ledger, expect_rows=0, allow_empty_genesis=True
+                    )
+        message = str(raised.exception).lower()
+        self.assertTrue(
+            "owned by" in message
+            or "write access" in message
+            or "uid" in message
+            or "writable" in message,
+            message,
+        )
+
+    def test_crash_after_reservation_burns_the_permit(self):
+        active = engine("inventory_lane.json", remove={"aaaaaaaaaaaa"})
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            checkout = root / "checkout"
+            checkout.mkdir()
+            state = root / "state"
+            state.mkdir()
+            ledger = cg.default_ledger_path(checkout, state)
+            init_ledger(ledger)
+            permit_obj = permit("permit_container.json", checkout=checkout)
+            cg.reserve_permit(
+                ledger, permit_obj, "docker rm aaaaaaaaaaaa", checkout, NOW
+            )
+            # Simulated crash after the claim and before the executor: the next
+            # attempt must deny, never re-use the burned permit.
+            result = make_guard(
+                active, checkout=checkout, state_dir=state
+            ).run("docker rm aaaaaaaaaaaa", permit_obj, POLICY)
+        self.assertFalse(result.allowed)
+        self.assertIn("already used", " | ".join(result.verdict.reasons))
+        self.assertEqual(active.execute_calls, [])
+
+    def test_migration_backfills_70_rows_without_deleting_them(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            checkout = root / "checkout"
+            checkout.mkdir()
+            state = root / "state"
+            state.mkdir()
+            ledger = cg.default_ledger_path(checkout, state)
+            ledger.parent.mkdir(parents=True, exist_ok=True)
+            for number in range(70):
+                cg._append_ledger_record(
+                    ledger,
+                    {
+                        "schema": cg.LEDGER_SCHEMA,
+                        "rule_id": cg.RULE_ID,
+                        "action": "test-row",
+                        "recorded_at": NOW.isoformat(),
+                        "number": number,
+                    },
+                )
+            before = ledger.read_bytes()
+            self.assertEqual(len(cg.read_ledger(ledger)), 70)
+            self.assertFalse(cg.anchor_path(ledger).exists())
+            anchor = cg.initialize_ledger_anchor(
+                ledger, origin="migration", expect_rows=70, now=NOW
+            )
+            self.assertEqual(ledger.read_bytes(), before)
+            self.assertEqual(len(cg.read_ledger(ledger)), 70)
+            payload = json.loads(anchor.read_text(encoding="utf-8"))
+            self.assertEqual(payload["sequence"], 70)
+            self.assertEqual(payload["origin"], "migration")
+            self.assertTrue(cg.anchor_path_errors(anchor) == [])
+            new_permit = permit("permit_container.json", checkout=checkout)
+            cg.reserve_permit(
+                ledger, new_permit, "docker rm aaaaaaaaaaaa", checkout, NOW
+            )
+            self.assertEqual(len(cg.read_ledger(ledger)), 71)
+
+    def test_migration_refuses_a_missing_or_empty_ledger_by_default(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            checkout = root / "checkout"
+            checkout.mkdir()
+            state = root / "state"
+            state.mkdir()
+            ledger = cg.default_ledger_path(checkout, state)
+            with self.assertRaises(cg.PermitError) as raised:
+                cg.initialize_ledger_anchor(ledger, expect_rows=0)
+            self.assertIn("missing or empty", str(raised.exception))
+            self.assertFalse(cg.anchor_path(ledger).exists())
+            ledger.write_text("", encoding="utf-8")
+            with self.assertRaises(cg.PermitError) as raised:
+                cg.initialize_ledger_anchor(ledger, expect_rows=0)
+            self.assertIn("missing or empty", str(raised.exception))
+            self.assertFalse(cg.anchor_path(ledger).exists())
+
+    def test_migration_allows_an_explicit_empty_genesis(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            checkout = root / "checkout"
+            checkout.mkdir()
+            state = root / "state"
+            state.mkdir()
+            ledger = cg.default_ledger_path(checkout, state)
+            anchor = cg.initialize_ledger_anchor(
+                ledger,
+                origin="genesis",
+                expect_rows=0,
+                allow_empty_genesis=True,
+            )
+            payload = json.loads(anchor.read_text(encoding="utf-8"))
+            self.assertEqual(payload["sequence"], 0)
+            self.assertEqual(payload["origin"], "genesis")
+
+    def test_migrate_ledger_cli_refuses_empty_without_the_explicit_flag(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            checkout = Path(tmp)
+            output = io.StringIO()
+            with contextlib.redirect_stdout(output):
+                code = cg.main(
+                    [
+                        "migrate-ledger",
+                        "--checkout", str(checkout),
+                        "--expect-rows", "0",
+                    ],
+                    now=NOW,
+                )
+            self.assertEqual(code, 2)
+            payload = json.loads(output.getvalue())
+            self.assertFalse(payload["allowed"])
+            self.assertIn("missing or empty", " ".join(payload["errors"]))
+
+    def test_migrate_ledger_cli_allows_explicit_empty_genesis(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            checkout = Path(tmp)
+            output = io.StringIO()
+            with contextlib.redirect_stdout(output):
+                code = cg.main(
+                    [
+                        "migrate-ledger",
+                        "--checkout", str(checkout),
+                        "--expect-rows", "0",
+                        "--allow-empty-genesis",
+                    ],
+                    now=NOW,
+                )
+            self.assertEqual(code, 0)
+            payload = json.loads(output.getvalue())
+            self.assertTrue(payload["allowed"])
+            self.assertEqual(payload["rows"], 0)
+
+    def test_migrate_ledger_cli_requires_expect_rows_with_the_genesis_flag(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            checkout = Path(tmp)
+            output = io.StringIO()
+            with contextlib.redirect_stdout(output):
+                code = cg.main(
+                    [
+                        "migrate-ledger",
+                        "--checkout", str(checkout),
+                        "--allow-empty-genesis",
+                    ],
+                    now=NOW,
+                )
+            self.assertEqual(code, 2)
+            payload = json.loads(output.getvalue())
+            self.assertFalse(payload["allowed"])
+            self.assertIn(
+                "expect_rows is required", " ".join(payload["errors"])
+            )
+
+    def test_migrate_ledger_dry_run_matches_the_real_refusal(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            checkout = root / "checkout"
+            checkout.mkdir()
+            state = root / "state"
+            state.mkdir()
+            ledger = cg.default_ledger_path(checkout, state)
+            ledger.parent.mkdir(parents=True, exist_ok=True)
+            for number in range(3):
+                cg._append_ledger_record(
+                    ledger,
+                    {
+                        "schema": cg.LEDGER_SCHEMA,
+                        "rule_id": cg.RULE_ID,
+                        "action": "test-row",
+                        "number": number,
+                    },
+                )
+            anchor = cg.initialize_ledger_anchor(
+                ledger, origin="migration", expect_rows=3, now=NOW
+            )
+            before = anchor.read_bytes()
+            command = [
+                "migrate-ledger",
+                "--checkout", str(checkout),
+                "--expect-rows", "3",
+            ]
+            dry_out, dry_err = io.StringIO(), io.StringIO()
+            with mock.patch.object(
+                cg, "default_state_root", return_value=state
+            ), contextlib.redirect_stdout(dry_out), contextlib.redirect_stderr(
+                dry_err
+            ):
+                dry_code = cg.main(command + ["--dry-run"], now=NOW)
+            real_out, real_err = io.StringIO(), io.StringIO()
+            with mock.patch.object(
+                cg, "default_state_root", return_value=state
+            ), contextlib.redirect_stdout(real_out), contextlib.redirect_stderr(
+                real_err
+            ):
+                real_code = cg.main(command, now=NOW)
+            self.assertEqual(dry_code, real_code)
+            self.assertEqual(dry_code, 1)
+            self.assertIn("already exists", dry_err.getvalue())
+            self.assertIn("already exists", real_err.getvalue())
+            self.assertEqual(anchor.read_bytes(), before)
+
+    def test_migration_refuses_a_wrong_count_and_an_existing_anchor(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            checkout = root / "checkout"
+            checkout.mkdir()
+            state = root / "state"
+            state.mkdir()
+            ledger = cg.default_ledger_path(checkout, state)
+            ledger.parent.mkdir(parents=True, exist_ok=True)
+            for number in range(3):
+                cg._append_ledger_record(
+                    ledger,
+                    {
+                        "schema": cg.LEDGER_SCHEMA,
+                        "rule_id": cg.RULE_ID,
+                        "action": "test-row",
+                        "number": number,
+                    },
+                )
+            with self.assertRaises(cg.PermitError) as raised:
+                cg.initialize_ledger_anchor(ledger, expect_rows=4)
+            self.assertIn("not the expected", str(raised.exception))
+            cg.initialize_ledger_anchor(ledger, expect_rows=3)
+            with self.assertRaises(cg.PermitError) as raised:
+                cg.initialize_ledger_anchor(ledger, expect_rows=3)
+            self.assertIn("already exists", str(raised.exception))
+
+    def test_migration_refuses_a_lane_owned_state_root(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            parent = Path(tmp) / "parent"
+            with windows_acl_support.lane_default_owner():
+                root = parent / "Aegis"
+                checkout = root / "checkout"
+                checkout.mkdir(parents=True)
+                state = root / "state"
+                state.mkdir(parents=True)
+            ledger = cg.default_ledger_path(checkout, state)
+            windows_acl_support.protect_parent(parent)
+            with mock.patch.object(
+                cg, "state_root_errors", _ORIGINAL_TEST_HOOKS["state_root_errors"]
+            ), mock.patch.object(
+                cg.signing, "default_coordinator_root", return_value=root
+            ):
+                with self.assertRaises(cg.PermitError) as raised:
+                    cg.initialize_ledger_anchor(
+                        ledger, expect_rows=0, allow_empty_genesis=True
+                    )
+            self.assertTrue(
+                any(
+                    needle in str(raised.exception).lower()
+                    for needle in ("owned by", "write access", "writable", "uid")
+                ),
+                str(raised.exception),
+            )
+
+
+class SignedPermitCases(unittest.TestCase):
+    """R1: a coordinator-only signature over the exact operation."""
+
+    def signed(self, **overrides):
+        overrides.setdefault("checkout", str(CHECKOUT))
+        return permit_support.signed_permit(cg, "permit_container.json", **overrides)
+
+    def test_valid_coordinator_signature_is_accepted(self):
+        permit_obj = self.signed()
+        self.assertEqual(
+            cg.signing_errors(permit_obj, CHECKOUT),
+            [],
+        )
+        self.assertEqual(permit_obj.signature_algorithm, "ed25519")
+        self.assertEqual(
+            permit_obj.signing_fingerprint, permit_support.TEST_FINGERPRINT
+        )
+
+    def test_unsigned_permit_cannot_be_constructed(self):
+        data = permit_support.make_data(
+            "permit_container.json", checkout=CHECKOUT
+        )
+        data.pop("signature")
+        with self.assertRaises(cg.PermitError) as raised:
+            cg.Permit.from_mapping(data)
+        self.assertIn("unsigned permit", str(raised.exception))
+
+    def test_v2_permit_is_rejected(self):
+        data = permit_support.make_data(
+            "permit_container.json", checkout=CHECKOUT
+        )
+        data["schema"] = "aegis.cleanup-permit/2"
+        with self.assertRaises(cg.PermitError) as raised:
+            cg.Permit.from_mapping(data)
+        self.assertIn("v1 or v2 permit", str(raised.exception))
+
+    def test_unregistered_signing_key_is_denied(self):
+        other = self.signed().sign(bytes(range(32)))
+        errors = cg.signing_errors(other, CHECKOUT)
+        self.assertTrue(any("not an active coordinator key" in item for item in errors), errors)
+
+    def test_tampering_with_any_signed_field_denies(self):
+        base = self.signed()
+        cases = (
+            ("permit_id", "CP-TAMPERED"),
+            ("target", "waypoint-pm-563-other"),
+            ("resources", ("aaaaaaaaaaaa", "bbbbbbbbbbbb")),
+            ("volumes", True),
+            ("expiry", "2026-12-10T20:00:00Z"),
+            ("nonce", "nonce-tampered-000001"),
+            ("lane", "other-lane"),
+            ("checkout", str(CHECKOUT / "other")),
+            (
+                "resource_kinds",
+                (("aaaaaaaaaaaa", "volume"),),
+            ),
+        )
+        for field, value in cases:
+            with self.subTest(field=field):
+                tampered = dataclasses.replace(base, **{field: value})
+                errors = cg.signing_errors(
+                    tampered, CHECKOUT
+                )
+                self.assertTrue(
+                    any("exact operation" in item for item in errors), (field, errors)
+                )
+
+    def test_resource_order_is_part_of_the_signature(self):
+        base = permit_support.signed_permit(
+            cg, "permit_lane_volumes.json", checkout=CHECKOUT
+        )
+        reordered = dataclasses.replace(
+            base, resources=tuple(reversed(base.resources))
+        )
+        self.assertTrue(
+            any(
+                "exact operation" in item
+                for item in cg.signing_errors(
+                    reordered, CHECKOUT
+                )
+            )
+        )
+
+
+
+    def test_resource_identity_is_part_of_the_signature(self):
+        base = permit_support.signed_permit(
+            cg, "permit_lane_volumes.json", checkout=CHECKOUT
+        )
+        tampered = dataclasses.replace(
+            base,
+            resource_identities=(("vol-lane-1", "0" * 64),),
+        )
+        errors = cg.signing_errors(tampered, CHECKOUT)
+        self.assertTrue(
+            any("exact operation" in item for item in errors), errors
+        )
+
+    def test_duplicate_normalized_identity_key_is_rejected(self):
+        """A spaced duplicate must not supply the hash the lookup returns.
+
+        Pre-fix, from_mapping stripped both keys into the tuple while
+        signing_fields signed dict(last) and identity_for returned first, so
+        one signed mapping could authorize a different object identity.
+        """
+        data = permit_support.make_data(
+            "permit_lane_volumes.json", checkout=CHECKOUT
+        )
+        key = "vol-lane-1"
+        signed_identity = data["resource_identities"][key]
+        data["resource_identities"] = {
+            " " + key: "a" * 64,
+            key: signed_identity,
+        }
+        with self.assertRaises(cg.PermitError) as raised:
+            cg.Permit.from_mapping(data)
+        self.assertIn("duplicate normalized", str(raised.exception).lower())
+
+    def test_duplicate_normalized_kind_key_is_rejected(self):
+        data = permit_support.make_data("permit_lane.json", checkout=CHECKOUT)
+        key = "aaaaaaaaaaaa"
+        kind = data["resource_kinds"][key]
+        data["resource_kinds"] = {
+            "\t" + key: kind,
+            key: kind,
+        }
+        with self.assertRaises(cg.PermitError) as raised:
+            cg.Permit.from_mapping(data)
+        self.assertIn("duplicate normalized", str(raised.exception).lower())
+
+    def test_real_ed25519_permit_with_a_duplicate_identity_key_is_rejected(self):
+        """The signature really verifies over the collapsed map, then parse denies."""
+        signed = permit_support.signed_permit(
+            cg, "permit_lane_volumes.json", checkout=CHECKOUT
+        )
+        self.assertEqual(cg.signing_errors(signed, CHECKOUT), [])
+        key = "vol-lane-1"
+        signed_identity = dict(signed.resource_identities)[key]
+        payload = signed.to_dict()
+        payload["resource_identities"] = {
+            " " + key: "b" * 64,
+            key: signed_identity,
+        }
+        # This is exactly what the pre-fix parser passed to the verifier: the
+        # spaced key strips onto the signed key, so dict(last) is unchanged.
+        collapsed = {
+            str(name).strip(): value
+            for name, value in payload["resource_identities"].items()
+        }
+        self.assertEqual(
+            collapsed, signed.signing_fields()["resource_identities"]
+        )
+        verifier = permit_support.signing
+        public = verifier.decode_key(payload["signature"]["public_key"])
+        message = verifier.canonical_signing_payload(signed.signing_fields())
+        signature = verifier.decode_signature(payload["signature"]["value"])
+        self.assertTrue(verifier.verify_message(public, message, signature))
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "permit.json"
+            path.write_text(json.dumps(payload), encoding="utf-8")
+            with self.assertRaises(cg.PermitError) as raised:
+                cg.load_permit(path)
+        self.assertIn("duplicate normalized", str(raised.exception).lower())
+
+    def test_identity_and_signing_fields_share_the_normalized_map(self):
+        signed = permit_support.signed_permit(
+            cg, "permit_lane_volumes.json", checkout=CHECKOUT
+        )
+        key = "vol-lane-1"
+        expected = signed.signing_fields()["resource_identities"][key]
+        self.assertEqual(signed.identity_for(key), expected)
+        self.assertEqual(signed.identity_for("  " + key + "  "), expected)
+
+
+class OrderingCases(unittest.TestCase):
+    """V1-1: the signature is checked before any fetch, inventory or executor."""
+
+    def test_signature_is_checked_before_inventory_and_fetch(self):
+        active = engine("inventory_lane.json", remove={"aaaaaaaaaaaa"})
+        fetched = []
+
+        def fetcher(url):
+            fetched.append(url)
+            raise AssertionError("a tampered permit reached the issuer fetch")
+
+        with tempfile.TemporaryDirectory() as tmp:
+            checkout = Path(tmp) / "checkout"
+            checkout.mkdir()
+            state = Path(tmp) / "state"
+            state.mkdir()
+            signed = permit("permit_container.json", checkout=checkout)
+            tampered = dataclasses.replace(signed, permit_id="CP-TAMPERED")
+            result = make_guard(
+                active,
+                checkout=checkout,
+                state_dir=state,
+                issuer_fetcher=fetcher,
+            ).run("docker rm aaaaaaaaaaaa", tampered, POLICY)
+        self.assertFalse(result.allowed)
+        self.assertIn(
+            "exact operation", " | ".join(result.verdict.reasons)
+        )
+        self.assertEqual(fetched, [])
+        self.assertEqual(active.inventory_calls, [])
+        self.assertEqual(active.execute_calls, [])
+
+
+class TrustAnchorCases(unittest.TestCase):
+    """B1: the trust anchor is fixed, coordinator-owned and not lane-selected."""
+
+    def _production_store(self):
+        original = _ORIGINAL_TEST_HOOKS["load_trusted_store"]
+        return mock.patch.object(cg, "load_trusted_store", original)
+
+    def test_caller_selected_store_is_refused(self):
+        with self.assertRaises(cg.PermitError) as raised:
+            cg.coordinator_keys_path(str(permit_support.TRUST_STORE))
+        self.assertIn("caller-selected", str(raised.exception))
+
+    def test_cli_coordinator_keys_override_is_rejected(self):
+        with self.assertRaises(SystemExit) as raised:
+            cg.main(
+                [
+                    "run",
+                    "--permit", "p.json",
+                    "--command", "docker rm aaaaaaaaaaaa",
+                    "--coordinator-keys", str(permit_support.TRUST_STORE),
+                ]
+            )
+        self.assertEqual(raised.exception.code, 2)
+
+    def test_environment_selected_store_is_refused(self):
+        with mock.patch.dict(
+            os.environ,
+            {cg.COORDINATOR_KEYS_ENV: str(permit_support.TRUST_STORE)},
+        ):
+            with self.assertRaises(cg.PermitError) as raised:
+                cg.coordinator_keys_path()
+        self.assertIn("environment-selected", str(raised.exception).lower())
+
+    def test_environment_selection_denies_at_the_signature_check(self):
+        with mock.patch.dict(
+            os.environ,
+            {cg.COORDINATOR_KEYS_ENV: str(permit_support.TRUST_STORE)},
+        ), self._production_store():
+            errors = cg.signing_errors(
+                self._signed_permit_with_key(permit_support.TEST_SEED)
+            )
+        self.assertTrue(
+            any("environment-selected" in item.lower() for item in errors), errors
+        )
+
+    def test_self_signed_lane_permit_is_denied_by_the_fixed_store(self):
+        attacker = self._signed_permit_with_key(permit_support.TEST_SEED)
+        attacker = attacker.sign(bytes(range(32, 64)))
+        errors = cg.signing_errors(attacker, CHECKOUT)
+        self.assertTrue(
+            any("not an active coordinator key" in item for item in errors), errors
+        )
+
+    def test_lane_created_default_store_is_denied(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            parent = Path(tmp) / "parent"
+            with windows_acl_support.lane_default_owner():
+                root = parent / "Aegis"
+                root.mkdir(parents=True)
+                lane_store = root / "coordinator-keys.json"
+                lane_store.write_bytes(permit_support.TRUST_STORE.read_bytes())
+            windows_acl_support.protect_parent(parent)
+            with mock.patch.object(
+                cg, "default_coordinator_keys_path", return_value=lane_store
+            ), mock.patch.object(
+                cg.signing, "default_coordinator_root", return_value=root
+            ), self._production_store():
+                errors = cg.signing_errors(
+                    self._signed_permit_with_key(permit_support.TEST_SEED)
+                )
+        self.assertTrue(
+            any(
+                "owned by" in item
+                or "grants write access" in item
+                or "refused" in item
+                for item in errors
+            ),
+            errors,
+        )
+
+    def test_absent_default_store_denies(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            absent = Path(tmp) / "coordinator-keys.json"
+            with mock.patch.object(
+                cg, "default_coordinator_keys_path", return_value=absent
+            ), self._production_store():
+                errors = cg.signing_errors(
+                    self._signed_permit_with_key(permit_support.TEST_SEED)
+                )
+        self.assertTrue(any("absent" in item for item in errors), errors)
+
+
+    def test_trust_store_inside_the_checkout_is_denied(self):
+        inside = CHECKOUT / "coordinator-keys.json"
+        with mock.patch.object(
+            cg, "default_coordinator_keys_path", return_value=inside
+        ), mock.patch.object(
+            cg.signing, "secure_path_errors", return_value=[]
+        ), self._production_store():
+            with self.assertRaises(cg.PermitError) as raised:
+                cg.load_trusted_store(CHECKOUT)
+        self.assertIn("inside the checkout", str(raised.exception))
+
+    @unittest.skipUnless(os.name == "nt", "real Windows ACL loader test")
+    def test_coordinator_owned_store_is_accepted(self):
+        # A real temporary root and store with a real coordinator-only DACL.
+        # The host cannot set the owner to BUILTIN\Administrators (no
+        # SeRestorePrivilege), so the test account's SID is supplied as the
+        # coordinator identity; the production default remains
+        # Administrators/SYSTEM. The OS checker is not mocked.
+        output = subprocess.check_output(
+            ["whoami", "/user", "/fo", "csv", "/nh"], text=True
+        )
+        sid = next(csv.reader(io.StringIO(output)))[1].strip()
+        with tempfile.TemporaryDirectory() as tmp:
+            parent = Path(tmp) / "parent"
+            root = parent / "Aegis"
+            root.mkdir(parents=True)
+            store = root / "coordinator-keys.json"
+            store.write_bytes(permit_support.TRUST_STORE.read_bytes())
+            for target in (parent, root, store):
+                grant = f"*{sid}:(OI)(CI)F" if target.is_dir() else f"*{sid}:F"
+                system = (
+                    "*S-1-5-18:(OI)(CI)F"
+                    if target.is_dir()
+                    else "*S-1-5-18:F"
+                )
+                applied = subprocess.run(
+                    [
+                        "icacls", str(target), "/inheritance:r",
+                        "/grant:r", grant, system,
+                    ],
+                    capture_output=True,
+                    text=True,
+                    check=False,
+                )
+                if applied.returncode != 0:
+                    self.skipTest(
+                        "this host cannot set a coordinator-only ACL: "
+                        + (applied.stderr.strip() or applied.stdout.strip())
+                    )
+            with mock.patch.object(
+                cg, "default_coordinator_keys_path", return_value=store
+            ), mock.patch.object(
+                cg.signing, "default_coordinator_root", return_value=root
+            ), mock.patch.object(
+                cg.signing,
+                "COORDINATOR_SIDS",
+                frozenset({sid, "S-1-5-18", "S-1-5-32-544"}),
+            ), self._production_store():
+                trusted = cg.load_trusted_store(CHECKOUT)
+        self.assertEqual(trusted, permit_support.TRUSTED_KEYS)
+
+    def test_store_symlink_is_refused(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            target = root / "target.json"
+            target.write_bytes(permit_support.TRUST_STORE.read_bytes())
+            link = root / "coordinator-keys.json"
+            try:
+                os.symlink(target, link)
+            except (OSError, NotImplementedError):
+                self.skipTest("this host cannot create a file symlink")
+            errors = cg.signing.secure_path_errors(link)
+        self.assertTrue(any("symlink" in item for item in errors), errors)
+
+    def test_secure_path_rejects_a_lane_owned_store(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            parent = Path(tmp) / "parent"
+            with windows_acl_support.lane_default_owner():
+                root = parent / "Aegis"
+                root.mkdir(parents=True)
+                store = root / "coordinator-keys.json"
+                store.write_bytes(permit_support.TRUST_STORE.read_bytes())
+            windows_acl_support.protect_parent(parent)
+            with mock.patch.object(
+                cg.signing, "default_coordinator_root", return_value=root
+            ):
+                errors = cg.signing.secure_path_errors(store)
+        self.assertTrue(errors)
+        if os.name == "nt":
+            self.assertTrue(
+                any("owned by" in item or "write access" in item for item in errors),
+                errors,
+            )
+            self.assertTrue(any("S-1-" in item for item in errors), errors)
+        else:
+            self.assertTrue(
+                any("uid" in item or "writable" in item for item in errors), errors
+            )
+
+    @staticmethod
+    def _signed_permit_with_key(seed):
+        data = permit_support.make_data(
+            "permit_container.json", checkout=CHECKOUT
+        )
+        return cg.Permit.from_mapping(data).sign(seed)
+
+
+
+class AnchorKeyCases(unittest.TestCase):
+    """B2-2: the HMAC key's parent is checked before creation and read is private."""
+
+    def test_creation_checks_the_parent_before_writing_anything(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            missing_dir = Path(tmp) / "missing"
+            key = missing_dir / cg.ANCHOR_KEY_NAME
+            with mock.patch.object(
+                cg, "default_anchor_key_path", return_value=key
+            ), mock.patch.object(
+                cg,
+                "coordinator_dir_errors",
+                _ORIGINAL_TEST_HOOKS["coordinator_dir_errors"],
+            ):
+                with self.assertRaises(cg.PermitError) as raised:
+                    cg.read_anchor_key()
+        self.assertIn("absent", str(raised.exception).lower())
+        self.assertFalse(missing_dir.exists())
+        self.assertFalse(key.exists())
+
+    def test_lane_owned_anchor_key_is_denied(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            parent = Path(tmp) / "parent"
+            with windows_acl_support.lane_default_owner():
+                root = parent / "Aegis"
+                root.mkdir(parents=True)
+                key = root / cg.ANCHOR_KEY_NAME
+                key.write_text(os.urandom(32).hex(), encoding="ascii")
+            windows_acl_support.protect_parent(parent)
+            with mock.patch.object(
+                cg, "default_anchor_key_path", return_value=key
+            ), mock.patch.object(
+                cg,
+                "coordinator_dir_errors",
+                _ORIGINAL_TEST_HOOKS["coordinator_dir_errors"],
+            ), mock.patch.object(
+                cg, "anchor_key_errors", _ORIGINAL_TEST_HOOKS["anchor_key_errors"]
+            ), mock.patch.object(
+                cg.signing, "default_coordinator_root", return_value=root
+            ):
+                with self.assertRaises(cg.PermitError) as raised:
+                    cg.read_anchor_key()
+        message = str(raised.exception).lower()
+        self.assertTrue(
+            "owned by" in message
+            or "write access" in message
+            or "uid" in message
+            or "writable" in message,
+            message,
+        )
+
+
+
+    def test_a_new_insecure_key_is_not_left_behind(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            key = Path(tmp) / cg.ANCHOR_KEY_NAME
+            with mock.patch.object(
+                cg, "default_anchor_key_path", return_value=key
+            ), mock.patch.object(
+                cg, "coordinator_dir_errors", return_value=[]
+            ), mock.patch.object(
+                cg, "anchor_key_errors", return_value=["lane-readable key"]
+            ):
+                with self.assertRaises(cg.PermitError) as raised:
+                    cg.read_anchor_key()
+            self.assertIn("lane-readable key", str(raised.exception))
+            self.assertFalse(key.exists())
+
+class RealGitHubPayloadCases(unittest.TestCase):
+    """The real issue-comment payload has no repository_url field."""
+
+    COMMENT_ID = 7567790277
+
+    def real_payload(self):
+        return fixture("github_issue_comment_real.json")
+
+    def permit_for_payload(self):
+        payload = self.real_payload()
+        data = permit_support.make_data(
+            "permit_container.json",
+            checkout=CHECKOUT,
+            issuer={
+                "login": payload["user"]["login"],
+                "record_url": payload["html_url"],
+                "record_id": payload["id"],
+            },
+        )
+        return cg.Permit.from_mapping(data).sign(permit_support.TEST_SEED)
+
+    def test_fixture_is_the_real_shape_without_repository_url(self):
+        payload = self.real_payload()
+        self.assertEqual(payload["id"], self.COMMENT_ID)
+        self.assertNotIn("repository_url", payload)
+        for field in ("id", "user", "html_url", "issue_url", "body"):
+            self.assertIn(field, payload)
+
+    def test_real_shape_passes_provenance_and_only_the_binding_is_missing(self):
+        permit_obj = self.permit_for_payload()
+        payload = self.real_payload()
+        self.assertEqual(
+            cg.verify_issuer(permit_obj, lambda url: payload),
+            [
+                "issuer record body does not contain the canonical "
+                "AEGIS-CLEANUP-PERMIT binding block; denying"
+            ],
+        )
+
+    def test_real_shape_with_the_exact_binding_block_is_accepted(self):
+        permit_obj = self.permit_for_payload()
+        payload = dict(self.real_payload())
+        payload["body"] = cg.permit_binding_block(permit_obj)
+        self.assertEqual(cg.verify_issuer(permit_obj, lambda url: payload), [])
+
+    def test_wrong_repository_url_when_present_is_still_denied(self):
+        permit_obj = self.permit_for_payload()
+        payload = dict(self.real_payload())
+        payload["repository_url"] = (
+            "https://api.github.com/repos/someone/else"
+        )
+        payload["body"] = cg.permit_binding_block(permit_obj)
+        errors = cg.verify_issuer(permit_obj, lambda url: payload)
+        self.assertTrue(any("repository_url" in item for item in errors), errors)
+
+    def test_forged_html_repository_is_denied_with_the_real_shape(self):
+        permit_obj = self.permit_for_payload()
+        payload = dict(self.real_payload())
+        payload["html_url"] = (
+            "https://github.com/someone/else/issues/1#issuecomment-7567790277"
+        )
+        payload["body"] = cg.permit_binding_block(permit_obj)
+        errors = cg.verify_issuer(permit_obj, lambda url: payload)
+        self.assertTrue(any("not in this project's repository" in item for item in errors), errors)
+
+
+class VolumeIdentityCases(unittest.TestCase):
+    """M1: a volume's identity includes docker volume inspect CreatedAt."""
+
+    VOLUME = "waypoint-pm-563-p16qa_db"
+
+    class Engine:
+        VOLUME_NAME = "waypoint-pm-563-p16qa_db"
+
+        def __init__(self, created_at, name=None):
+            self.created_at = list(created_at)
+            self.inventory_calls = []
+            self.execute_calls = []
+            if name is not None:
+                self.VOLUME_NAME = name
+
+        def __call__(self, argv):
+            argv = list(argv)
+            self.inventory_calls.append(argv)
+            if argv[:2] == ["docker", "ps"]:
+                return ""
+            if argv[:3] == ["docker", "volume", "ls"]:
+                return json.dumps(
+                    {"Name": self.VOLUME_NAME, "Driver": "local", "Labels": ""}
+                )
+            if argv[:3] == ["docker", "volume", "inspect"]:
+                detail = fixture("docker_volume_inspect.json")[0]
+                detail["CreatedAt"] = self.created_at.pop(0)
+                detail["Name"] = argv[3]
+                return json.dumps([detail])
+            raise AssertionError("unexpected inventory command: " + " ".join(argv))
+
+        def execute(self, argv):
+            self.execute_calls.append(list(argv))
+            return 0
+
+    VOLUME_NAME = "waypoint-pm-563-p16qa_db"
+
+    def test_real_volume_inspect_fixture_supplies_created_at_and_labels(self):
+        active = self.Engine(["2026-12-09T17:55:31Z"])
+        with tempfile.TemporaryDirectory() as tmp:
+            checkout = Path(tmp) / "checkout"
+            checkout.mkdir()
+            state = Path(tmp) / "state"
+            state.mkdir()
+            guard = make_guard(active, checkout=checkout, state_dir=state)
+            resources = guard.inventory(TARGET, POLICY)
+        self.assertEqual(len(resources), 1)
+        volume = resources[0]
+        self.assertEqual(volume.kind, "volume")
+        self.assertEqual(volume.created_at, "2026-12-09T17:55:31Z")
+        self.assertEqual(volume.driver, "local")
+        self.assertEqual(volume.labels["aegis.owner"], "lane/563-p16qa")
+        self.assertIn(
+            ["docker", "volume", "inspect", self.VOLUME],
+            active.inventory_calls,
+        )
+
+    def _identity(self, created_at, name=None):
+        name = name or self.VOLUME
+        detail = fixture("docker_volume_inspect.json")[0]
+        return cg.Resource(
+            kind="volume",
+            id=name,
+            name=name,
+            labels=cg._labels(detail["Labels"]),
+            status="owned",
+            target=TARGET,
+            created_at=created_at,
+            driver="local",
+            mountpoint=detail["Mountpoint"],
+            options=cg._options_text(detail.get("Options")),
+            scope=detail["Scope"],
+        ).identity()
+
+    def test_recreated_same_name_and_labels_is_a_replacement_and_retained(self):
+        active = self.Engine(
+            ["2026-12-09T17:55:31Z", "2026-12-09T18:00:00Z"]
+        )
+        with tempfile.TemporaryDirectory() as tmp:
+            checkout = Path(tmp) / "checkout"
+            checkout.mkdir()
+            state = Path(tmp) / "state"
+            state.mkdir()
+            permit_obj = permit(
+                "permit_lane_volumes.json",
+                checkout=checkout,
+                resources=(self.VOLUME,),
+                resource_identities={
+                    self.VOLUME: self._identity("2026-12-09T17:55:31Z")
+                },
+                volumes=True,
+            )
+            result = make_guard(
+                active, checkout=checkout, state_dir=state
+            ).run(
+                "docker volume rm " + self.VOLUME,
+                permit_obj,
+                POLICY,
+            )
+        self.assertFalse(result.allowed)
+        joined = " | ".join(result.verdict.reasons)
+        self.assertIn("changed identity", joined)
+        self.assertIn("no longer the same object", joined)
+        self.assertEqual(active.execute_calls, [])
+
+    def test_replacement_before_the_first_inventory_is_denied_and_not_executed(self):
+        active = self.Engine(["2026-12-09T18:00:00Z"])
+        with tempfile.TemporaryDirectory() as tmp:
+            checkout = Path(tmp) / "checkout"
+            checkout.mkdir()
+            state = Path(tmp) / "state"
+            state.mkdir()
+            permit_obj = permit(
+                "permit_lane_volumes.json",
+                checkout=checkout,
+                resources=(self.VOLUME,),
+                resource_identities={
+                    self.VOLUME: self._identity("2026-12-09T17:55:31Z")
+                },
+                volumes=True,
+            )
+            result = make_guard(
+                active, checkout=checkout, state_dir=state
+            ).run(
+                "docker volume rm " + self.VOLUME,
+                permit_obj,
+                POLICY,
+            )
+        self.assertFalse(result.allowed)
+        joined = " | ".join(result.verdict.reasons)
+        self.assertIn("replaced before the first inventory", joined)
+        self.assertIn("not the object the permit was issued for", joined)
+        self.assertEqual(active.execute_calls, [])
+
+    def test_identity_covers_mountpoint_options_and_scope(self):
+        base = {
+            "kind": "volume",
+            "id": self.VOLUME,
+            "name": self.VOLUME,
+            "labels": {},
+            "status": "owned",
+            "target": TARGET,
+            "created_at": "2026-12-09T17:55:31Z",
+            "driver": "local",
+            "mountpoint": "/var/lib/docker/volumes/a/_data",
+            "options": "",
+            "scope": "local",
+        }
+        first = cg.Resource(**base)
+        changed_mount = cg.Resource(**dict(base, mountpoint="/var/lib/docker/volumes/b/_data"))
+        changed_options = cg.Resource(**dict(base, options='{"type":"nfs"}'))
+        changed_scope = cg.Resource(**dict(base, scope="global"))
+        self.assertNotEqual(first.identity(), changed_mount.identity())
+        self.assertNotEqual(first.identity(), changed_options.identity())
+        self.assertNotEqual(first.identity(), changed_scope.identity())
+        permit_obj = permit(
+            "permit_lane_volumes.json",
+            resources=(self.VOLUME,),
+            resource_identities={self.VOLUME: first.identity()},
+            volumes=True,
+        )
+        self.assertTrue(
+            cg.replacement_errors((first,), (changed_mount,), permit_obj)
+        )
+
+    def test_volume_permit_without_an_identity_is_denied(self):
+        permit_obj = permit(
+            "permit_lane_volumes.json",
+            resources=(self.VOLUME,),
+            resource_identities={},
+            volumes=True,
+        )
+        errors = cg.validate_permit(permit_obj, POLICY, NOW)
+        self.assertTrue(
+            any("no expected identity hash" in item for item in errors), errors
+        )
+
+    def test_hex_named_volume_requires_an_identity_in_permit_validation(self):
+        hex_volume = "deadbeefdead"
+        permit_obj = permit(
+            "permit_lane_volumes.json",
+            resources=(hex_volume,),
+            resource_identities={},
+            resource_kinds={hex_volume: "volume"},
+            volumes=True,
+        )
+        errors = cg.validate_permit(permit_obj, POLICY, NOW)
+        self.assertTrue(
+            any(
+                "volume 'deadbeefdead' has no expected identity hash" in item
+                for item in errors
+            ),
+            errors,
+        )
+
+    def test_hex_named_volume_is_captured_as_a_volume_at_issuance(self):
+        hex_volume = "deadbeefdead"
+        active = self.Engine(["2026-12-09T17:55:31Z"], name=hex_volume)
+        with tempfile.TemporaryDirectory() as tmp:
+            destination = Path(tmp) / "permit.json"
+            with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+                code = cg.main(
+                    [
+                        "permit",
+                        "--target", TARGET,
+                        "--resources", hex_volume,
+                        "--volumes",
+                        "--checkout", str(CHECKOUT),
+                        "--issuer-login", "ModernNomad-98",
+                        "--issuer-record-url",
+                        "https://github.com/ModernNomad-98/Project-Aegis/issues/910#issuecomment-7564937071",
+                        "--expiry", "2026-12-09T20:00:00Z",
+                        "--prefix", "waypoint-pm",
+                        "--lane", "563-p16qa",
+                        "--signing-key-file", str(permit_support.SEED_FILE),
+                        "--out", str(destination),
+                    ],
+                    runner=active,
+                    now=NOW,
+                )
+            self.assertEqual(code, 0)
+            payload = json.loads(destination.read_text(encoding="utf-8"))
+        self.assertEqual(payload["resource_kinds"], {hex_volume: "volume"})
+        self.assertEqual(
+            payload["resource_identities"][hex_volume],
+            self._identity("2026-12-09T17:55:31Z", name=hex_volume),
+        )
+
+    def test_hex_named_volume_declared_as_a_container_is_denied_at_first_inventory(self):
+        hex_volume = "deadbeefdead"
+        active = self.Engine(["2026-12-09T17:55:31Z"], name=hex_volume)
+        permit_obj = permit(
+            "permit_lane_volumes.json",
+            resources=(hex_volume,),
+            resource_identities={},
+            resource_kinds={hex_volume: "container"},
+            volumes=True,
+        )
+        verdict = make_guard(active).check(
+            "docker volume rm " + hex_volume, permit_obj, POLICY
+        )
+        self.assertFalse(verdict.allowed)
+        joined = " | ".join(verdict.reasons)
+        self.assertIn("not declared as a volume", joined)
+        self.assertIn("retained", joined)
+        self.assertEqual(active.execute_calls, [])
+
+
+class AmbiguousIdentityCases(unittest.TestCase):
+    """R2: an object whose replacement cannot be distinguished is retained."""
+
+    def test_duplicate_name_is_denied_and_retained(self):
+        active = engine("inventory_ambiguous.json")
+        verdict = make_guard(active).check(
+            "docker rm cccccccccccc",
+            permit(resources=["cccccccccccc"]),
+            POLICY,
+        )
+        self.assertFalse(verdict.allowed)
+        self.assertIn("ambiguous", " | ".join(verdict.reasons))
+        self.assertIn("retained", " | ".join(verdict.reasons))
+        self.assertEqual(active.execute_calls, [])
+
+    def test_duplicate_id_is_reported(self):
+        rows = fixture("inventory_ambiguous.json")
+        duplicate = dict(rows[1])
+        duplicate["name"] = "a-different-name"
+        errors = cg.identity_ambiguity_errors(
+            cg.build_inventory(rows + [duplicate], TARGET, POLICY)
+        )
+        self.assertTrue(any("share ID" in item for item in errors), errors)
 
 
 if __name__ == "__main__":

@@ -343,6 +343,27 @@ usable permit.
 |------|-------------------|----------------|------|--------------------------|-------|-------------|--------|
 | (none recorded) | — | — | — | — | — | — | — |
 
+A label-only exception is always UNKNOWN and retained. A missing or unparseable
+review date is an explicit retention reason and the row cannot be treated as
+reviewed; a due review date schedules a review and never authorizes deletion.
+
+**External evidence ledger pointer (source library) — one pointer, supplied by the custodian or marked unverified**
+
+| Field | Value |
+|-------|-------|
+| Evidence ledger location | `<absolute path or https:// URL>` |
+| Evidence ledger SHA-256 | `sha256:<64 lower-case hex>` |
+| Evidence custodian | `<agent/session or person>` |
+| State | `supplied` or `unverified` |
+| Recorded at | `<ISO-8601>` |
+
+The custodian supplies the location and digest, or records the state as
+`unverified`. A missing, relative or malformed pointer, a missing digest or an
+unnamed custodian is `unverified`, never evidence. The read-only check is
+`python tools/resource_audit/closeout_review.py --state <excerpt.json>`; it
+returns `0` only when every label-only exception has a usable review date and
+the pointer is supplied.
+
 **Deferred creation — prefix or name could not be set; nothing was created**
 
 | Item | Tool | Why the prefix/name could not be set | Deferred until | Owner |
