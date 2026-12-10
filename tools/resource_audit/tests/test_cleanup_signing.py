@@ -15,6 +15,8 @@ import tempfile
 import unittest
 from pathlib import Path
 
+import windows_acl_support
+
 MODULE = Path(__file__).resolve().parents[1] / "cleanup_signing.py"
 _spec = importlib.util.spec_from_file_location("cleanup_signing_tested", MODULE)
 signing = importlib.util.module_from_spec(_spec)
@@ -478,9 +480,12 @@ class PathSecurityCases(unittest.TestCase):
     @unittest.skipUnless(os.name == "nt", "Windows ACL test")
     def test_real_path_lane_owned_root_fails_closed(self):
         with tempfile.TemporaryDirectory() as tmp:
-            root = Path(tmp) / "Aegis"
-            state = root / "cleanup-state"
-            state.mkdir(parents=True)
+            parent = Path(tmp) / "parent"
+            with windows_acl_support.lane_default_owner():
+                root = parent / "Aegis"
+                state = root / "cleanup-state"
+                state.mkdir(parents=True)
+            windows_acl_support.protect_parent(parent)
             errors = signing.secure_path_errors(
                 state, coordinator_root=root
             )

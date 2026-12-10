@@ -21,6 +21,7 @@ from pathlib import Path
 from unittest import mock
 
 import permit_support
+import windows_acl_support
 
 ROOT = Path(__file__).resolve().parents[1]
 CHECKOUT = ROOT.parents[1]
@@ -2211,11 +2212,14 @@ class ForwardIntegrityCases(unittest.TestCase):
 
     def test_state_root_security_is_checked(self):
         with tempfile.TemporaryDirectory() as tmp:
-            root = Path(tmp)
-            checkout = root / "checkout"
-            checkout.mkdir()
-            state = root / "state"
-            state.mkdir()
+            parent = Path(tmp) / "parent"
+            with windows_acl_support.lane_default_owner():
+                root = parent / "Aegis"
+                checkout = root / "checkout"
+                checkout.mkdir(parents=True)
+                state = root / "state"
+                state.mkdir(parents=True)
+            windows_acl_support.protect_parent(parent)
             with mock.patch.object(
                 cg, "state_root_errors", _ORIGINAL_TEST_HOOKS["state_root_errors"]
             ), mock.patch.object(
@@ -2322,14 +2326,17 @@ class ForwardIntegrityCases(unittest.TestCase):
 
     def test_lane_writable_anchor_directory_is_denied(self):
         with tempfile.TemporaryDirectory() as tmp:
-            root = Path(tmp)
-            checkout = root / "checkout"
-            checkout.mkdir()
-            state = root / "state"
-            state.mkdir()
-            anchor_dir = root / "lane-anchors"
-            anchor_dir.mkdir()
+            parent = Path(tmp) / "parent"
+            with windows_acl_support.lane_default_owner():
+                root = parent / "Aegis"
+                checkout = root / "checkout"
+                checkout.mkdir(parents=True)
+                state = root / "state"
+                state.mkdir(parents=True)
+                anchor_dir = root / "lane-anchors"
+                anchor_dir.mkdir()
             ledger = cg.default_ledger_path(checkout, state)
+            windows_acl_support.protect_parent(parent)
             with mock.patch.object(
                 cg, "default_anchor_dir", return_value=anchor_dir
             ), mock.patch.object(
@@ -2585,12 +2592,15 @@ class ForwardIntegrityCases(unittest.TestCase):
 
     def test_migration_refuses_a_lane_owned_state_root(self):
         with tempfile.TemporaryDirectory() as tmp:
-            root = Path(tmp)
-            checkout = root / "checkout"
-            checkout.mkdir()
-            state = root / "state"
-            state.mkdir()
+            parent = Path(tmp) / "parent"
+            with windows_acl_support.lane_default_owner():
+                root = parent / "Aegis"
+                checkout = root / "checkout"
+                checkout.mkdir(parents=True)
+                state = root / "state"
+                state.mkdir(parents=True)
             ledger = cg.default_ledger_path(checkout, state)
+            windows_acl_support.protect_parent(parent)
             with mock.patch.object(
                 cg, "state_root_errors", _ORIGINAL_TEST_HOOKS["state_root_errors"]
             ), mock.patch.object(
@@ -2871,12 +2881,17 @@ class TrustAnchorCases(unittest.TestCase):
 
     def test_lane_created_default_store_is_denied(self):
         with tempfile.TemporaryDirectory() as tmp:
-            lane_store = Path(tmp) / "coordinator-keys.json"
-            lane_store.write_bytes(permit_support.TRUST_STORE.read_bytes())
+            parent = Path(tmp) / "parent"
+            with windows_acl_support.lane_default_owner():
+                root = parent / "Aegis"
+                root.mkdir(parents=True)
+                lane_store = root / "coordinator-keys.json"
+                lane_store.write_bytes(permit_support.TRUST_STORE.read_bytes())
+            windows_acl_support.protect_parent(parent)
             with mock.patch.object(
                 cg, "default_coordinator_keys_path", return_value=lane_store
             ), mock.patch.object(
-                cg.signing, "default_coordinator_root", return_value=Path(tmp)
+                cg.signing, "default_coordinator_root", return_value=root
             ), self._production_store():
                 errors = cg.signing_errors(
                     self._signed_permit_with_key(permit_support.TEST_SEED)
@@ -2979,10 +2994,15 @@ class TrustAnchorCases(unittest.TestCase):
 
     def test_secure_path_rejects_a_lane_owned_store(self):
         with tempfile.TemporaryDirectory() as tmp:
-            store = Path(tmp) / "coordinator-keys.json"
-            store.write_bytes(permit_support.TRUST_STORE.read_bytes())
+            parent = Path(tmp) / "parent"
+            with windows_acl_support.lane_default_owner():
+                root = parent / "Aegis"
+                root.mkdir(parents=True)
+                store = root / "coordinator-keys.json"
+                store.write_bytes(permit_support.TRUST_STORE.read_bytes())
+            windows_acl_support.protect_parent(parent)
             with mock.patch.object(
-                cg.signing, "default_coordinator_root", return_value=Path(tmp)
+                cg.signing, "default_coordinator_root", return_value=root
             ):
                 errors = cg.signing.secure_path_errors(store)
         self.assertTrue(errors)
@@ -3028,8 +3048,13 @@ class AnchorKeyCases(unittest.TestCase):
 
     def test_lane_owned_anchor_key_is_denied(self):
         with tempfile.TemporaryDirectory() as tmp:
-            key = Path(tmp) / cg.ANCHOR_KEY_NAME
-            key.write_text(os.urandom(32).hex(), encoding="ascii")
+            parent = Path(tmp) / "parent"
+            with windows_acl_support.lane_default_owner():
+                root = parent / "Aegis"
+                root.mkdir(parents=True)
+                key = root / cg.ANCHOR_KEY_NAME
+                key.write_text(os.urandom(32).hex(), encoding="ascii")
+            windows_acl_support.protect_parent(parent)
             with mock.patch.object(
                 cg, "default_anchor_key_path", return_value=key
             ), mock.patch.object(
@@ -3039,7 +3064,7 @@ class AnchorKeyCases(unittest.TestCase):
             ), mock.patch.object(
                 cg, "anchor_key_errors", _ORIGINAL_TEST_HOOKS["anchor_key_errors"]
             ), mock.patch.object(
-                cg.signing, "default_coordinator_root", return_value=Path(tmp)
+                cg.signing, "default_coordinator_root", return_value=root
             ):
                 with self.assertRaises(cg.PermitError) as raised:
                     cg.read_anchor_key()
