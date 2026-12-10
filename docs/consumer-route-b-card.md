@@ -47,9 +47,9 @@ PowerShell 7 on your computer, except the product-work session in step 6. Start 
    7563dc15c8bceb473ab129c534e312b9cc684ea2`; then `git rev-parse HEAD` prints the pin,
    `git rev-parse "HEAD^{tree}"` starts `a750ed95…`, and `git status --porcelain` prints nothing.
    Check `$LASTEXITCODE` after each command. Safe stop: yes — your product folder is untouched.
-4. **P4 — name the 54-file package list.** Where: PowerShell 7. Open
+4. **P4 — name the 57-file package list.** Where: PowerShell 7. Open
    [section 2](consumer-starter-package.md#2-the-57-files-21-skills-2-startup-files-9-path-guides-and-the-manifest)
-   and confirm the 54 paths the harness carries as `$package`; this is a definition step and writes
+   and confirm the 57 paths the harness carries as `$package`; this is a definition step and writes
    nothing. Safe stop: yes.
 5. **P5-P9 — one harness run; expect five P8: lines and the P9: line.** Where: PowerShell 7, back in
    your product folder. Save the published [harness (section 7.1)](consumer-starter-package.md#71-the-published-harness-p2-gate--p5-p9-runnable-as-written) as
