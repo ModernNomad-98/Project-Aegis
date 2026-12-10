@@ -34,6 +34,13 @@ macOS and the evidence limits are recorded in the starter package's
    `-LiteralPath` means "use this path exactly as written", and `-ErrorAction Stop` means "stop
    the block if this command fails".
 
+   **Do not use the library checkout as your product folder.** The folder you cloned or downloaded
+   to read these skills is the Project Aegis source library: it is the maintainers' checkout of the
+   library, not a product repository. The **If you already have a product folder** block below
+   stops if it recognizes that checkout, and installing the skills there would put them inside the
+   library. Open your own product repository, or use the **If you are starting a new one** block
+   below to create a separate `$HOME\my-product` folder.
+
    **If you already have a product folder:** open it and prove it is the repository root (the top
    folder of your Git repository). The path `'C:\path\to\your-product'` in the `Set-Location`
    command is a placeholder: replace this with the path to your folder. For example, if your folder is
@@ -61,8 +68,29 @@ macOS and the evidence limits are recorded in the starter package's
        Write-Host 'It may be a broken link or a path that no longer exists; check the folder path, then run this block again.'
        return
    }
-   $workTree = (& git rev-parse --is-inside-work-tree 2>$null | Out-String).Trim()
-   if ($LASTEXITCODE -ne 0) { Write-Host 'STOP: this folder is not a Git repository.'; return }
+   $aegisDocs = Test-Path -LiteralPath 'docs\skills-catalog.md'
+   $aegisValidator = Test-Path -LiteralPath 'scripts\validate-skills.py'
+   $aegisBaseline = Test-Path -LiteralPath 'artifacts\audits\skill-contract-audit-baseline.json'
+   $aegisFirstLine = (Get-Content -LiteralPath 'README.md' -TotalCount 1 -ErrorAction SilentlyContinue)
+   $aegisReadme = $aegisFirstLine -eq '# Project Aegis'
+   if ($aegisDocs -and $aegisValidator -and $aegisBaseline -and $aegisReadme) {
+       Write-Host 'STOP: this is the Project Aegis source-library checkout, not your product folder.'
+       Write-Host 'The library is for reading and maintenance; open or create your own product folder instead.'
+       return
+   }
+   $workTree = (& git rev-parse --is-inside-work-tree 2>&1 | Out-String).Trim()
+   $probeExit = $LASTEXITCODE
+   if ($probeExit -ne 0) {
+       if ($workTree -match '(?m)^fatal: not a git repository' -and -not (Test-Path -LiteralPath '.git')) {
+           Write-Host 'STOP: this folder is not a Git repository.'
+           Write-Host ('Git reported: {0}' -f $workTree)
+       } else {
+           Write-Host 'STOP: Git could not read this folder as a Git repository.'
+           Write-Host ('Git reported: {0}' -f $workTree)
+           Write-Host 'Do not run git init for this error: fix the Git problem above, then run this block again.'
+       }
+       return
+   }
    if ($workTree -ne 'true') {
        Write-Host 'STOP: this folder is a Git repository, but it has no working tree (it is a bare repository).'
        Write-Host 'A bare repository has no working-tree folder: clone it into a normal repository instead.'
@@ -83,18 +111,26 @@ macOS and the evidence limits are recorded in the starter package's
    reopen the PowerShell 7 window, then run the block again. If it prints
    `STOP: this folder cannot be opened.`, the folder path is wrong or is a broken link: check
    the path, then run the block again. If it prints
+   `STOP: this is the Project Aegis source-library checkout, not your product folder.`, you
+   opened the library checkout, not a product folder: open your own product repository, or use the
+   **If you are starting a new one** block below. If it prints
    `STOP: this folder is a Git repository, but it has no working tree`, the folder is a bare
    repository (a Git repository with no working tree) or inside one. A bare repository has no
    working-tree folder to open, so clone it into a normal repository. If it prints
-   `STOP: this folder is not a Git repository.`, Git is installed and working, and that message
-   means exactly one thing: the folder you opened is not a Git repository. The block changed no
-   files and does not create a repository in your folder. Safe next choices: use a folder that
-   is already a Git repository (for example a clone), or use the **If you are starting a new
-   one** block below, which starts in a new `$HOME\my-product` folder. If your files must stay
-   in this folder, make it a Git repository first: run `git init` in this folder (it creates only
-   `.git\` and changes no product file), then run this block again. The starter package's
-   [guided walkthrough](docs/consumer-starter-package.md#the-guided-walkthrough) requires the same
-   repository; the decision to create it is yours, and this block does not create it for you.
+   `STOP: Git could not read this folder as a Git repository.`, Git found a repository entry but
+   could not read it; the next line repeats Git's own diagnostic (for example a malformed
+   `.git\config`). This is not proof that the folder is not a Git repository: the block changed
+   no files, and you should not run `git init`; fix the Git error, then run the block again. If
+   it prints `STOP: this folder is not a Git repository.`, Git itself confirmed that no
+   repository was found here or in a parent folder; the next line repeats Git's diagnostic. The
+   block changed no files and does not create a repository in your folder. Safe next choices:
+   use a folder that is already a Git repository (for example a clone), or use the **If you are
+   starting a new one** block below, which starts in a new `$HOME\my-product` folder. If your
+   files must stay in this folder, make it a Git repository first: run `git init` in this folder
+   (it creates only `.git\` and changes no product file), then run this block again. The starter
+   package's [guided walkthrough](docs/consumer-starter-package.md#the-guided-walkthrough)
+   requires the same repository; the decision to create it is yours, and this block does not
+   create it for you.
 
    **If you are starting a new one:** create the folder **`my-product`** inside your user home
    folder. The block builds the path `$HOME\my-product`, where `$HOME` is your user profile, so
@@ -496,6 +532,13 @@ message also tells you which shell you are in. **macOS is UNKNOWN** (not run) in
 scripted install is specific to PowerShell 7 on Windows, so a macOS reader should stop here rather
 than run these blocks.
 
+**Do not use the library checkout as your product folder.** The folder you cloned or downloaded to
+read these skills is the Project Aegis source library: it is the maintainers' checkout of the
+library, not a product repository. The **If you already have a product folder** block below stops
+if it recognizes that checkout, and installing the skills there would put them inside the library.
+Open your own product repository, or use the **If you are starting a new one** block below to
+create a separate `$HOME\my-product` folder.
+
 **If you already have a product folder:** open it and prove it is the repository root (the top
 folder of your Git repository). The path `'C:\path\to\your-product'` is the same placeholder as in
 [Start here](#start-here): replace this with the path to your folder, for example
@@ -521,8 +564,29 @@ try {
     Write-Host 'It may be a broken link or a path that no longer exists; check the folder path, then run this block again.'
     return
 }
-$workTree = (& git rev-parse --is-inside-work-tree 2>$null | Out-String).Trim()
-if ($LASTEXITCODE -ne 0) { Write-Host 'STOP: this folder is not a Git repository.'; return }
+$aegisDocs = Test-Path -LiteralPath 'docs\skills-catalog.md'
+$aegisValidator = Test-Path -LiteralPath 'scripts\validate-skills.py'
+$aegisBaseline = Test-Path -LiteralPath 'artifacts\audits\skill-contract-audit-baseline.json'
+$aegisFirstLine = (Get-Content -LiteralPath 'README.md' -TotalCount 1 -ErrorAction SilentlyContinue)
+$aegisReadme = $aegisFirstLine -eq '# Project Aegis'
+if ($aegisDocs -and $aegisValidator -and $aegisBaseline -and $aegisReadme) {
+    Write-Host 'STOP: this is the Project Aegis source-library checkout, not your product folder.'
+    Write-Host 'The library is for reading and maintenance; open or create your own product folder instead.'
+    return
+}
+$workTree = (& git rev-parse --is-inside-work-tree 2>&1 | Out-String).Trim()
+$probeExit = $LASTEXITCODE
+if ($probeExit -ne 0) {
+    if ($workTree -match '(?m)^fatal: not a git repository' -and -not (Test-Path -LiteralPath '.git')) {
+        Write-Host 'STOP: this folder is not a Git repository.'
+        Write-Host ('Git reported: {0}' -f $workTree)
+    } else {
+        Write-Host 'STOP: Git could not read this folder as a Git repository.'
+        Write-Host ('Git reported: {0}' -f $workTree)
+        Write-Host 'Do not run git init for this error: fix the Git problem above, then run this block again.'
+    }
+    return
+}
 if ($workTree -ne 'true') {
     Write-Host 'STOP: this folder is a Git repository, but it has no working tree (it is a bare repository).'
     Write-Host 'A bare repository has no working-tree folder: clone it into a normal repository instead.'
@@ -543,18 +607,25 @@ nothing changed: install Git from [git-scm.com/downloads](https://git-scm.com/do
 and reopen the PowerShell 7 window, then run the block again. If it prints
 `STOP: this folder cannot be opened.`, the folder path is wrong or is a broken link: check the
 path, then run the block again. If it prints
+`STOP: this is the Project Aegis source-library checkout, not your product folder.`, you opened
+the library checkout, not a product folder: open your own product repository, or use the **If you
+are starting a new one** block below. If it prints
 `STOP: this folder is a Git repository, but it has no working tree`, the folder is a bare
 repository (a Git repository with no working tree) or inside one. A bare repository has no
 working-tree folder to open, so clone it into a normal repository. If it prints
-`STOP: this folder is not a Git repository.`, Git is installed and working, and that message
-means exactly one thing: this folder is not a Git repository. No files were changed and no
-repository was created. Safe next choices: use a folder that is already a Git repository, or use
-the **If you are starting a new one** block below, which starts in a new `$HOME\my-product`
-folder. If your files must stay in this folder, make it a Git repository first: run `git init` in
-this folder (it creates only `.git\` and changes no product file), then run this block again. The
-starter package's [guided walkthrough](docs/consumer-starter-package.md#the-guided-walkthrough)
-requires the same repository; the decision to create it is yours, and this block does not create
-it for you.
+`STOP: Git could not read this folder as a Git repository.`, Git found a repository entry but
+could not read it; the next line repeats Git's own diagnostic (for example a malformed
+`.git\config`). This is not proof that the folder is not a Git repository: the block changed no
+files, and you should not run `git init`; fix the Git error, then run the block again. If it
+prints `STOP: this folder is not a Git repository.`, Git itself confirmed that no repository was
+found here or in a parent folder; the next line repeats Git's diagnostic. No files were changed
+and no repository was created. Safe next choices: use a folder that is already a Git repository,
+or use the **If you are starting a new one** block below, which starts in a new
+`$HOME\my-product` folder. If your files must stay in this folder, make it a Git repository
+first: run `git init` in this folder (it creates only `.git\` and changes no product file), then
+run this block again. The starter package's
+[guided walkthrough](docs/consumer-starter-package.md#the-guided-walkthrough) requires the same
+repository; the decision to create it is yours, and this block does not create it for you.
 
 **If you are starting a new one:** create `$HOME\my-product` (the folder `my-product` inside your
 user home folder, for example `C:\Users\Alex\my-product`). If that path already exists at all —
