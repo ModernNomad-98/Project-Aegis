@@ -139,7 +139,8 @@ macOS and the evidence limits are recorded in the starter package's
    folder holding only hidden files, a link, or a file — the block stops before creating or
    changing anything and tells you to choose an unused name, for example `my-product-2`. An empty
    folder can still belong to someone, so the block never reuses or initialises an existing path.
-   Otherwise it creates the folder, enters it, and initialises a repository only when it has none:
+   Otherwise it creates the folder, enters it, and initialises a repository only when Git
+   confirms it has none:
 
    ```powershell
    $ErrorActionPreference = 'Stop'
@@ -167,9 +168,35 @@ macOS and the evidence limits are recorded in the starter package's
        Write-Host ('STOP: {0} could not be created or opened. Check your home folder, then run this block again.' -f $product)
        return
    }
-   if (-not (Test-Path -LiteralPath '.git')) { git init }
-   $workTree = (& git rev-parse --is-inside-work-tree 2>$null | Out-String).Trim()
-   if ($LASTEXITCODE -ne 0 -or $workTree -ne 'true') { Write-Host 'STOP: git init did not create a repository.'; return }
+   $workTree = (& git rev-parse --is-inside-work-tree 2>&1 | Out-String).Trim()
+   $probeExit = $LASTEXITCODE
+   if ($probeExit -ne 0) {
+       if ($workTree -match '(?m)^fatal: not a git repository' -and -not (Test-Path -LiteralPath '.git')) {
+           & git init
+           if ($LASTEXITCODE -ne 0) {
+               Write-Host 'STOP: git init did not create a repository.'
+               Write-Host 'Git printed its diagnostic above; fix it before retrying.'
+               return
+           }
+           $workTree = (& git rev-parse --is-inside-work-tree 2>&1 | Out-String).Trim()
+           $probeExit = $LASTEXITCODE
+           if ($probeExit -ne 0) {
+               Write-Host 'STOP: git init did not create a repository.'
+               Write-Host ('Git reported: {0}' -f $workTree)
+               return
+           }
+       } else {
+           Write-Host 'STOP: Git could not read this folder as a Git repository.'
+           Write-Host ('Git reported: {0}' -f $workTree)
+           Write-Host 'Do not run git init for this error: fix the Git problem above, then run this block again.'
+           return
+       }
+   }
+   if ($workTree -ne 'true') {
+       Write-Host 'STOP: this folder is a Git repository, but it has no working tree (it is a bare repository).'
+       Write-Host 'A bare repository has no working-tree folder: clone it into a normal repository instead.'
+       return
+   }
    $prefix = "$(git rev-parse --show-prefix)"
    if ($LASTEXITCODE -ne 0) { Write-Host 'STOP: git rev-parse failed.'; return }
    if ($prefix.Trim()) {
@@ -181,8 +208,13 @@ macOS and the evidence limits are recorded in the starter package's
 
    `git rev-parse --show-prefix` prints nothing at the repository root and a relative path below
    it; the block stops if the folder cannot be opened, has no working tree (a bare repository),
-   the prefix is non-empty, or a Git command fails. Safe stop at this
-   point: **no product or package files have changed** (`git init` creates only `.git\`).
+   the prefix is non-empty, or a Git command fails. It runs `git init` only when the probe
+   reports Git's exact not-a-repository diagnostic and no `.git` entry exists; any other
+   repository-probe or `git init` failure prints Git's own diagnostic and does not run or
+   suggest `git init`. If it prints `STOP: Git could not read this folder as a Git
+   repository.`, the next line repeats Git's diagnostic; fix that error before retrying. Safe
+   stop at this point: **no product or package files have changed** (`git init` creates only
+   `.git\`).
    All product-work commands run from this folder; the installer uses a separate helper clone
    (the step labelled P3 in the starter package's install procedure).
 2. **Install the skills into your product folder.** Follow the
@@ -644,7 +676,7 @@ even as an empty folder, a folder holding only hidden files, a link, or a file �
 before creating or changing anything and tells you to choose an unused name, for example
 `my-product-2`. An empty folder can still belong to someone, so the block never reuses or
 initialises an existing path. Otherwise it creates the folder, enters it, and initialises a
-repository only when it has none:
+repository only when Git confirms it has none:
 
 ```powershell
 $ErrorActionPreference = 'Stop'
@@ -672,9 +704,35 @@ try {
     Write-Host ('STOP: {0} could not be created or opened. Check your home folder, then run this block again.' -f $product)
     return
 }
-if (-not (Test-Path -LiteralPath '.git')) { git init }
-$workTree = (& git rev-parse --is-inside-work-tree 2>$null | Out-String).Trim()
-if ($LASTEXITCODE -ne 0 -or $workTree -ne 'true') { Write-Host 'STOP: git init did not create a repository.'; return }
+$workTree = (& git rev-parse --is-inside-work-tree 2>&1 | Out-String).Trim()
+$probeExit = $LASTEXITCODE
+if ($probeExit -ne 0) {
+    if ($workTree -match '(?m)^fatal: not a git repository' -and -not (Test-Path -LiteralPath '.git')) {
+        & git init
+        if ($LASTEXITCODE -ne 0) {
+            Write-Host 'STOP: git init did not create a repository.'
+            Write-Host 'Git printed its diagnostic above; fix it before retrying.'
+            return
+        }
+        $workTree = (& git rev-parse --is-inside-work-tree 2>&1 | Out-String).Trim()
+        $probeExit = $LASTEXITCODE
+        if ($probeExit -ne 0) {
+            Write-Host 'STOP: git init did not create a repository.'
+            Write-Host ('Git reported: {0}' -f $workTree)
+            return
+        }
+    } else {
+        Write-Host 'STOP: Git could not read this folder as a Git repository.'
+        Write-Host ('Git reported: {0}' -f $workTree)
+        Write-Host 'Do not run git init for this error: fix the Git problem above, then run this block again.'
+        return
+    }
+}
+if ($workTree -ne 'true') {
+    Write-Host 'STOP: this folder is a Git repository, but it has no working tree (it is a bare repository).'
+    Write-Host 'A bare repository has no working-tree folder: clone it into a normal repository instead.'
+    return
+}
 $prefix = "$(git rev-parse --show-prefix)"
 if ($LASTEXITCODE -ne 0) { Write-Host 'STOP: git rev-parse failed.'; return }
 if ($prefix.Trim()) {
@@ -686,9 +744,13 @@ Write-Host 'OK: this folder is the repository root.'
 
 The check prints `OK: this folder is the repository root.` at the root; it stops if the folder
 cannot be opened, has no working tree (a bare repository), the prefix is non-empty, or a Git
-command fails. Safe stop: no product or package files have changed (`git init`
-creates only `.git\`). Every local option below opens this folder; none of them opens a copy of
-the Aegis library.
+command fails. It runs `git init` only when the probe reports Git's exact not-a-repository
+diagnostic and no `.git` entry exists; any other repository-probe or `git init` failure prints
+Git's own diagnostic and does not run or suggest `git init`. If it prints `STOP: Git could not
+read this folder as a Git repository.`, the next line repeats Git's diagnostic; fix that error
+before retrying. Safe stop: no product or package files have changed (`git init` creates only
+`.git\`). Every local option below opens this folder; none of them opens a copy of the Aegis
+library.
 
 **Step 2 — install the skills into your product folder.** Follow the
 [starter package's install procedure](docs/consumer-starter-package.md#7-the-install-procedure)
