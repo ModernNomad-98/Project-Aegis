@@ -168,11 +168,12 @@ macOS and the evidence limits are recorded in the starter package's
        Write-Host ('STOP: {0} could not be created or opened. Check your home folder, then run this block again.' -f $product)
        return
    }
-   $workTree = (& git rev-parse --is-inside-work-tree 2>&1 | Out-String).Trim()
+   $workTree = (& git rev-parse --is-inside-work-tree 2>$null | Out-String).Trim()
    $probeExit = $LASTEXITCODE
-   $notRepo = '(?m)^fatal: not a git repository \(or any of the parent directories\): \.git[ \t\r]*$'
+   $notRepo = 'fatal: not a git repository (or any of the parent directories): .git'
    if ($probeExit -ne 0) {
-       if ($workTree -match $notRepo -and -not (Test-Path -LiteralPath '.git')) {
+       $probeOutput = (& git rev-parse --is-inside-work-tree 2>&1 | Out-String).Trim()
+       if ($probeOutput -eq $notRepo -and -not (Test-Path -LiteralPath '.git')) {
            $initOutput = (& git init 2>&1 | Out-String).Trim()
            if ($LASTEXITCODE -ne 0) {
                Write-Host 'STOP: git init did not create a repository.'
@@ -180,26 +181,27 @@ macOS and the evidence limits are recorded in the starter package's
                return
            }
            if ($initOutput) { Write-Host $initOutput }
-           $workTree = (& git rev-parse --is-inside-work-tree 2>&1 | Out-String).Trim()
+           $workTree = (& git rev-parse --is-inside-work-tree 2>$null | Out-String).Trim()
            $probeExit = $LASTEXITCODE
            if ($probeExit -ne 0) {
+               $probeOutput = (& git rev-parse --is-inside-work-tree 2>&1 | Out-String).Trim()
                Write-Host 'STOP: git init did not create a repository.'
-               Write-Host ('Git reported: {0}' -f $workTree)
+               Write-Host ('Git reported: {0}' -f $probeOutput)
                return
            }
        } else {
            Write-Host 'STOP: Git could not read this folder as a Git repository.'
-           Write-Host ('Git reported: {0}' -f $workTree)
+           Write-Host ('Git reported: {0}' -f $probeOutput)
            Write-Host 'Do not run git init for this error: fix the Git problem above, then run this block again.'
            return
        }
    }
-   if ($workTree -match '(?m)^false$') {
+   if ($workTree -eq 'false') {
        Write-Host 'STOP: this folder is a Git repository, but it has no working tree (it is a bare repository).'
        Write-Host 'A bare repository has no working-tree folder: clone it into a normal repository instead.'
        return
    }
-   if ($workTree -notmatch '(?m)^true$') {
+   if ($workTree -ne 'true') {
        Write-Host 'STOP: unexpected output from git rev-parse --is-inside-work-tree.'
        Write-Host ('Git reported: {0}' -f $workTree)
        return
@@ -215,12 +217,13 @@ macOS and the evidence limits are recorded in the starter package's
 
    `git rev-parse --show-prefix` prints nothing at the repository root and a relative path below
    it; the block stops if the folder cannot be opened, has no working tree (a bare repository),
-   the prefix is non-empty, or a Git command fails. It runs `git init` only when the probe
-   reports Git's exact not-a-repository diagnostic and no `.git` entry exists; any other
-   repository-probe or `git init` failure prints Git's own diagnostic and does not run or
-   suggest `git init`. If it prints `STOP: Git could not read this folder as a Git
-   repository.`, the next line repeats Git's diagnostic; fix that error before retrying. Safe
-   stop at this point: **no product or package files have changed** (`git init` creates only
+   the prefix is non-empty, or a Git command fails. If `$HOME` is itself inside a Git
+   repository, the new folder is not the repository root, and the block stops instead of
+   creating a nested repository. It runs `git init` only when the worktree probe reports Git's
+   exact not-a-repository diagnostic and no `.git` entry exists; any other worktree-probe or
+   `git init` failure prints Git's own diagnostic and does not run or suggest `git init`. If it
+   prints `STOP: Git could not read this folder as a Git repository.`, the next line repeats
+   Git's diagnostic; fix that error before retrying. Safe stop at this point: **no product or package files have changed** (`git init` creates only
    `.git\`).
    All product-work commands run from this folder; the installer uses a separate helper clone
    (the step labelled P3 in the starter package's install procedure).
@@ -711,11 +714,12 @@ try {
     Write-Host ('STOP: {0} could not be created or opened. Check your home folder, then run this block again.' -f $product)
     return
 }
-$workTree = (& git rev-parse --is-inside-work-tree 2>&1 | Out-String).Trim()
+$workTree = (& git rev-parse --is-inside-work-tree 2>$null | Out-String).Trim()
 $probeExit = $LASTEXITCODE
-$notRepo = '(?m)^fatal: not a git repository \(or any of the parent directories\): \.git[ \t\r]*$'
+$notRepo = 'fatal: not a git repository (or any of the parent directories): .git'
 if ($probeExit -ne 0) {
-    if ($workTree -match $notRepo -and -not (Test-Path -LiteralPath '.git')) {
+    $probeOutput = (& git rev-parse --is-inside-work-tree 2>&1 | Out-String).Trim()
+    if ($probeOutput -eq $notRepo -and -not (Test-Path -LiteralPath '.git')) {
         $initOutput = (& git init 2>&1 | Out-String).Trim()
         if ($LASTEXITCODE -ne 0) {
             Write-Host 'STOP: git init did not create a repository.'
@@ -723,26 +727,27 @@ if ($probeExit -ne 0) {
             return
         }
         if ($initOutput) { Write-Host $initOutput }
-        $workTree = (& git rev-parse --is-inside-work-tree 2>&1 | Out-String).Trim()
+        $workTree = (& git rev-parse --is-inside-work-tree 2>$null | Out-String).Trim()
         $probeExit = $LASTEXITCODE
         if ($probeExit -ne 0) {
+            $probeOutput = (& git rev-parse --is-inside-work-tree 2>&1 | Out-String).Trim()
             Write-Host 'STOP: git init did not create a repository.'
-            Write-Host ('Git reported: {0}' -f $workTree)
+            Write-Host ('Git reported: {0}' -f $probeOutput)
             return
         }
     } else {
         Write-Host 'STOP: Git could not read this folder as a Git repository.'
-        Write-Host ('Git reported: {0}' -f $workTree)
+        Write-Host ('Git reported: {0}' -f $probeOutput)
         Write-Host 'Do not run git init for this error: fix the Git problem above, then run this block again.'
         return
     }
 }
-if ($workTree -match '(?m)^false$') {
+if ($workTree -eq 'false') {
     Write-Host 'STOP: this folder is a Git repository, but it has no working tree (it is a bare repository).'
     Write-Host 'A bare repository has no working-tree folder: clone it into a normal repository instead.'
     return
 }
-if ($workTree -notmatch '(?m)^true$') {
+if ($workTree -ne 'true') {
     Write-Host 'STOP: unexpected output from git rev-parse --is-inside-work-tree.'
     Write-Host ('Git reported: {0}' -f $workTree)
     return
@@ -758,11 +763,13 @@ Write-Host 'OK: this folder is the repository root.'
 
 The check prints `OK: this folder is the repository root.` at the root; it stops if the folder
 cannot be opened, has no working tree (a bare repository), the prefix is non-empty, or a Git
-command fails. It runs `git init` only when the probe reports Git's exact not-a-repository
-diagnostic and no `.git` entry exists; any other repository-probe or `git init` failure prints
-Git's own diagnostic and does not run or suggest `git init`. If it prints `STOP: Git could not
-read this folder as a Git repository.`, the next line repeats Git's diagnostic; fix that error
-before retrying. Safe stop: no product or package files have changed (`git init` creates only
+command fails. If `$HOME` is itself inside a Git repository, the new folder is not the
+repository root, and the block stops instead of creating a nested repository. It runs `git init`
+only when the worktree probe reports Git's exact not-a-repository diagnostic and no `.git` entry
+exists; any other worktree-probe or `git init` failure prints Git's own diagnostic and does not
+run or suggest `git init`. If it prints `STOP: Git could not read this folder as a Git
+repository.`, the next line repeats Git's diagnostic; fix that error before retrying. Safe
+stop: no product or package files have changed (`git init` creates only
 `.git\`). Every local option below opens this folder; none of them opens a copy of the Aegis
 library.
 
