@@ -49,8 +49,9 @@ PowerShell 7 on your computer, except the product-work session in step 6. Start 
    Check `$LASTEXITCODE` after each command. Safe stop: yes — your product folder is untouched.
 4. **P4 — name the 57-file package list.** Where: PowerShell 7. Open
    [section 2](consumer-starter-package.md#2-the-57-files-21-skills-2-startup-files-9-path-guides-and-the-manifest)
-   and confirm the 57 paths the harness carries as `$package`; this is a definition step and writes
-   nothing. Safe stop: yes.
+   and confirm the 57 paths the harness carries as `$package`: 21 skills carry 45 skill-directory
+   files (21 `SKILL.md` + 24 references), plus the 2 startup files, the 9 path guides and the
+   manifest. This is a definition step and writes nothing. Safe stop: yes.
 5. **P5-P9 — one harness run; expect five P8: lines and the P9: line.** Where: PowerShell 7, back in
    your product folder. Save the published [harness (section 7.1)](consumer-starter-package.md#71-the-published-harness-p2-gate--p5-p9-runnable-as-written) as
    `C:\aegis-install\install-starter.ps1`. Define `$src = 'C:\aegis-install\Project-Aegis'`,
@@ -60,16 +61,18 @@ PowerShell 7 on your computer, except the product-work session in step 6. Start 
    `pwsh -NoProfile -File 'C:\aegis-install\install-starter.ps1' -Src $src -Tgt $PWD -Sh $sh -Mode human-only
    -OwnerAuthorization '<your words>' -RecordPath $record`. The harness covers P5-P9: destination
    pre-checks, copy, eval refusal and verification, then the record (the record is optional for the
-   harness; this checklist passes it so CP6 can be checked). See: five `P8:` lines, the `P9:` line,
-   exit 0. If the harness exits non-zero, stop and use
+   harness; this checklist passes it so CP6 can be checked). See: five `P8:` lines
+   (`count_check=PASS installed=57`, `manifest_pins=PASS 21/21`, the 36 source pins at
+   `source_pins=PASS 36/36`, `siblings=PASS absent=0`, `forbidden=PASS none`), the `P9:` line
+   (`rows=57`, `serialized_bytes=7273`), exit 0. If the harness exits non-zero, stop and use
    [section 7.2](consumer-starter-package.md#72-exit-codes). Safe stop: yes — CP5.
 6. **P9 — read the install record, then start product work.** Where: PowerShell 7, then a new
-   host-agent session on your product folder. `notepad $record`; check `rows=54`,
-   `serialized_bytes=6848` and the full aggregate
-   `0f85fe240e6a1bf7b53822d69d2eedf0f4eef2a9b6d3ff6447590b7c9088a686` — expected for pin
-   `7563dc15` ([section 9.2](consumer-starter-package.md#92-the-aggregate-algorithm)). Then CP6,
-   and CP7 in a new
-   host-agent session: Stage 1 requirements only, no code yet.
+   host-agent session on your product folder. `notepad $record`; check `rows=57`,
+   `serialized_bytes=7273` and the full aggregate
+   `9982777ce54bdee2a2685437196333e7a4c9c2e56486c1163f236321616b2853` — expected for pin
+   `7563dc15` ([section 9.2](consumer-starter-package.md#92-the-aggregate-algorithm)). Reject the
+   receipt if any of the three differs: wrong rows, wrong serialized bytes or a wrong aggregate.
+   Then CP6, and CP7 in a new host-agent session: Stage 1 requirements only, no code yet.
 
 **This card restates commands from section 7; section 7 is the normative procedure. It adds no new command or claim.**
 
