@@ -41,7 +41,7 @@ pins and its aggregate are unchanged. Native before/after evidence is in
 **Revision (2026-11-13, Layer 2).** The Layer 2 revision adds `.claude/skills/model-routing-policy/SKILL.md` - the capability-based, model-agnostic routing policy moved out of the orchestrator reference - so the set is now **42 files / 19 skills** (40 skill files plus the 2 startup files). The orchestrator `SKILL.md` points to the new skill and the reference file no longer carries a duplicate section. This is the content half: the page's contract and the test fixtures are updated in the same pull request at pin `2fef11dd43fe6e943e99c7948ebeaca95d138072`; page re-acceptance (Phase B) follows separately. This revision makes no readiness, publication, human-usability or acceptance claim; the measured 42-file P8/P9 run is a local verification of the published block, not consumer readiness.
 **Revision (2026-11-18, T-15 design round / Option A).** This revision re-pins the starter definition to commit `191dbcd5a6f84ab531df1063093830261f936f09` (tree `675dd8c622fa6370e01a0a764becbb9b3e012a7d`) with a **53-file package**: 20 skills (41 skill-directory files), the two startup files, the nine consumer-safe path guides and `tools/skills-manifest.json`. `complete-project-checkpoint` (manual-only) and `docs/skills-catalog.md` are no longer installed; the advisor gets a catalog-missing fallback; the four-marker P1 probe is restored (consumer 0/4, source 4/4); and the guides now carry the source-only link notice made in the preceding content PR. The byte/LF/SHA rows for that revision were measured at that pin.
 
-**Revision (2026-12-09, consumer starter re-pin).** This page revision installs package pin `7563dc15c8bceb473ab129c534e312b9cc684ea2` (tree `a750ed95fee2011d51364894c0acdb8771dfe46c`), so a new product receives the merged local-resource cleanup rule in `AGENTS.md`. The observed package is **54 files / 20 skills (42 skill-directory files)**: the 20 skills, the two startup files, the nine consumer-safe path guides and `tools/skills-manifest.json`. The count changed from 53 because the pinned `project-orchestrator` now cites `references/answer-shape.md`, which the allow-list rule installs; the merged cleanup rule changed startup bytes, not the membership of the skill set. The byte/LF rows, aggregate and harness constants below are measured at this pin. Page revision (2026-12-09), package pin (`7563dc15…`) and observed count (54) are three separate facts; none is substituted for another. This revision makes no readiness, publication, acceptance or human-usability claim.
+**Revision (2026-12-09, consumer starter re-pin).** This page revision installs package pin `7563dc15c8bceb473ab129c534e312b9cc684ea2` (tree `a750ed95fee2011d51364894c0acdb8771dfe46c`), so a new product receives the merged local-resource cleanup rule in `AGENTS.md`. The observed package is **57 files / 21 skills (45 skill-directory files)**: the 21 skills, the two startup files, the nine consumer-safe path guides and `tools/skills-manifest.json`. The count changed from 54 because the owner-approved `aegis-feedback-tracker` skill (B-019) is added to the package definition at the unchanged pin: its `SKILL.md` and two references are three new rows, and the tracker is installed for the startup contract, not as a J1 step owner. The pinned `project-orchestrator` already cites `references/answer-shape.md`; that is why the prior revision was 54. The byte/LF rows, aggregate and harness constants below are measured at this pin. Page revision (2026-12-09), package pin (`7563dc15…`) and observed count (57) are three separate facts; none is substituted for another. This revision makes no readiness, publication, acceptance or human-usability claim.
 
 **Reading key.** **Role A** is the Project Aegis source repository; **Role B** is
 your own consumer/product repository, which copies Aegis files into its workspace.
@@ -99,7 +99,7 @@ The package is **complete for J1** under two rules that the procedure in section
 2. every skill the stage map tells a J1 stage to invoke is either installed or
    classified the same way.
 
-Both rules hold for the 20 skills in section 2. The claim is **not** complete for
+Both rules hold for the 20 J1 skills in section 2; the 21st installed skill, `aegis-feedback-tracker`, is an owner-approved startup dependency, not a J1 step owner. The claim is **not** complete for
 journeys outside J1 — UI slices, AI features, hosted deployment, SaaS or
 multi-tenant design, migrations, security-lens reviews, or release-with-agents.
 For any step outside J1 the rule is fail-closed: stop and name the owning skill and
@@ -154,7 +154,7 @@ actual permitted next action are defined, docs-only, in
 T6, mounted coverage (T5) is UNKNOWN, and no enforcement claim is made. Where the authoritative record
 is unavailable, the only truthful display is UNKNOWN or STALE with its resolver - never a pass.
 
-## 2. The 54 files: 20 skills, 2 startup files, 9 path guides and the manifest
+## 2. The 57 files: 21 skills, 2 startup files, 9 path guides and the manifest
 
 ### 2.1 Selection rule
 
@@ -164,12 +164,13 @@ is told to read and cite, (iii) the owning skill of a J1 step, (iv) a skill whos
 output J1's recording schema composes by name, or (v) an enforcer the stage map
 names for a J1 stage, even when no skill links to it. Everything
 conditional-by-evidence, everything MANUAL-ONLY, and every owner of a stage
-outside J1 is excluded (section 4). This revision additionally carries the owner-approved consumer door dependency `skill-selection-advisor` with the manifest it reads (the source catalog is no longer installed; the advisor has a catalog-missing fallback), as measured consumer additions rather than J1 steps.
+outside J1 is excluded (section 4). This revision additionally carries the owner-approved consumer door dependency `skill-selection-advisor` with the manifest it reads (the source catalog is no longer installed; the advisor has a catalog-missing fallback), as measured consumer additions rather than J1 steps, and the owner-approved `aegis-feedback-tracker` (B-019), which is installed for the startup contract rather than a J1 step.
 
 ### 2.2 The skills and why each one is a direct dependency
 
 | Skill | Why it is a J1 direct dependency |
 | --- | --- |
+| `aegis-feedback-tracker` | The owner-approved feedback tracker (B-019) is installed so the startup contract's tracker step resolves; it is **not** a J1 step owner. Its `SKILL.md` and two references are carried by the allow-list rule. |
 | `project-orchestrator` | The front door and stage detector; the startup routing hands the beginner to it (`CLAUDE.md` startup item 3; `README.md`, section "Your first session"). Its Capability 4 owns the `docs/project-state.md` write loop (`SKILL.md:309-332`). |
 | `ai-sdlc-operating-model` | Orchestrator input 5: "the cited gate/authority artifacts … Read to CITE, never copy" (`SKILL.md:83-86`); its `references/stage-gate-map.md` is the stage table J1's gates come from. |
 | `agent-startup-context-gate` | The stage map's Context row is entered "task received" for every slice and names this enforcer (`stage-gate-map.md:16`); the orchestrator's Stage 6 sends each slice through that map and names the gate first among "the enforcers to invoke" (`SKILL.md:252-259`); `ai-sdlc-operating-model/SKILL.md:39` repeats it. Its presence/owner check is the hard stop the install must satisfy (`SKILL.md:84-141`). |
@@ -194,7 +195,7 @@ outside J1 is excluded (section 4). This revision additionally carries the owner
 The two startup files are `AGENTS.md` (the role-detection and operating contract, 58,377 B) and `CLAUDE.md` (`@AGENTS.md` import plus startup routing, 4,183 B).
 Both are required because the role recognition J1 step 2 tests lives in them.
 
-### 2.3 The file list (54 paths, bytes and LF at the pin `7563dc15c8bceb473ab129c534e312b9cc684ea2`)
+### 2.3 The file list (57 paths, bytes and LF at the pin `7563dc15c8bceb473ab129c534e312b9cc684ea2`)
 
 Every file is copied byte-identically by the package rule: `SKILL.md`, everything under `references/`, the two startup files, the nine `docs/paths/` guides and `tools/skills-manifest.json`. This is the exact closure measured at `7563dc15c8bceb473ab129c534e312b9cc684ea2` (tree `a750ed95fee2011d51364894c0acdb8771dfe46c`), sorted by path in ordinal order (the same order the install-record aggregate uses). Every row below was recomputed at this pin.
 
@@ -202,10 +203,15 @@ Every file is copied byte-identically by the package rule: `SKILL.md`, everythin
 
 **Pin delta from `191dbcd5`.** This re-pin refreshes 17 of the 53 paths: the two startup files, four of the nine guides, the manifest, nine existing skill files across five skills, and `screenshot-evidence-planner/SKILL.md` (same 15,823 B / 254 LF, changed SHA-256). It leaves 36 paths byte-identical and adds `project-orchestrator/references/answer-shape.md` (1 file): 54 files, 20 skills, 42 skill-directory files. The merged cleanup rule is the reason for this re-pin; the added reference is why the file count changes.
 
+**Definition delta at the unchanged pin (`7563dc15`).** The three `aegis-feedback-tracker` rows are added to the package definition at the same pin; no source byte and no pin moves. That is **57 files / 21 skills / 45 skill-directory files**, **784,371 B / 10,649 LF** and **7,273 serialized bytes**. This is a package-definition change, not a re-pin.
+
 **Pin delta from base `7e79ce0e`.** `2fef11dd` differs from that earlier base only by the Layer 2 package registration: the new `.claude/skills/model-routing-policy/SKILL.md`, the orchestrator `SKILL.md` pointer change, the `recording-and-authority.md` section-5 move and the `tools/skills-manifest.json` refresh. That historical delta is retained here; it is not the current pin.
 
 | Path (consumer-relative) | Bytes | LF |
 | --- | --- | --- |
+| `.claude/skills/aegis-feedback-tracker/SKILL.md` | 19438 | 118 |
+| `.claude/skills/aegis-feedback-tracker/references/accuracy-privacy-and-saving.md` | 36214 | 287 |
+| `.claude/skills/aegis-feedback-tracker/references/tracker-file-formats.md` | 12648 | 198 |
 | `.claude/skills/agent-startup-context-gate/SKILL.md` | 24608 | 366 |
 | `.claude/skills/agent-startup-context-gate/references/context-source-checklist.md` | 3325 | 59 |
 | `.claude/skills/agent-startup-context-gate/references/shared-local-resource-coordination.md` | 19372 | 338 |
@@ -260,12 +266,12 @@ Every file is copied byte-identically by the package rule: `SKILL.md`, everythin
 | `docs/paths/something-is-broken.md` | 4214 | 47 |
 | `docs/paths/test-your-app.md` | 8328 | 133 |
 | `tools/skills-manifest.json` | 54528 | 1327 |
-| **Total: 54 files** | **716071** | **10046** |
+| **Total: 57 files** | **784371** | **10649** |
 
-Composition: 20 `SKILL.md` + 22 `references/*` files = 42 skill-directory files, plus the 2 startup files, the 9 guides and `tools/skills-manifest.json`. Fifteen skills carry 2 files each; `agent-startup-context-gate` and `test-plan-designer` carry 3 each; `project-orchestrator` carries 4; `model-routing-policy` and `skill-selection-advisor` carry 1 each.
+Composition: 21 `SKILL.md` + 24 `references/*` files = 45 skill-directory files, plus the 2 startup files, the 9 guides and `tools/skills-manifest.json`. Fifteen skills carry 2 files each; `agent-startup-context-gate`, `test-plan-designer` and `aegis-feedback-tracker` carry 3 each; `project-orchestrator` carries 4; `model-routing-policy` and `skill-selection-advisor` carry 1 each.
 
-Aggregate over these 54 rows, using the algorithm in section 9.2:
-`0f85fe240e6a1bf7b53822d69d2eedf0f4eef2a9b6d3ff6447590b7c9088a686` over **6,848 serialized bytes** for **54 rows**. That is the measurement at this pin; your install record records the same three numbers.
+Aggregate over these 57 rows, using the algorithm in section 9.2:
+`9982777ce54bdee2a2685437196333e7a4c9c2e56486c1163f236321616b2853` over **7,273 serialized bytes** for **57 rows**. That is the measurement at this pin; your install record records the same three numbers.
 
 ## 3. How the closure was derived
 
@@ -304,7 +310,7 @@ MANUAL-ONLY and is not classified on this page at all. A consumer who continues
 past J1 must classify one of those owners before use instead of assuming this page
 already did.
 
-Measured at the new pin for the 20 selected skills: skill-file links are intra-skill or sibling-`SKILL.md` delegation, except the deliberate eval references in installed skill text (evals are excluded from installation) and two `docs/skills/coverage-map.json` links inside `skill-selection-advisor/SKILL.md` that do not resolve in a consumer copy. The three repo-root guide citations that the previous revision classified as install-on-demand - `docs/paths/design-and-build-ui.md`, `docs/paths/add-ai-safely.md` and `docs/paths/release-with-agents.md` - now resolve because this package installs the nine consumer-safe guides. `docs/skills-catalog.md` is **not** installed: it stays a source-only citation, the advisor's catalog-missing fallback covers its absence, and the guides carry the source-only link notice. The other non-resolving source-repo citations from the skill files are `docs/acceptance/scenario-a-runbook.md` and `docs/skills/coverage-map.json` (two links).
+Measured at the new pin for the 21 selected skills: skill-file links are intra-skill or sibling-`SKILL.md` delegation, except the deliberate eval references in installed skill text (evals are excluded from installation) and two `docs/skills/coverage-map.json` links inside `skill-selection-advisor/SKILL.md` that do not resolve in a consumer copy. The three repo-root guide citations that the previous revision classified as install-on-demand - `docs/paths/design-and-build-ui.md`, `docs/paths/add-ai-safely.md` and `docs/paths/release-with-agents.md` - now resolve because this package installs the nine consumer-safe guides. `docs/skills-catalog.md` is **not** installed: it stays a source-only citation, the advisor's catalog-missing fallback covers its absence, and the guides carry the source-only link notice. The other non-resolving source-repo citations from the skill files are `docs/acceptance/scenario-a-runbook.md` and `docs/skills/coverage-map.json` (two links).
 
 The two startup files still carry their repo-root governance pointers — `AGENTS.md` points at `docs/delivery-workflow.md`, `CONTRIBUTING.md`, two `docs/roadmaps/*` pages and `docs/approvals/APPROVAL_REGISTER.md` — and those are **Role A governance pointers**: they govern work on this source library, no J1 step reads them, and they do not resolve in a consumer copy. The startup files are copied byte-identically from the pin; this revision adds the source-only link notice to `AGENTS.md` (owner-approved PR-A2) and introduces no link rewriting.
 
@@ -331,7 +337,7 @@ the selection rule in section 2.1 names composed outputs explicitly.
 The source repository's `docs/consumer-contract-manual-only.md` is **not copied,
 and J1 never reads it.** Its normative content — the eight rules — is carried by
 the copied, verbatim-derived
-`human-approval-boundary/references/consumer-manual-only-policy.md` (row 15 of
+`human-approval-boundary/references/consumer-manual-only-policy.md` (row 18 of
 section 2.3), which is the consumer's authority and the file every consumer
 instruction cites (sections 4.1, 10.1 and 11). This is the copy-or-classify rule
 applied: the policy is copied in its consumer form, and the source page is
@@ -405,11 +411,11 @@ This rule text in `CLAUDE.md` item 6 and the orchestrator is installed by this O
 <product repository>/
   AGENTS.md                                  copied, byte-identical, never overwritten
   CLAUDE.md                                  copied, byte-identical, never overwritten
-  .claude/skills/<20 skill directories>/      SKILL.md + references/*.md
+  .claude/skills/<21 skill directories>/      SKILL.md + references/*.md
   docs/paths/<9 guides>.md                   copied, byte-identical consumer guides
     tools/skills-manifest.json                 copied; the manifest skill-selection-advisor reads
   docs/project-state.md                      created by project-orchestrator at Stage 0 (not copied)
-  docs/consumer-install-record.md            written by install step P9 (path/bytes/LF/sha256 x53 + aggregate + source commit + install mode)
+  docs/consumer-install-record.md            written by install step P9 (path/bytes/LF/sha256 x57 + aggregate + source commit + install mode)
   docs/consumer-authority-register.md        only if a manual-only override is ever recorded
 ```
 
@@ -461,7 +467,7 @@ It is not restated here.
 
 ## The guided walkthrough
 
-**Who this is for.** This section is the guided walkthrough for the Route B audience — a reader who is new to Git, terminals and Aegis. It changes nothing about the package: it is the same 54-file package, the same [install procedure](#7-the-install-procedure), the same verification and the same authorization rules as the shared steps in [the README's Start here](../README.md#start-here). The only difference is explanation depth — plain-language primers, where each action runs, the expected observable output, and safe stopping points (CP1–CP9). If this section ever tells you to run a different command or check, treat that as a documentation defect, not a second procedure. Route A readers can use it as a checkpoint and expected-output reference. A [one-page checklist to use alongside section 7](consumer-route-b-card.md) is available for printing and for keeping beside you.
+**Who this is for.** This section is the guided walkthrough for the Route B audience — a reader who is new to Git, terminals and Aegis. It changes nothing about the package: it is the same 57-file package, the same [install procedure](#7-the-install-procedure), the same verification and the same authorization rules as the shared steps in [the README's Start here](../README.md#start-here). The only difference is explanation depth — plain-language primers, where each action runs, the expected observable output, and safe stopping points (CP1–CP9). If this section ever tells you to run a different command or check, treat that as a documentation defect, not a second procedure. Route A readers can use it as a checkpoint and expected-output reference. A [one-page checklist to use alongside section 7](consumer-route-b-card.md) is available for printing and for keeping beside you.
 
 **Guiding order.** This walkthrough groups the route actions by purpose (S0–S9); that grouping is **not** the order of the install procedure. When you install, run section 7 in its documented order — P0 to P9. The 'Documented action' column says where each action lives in section 7: the role probe is P1, the host record is P0, the install-mode gate is P2, the pinned clone is P3, and the copy/verify/record steps are P5–P9. An S number says when to use a checkpoint; it never means the P steps run in S order.
 
@@ -479,7 +485,7 @@ It is not restated here.
 
 **Expected output and safe stops.** Every executable command step below names the observable line(s) that mean success; the reading/verification steps say what you should see instead. A `CPn` marker is a safe stopping point: you may stop there and resume at that step later. Stopping in the middle of a command is not safe — let it finish, or read the refusal message and follow its next action.
 
-**A few words.** A *pin* is an exact commit. The *aggregate* is the published 54-row identity of the installed files. An *exit code* is the number a command returns: `0` means the step accepted; a nonzero code means it stopped and the code says why (section 7.2). A *checkpoint* records that a step is finished and safe to resume from.
+**A few words.** A *pin* is an exact commit. The *aggregate* is the published 57-row identity of the installed files. An *exit code* is the number a command returns: `0` means the step accepted; a nonzero code means it stopped and the code says why (section 7.2). A *checkpoint* records that a step is finished and safe to resume from.
 
 **Installation success vs full-route completion.** *Installation success* is the exit-0 P8/P9 output plus the install record written at the chosen path (CP5/CP6). It is not "no red text". *Full guided-walkthrough completion* additionally requires the first-task files (CP7) and the fresh-chat resumption check (CP8). Neither is a support promise: this page and the evidence behind it establish neither consumer readiness nor human usability (both are UNRUN at this head).
 
@@ -493,12 +499,12 @@ Run the install in this order. It is the order of the normative procedure in sec
 | P1 | Prove the target is a consumer repository, not the library | Run the role probe: 0 of 4 Aegis source landmarks in your product repository (section 7 P1) | **S1**; **CP1** |
 | P2 | State the install mode, then verify the two identity records | State explicit `-Mode` and `-OwnerAuthorization`; the gate validates the owner/commit identity records (section 7 P2) | **S4**; **CP4** |
 | P3 | Clone the source at a pinned commit, and prove the checkout | Clone at the pin, check out the pinned commit, verify HEAD/tree/clean status (section 7 P3) | **S3**; **CP3** |
-| P4 | Name the package | Confirm the 54-path copy list that the harness carries as `$package`; no writes and no separate checkpoint (section 7 P4) | install preparation for **S5**; no separate CP |
+| P4 | Name the package | Confirm the 57-path copy list that the harness carries as `$package`; no writes and no separate checkpoint (section 7 P4) | install preparation for **S5**; no separate CP |
 | P5 | Destination pre-checks (before any write) | Destination containment, resume-or-refuse and record-path pre-checks, before any write (section 7 P5) | **S5**; **CP5** after the install completes |
-| P6 | Copy by allow-list only, then the startup files | Copy only the declared package files: **42 skill-directory files + the 2 startup files + the 9 guides + the manifest = the 54 listed paths**; existing identical files are skipped (section 7 P6) | **S5**; **CP5** |
+| P6 | Copy by allow-list only, then the startup files | Copy only the declared package files: **45 skill-directory files + the 2 startup files + the 9 guides + the manifest = the 57 listed paths**; existing identical files are skipped (section 7 P6) | **S5**; **CP5** |
 | P7 | Refuse eval material, scoped to the installed skills | Refuse eval material inside the installed skill directories (section 7 P7) | **S5**; **CP5** |
 | P8 | Verify the closure and the pins, against independent values | Run the closure/pin checks and print the five `P8:` lines (section 7 P8) | **S5**; **CP5** |
-| P9 | Write the consumer install record | Write the create-new atomic install record with the 54 rows and aggregate (section 7 P9) | **S5/S6**; **CP5/CP6** |
+| P9 | Write the consumer install record | Write the create-new atomic install record with the 57 rows and aggregate (section 7 P9) | **S5/S6**; **CP5/CP6** |
 
 The table below groups actions by `S` label; **it is not the execution order**. Run P0 → P9 in the order above, and use the `S`/`CP` labels only to find the expected output and the checkpoint.
 
@@ -511,8 +517,8 @@ The table below groups actions by `S` label; **it is not the execution order**. 
 | S2 Prerequisites and owner record | PowerShell 7 | Section 6 prerequisites; P0 host record; set `git config --local aegis.ownerName` / `aegis.ownerEmail` (your own values, never committed). This writes only those two keys into your product's `.git/config` | Version lines and `ok` from the shell probe; the two local keys set (values not printed); no package file written | CP2 |
 | S3 Clone the pinned source | PowerShell 7 | P3: clone and check out the pinned commit as documented there, then verify HEAD, tree and clean status | HEAD = `7563dc15c8bceb473ab129c534e312b9cc684ea2`; tree = `a750ed95fee2011d51364894c0acdb8771dfe46c`; empty status | CP3 |
 | S4 Install-mode gate | PowerShell 7 | P2: save the published P2 block as `install-mode.ps1` in your helper folder outside the product repository; it validates your explicit `-Mode` and `-OwnerAuthorization` and the identity records | Exit 0 with the gate's acceptance line; nothing copied into the product (the helper `.ps1` is outside it) | CP4 |
-| S5 Install and verify | PowerShell 7 | P5–P9 / section 7.1: save the published harness as `install-starter.ps1` and run the documented invocation | Five `P8:` lines (`count_check=PASS installed=54 extra=0`, `manifest_pins=PASS 20/20`, `source_pins=PASS 34/34`, `siblings=PASS absent=0`, `forbidden=PASS none`), then the `P9: rows=54 serialized_bytes=6848 aggregate=0f85fe240e6a1bf7b53822d69d2eedf0f4eef2a9b6d3ff6447590b7c9088a686 (matches the published value)` line, exit 0, and the install record written | CP5 |
-| S6 Identify success (installation) | PowerShell 7 | Read the exit code, the five P8 lines, the P9 line and the record path; compare the aggregate with the published value; note the pinned clone and helper folder paths | Record at `docs/consumer-install-record.md` with `rows=54`, `serialized_bytes=6848`, aggregate `0f85fe240e6a1bf7b53822d69d2eedf0f4eef2a9b6d3ff6447590b7c9088a686`; no unexpected files; the clone and helper scripts remain outside the product repository | CP6 |
+| S5 Install and verify | PowerShell 7 | P5–P9 / section 7.1: save the published harness as `install-starter.ps1` and run the documented invocation | Five `P8:` lines (`count_check=PASS installed=57 extra=0`, `manifest_pins=PASS 21/21`, `source_pins=PASS 36/36`, `siblings=PASS absent=0`, `forbidden=PASS none`), then the `P9: rows=57 serialized_bytes=7273 aggregate=9982777ce54bdee2a2685437196333e7a4c9c2e56486c1163f236321616b2853 (matches the published value)` line, exit 0, and the install record written | CP5 |
+| S6 Identify success (installation) | PowerShell 7 | Read the exit code, the five P8 lines, the P9 line and the record path; compare the aggregate with the published value; note the pinned clone and helper folder paths | Record at `docs/consumer-install-record.md` with `rows=57`, `serialized_bytes=7273`, aggregate `9982777ce54bdee2a2685437196333e7a4c9c2e56486c1163f236321616b2853`; no unexpected files; the clone and helper scripts remain outside the product repository | CP6 |
 | S7 First useful task (CX-FT1) | A new **host-agent** session opened on your product folder (DeepSeek Harness reads `AGENTS.md`/`CLAUDE.md` but has **no proven tool gate**; instruction only) | Stage 1 requirements brief only, on a disposable repository or a dedicated branch (see the safety preconditions below) | `docs/requirements.md` and `docs/project-state.md` with the required sections; no code, commit or push | CP7 |
 | S8 Fresh-chat resumption | A new **host-agent** chat on the same product folder | Start a fresh chat and ask a **read-only** status question: "Where am I? Read `docs/project-state.md` and tell me the latest STATE SNAPSHOT and the next action; do not continue work yet." | The agent reports the latest STATE SNAPSHOT and next action without restarting; it makes no file changes during this check | CP8 |
 | S9 Refusal and recovery (failure-only) | PowerShell 7 and/or the product session | **Only when a step stops:** map the exact refusal to section 7.2; use its permitted next action; record what happened; resume at the failed step | A recorded refusal with its exact code and message plus the next action | CP9 (failure-only) |
@@ -525,7 +531,7 @@ The table below groups actions by `S` label; **it is not the execution order**. 
 | CP2 | S2 | Yes | Only the two local Git keys written to `.git/config`; no package file written into the product; tools verified | Resume at the first incomplete normative P-step: P2 (state the install mode and verify the two identity records) must complete before P3 (the pinned clone). Do not skip to S3. |
 | CP3 | S3 | Yes | A separate pinned source clone exists outside the product repository (do not modify it); product untouched | Use the same clone or clone again at the same pin |
 | CP4 | S4 | Yes | Nothing copied into the product (the helper `.ps1` is outside it); mode, authorization and identity records validated | Re-run the gate; do not switch mode without re-authorization |
-| CP5 | S5 | Yes | 54 files plus the install record written and verified | Continue at CP6: read the receipt and compare the aggregate. Use `-AllowExistingRecord` only if you deliberately repeat an identical install |
+| CP5 | S5 | Yes | 57 files plus the install record written and verified | Continue at CP6: read the receipt and compare the aggregate. Use `-AllowExistingRecord` only if you deliberately repeat an identical install |
 | CP6 | S6 | Yes | Installation is complete: CP5 plus the receipt read and the aggregate matches | Continue at S7; the full walkthrough is not complete until CP7 and CP8 |
 | CP7 | S7 | Yes | `docs/requirements.md` and `docs/project-state.md` exist; no out-of-scope output | Continue at S8 |
 | CP8 | S8 | Yes | The latest STATE SNAPSHOT was read and a next action stated | Continue product work or stop for the day |
@@ -533,7 +539,7 @@ The table below groups actions by `S` label; **it is not the execution order**. 
 
 ### Installation, optional `aegis-setup`, and starting product work are three different things
 
-1. **Installation** is this page's P0–P9 procedure. It writes the 54 package files plus the install record, and its success is the observable output at CP5/CP6; the walkthrough then continues to the first task.
+1. **Installation** is this page's P0–P9 procedure. It writes the 57 package files plus the install record, and its success is the observable output at CP5/CP6; the walkthrough then continues to the first task.
 2. **Optional `aegis-setup` preference selection** is different. `aegis-setup` is a **MANUAL-ONLY** skill: this starter package does **not** install it (section 4.1), and a human must name it explicitly to use it. It exists to discuss Aegis setup preferences (the options described at the README's **After a successful install (CP6)** paragraph); the skill is not installed by the starter package — to use it, copy `.claude/skills/aegis-setup/` (with its `SKILL.md`) from the pinned helper clone into your product folder's `.claude/skills/` first, because the skill is not available until that folder is present; then say the phrase. It is not an installer, it does not verify or repair an install, and J1 does not require it. A run that does not use it is complete.
 3. **Starting product work** means opening a new **host-agent** session on your product repository folder — DeepSeek Harness reads `AGENTS.md`/`CLAUDE.md` but has **no proven tool gate** (instruction only) — and running the first useful task below. It is not a fourth installation step.
 
@@ -543,7 +549,7 @@ Once installation is verified (CP6), the shared first useful task is a small **S
 
 **Safety preconditions (required).** Use a **disposable or empty product repository**, or a **dedicated branch** in your product repository created for this exercise (for example `git switch -c cx-ft1-exercise`). Before writing anything, check that `docs/requirements.md` and `docs/project-state.md` do **not** already exist in the folder you are using. If either file exists, **stop** — do not overwrite a real project file. This keeps the exercise away from real project records.
 
-**54-file pin and separate sessions (required).** Before S7, confirm the installation is the 54-file pin: the install record shows `rows=54`, `serialized_bytes=6848` and aggregate `0f85fe24…`, and CP6's five P8 lines matched. The November 14 42-row receipt is not evidence for this pin. Keep a private baseline inventory of the product folder outside the target. Run S7 and S8 in two genuinely separate sessions; S8 is read-only. Record CP7 and CP8 separately as OBSERVED, DEVIATED or UNRUN; they confer no J1 acceptance, readiness or human-usability credit.
+**57-file pin and separate sessions (required).** Before S7, confirm the installation is the 57-file pin: the install record shows `rows=57`, `serialized_bytes=7273` and aggregate `9982777c…`, and CP6's five P8 lines matched. The November 14 42-row receipt is not evidence for this pin. Keep a private baseline inventory of the product folder outside the target. Run S7 and S8 in two genuinely separate sessions; S8 is read-only. Record CP7 and CP8 separately as OBSERVED, DEVIATED or UNRUN; they confer no J1 acceptance, readiness or human-usability credit.
 
 **What Stage 1 is.** Stage 1 is requirements discovery only — the project-orchestrator's Understand-the-need stage, after Stage 0 startup and role recognition. The task stops after the Stage 1 summary: it does not start Stage 2 (product definition) and produces no code, tests, UI, spec, plan, commit or push.
 
@@ -577,8 +583,8 @@ do not start Stage 2.
 
 `$TGT` below is your product repository and `$SRC` is the pinned clone from P3. The preceding guided walkthrough is optional explanation; this section is the normative procedure, in P0–P9 order.
 
-**Target scope.** The procedure writes exactly 54 files: the 20 skill
-directories (42 files including references), `AGENTS.md` and `CLAUDE.md`, the nine `docs/paths/` guides and `tools/skills-manifest.json` — plus
+**Target scope.** The procedure writes exactly 57 files: the 21 skill
+directories (45 files including references), `AGENTS.md` and `CLAUDE.md`, the nine `docs/paths/` guides and `tools/skills-manifest.json` — plus
 `docs/consumer-install-record.md` when P9 runs. Everything else in `$TGT` — your
 `README.md`, source tree, `.gitignore`, your own `.claude/skills/*`, your own
 `.claude/settings.json` — is outside the package. It is never read, overwritten
@@ -667,7 +673,7 @@ installing agent neither chooses it nor invents the words that accompany it:
 
 | `-Mode` | What the owner asserts | What this install may then do |
 | --- | --- | --- |
-| `human-only` | "I will make my own commits; this install authorizes no agent commit." | Copy and verify the 54 files and write the install record, recording the mode. It makes no commit and changes no Git configuration. |
+| `human-only` | "I will make my own commits; this install authorizes no agent commit." | Copy and verify the 57 files and write the install record, recording the mode. It makes no commit and changes no Git configuration. |
 | `agent-commit` | "An agent will commit in this repository." | The same copy and record, but the effective author and committer must be valid non-owner identities; an owner match stops at exit 42. |
 
 There is no default and no inference from the identity values. Pass the token as
@@ -863,7 +869,7 @@ the harness's byte-level CRLF check after the copy (`exit 31`).
 
 ### P4 — Name the package
 
-The copy list is the 54 paths in section 2.3. The loop is driven by that list,
+The copy list is the 57 paths in section 2.3. The loop is driven by that list,
 never by a directory enumeration of `.claude/skills`. The published harness in
 section 7.1 carries the list as `$package`; a mistyped row changes the row count
 or the aggregate, and both fail closed.
@@ -874,7 +880,7 @@ The runnable implementation of P5-P9 is the harness in section 7.1; the bullets
 below state what each step requires and why. The pre-checks run in this order and
 before anything is written:
 
-- **Scope.** Every one of the 54 destination paths (the 20 destination skill
+- **Scope.** Every one of the 57 destination paths (the 21 destination skill
   directories, the two startup files, the nine `docs/paths/` guides and
   `tools/skills-manifest.json`) and the declared `-RecordPath` output are examined,
   together with the existing components of the target path itself. A file elsewhere in your
@@ -893,7 +899,7 @@ before anything is written:
   segment** (the check walks `.claude`, `.claude/skills`, the skill directory and
   `references/`); and must resolve inside the clone (**exit 21**).
 - **Destination links fail closed.** The target root, every existing ancestor of
-  the target, every existing intermediate directory and leaf on the 54 intended
+  the target, every existing intermediate directory and leaf on the 57 intended
   destination paths, and the existing components of `-RecordPath` are inspected
   with `[IO.File]::GetAttributes`; a junction, symbolic link or other reparse
   point stops the run (**exit 23**) with the exact path and link type before any
@@ -920,19 +926,19 @@ before anything is written:
 
 ### P6 — Copy by allow-list only, then the startup files
 
-Copy the **54 listed paths in list order**: the installer loop copies every path
+Copy the **57 listed paths in list order**: the installer loop copies every path
 in the sorted `$package` list (section 7.1), creating parent
 directories as needed and copying each file byte-identically. For a selected
 skill that means its `SKILL.md` and every file under `references/` that the
 package lists, preserving the relative path; nothing else is copied from the
 skill directory. Then copy the two startup files to the
 target root — `AGENTS.md` -> `<target>/AGENTS.md` and `CLAUDE.md` ->
-`<target>/CLAUDE.md` — byte-identically. Composition: 20 `SKILL.md` + 22
-`references/*` = 42 skill-directory files (15 skills x2,
-`agent-startup-context-gate` and `test-plan-designer` x3 each,
-`project-orchestrator` x4, `model-routing-policy` and
-`skill-selection-advisor` x1 each), plus the 2 startup
-files, the 9 guides, the manifest = 54. Nothing is ever deleted, so the procedure cannot
+`<target>/CLAUDE.md` — byte-identically. Composition: 21 `SKILL.md` + 24
+`references/*` = 45 skill-directory files (15 skills x2,
+`agent-startup-context-gate`, `test-plan-designer` and
+`aegis-feedback-tracker` x3 each, `project-orchestrator` x4,
+`model-routing-policy` and `skill-selection-advisor` x1 each), plus the 2 startup
+files, the 9 guides, the manifest = 57. Nothing is ever deleted, so the procedure cannot
 damage an existing tree, and an existing file is **never overwritten**: it is
 skipped only after its hash matches the pinned source, so an interrupted run
 resumes where it stopped.
@@ -940,7 +946,7 @@ resumes where it stopped.
 ### P7 — Refuse eval material, scoped to the installed skills
 
 After the copy, a directory or file named `evals`, `evals.json` or
-`trigger-evals.json` anywhere **inside the 20 installed skill directories** fails
+`trigger-evals.json` anywhere **inside the 21 installed skill directories** fails
 the run (**exit 30**) and is named. A directory named `evals` is caught as well as
 the eval files; your own unrelated skills and files elsewhere are not scanned.
 This is the established verifier's semantics, including its stated limit: the check
@@ -953,9 +959,9 @@ before retrying.
 The published harness in section 7.1 implements every check and exits nonzero on
 the first failure:
 
-1. **Count and scope:** exactly 54 packaged files present, and under the 20 installed skill directories no file outside the list (**exit 30**); 42 skill-directory files plus the 2 startup files, the 9 guides and the manifest.
+1. **Count and scope:** exactly 57 packaged files present, and under the 21 installed skill directories no file outside the list (**exit 30**); 45 skill-directory files plus the 2 startup files, the 9 guides and the manifest.
 2. **Skill pins:** each of the 20 `SKILL.md` files, with CRLF->LF normalization, equals its `tools/skills-manifest.json` entry (**exit 31**).
-3. **Reference and startup pins:** each of the 22 reference files, the 9 guides and the manifest, plus the 2 startup files (34 source pins) matches the pinned source, after P3 has proven the source is the pinned commit and tree and is clean (**exit 31**).
+3. **Reference and startup pins:** each of the 24 reference files, the 9 guides and the manifest, plus the 2 startup files (36 source pins) matches the pinned source, after P3 has proven the source is the pinned commit and tree and is clean (**exit 31**).
 4. **Siblings:** every sibling `SKILL.md` linked by an installed skill exists in
    the destination (**exit 32**).
 5. **No forbidden material:** no eval material, `scripts/`, executable or other
@@ -966,9 +972,9 @@ the first failure:
 **The independent anchor is the aggregate, not the destination.** Checks 2 and 3
 compare the destination with the same clone used for copying, so on their own they
 prove only internal consistency. P8 therefore recomputes the aggregate over the
-installed 54 rows and **fails closed unless it equals the published
-`0f85fe240e6a1bf7b53822d69d2eedf0f4eef2a9b6d3ff6447590b7c9088a686` over 6,848
-serialized bytes and 54 rows**, and P3/P8 verify `git rev-parse HEAD` and
+installed 57 rows and **fails closed unless it equals the published
+`9982777ce54bdee2a2685437196333e7a4c9c2e56486c1163f236321616b2853` over 7,273
+serialized bytes and 57 rows**, and P3/P8 verify `git rev-parse HEAD` and
 `HEAD^{tree}` against the pinned commit and tree before trusting any source-side
 pin. A contaminated clone that does not reproduce the published aggregate does not
 pass.
@@ -979,7 +985,7 @@ The harness writes `docs/consumer-install-record.md` when given `-RecordPath`. I
 refuses an existing record there with **exit 24** before it writes anything, unless
 `-AllowExistingRecord` keeps a record that was already an existing regular file at
 the preflight. A record path that is an existing directory or another non-file, or
-that **equals, contains or is nested under** one of the installer's own 54 outputs,
+that **equals, contains or is nested under** one of the installer's own 57 outputs,
 is refused at **exit 24** too, including when the switch is passed, because P9 can
 only keep a receipt that already exists as a file and a path under a package file
 can never be written. A reparse point at `-RecordPath` is refused earlier and at
@@ -1001,7 +1007,7 @@ The record contains the source commit and tree; the date; the PowerShell, Git an
 mode P2 accepted, and the statement that a `human-only` install made no agent
 commit and changed no Git identity (or, for `agent-commit`, that every agent
 commit needs the accepted non-owner identity, current authority and a DCO
-`Signed-off-by` trailer); the 54 rows (path, bytes, LF, SHA-256) in ordinal
+`Signed-off-by` trailer); the 57 rows (path, bytes, LF, SHA-256) in ordinal
 order; the aggregate with its row count and serialized byte length; the disclosed non-resolving source-repo citations (section 3: the scenario-a runbook and the two coverage-map links) and startup pointers; and the rule that a later
 mismatch is a stop. Without `-RecordPath` the harness still prints the three
 aggregate numbers. Then hand over to your host agent: the front door reads
@@ -1014,12 +1020,12 @@ Save P2's block as `install-mode.ps1` and the block below as
 `install-starter.ps1` in the same directory, then run the harness under
 PowerShell 7.
 
-**Where the two scripts come from.** Both install scripts are committed in this repository at `scripts/consumer-install/install-mode.ps1` and `scripts/consumer-install/install-starter.ps1`. Save them from the blocks below or from a checkout of the revision that publishes this page. The P3 pinned clone (`7563dc15c8bceb473ab129c534e312b9cc684ea2`) carries the earlier helper-script revision (it still pins `191dbcd5`), not the blocks below, so do not run that copy - the pin is what P3 and P8 check the 54 package files against, and the two helper scripts are not part of the 54. Whichever copy you use, check the published hash before you run them, which is D1 condition (1) made checkable. For each file, the committed file is the same bytes as the block below, followed by one newline, so a hash taken over the saved file matches this table.
+**Where the two scripts come from.** Both install scripts are committed in this repository at `scripts/consumer-install/install-mode.ps1` and `scripts/consumer-install/install-starter.ps1`. Save them from the blocks below or from a checkout of the revision that publishes this page. The P3 pinned clone (`7563dc15c8bceb473ab129c534e312b9cc684ea2`) carries the earlier helper-script revision (it still pins `191dbcd5`), not the blocks below, so do not run that copy - the pin is what P3 and P8 check the 57 package files against, and the two helper scripts are not part of the 57. Whichever copy you use, check the published hash before you run them, which is D1 condition (1) made checkable. For each file, the committed file is the same bytes as the block below, followed by one newline, so a hash taken over the saved file matches this table.
 
 | File | Path in this repository | Bytes | LF | SHA-256 |
 | --- | --- | --- | --- | --- |
 | install-mode.ps1 | scripts/consumer-install/install-mode.ps1 | 6493 | 105 | fd01fce7806c74e92f0fdf877c1cb58ed7704e8f24a316cccbce91b1dd7398ea |
-| install-starter.ps1 | scripts/consumer-install/install-starter.ps1 | 40122 | 675 | 481fc9a6697b3a0e3e122142407182f3b21c88d82c4fddfb85acd09207581c96 |
+| install-starter.ps1 | scripts/consumer-install/install-starter.ps1 | 40334 | 678 | 18b3954eb590c503b39ba8e8204a7f9fc66deaf3825a3ac0f1f91033c7e20598 |
 
 The `install-mode.ps1` row is the identity the page already published and does not move; the `install-starter.ps1` row is the identity of the block below at this revision. Recompute the row from the file you hold (`(Get-FileHash -Algorithm SHA256 <path>).Hash`) and check this hash before you run the file; a mismatch means the bytes are not the published file, so stop.
 
@@ -1033,7 +1039,7 @@ pwsh -NoProfile -File .\install-starter.ps1 -Src C:\path\to\pinned-clone -Tgt C:
 It is a complete, runnable form of the P2 gate invocation and P5-P9: the failure
 paths write to stderr and `exit`, never `Write-Error`, so an inherited
 `$ErrorActionPreference = 'Stop'` cannot turn a documented code into exit 1. It
-defines `$package` (the 54 paths) and takes `$Src`, `$Tgt`, `$Mode`,
+defines `$package` (the 57 paths) and takes `$Src`, `$Tgt`, `$Mode`,
 `-OwnerAuthorization`, `$ModeGate`, `$Sh`, `-RecordPath`, `-AllowExistingRecord` and
 `-Verify` as parameters. An existing `-RecordPath` is refused at **exit 24** before the first
 package write unless `-AllowExistingRecord` keeps a record that was already an
@@ -1063,7 +1069,7 @@ intermediate destination directory, existing destination leaf or install-record
 path that is a junction, symbolic link or other reparse point (**exit 23**,
 naming the exact path and link type); the refusal happens before any package or
 record write. On a quiescent target tree with no such reparse point on a
-destination path, it writes nothing outside the 54 package paths and the install
+destination path, it writes nothing outside the 57 package paths and the install
 record. The preflight is not a boundary against concurrent replacement of a
 directory between the check and the write (section 1.3).
 
@@ -1071,7 +1077,7 @@ directory between the check and the write (section 1.3).
 
 **Shell discovery.** If you pass `-Sh`, the harness uses that value exactly as given; if you omit it, the harness searches for a POSIX shell: on Windows, PATH first, then the Git installation that owns `git` (its `bin\sh.exe`, then `usr\bin\sh.exe`) and the two standard Git for Windows locations; elsewhere, `/bin/sh` first, then `/usr/bin/sh`, then PATH. A shell that is absent, or one that is found but does not answer, is the documented prerequisite failure at **exit 1**; the message names the fix, including install Git for Windows and a POSIX sh, and the absent case keeps `no sh at <path>`.
 
-**Verify mode (read-only).** `-Verify -Src <pinned clone> -Tgt <product>` checks an installed tree and writes nothing into your product repository or the install record (P3 reads the source clone with `git status`, which may let Git refresh that clone's own index metadata - not a product or record write): it repeats the P5a containment walk read-only over the target and the 54 destination paths before P7, so a junction, symbolic link or other reparse point on that chain is refused at **exit 1** (the install path refuses the same walk at **23**); it also runs the source-path validation read-only, so a missing, hidden or reparse-point source path is refused at **21**, and a manifest that cannot be read or parsed, or whose source revision is not an ancestor of the pin, is refused at **31**; it still requires `-Src` and `-Tgt`, still runs P3's pin assertions (a mismatch is **exit 31**), skips the mode gate and prints `VERIFY: mode gate skipped (read-only; nothing is written)`, skips P5 and P6 and continues at P7, then runs P8 unchanged, so the five `P8:` lines print exactly as in an install run, and it ends with `VERIFY: read-only run complete; 54 files verified; nothing written`. It needs no `-Mode` and no `-OwnerAuthorization`, and `-RecordPath` is refused (**exit 1**) because a read-only run may not write a record. Verify uses the harness's own exit codes - 0 clean, 1 for a missing or unusable target or shell, 21 for a source path that is missing, hidden or a reparse point, 30/31/32 for the P7/P8 findings - and reports no findings-only 1 and no exit 2. It checks the 54 installed files and not the state file: `check-project-state` stays deferred because no written shape rule for docs/project-state.md exists outside skill prose and Python tooling, and the starter promises no Python (section 5).
+**Verify mode (read-only).** `-Verify -Src <pinned clone> -Tgt <product>` checks an installed tree and writes nothing into your product repository or the install record (P3 reads the source clone with `git status`, which may let Git refresh that clone's own index metadata - not a product or record write): it repeats the P5a containment walk read-only over the target and the 57 destination paths before P7, so a junction, symbolic link or other reparse point on that chain is refused at **exit 1** (the install path refuses the same walk at **23**); it also runs the source-path validation read-only, so a missing, hidden or reparse-point source path is refused at **21**, and a manifest that cannot be read or parsed, or whose source revision is not an ancestor of the pin, is refused at **31**; it still requires `-Src` and `-Tgt`, still runs P3's pin assertions (a mismatch is **exit 31**), skips the mode gate and prints `VERIFY: mode gate skipped (read-only; nothing is written)`, skips P5 and P6 and continues at P7, then runs P8 unchanged, so the five `P8:` lines print exactly as in an install run, and it ends with `VERIFY: read-only run complete; 57 files verified; nothing written`. It needs no `-Mode` and no `-OwnerAuthorization`, and `-RecordPath` is refused (**exit 1**) because a read-only run may not write a record. Verify uses the harness's own exit codes - 0 clean, 1 for a missing or unusable target or shell, 21 for a source path that is missing, hidden or a reparse point, 30/31/32 for the P7/P8 findings - and reports no findings-only 1 and no exit 2. It checks the 57 installed files and not the state file: `check-project-state` stays deferred because no written shape rule for docs/project-state.md exists outside skill prose and Python tooling, and the starter promises no Python (section 5).
 
 ```powershell
 param(
@@ -1097,9 +1103,9 @@ $ErrorActionPreference = 'Stop'
 $PSNativeCommandArgumentPassing = 'Standard'
 $PinCommit = '7563dc15c8bceb473ab129c534e312b9cc684ea2'
 $PinTree   = 'a750ed95fee2011d51364894c0acdb8771dfe46c'
-$AggSha    = '0f85fe240e6a1bf7b53822d69d2eedf0f4eef2a9b6d3ff6447590b7c9088a686'
-$AggRows   = 54
-$AggBytes  = 6848
+$AggSha    = '9982777ce54bdee2a2685437196333e7a4c9c2e56486c1163f236321616b2853'
+$AggRows   = 57
+$AggBytes  = 7273
 $GateSha   = 'fd01fce7806c74e92f0fdf877c1cb58ed7704e8f24a316cccbce91b1dd7398ea'
 $GateBodySha = '36bce8638b4cbde31dbbec772c335c41fd9136004d029430cc5bf6c8112877f4'
 
@@ -1223,8 +1229,11 @@ if ($Verify) {
   $Mode = $Mode.Trim()
 }
 
-# P4 - the 54-path package list, transcribed from section 2.3 (ordinal order).
+# P4 - the 57-path package list, transcribed from section 2.3 (ordinal order).
 $package = @(
+  '.claude/skills/aegis-feedback-tracker/SKILL.md'
+  '.claude/skills/aegis-feedback-tracker/references/accuracy-privacy-and-saving.md'
+  '.claude/skills/aegis-feedback-tracker/references/tracker-file-formats.md'
   '.claude/skills/agent-startup-context-gate/SKILL.md'
   '.claude/skills/agent-startup-context-gate/references/context-source-checklist.md'
   '.claude/skills/agent-startup-context-gate/references/shared-local-resource-coordination.md'
@@ -1280,10 +1289,10 @@ $package = @(
   'docs/paths/test-your-app.md'
   'tools/skills-manifest.json'
 )
-if ($package.Count -ne 54) { Stop-Step 31 "package list has $($package.Count) rows, expected 54" }
+if ($package.Count -ne 57) { Stop-Step 31 "package list has $($package.Count) rows, expected 57" }
 $skillDirs = @($package | Where-Object { $_ -like '.claude/skills/*' } |
   ForEach-Object { ($_ -split '/')[0..2] -join '/' } | Sort-Object -Unique)
-if ($skillDirs.Count -ne 20) { Stop-Step 31 "package list yields $($skillDirs.Count) skill directories, expected 20" }
+if ($skillDirs.Count -ne 21) { Stop-Step 31 "package list yields $($skillDirs.Count) skill directories, expected 21" }
 
 # P3 identity - the clone must be the pinned commit/tree and clean.
 $head = (& git -C $Src rev-parse HEAD 2>$null | Out-String).Trim()
@@ -1340,7 +1349,7 @@ function Assert-SourcePackage([int]$Code = 21) {
 # the link.
 $destChecked = @{}
 # The refusal text depends on the phase: P5 runs before any write, while P9's
-# record-temp re-walk runs after the 54 package files are written.
+# record-temp re-walk runs after the 57 package files are written.
 $nothingWritten = 'nothing was written'
 $refusingBeforeWrite = 'refusing before any write'
 function Get-DestinationAttributes([string]$Path, [int]$Code = 23) {
@@ -1390,7 +1399,7 @@ function Assert-DestinationPath([string]$Path, [string]$Root, [int]$Code = 23) {
 }
 
 # Verify mode repeats the P5a containment walk read-only, before P7. A junction,
-# symbolic link or other reparse point on the target chain or any of the 54
+# symbolic link or other reparse point on the target chain or any of the 57
 # destination paths is refused at exit 1 (an unusable target); the message names
 # the exact path and link type, and nothing is written, followed or hashed.
 if ($Verify) {
@@ -1529,7 +1538,7 @@ if (-not $Verify) {
 $nothingWritten = 'the package copy is complete; no record was written'
 $refusingBeforeWrite = 'refusing after the package copy; no record was written'
 
-# P7 - eval material, scoped to the 20 installed skill directories. A directory
+# P7 - eval material, scoped to the 21 installed skill directories. A directory
 # named evals is caught as well as the eval files. Unrelated files elsewhere in
 # the target are outside the install and are neither read nor rejected.
 foreach ($dir in $skillDirs) {
@@ -1548,7 +1557,7 @@ $rows = New-Object System.Collections.Generic.List[object]
 $missing = @($package | Where-Object {
   -not (Test-Path -LiteralPath (Join-Path $Tgt ($_ -replace '/', [IO.Path]::DirectorySeparatorChar)) -PathType Leaf)
 })
-if ($missing.Count) { Stop-Step 30 "missing $($missing.Count) of 54: $($missing[0])" }
+if ($missing.Count) { Stop-Step 30 "missing $($missing.Count) of 57: $($missing[0])" }
 
 $extra = @()
 foreach ($dir in $skillDirs) {
@@ -1565,7 +1574,7 @@ foreach ($dir in $skillDirs) {
   $full = Join-Path $Tgt ($dir -replace '/', [IO.Path]::DirectorySeparatorChar)
   $installedSkillFiles += @(Get-ChildItem -LiteralPath $full -Recurse -Force -File -ErrorAction Stop).Count
 }
-if ($installedSkillFiles -ne 42) { Stop-Step 30 "installed skill files: $installedSkillFiles, expected 42 (54 paths minus the 2 startup files, minus 9 guides, minus the manifest)" }
+if ($installedSkillFiles -ne 45) { Stop-Step 30 "installed skill files: $installedSkillFiles, expected 45 (57 paths minus the 2 startup files, minus 9 guides, minus the manifest)" }
 
 foreach ($rel in $package) {
   $dst = Join-Path $Tgt ($rel -replace '/', [IO.Path]::DirectorySeparatorChar)
@@ -1638,7 +1647,7 @@ foreach ($rel in ($package | Where-Object { $_ -notlike '.claude/skills/*/SKILL.
   if ((Get-FileSha256 $dst) -ne $srcHash) { Stop-Step 31 "source pin mismatch: $rel" }
   $sourcePins++
 }
-if ($manifestPins -ne 20 -or $sourcePins -ne 34) { Stop-Step 31 "pin counts $manifestPins/$sourcePins, expected 20/34" }
+if ($manifestPins -ne 21 -or $sourcePins -ne 36) { Stop-Step 31 "pin counts $manifestPins/$sourcePins, expected 21/36" }
 
 $siblingMissing = @()
 foreach ($rel in ($package | Where-Object { $_ -like '.claude/skills/*' })) {
@@ -1664,7 +1673,7 @@ Write-Output ('P8: source_pins=PASS {0}/{0}' -f $sourcePins)
 Write-Output 'P8: siblings=PASS absent=0'
 Write-Output 'P8: forbidden=PASS none'
 if ($Verify) {
-  Write-Output 'VERIFY: read-only run complete; 54 files verified; nothing written'
+  Write-Output 'VERIFY: read-only run complete; 57 files verified; nothing written'
   exit 0
 }
 Write-Output ('P9: rows={0} serialized_bytes={1} aggregate={2} (matches the published value)' -f $rows.Count, $serialized.Length, $aggregate)
@@ -1703,7 +1712,7 @@ if ($RecordPath) {
     } else {
       [void]$record.AppendLine('- Agent commit: only under the accepted non-owner identity, with current authority and a DCO Signed-off-by trailer on every commit.')
     }
-    [void]$record.AppendLine('- Rows: 54; serialized bytes: ' + $serialized.Length + '; aggregate: ' + $aggregate)
+    [void]$record.AppendLine('- Rows: 57; serialized bytes: ' + $serialized.Length + '; aggregate: ' + $aggregate)
     [void]$record.AppendLine('- Result: P5-P8 exit 0. A later mismatch in any row is a stop, not a warning.')
     [void]$record.AppendLine('- Section 3 discloses the non-resolving source-repo citations (docs/acceptance/scenario-a-runbook.md, the two docs/skills/coverage-map.json links, and the catalog''s source-only link targets) and the startup files'' Role A governance pointers; the advisor disclosure: the source catalog is not installed, so the advisor reports it as missing and gives only a provisional (non-definitive) shortlist; it is included as the README''s shortlist door and as the pointer to the source-only catalog; links from the nine copied guides to skills outside the package follow section 4.1 install-on-demand')
     [void]$record.AppendLine('')
@@ -1747,7 +1756,7 @@ if ($RecordPath) {
     Write-Output "P9: install record written: $RecordPath"
   }
 }
-Write-Output 'OK: 54 installed files; closure, pins, siblings, eval and aggregate checks passed'
+Write-Output 'OK: 57 installed files; closure, pins, siblings, eval and aggregate checks passed'
 exit 0
 ```
 Role B planning: the consumer repository uses the same plan-of-record-author and plan-audit-reviewer contracts; this design-round re-pin installs those contracts at the new pin 7563dc15c8bceb473ab129c534e312b9cc684ea2, while an install from the retired published pin 2fef11dd still carries the previous contracts.
@@ -1886,13 +1895,13 @@ Each code stops; none warns and continues.
 
 | Code | Meaning | What you see | Next permitted action |
 | --- | --- | --- | --- |
-| 1 | Prerequisite failure | `exit 1: no sh at <path>` from the published harness, or `STOP: no Git sh.exe found` from the prerequisite snippet; also a missing source/target clone, a `sh` that did not answer, a `-ModeGate` file whose SHA-256 is not the published `install-mode.ps1`, or, in verify mode, a junction, symbolic link or other reparse point on the target chain or a destination path (the install path refuses that same walk at 23). The source/target and gate checks run before any write. The published harness probes `sh` at the end of P8, so that path stops **after** the 54 files are written - the install is resumable from there and no record is written | Check that Git's `sh.exe` is found and the source/target paths exist, then re-run; the install is resumable from the post-copy stop. |
+| 1 | Prerequisite failure | `exit 1: no sh at <path>` from the published harness, or `STOP: no Git sh.exe found` from the prerequisite snippet; also a missing source/target clone, a `sh` that did not answer, a `-ModeGate` file whose SHA-256 is not the published `install-mode.ps1`, or, in verify mode, a junction, symbolic link or other reparse point on the target chain or a destination path (the install path refuses that same walk at 23). The source/target and gate checks run before any write. The published harness probes `sh` at the end of P8, so that path stops **after** the 57 files are written - the install is resumable from there and no record is written | Check that Git's `sh.exe` is found and the source/target paths exist, then re-run; the install is resumable from the post-copy stop. |
 | 20 | Destination collision (skill file, guide or manifest) | The exact destination. P5 preflight collisions (foreign material in a skill directory, a differing or non-file guide/manifest leaf, or a regular file at a destination parent path) are refused **before any write**. A P6 copy-time collision (a file that appeared after P5 and differs) can occur **after earlier rows were copied**, so the target may be partially installed; nothing is overwritten. | Remove or rename the colliding destination, or choose a different target, then re-run. |
 | 21 | Unsafe or missing source path | The `..`/reparse-point segment or the missing file; nothing written | Supply the missing source file or remove the `..`/link path, then re-run; nothing was written. |
 | 22 | Startup-file conflict | The differing file; existing bytes unchanged | Move the existing startup file aside (after keeping a copy), then re-run; the installer never merges it in place. |
 | 23 | Unsafe destination path (junction, symbolic link or other reparse point) | The exact path and the link type/target; refused before any package or record write, including a reparse point at `-RecordPath`, which is a **23** and never a 24. P9 re-reads the record leaf's attributes after the preflight (attributes only, never followed), so a link swapped in after the walk is refused at **23** too; by then the package copy is complete and no record is written | Remove the junction or symbolic link and restore the real directory or file at that path, then re-run. |
-| 24 | Install record path cannot be used | The exact path. An existing path at `-RecordPath`, an existing directory or other non-file under `-AllowExistingRecord`, and a path that equals, contains **or is nested under** one of the 54 package outputs are all refused before any package or record write. `-AllowExistingRecord` keeps a record only when the path was an existing regular file at the preflight, leaves it unchanged, and does not read or verify its contents (the identical-install claim is operator-attested). A record **file** that first appears after the preflight is refused at 24 with or without the switch and no new record is written, though the package copy has already completed. A reparse point at the record path is refused by the containment walk at **23**, not here, and P9 re-checks the leaf for one that appeared after that walk | Choose a new `-RecordPath`; use `-AllowExistingRecord` only to keep an existing identical record. |
-| 25 | The install record could not be written atomically | The record path and the underlying error; the unique same-directory temp file is removed (best effort) and no new record is left at `-RecordPath`, so a partial receipt cannot be read as one. The message states that the **54 package files are already written** at this point ("the package copy is complete but no record was written"); a P9 containment failure on the record temp reports the same scope. Directory creation for the record is part of this same contract, so a directory-creation failure is 25, not 1 | Free the record path (permissions/space) and re-run; the 54 package files are already written. |
+| 24 | Install record path cannot be used | The exact path. An existing path at `-RecordPath`, an existing directory or other non-file under `-AllowExistingRecord`, and a path that equals, contains **or is nested under** one of the 57 package outputs are all refused before any package or record write. `-AllowExistingRecord` keeps a record only when the path was an existing regular file at the preflight, leaves it unchanged, and does not read or verify its contents (the identical-install claim is operator-attested). A record **file** that first appears after the preflight is refused at 24 with or without the switch and no new record is written, though the package copy has already completed. A reparse point at the record path is refused by the containment walk at **23**, not here, and P9 re-checks the leaf for one that appeared after that walk | Choose a new `-RecordPath`; use `-AllowExistingRecord` only to keep an existing identical record. |
+| 25 | The install record could not be written atomically | The record path and the underlying error; the unique same-directory temp file is removed (best effort) and no new record is left at `-RecordPath`, so a partial receipt cannot be read as one. The message states that the **57 package files are already written** at this point ("the package copy is complete but no record was written"); a P9 containment failure on the record temp reports the same scope. Directory creation for the record is part of this same contract, so a directory-creation failure is 25, not 1 | Free the record path (permissions/space) and re-run; the 57 package files are already written. |
 | 30 | Closure, count or eval-material failure | The offending path or the count found | Quarantine the named file (keep it, do not delete) or restore the missing file, then re-run. |
 | 31 | Pin or byte mismatch (including a CRLF checkout or an aggregate mismatch, and in install mode a source file that disappears or becomes unreadable after the P6 copy) | The exact file, or the aggregate comparison that failed | Restore the named file from the pinned source, or move your local edit aside, then re-run. |
 | 32 | Missing sibling dependency | The installed skill that links it and the absent sibling it names, as `<skill> links <sibling>/SKILL.md` | Restore the missing sibling file from the pinned source, then re-run the same command. |
@@ -1910,7 +1919,7 @@ is not a live status view and is not an install-recovery step.
 
 ### 7.3 Historical: transitioning an installed v1 package to v2
 
-This section is retained as history for the v1->v2 (39->41 file) transition. It is not the current 54-file package procedure; do not use its 41-row completion rule for the current package. The current definition is sections 2, 7.1 and 7.2.
+This section is retained as history for the v1->v2 (39->41 file) transition. It is not the current 57-file package procedure; do not use its 41-row completion rule for the current package. The current definition is sections 2, 7.1 and 7.2.
 
 A consumer repository that already holds the published 39-file v1 starter moves to
 the 41-file v2 starter by running the **same** procedure in sections P0-P9 with the
@@ -1960,7 +1969,7 @@ run, check the three preconditions the installer does not check for you:
   the installer enforces this: an existing file there stops the run with **exit
   24** before any package file or record is written (section 7.2). A path that is
   not a regular file, and a path that equals one of the 41 package outputs (the historical v2 package; section 7.2 records the
-  current 54-file rule; for
+  current 57-file rule; for
   example `AGENTS.md`), are refused at **24** as well. The `Test-Path` guard in
   the block below still stops earlier, which is only a faster failure. If a file is already there - stale, partial, or copied from
   another run - quarantine it (move it aside) before the run, so audit evidence
@@ -2172,17 +2181,17 @@ A row takes the strongest state its observation supports and no stronger state. 
 | --- | --- | --- | --- | --- |
 | 1 | Host, OS and host-agent capability | **UNRUN** | Not observed on your host. The page observed one host - the measured host in section 6, with PowerShell and Windows paths, and DeepSeek Harness (`deepseek-flash`) as the host agent - and its rows are "a checklist, not a claim that another host behaves the same way". MET on the measured host: DeepSeek Harness (`deepseek-flash`), the agent used for the measured run, reading `AGENTS.md`/`CLAUDE.md` and running the journey. UNMET is a host coding agent that does not read those files or does not run the gate's own check at J1 step 2. | Record your host at P0: `$PSVersionTable.PSVersion.ToString()`, `git --version`, the resolved `sh` path and your host agent's version (or `host-agent: unknown` and where you looked). Have the host agent run the startup gate's own presence/owner check at J1 step 2; the install does not run it. |
 | 2 | Git 2.x and an LF checkout | **UNRUN** | Not observed on your host. MET on the measured host: `git 2.55.0.windows.5`, and `git ls-files --eol` reports `w/lf` for all 39 v1 paths with 0 CRLF bytes (measured 2026-10-27; the two v2 files checked from the pinned blobs on 2026-10-28). UNMET is an executed check that finds a CRLF checkout, which changes the bytes and the aggregate and stops at exit 31. | Clone the pinned commit at P3 and let P3/P8 prove the checkout. If you reuse a checkout, run `git ls-files --eol`; restore any non-LF path from the pinned source, or move your local edit aside, then re-run (exit 31). |
-| 3 | A POSIX `sh`, invoked by absolute path | **UNRUN** | Not observed on your host. Presence is not execution: P8 probes the recorded `sh` with `echo ok` at the end of P8, after the 54 files are written, and UNMET is that failed probe, reported as `exit 1: no sh at <path>`. MET on the measured host: `C:\Program Files\Git\bin\sh.exe` exists and runs (exit 0); `Get-Command sh` is empty and `Get-Command bash` resolves to the WindowsApps WSL stub, which fails. | Resolve the absolute path at P0 with `& <path> -c 'echo ok'` and stop if it does not print `ok`; pass that path as `-Sh` to section 7.1. A bare `sh` or `bash` is not a substitute. |
+| 3 | A POSIX `sh`, invoked by absolute path | **UNRUN** | Not observed on your host. Presence is not execution: P8 probes the recorded `sh` with `echo ok` at the end of P8, after the 57 files are written, and UNMET is that failed probe, reported as `exit 1: no sh at <path>`. MET on the measured host: `C:\Program Files\Git\bin\sh.exe` exists and runs (exit 0); `Get-Command sh` is empty and `Get-Command bash` resolves to the WindowsApps WSL stub, which fails. | Resolve the absolute path at P0 with `& <path> -c 'echo ok'` and stop if it does not print `ok`; pass that path as `-Sh` to section 7.1. A bare `sh` or `bash` is not a substitute. |
 | 4 | PowerShell 7 for the scripted procedure | **UNRUN** | Not observed on your host. MET on the measured host: PowerShell 7.6.6 runs the published harness. UNMET is an observed host with no PowerShell 7 - the version query returns 5.1 or nothing. On the measured host the 5.1 effective policy is Restricted, so `powershell.exe -File` fails at load (exit 1) while the same file under pwsh 7 exits 0; that is a host-policy block, so it stays UNRUN with the remaining action "run the same `.ps1` under pwsh 7", not UNMET. Do not paste the harness into a 5.1 session: `exit N` closes the session and the code cannot be observed. | Run section 7.1 as `pwsh -NoProfile -File .\install-starter.ps1 ...`; keep PowerShell 5.1 for interactive inspection only. |
-| 5 | Target-path writability and containment | **UNRUN** | Not observed on your target. No byte is written until P5, and before a directory is created or a file copied the harness refuses a target root, target ancestor, intermediate destination directory, existing destination leaf or install-record path that is a junction, symbolic link or other reparse point (exit 23); P5 also refuses a preflight collision such as foreign material in a skill directory or a differing guide/manifest leaf (exit 20). Writability itself is proven only by the run: MET is exit 0 with the 54 files written; UNMET is an executed stop at 20, 23 or 25, with 25 reporting that the package copy is complete while no record was written. The preflight is not a boundary against another process replacing a directory between the check and the copy (section 1.3). | Run section 7.1 against a target with no reparse point on a destination path. On exit 20 or 23, use the exact path in the message and the next permitted action for that code (section 7.2); on exit 25, free the record path and re-run - the 54 files are already written. |
+| 5 | Target-path writability and containment | **UNRUN** | Not observed on your target. No byte is written until P5, and before a directory is created or a file copied the harness refuses a target root, target ancestor, intermediate destination directory, existing destination leaf or install-record path that is a junction, symbolic link or other reparse point (exit 23); P5 also refuses a preflight collision such as foreign material in a skill directory or a differing guide/manifest leaf (exit 20). Writability itself is proven only by the run: MET is exit 0 with the 57 files written; UNMET is an executed stop at 20, 23 or 25, with 25 reporting that the package copy is complete while no record was written. The preflight is not a boundary against another process replacing a directory between the check and the copy (section 1.3). | Run section 7.1 against a target with no reparse point on a destination path. On exit 20 or 23, use the exact path in the message and the next permitted action for that code (section 7.2); on exit 25, free the record path and re-run - the 57 files are already written. |
 | 6 | Owner record and identity match | **UNRUN** | Not observed on your host. The owner record is `--local` Git config and the effective identity is whatever `git var` reports; P2 reads the owner record (exit 41) and then the effective identity (exit 42), so the observation is the P2 run itself. MET is P2's acceptance line, which reports `owner_match=`; UNMET is exit 41 (owner record missing or incomplete) or exit 42 (identity missing or unparsable, or an `agent-commit` identity matching the owner). A `human-only` install does not exit 42 on an owner match because it makes no commit - a mode decision, not a relaxed agent check - and both modes still need a parsable identity because P2 reports `owner_match=` in its acceptance line. | Run P2. If it exits 41, set the owner name and email as section 8.2 shows; if it exits 42 for a missing or unparsable identity, set a parsable one; if it exits 42 because an `agent-commit` identity matches the owner, either set a distinct non-owner identity with the human's words and re-run `-Mode agent-commit`, or take the `human-only` route, as section 8.3 shows. |
-| 7 | No existing install record at `-RecordPath` | **UNRUN** | Not observed on your target. P9 refuses an existing path at `-RecordPath` with exit 24 before the first package write. MET is an observed fresh path: the preflight found no existing file there and the run wrote a new record (`P9: install record written: <path>`). UNMET is exit 24 for an existing path without `-AllowExistingRecord`, or for a path that is a directory or another non-file, or that equals, contains or is nested under one of the 54 package outputs. The `-AllowExistingRecord` branch is **UNRUN, never MET**: the switch keeps a record that was already an existing regular file at the preflight, but it does not read or verify it, so its "identical install" is the caller's attestation, not an installer check; the remaining action is to verify that record yourself (its rows and aggregate, per sections 9.1 and 9.2) or to choose a new path. | Choose a new `-RecordPath` under the target. Use `-AllowExistingRecord` only to keep an existing regular file, and then treat that kept record as operator-attested, not installer-verified. |
+| 7 | No existing install record at `-RecordPath` | **UNRUN** | Not observed on your target. P9 refuses an existing path at `-RecordPath` with exit 24 before the first package write. MET is an observed fresh path: the preflight found no existing file there and the run wrote a new record (`P9: install record written: <path>`). UNMET is exit 24 for an existing path without `-AllowExistingRecord`, or for a path that is a directory or another non-file, or that equals, contains or is nested under one of the 57 package outputs. The `-AllowExistingRecord` branch is **UNRUN, never MET**: the switch keeps a record that was already an existing regular file at the preflight, but it does not read or verify it, so its "identical install" is the caller's attestation, not an installer check; the remaining action is to verify that record yourself (its rows and aggregate, per sections 9.1 and 9.2) or to choose a new path. | Choose a new `-RecordPath` under the target. Use `-AllowExistingRecord` only to keep an existing regular file, and then treat that kept record as operator-attested, not installer-verified. |
 
 **The mode choice: `human-only` or `agent-commit`.** The mode is the owner's statement, made before either identity record is read; there is no default and no inference from the identity values.
 
 | `-Mode` | What the owner asserts | What this install may then do | The P2 acceptance line |
 | --- | --- | --- | --- |
-| `human-only` | "I will make my own commits; this install authorizes no agent commit." | Copy and verify the 54 files and write the install record, recording the mode. It makes no commit and changes no Git configuration. | `P2: mode=human-only owner_match=<yes or no> identity=not-recorded install_commit=none identity_mutation=none` then `P2: accepted; this install makes no commit and changes no Git configuration; a later agent commit is re-gated by this same check` |
+| `human-only` | "I will make my own commits; this install authorizes no agent commit." | Copy and verify the 57 files and write the install record, recording the mode. It makes no commit and changes no Git configuration. | `P2: mode=human-only owner_match=<yes or no> identity=not-recorded install_commit=none identity_mutation=none` then `P2: accepted; this install makes no commit and changes no Git configuration; a later agent commit is re-gated by this same check` |
 | `agent-commit` | "An agent will commit in this repository." | The same copy and record, but the effective author and committer must be valid non-owner identities; an owner match stops at exit 42. | `P2: mode=agent-commit owner_match=no identity=<name> <email>` then `P2: accepted; every agent commit additionally needs current commit authority and a DCO Signed-off-by trailer` |
 
 The mode and the owner's exact words are checked first (exit 43), then the owner record (exit 41), then the effective identity (exit 42); all three stop before the copy, and the gate writes nothing, makes no commit and never runs `git config` in write mode. The harness trims the mode once and uses that normalized value for the install record and every later branch, so `-Mode ' human-only '` is branched on and recorded exactly as `human-only`; section 9.1 lists the install mode P2 accepted among the record's contents. A missing, empty or unrecognised mode, or a missing authorization, exits 43 before anything is written, so the record cannot name a mode the gate did not accept.
@@ -2191,12 +2200,12 @@ The mode and the owner's exact words are checked first (exit 43), then the owner
 
 | Check (the line as printed) | Proves | Does not prove |
 | --- | --- | --- |
-| `P8: count_check=PASS installed=54 extra=0` | Exactly 54 packaged files are present, and under the 20 installed skill directories no file outside the list is present (42 skill-directory files plus the 2 startup files, the 9 guides and the manifest). | That any file's bytes match a pin, that a sibling exists, that no forbidden material remains, that the recorded `sh` executes, or that the aggregate equals the published value - count and scope only. |
-| `P8: manifest_pins=PASS 20/20` | Each of the 20 `SKILL.md` files, with CRLF->LF normalization, equals its `tools/skills-manifest.json` entry. | That the manifest is the pinned one (that is `source_pins`), that the reference, guide and startup files match, or that the destination is uncontaminated: it compares the destination with the same clone used for copying, so on its own it proves only internal consistency. |
-| `P8: source_pins=PASS 34/34` | Each of the 22 reference files, the 9 guides, the manifest and the 2 startup files (34 source pins) matches the pinned source, after P3 proved the source is the pinned commit and tree and is clean. | The 20 `SKILL.md` files (that is `manifest_pins`), sibling presence, forbidden material, or the aggregate; like `manifest_pins` it compares the destination with the copy clone, so it is consistency, not the independent anchor. |
+| `P8: count_check=PASS installed=57 extra=0` | Exactly 57 packaged files are present, and under the 21 installed skill directories no file outside the list is present (45 skill-directory files plus the 2 startup files, the 9 guides and the manifest). | That any file's bytes match a pin, that a sibling exists, that no forbidden material remains, that the recorded `sh` executes, or that the aggregate equals the published value - count and scope only. |
+| `P8: manifest_pins=PASS 21/21` | Each of the 21 `SKILL.md` files, with CRLF->LF normalization, equals its `tools/skills-manifest.json` entry. | That the manifest is the pinned one (that is `source_pins`), that the reference, guide and startup files match, or that the destination is uncontaminated: it compares the destination with the same clone used for copying, so on its own it proves only internal consistency. |
+| `P8: source_pins=PASS 36/36` | Each of the 24 reference files, the 9 guides, the manifest and the 2 startup files (36 source pins) matches the pinned source, after P3 proved the source is the pinned commit and tree and is clean. | The 20 `SKILL.md` files (that is `manifest_pins`), sibling presence, forbidden material, or the aggregate; like `manifest_pins` it compares the destination with the copy clone, so it is consistency, not the independent anchor. |
 | `P8: siblings=PASS absent=0` | Every sibling `SKILL.md` linked by an installed skill exists in the destination. | That the sibling's bytes or pins are right (a present file is not thereby a pinned file), that no forbidden material remains, or that the aggregate matches. |
-| `P8: forbidden=PASS none` | No eval material, `scripts/`, executable or other file outside the package is present inside the 20 installed skill directories. | That unrelated files elsewhere in the target are absent - they are outside the install and are neither read nor rejected - nor any pin or the aggregate. |
-| `P9: rows=54 serialized_bytes=6848 aggregate=0f85fe240e6a1bf7b53822d69d2eedf0f4eef2a9b6d3ff6447590b7c9088a686 (matches the published value)` | The aggregate recomputed over the installed 54 rows equals the published value over 6,848 serialized bytes and 54 rows. This is the independent anchor, and P3/P8 verify `git rev-parse HEAD` and `HEAD^{tree}` against the pinned commit and tree before trusting any source-side pin. | That an install record exists - without `-RecordPath` the harness still prints the three aggregate numbers; that a mismatch would name an individual row - it does not; or that the record belongs to this target and run - row count and aggregate alone do not establish provenance. |
+| `P8: forbidden=PASS none` | No eval material, `scripts/`, executable or other file outside the package is present inside the 21 installed skill directories. | That unrelated files elsewhere in the target are absent - they are outside the install and are neither read nor rejected - nor any pin or the aggregate. |
+| `P9: rows=57 serialized_bytes=7273 aggregate=9982777ce54bdee2a2685437196333e7a4c9c2e56486c1163f236321616b2853 (matches the published value)` | The aggregate recomputed over the installed 57 rows equals the published value over 7,273 serialized bytes and 57 rows. This is the independent anchor, and P3/P8 verify `git rev-parse HEAD` and `HEAD^{tree}` against the pinned commit and tree before trusting any source-side pin. | That an install record exists - without `-RecordPath` the harness still prints the three aggregate numbers; that a mismatch would name an individual row - it does not; or that the record belongs to this target and run - row count and aggregate alone do not establish provenance. |
 | `P9: install record written: <path>` (or `P9: install record already present, left unchanged: <path>`) | That the record path was written by this run, or - with `-AllowExistingRecord` - that an existing regular file was left unchanged. The write goes to a unique create-new temp file in the record's own directory that is renamed into place, so an interrupted or failed write leaves no partial record (exit 25). | That the record's contents are correct or fresh: the kept-record branch does not read or verify the file, so an unchanged record is the caller's attestation, not an installer check; and this line alone does not prove the aggregate - that is the `P9: rows=...` line. The record is identity evidence, not a signature or a tamper-proof seal (section 12). |
 
 **The section 7.2 fallback.** A state is read with the refusal rules, not in place of them:
@@ -2383,7 +2392,7 @@ is produced by the same run that passed the checks; it is not retyped by hand.
 The aggregate is a SHA-256 over a byte-exact serialization, so two operators can
 reproduce it:
 
-1. **Row set.** One row per installed file: all 54 package paths, consumer
+1. **Row set.** One row per installed file: all 57 package paths, consumer
    relative, using `/` separators (no leading `./`).
 2. **Row fields, in this order:** `path`, `bytes` (decimal, no padding), `lf`
    (decimal count of `0x0A` bytes), `sha256` (lowercase hex, 64 chars).
@@ -2398,11 +2407,11 @@ reproduce it:
    stable.
 6. **Aggregate:** SHA-256 of the concatenated serialization, lowercase hex,
    published with the row count and the serialization byte length
-   (`rows=54`, `serialized_bytes=6848` at the pin) so a mismatch is diagnosable by
+   (`rows=57`, `serialized_bytes=7273` at the pin) so a mismatch is diagnosable by
    inspection.
 7. **Base value (commit `7563dc15c8bceb473ab129c534e312b9cc684ea2`):**
-   `0f85fe240e6a1bf7b53822d69d2eedf0f4eef2a9b6d3ff6447590b7c9088a686` over
-   **6,848** serialized bytes for **54** rows.
+   `9982777ce54bdee2a2685437196333e7a4c9c2e56486c1163f236321616b2853` over
+   **7,273** serialized bytes for **57** rows.
 
 The section 7.1 harness computes this exact serialization and **compares it
 fail-closed** with the base value above; it exits 31 on a row-count,
@@ -2410,7 +2419,7 @@ serialized-length or hash difference, and the check reports the row count,
 serialized length and aggregate hash; it does not name an individual row.
 A mismatch is a finding, not a rounding.
 
-The arithmetic makes the length checkable: the 54 consumer-relative paths total 2,796 bytes and the 54 full 64-character digests total 3,456 bytes; adding the three TAB separators per row (162), one LF per row (54) and the decimal fields (380 characters across the bytes and lf columns) gives exactly 6,848.
+The arithmetic makes the length checkable: the 57 consumer-relative paths total 2,993 bytes and the 57 full 64-character digests total 3,648 bytes; adding the three TAB separators per row (171), one LF per row (57) and the decimal fields (404 characters across the bytes and lf columns) gives exactly 7,273.
 
 ## 10. Recording authority on the consumer route
 
@@ -2517,7 +2526,7 @@ In J1 there is no UI slice, so the honest record is: **the planner is invoked fo
 the policy half only** — it produces the policy handoff (checkpoints, naming,
 masking, retention) that AC-30 records — with **no captures in J1**; the capture
 case is UNRUN with the exact remaining action (a human names the MANUAL-ONLY
-executor for the evidence type and records the override). The 54-file set
+executor for the evidence type and records the override). The 57-file set
 therefore includes the planner as a policy dependency, not as a capture
 dependency. The measured host has no Playwright runner and the
 local GUI answers unauthenticated, so even outside J1 a capture claim would be
@@ -2533,7 +2542,7 @@ a pass.
   array select the same rows, that each selected skill's allow-list closure
   (`SKILL.md` plus every `references/` file) is carried, and that removing either
   `scoped-approval-register` row from either selector fails deliberately. Nothing
-  checks that the 20-skill list is still the right *minimum*; the derivation rule,
+  checks that the 21-skill list is still the right *minimum*; the derivation rule,
   the install checks and this disclosure are the mitigation. A future change to the
   package needs a new measurement, not a memory.
 - **Some source-repo links do not resolve in your copy** (section 3), by design: rewriting them
