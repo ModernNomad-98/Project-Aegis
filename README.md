@@ -194,19 +194,30 @@ macOS and the evidence limits are recorded in the starter package's
    section 7 remains the procedure). The library's own checkout is for maintenance; the
    [Maintainer reading routes](#maintainer-reading-routes) are separate.
 
-   **After a successful install (CP6): copy the `aegis-setup` skill first, then say "Help me set up Aegis"** or **"Help me change my Aegis setup"**. Copy
-   `.claude/skills/aegis-setup/` (with its `SKILL.md`) from the pinned helper clone into your
-   product folder's `.claude/skills/`; the skill is not available until that folder is present.
-   Then say either phrase to invoke the manual-only
-   [`aegis-setup`](.claude/skills/aegis-setup/SKILL.md) skill. It offers Aegis alone (without a
-   local or online helper), a local helper, an online helper, and help choosing. Only the
-   Aegis-alone selection can currently be completed and remembered; its saved-selection path is
-   tested only on single-user **Windows PowerShell 5.1** (one local checkout). Local and online
-   helpers remain unavailable; no provider is connected and no token saving is measured.
-   Ordinary project work still starts with
-   `project-orchestrator`. `aegis-setup` is MANUAL-ONLY and not installed by the starter package:
-   it is an optional setup conversation, not an installation route, and a completed starter
-   install does not include it.
+   **After a successful install (CP6), optional: the `aegis-setup` preference.**
+   The starter install is complete without this step. If you want to save an
+   Aegis-only preference by hand, follow the
+   [manual setup guide](docs/consumer-manual-setup.md) (UNRUN end to end; read its limits before using it). It records the opt-in
+   without creating `docs/project-state.md`, gives a preference-only one-file
+   copy (`scripts/selection.ps1`, 10,173 B) that adds no `SKILL.md` for a host
+   to load, and gives the three required skill files (20,933 B; 28,314 B
+   with the optional self-test) when you also want the setup conversation.
+   `MANUAL-ONLY` is a policy, not an enforcement gate: copying `SKILL.md` into
+   `.claude/skills` can make a host list it, and the guide explains the
+   host-discovery check and the one-file alternative. The skill's saved-state
+   writer is tested only on single-user **Windows PowerShell 5.1** (one local
+   checkout); the manual page itself has not been run end to end. The by-hand
+   preference steps do not invoke the skill and do not require the manual-only
+   policy. Only for the setup conversation, if you have adopted that policy,
+   record the named invocation in your own authority register first. If you
+   have not adopted it, do not invoke the skill at all. Only the Aegis-alone
+   selection can currently be completed and remembered; local and online
+   helpers remain unavailable; no provider is connected and no token saving is
+   measured. Ordinary project work still starts with `project-orchestrator`.
+   `aegis-setup` is MANUAL-ONLY and not installed by the starter package: it is
+   an optional setup conversation,
+   not an installation route, and a completed starter install does not include
+   it.
 
 3. **Describe your task in the right repository.** Open your product folder
    for product work, or this source checkout for Aegis maintenance. For example:
@@ -687,7 +698,7 @@ not priority levels) — or, if you are new to Git, terminals and Aegis, start a
 [one-page Route B card](docs/consumer-route-b-card.md) beside you (the card restates section 7;
 section 7 remains the procedure). Before you start a project, choose one installation route:
 
-- **Starter package (first product slice).** [docs/consumer-starter-package.md](docs/consumer-starter-package.md) defines the fixed 54-file set (42 skill-directory files for 20 skills, 2 startup files, the nine path guides and the manifest), its dependency ledger, the one PowerShell 7 on Windows install procedure with a runnable harness, its fail-closed checks, the owner record it requires, the explicit `human-only`/`agent-commit` install mode, and the commit identity the startup gate checks and requires. The install writes the full 54-file set (20 skill directories / 42 skill-directory files, the two startup files, the nine path guides and the manifest) plus the optional install record at the `-RecordPath` you pass; your repository's other files are outside its scope, and the **helper clone of this library** must be an LF checkout (the procedure checks it).
+- **Starter package (first product slice).** [docs/consumer-starter-package.md](docs/consumer-starter-package.md) defines the fixed 57-file set (45 skill-directory files for 21 skills, 2 startup files, the nine path guides and the manifest), its dependency ledger, the one PowerShell 7 on Windows install procedure with a runnable harness, its fail-closed checks, the owner record it requires, the explicit `human-only`/`agent-commit` install mode, and the commit identity the startup gate checks and requires. The install writes the full 57-file set (21 skill directories / 45 skill-directory files, the two startup files, the nine path guides and the manifest) plus the optional install record at the `-RecordPath` you pass; your repository's other files are outside its scope, and the **helper clone of this library** must be an LF checkout (the procedure checks it).
 - **Selected skills (any product slice).** Copy only the skills a slice needs with the allow-list block in [Using the skills in your own project](#using-the-skills-in-your-own-project); this is also how you extend the starter package.
 - **Maintenance route (not a product installation route).** Use the library clone described in [Maintainer reading routes](#maintainer-reading-routes).
 
@@ -820,13 +831,13 @@ way. If your repo has no `.claude/skills/` folder yet, create it first (it's jus
 **Installation status - v1** (2026-10-27; evidence bound to candidate `534d6bbf92e5371215c5fc7d620de979e73cbaf5`, installed from base `ffb040c7a363648856475280646bbd142dfabe4e`; v1 evidence record: [local-starter-v1](docs/evidence/consumer-readiness/local-starter-v1.md)). The v2 native run (2026-10-28) is recorded in [local-starter-v2](docs/evidence/consumer-readiness/local-starter-v2.md).
 **One documented Windows environment is validated, not a set of them.** Windows 11 10.0.26200 (UBR 9711); PowerShell 7.6.6 for the scripted procedure, and Windows PowerShell 5.1.26100.9711 measured only for its scripted-load refusal (effective policy Restricted); Git 2.55.0.windows.5; `sh` from `C:\Program Files\Git\bin\sh.exe`; host agent DeepSeek Harness (`deepseek-flash`). Claude Code 2.1.311 was present on that host but was not the agent used.
 
-**The v1 starter file set was closed for J1 (39 files verified), and J1 acceptance is incomplete: 26 PASS, 0 FAIL, 9 UNRUN.** The UNRUNs are the AC-17 owner-coverage table, independent plan audit, independent code review, delivery GO, cross-session continuation and authority reuse, screenshot capture, and E3 confirmation; each has its exact remaining action in the evidence record. Independent audit/review and cross-host testing remain, and a closed file set is not evidence of consumer readiness. All 39 v1 packaged files check out LF (`git ls-files --eol` reports `w/lf` for every one; re-checked 2026-10-27), as the source `.gitattributes` requires, and the published 39-file aggregate was reproduced. The **v2 definition** (2026-10-28) adds the two `scoped-approval-register` files that the state schema composes: **41 files / 18 skills**, aggregate `fcff1124…b699` over 5,420 serialized bytes. The **Layer 2 revision** (2026-11-13) adds `.claude/skills/model-routing-policy/SKILL.md`: **42 files / 19 skills**, aggregate `d6b24395…c958` over 5,539 serialized bytes. The **current definition** (2026-11-18) is the **53-file package — 20 skills (41 skill-directory files), 2 startup files, 9 path guides and `tools/skills-manifest.json`** — as stated above and on the package page; neither 41/18 nor 42/19 is the current set. "Rows" in the aggregate tables and "files" in the package count are the same unit; "skills" counts skill directories. The 53-file counts are recomputed from the pinned commit's bytes. Separately, on 2026-10-28 the published harness installed the 41-file v2 set on the measured Windows host with **exit 0**, 18/18 manifest pins, 23/23 source pins and the published aggregate; disposable fixtures refused changed bytes, eval material, a conflicting `AGENTS.md` and a missing source reference, and a fresh isolated context distinguished valid lifecycle scope from a late-recorded revocation, a malformed target and duplicate IDs. The [v2 evidence record](docs/evidence/consumer-readiness/local-starter-v2.md) carries the commands, outputs and retained UNRUN items; it is one host's install evidence, not consumer readiness or a J1 acceptance result.
+**The v1 starter file set was closed for J1 (39 files verified), and J1 acceptance is incomplete: 26 PASS, 0 FAIL, 9 UNRUN.** The UNRUNs are the AC-17 owner-coverage table, independent plan audit, independent code review, delivery GO, cross-session continuation and authority reuse, screenshot capture, and E3 confirmation; each has its exact remaining action in the evidence record. Independent audit/review and cross-host testing remain, and a closed file set is not evidence of consumer readiness. All 39 v1 packaged files check out LF (`git ls-files --eol` reports `w/lf` for every one; re-checked 2026-10-27), as the source `.gitattributes` requires, and the published 39-file aggregate was reproduced. The **v2 definition** (2026-10-28) adds the two `scoped-approval-register` files that the state schema composes: **41 files / 18 skills**, aggregate `fcff1124…b699` over 5,420 serialized bytes. The **Layer 2 revision** (2026-11-13) adds `.claude/skills/model-routing-policy/SKILL.md`: **42 files / 19 skills**, aggregate `d6b24395…c958` over 5,539 serialized bytes. The **53-file / 20-skill** definition (2026-11-18) was superseded by the **54-file / 20-skill** re-pin (2026-12-09, adding `project-orchestrator/references/answer-shape.md`), and that by the **current definition** (2026-12-09): the **57-file package — 21 skills (45 skill-directory files), 2 startup files, 9 path guides and `tools/skills-manifest.json`**, which adds the owner-approved `aegis-feedback-tracker` three rows at the unchanged pin. This is as stated above and on the package page; neither 41/18 nor 42/19 is the current set. "Rows" in the aggregate tables and "files" in the package count are the same unit; "skills" counts skill directories. The 57-file counts are recomputed from the pinned commit's bytes. Separately, on 2026-10-28 the published harness installed the 41-file v2 set on the measured Windows host with **exit 0**, 18/18 manifest pins, 23/23 source pins and the published aggregate; disposable fixtures refused changed bytes, eval material, a conflicting `AGENTS.md` and a missing source reference, and a fresh isolated context distinguished valid lifecycle scope from a late-recorded revocation, a malformed target and duplicate IDs. The [v2 evidence record](docs/evidence/consumer-readiness/local-starter-v2.md) carries the commands, outputs and retained UNRUN items; it is one host's install evidence, not consumer readiness or a J1 acceptance result.
 
 **The startup gate is required behaviour, not automatic enforcement.** Installing it ships the contract and its check, not a hook or a security boundary; the commit identity is checked and required by the procedure, never enforced by the files themselves.
 
 **Solo-owner commit identity — decided (2026-10-28):** a solo owner may commit under their own identity; only agent-authored commits must use the documented repository-local agent identity. The install mode makes that route explicit: `human-only` installs without an agent commit or any Git identity change, while `agent-commit` keeps the startup gate's fail-closed check for agent commits. The check is unchanged, and the package still makes no consumer-readiness claim (package sections P2 and 8.3; owner decision via [OWNER BRIEF] #910 comment 6463527894).
 
-The package's definition, its 54-file selection and the one install procedure are in [docs/consumer-starter-package.md](docs/consumer-starter-package.md). The [v2 evidence record](docs/evidence/consumer-readiness/local-starter-v2.md) is the historical 41-file measurement (host, installed-file hashes, each check's result and every UNRUN), not evidence for the 54-file selection; the [v1 record](docs/evidence/consumer-readiness/local-starter-v1.md) remains the historical 39-file record. The explicit install-mode branch and its native before/after evidence are in [human-commit-install-v1](docs/evidence/consumer-readiness/human-commit-install-v1.md).
+The package's definition, its 57-file selection and the one install procedure are in [docs/consumer-starter-package.md](docs/consumer-starter-package.md). The [v2 evidence record](docs/evidence/consumer-readiness/local-starter-v2.md) is the historical 41-file measurement (host, installed-file hashes, each check's result and every UNRUN), not evidence for the 57-file selection; the [v1 record](docs/evidence/consumer-readiness/local-starter-v1.md) remains the historical 39-file record. The explicit install-mode branch and its native before/after evidence are in [human-commit-install-v1](docs/evidence/consumer-readiness/human-commit-install-v1.md).
 
 Not claimed here: consumer readiness, production readiness, multi-tenant or SaaS readiness, a second host, a hosted deployment, live-model evaluation, or CI-green equality. The setup/control-plane warnings elsewhere on this page still apply.
 
