@@ -198,6 +198,37 @@ class Policy:
             object.__setattr__(self, "config_default", str(self.config_default).strip().lower() or None)
 
 
+def _normalized_resource_keys(
+    pairs: "Iterable[tuple[str, str]] | Mapping[str, str]",
+    field_name: str,
+) -> tuple[tuple[str, str], ...]:
+    """Canonicalize a resource-keyed permit map and refuse ambiguity.
+
+    Keys are stripped once; resource IDs are case-sensitive, so the stored key
+    is not case-folded. Duplicate detection compares the case-folded form so a
+    case-only variant cannot carry a second value. A permit that names one
+    resource twice could otherwise sign one value (the collapsed dict) while
+    looking up another (the first tuple match).
+    """
+
+    entries = pairs.items() if isinstance(pairs, Mapping) else pairs
+    normalized: list[tuple[str, str]] = []
+    seen: set[str] = set()
+    for resource_id, value in entries:
+        key = str(resource_id).strip()
+        if not key:
+            raise PermitError(f"{field_name} has an empty resource ID")
+        folded = key.casefold()
+        if folded in seen:
+            raise PermitError(
+                f"{field_name} has a duplicate normalized resource ID "
+                f"{key!r}; each resource may carry only one value"
+            )
+        seen.add(folded)
+        normalized.append((key, value))
+    return tuple(normalized)
+
+
 @dataclass(frozen=True)
 class Permit:
     """A permit v3: a one-use, coordinator-signed approval for one operation.
@@ -239,6 +270,31 @@ class Permit:
     signing_public_key: str = ""
     signing_fingerprint: str = ""
     signature_value: str = ""
+
+    def __post_init__(self) -> None:
+        # Normalize once, for every construction path (including
+        # dataclasses.replace and the permit CLI), so the mapping that is
+        # signed and the mapping that is looked up cannot differ.
+        object.__setattr__(
+            self,
+            "resource_identities",
+            _normalized_resource_keys(
+                self.resource_identities, "permit.resource_identities"
+            ),
+        )
+        object.__setattr__(
+            self,
+            "resource_kinds",
+            _normalized_resource_keys(
+                self.resource_kinds, "permit.resource_kinds"
+            ),
+        )
+
+    def _identity_map(self) -> dict[str, str]:
+        return dict(self.resource_identities)
+
+    def _kind_map(self) -> dict[str, str]:
+        return dict(self.resource_kinds)
 
     @classmethod
     def from_mapping(cls, data: Mapping[str, Any]) -> "Permit":
@@ -454,18 +510,12 @@ class Permit:
     def identity_for(self, resource_id: str) -> str:
         """The expected identity hash captured at issuance, or ''."""
 
-        for key, value in self.resource_identities:
-            if key == resource_id:
-                return value
-        return ""
+        return self._identity_map().get(str(resource_id).strip(), "")
 
     def kind_for(self, resource_id: str) -> str:
         """The inventory-derived resource kind, or '' when undeclared."""
 
-        for key, value in self.resource_kinds:
-            if key == resource_id:
-                return value
-        return ""
+        return self._kind_map().get(str(resource_id).strip(), "")
 
     def signing_fields(self) -> dict[str, Any]:
         """The exact operation the coordinator signature covers."""
@@ -475,8 +525,8 @@ class Permit:
             "permit_id": self.permit_id,
             "target": self.target,
             "resources": list(self.resources),
-            "resource_identities": dict(self.resource_identities),
-            "resource_kinds": dict(self.resource_kinds),
+            "resource_identities": self._identity_map(),
+            "resource_kinds": self._kind_map(),
             "volumes": self.volumes,
             "scope": self.signed_scope(),
             "expiry": self.expiry,
@@ -512,8 +562,8 @@ class Permit:
             "approver": self.approver,
             "target": self.target,
             "resources": list(self.resources),
-            "resource_identities": dict(self.resource_identities),
-            "resource_kinds": dict(self.resource_kinds),
+            "resource_identities": self._identity_map(),
+            "resource_kinds": self._kind_map(),
             "volumes": self.volumes,
             "scope": self.signed_scope(),
             "expiry": self.expiry,
@@ -2315,23 +2365,17 @@ def write_ledger_anchor(
     return destination
 
 
-def initialize_ledger_anchor(
+def _ledger_anchor_plan(
     ledger: "str | Path",
     *,
-    origin: str = "initialize",
-    expect_rows: int | None = None,
-    allow_empty_genesis: bool = False,
-    now: datetime | None = None,
-) -> Path:
-    """Backfill the fixed anchor for an existing, hash-chain-verified ledger.
+    expect_rows: int | None,
+    allow_empty_genesis: bool,
+) -> tuple[tuple[dict[str, Any], ...], Path, bytes, str]:
+    """Run every migrate-ledger precondition without writing anything.
 
-    This is the migration path for a ledger written before the fixed anchor
-    existed (for example the retained 70-row test ledger). It never deletes or
-    rewrites a ledger row. It refuses an existing anchor, a lane-owned state
-    root or anchor directory, an unnamed row count, and a row count different
-    from expect_rows. A missing or empty ledger is refused even with
-    expect_rows=0: a genesis anchor is written only when the caller passes the
-    explicit allow_empty_genesis=True for a deliberate fresh deployment.
+    The dry run and the real run share this function, so a dry run cannot
+    report success where the real run would refuse (for example an existing
+    anchor, a lane-owned state root or a missing anchor key).
     """
 
     records = read_ledger(ledger)
@@ -2372,6 +2416,33 @@ def initialize_ledger_anchor(
         raise PermitError("; ".join(root_errors))
     key = read_anchor_key()
     head = records[-1]["record_sha256"] if records else GENESIS_RECORD_HASH
+    return records, destination, key, head
+
+
+def initialize_ledger_anchor(
+    ledger: "str | Path",
+    *,
+    origin: str = "initialize",
+    expect_rows: int | None = None,
+    allow_empty_genesis: bool = False,
+    now: datetime | None = None,
+) -> Path:
+    """Backfill the fixed anchor for an existing, hash-chain-verified ledger.
+
+    This is the migration path for a ledger written before the fixed anchor
+    existed (for example the retained 70-row test ledger). It never deletes or
+    rewrites a ledger row. It refuses an existing anchor, a lane-owned state
+    root or anchor directory, an unnamed row count, and a row count different
+    from expect_rows. A missing or empty ledger is refused even with
+    expect_rows=0: a genesis anchor is written only when the caller passes the
+    explicit allow_empty_genesis=True for a deliberate fresh deployment.
+    """
+
+    records, _, key, head = _ledger_anchor_plan(
+        ledger,
+        expect_rows=expect_rows,
+        allow_empty_genesis=allow_empty_genesis,
+    )
     return write_ledger_anchor(
         ledger, head, len(records), key, now or utc_now(), origin=origin
     )
@@ -3605,7 +3676,10 @@ def build_parser() -> argparse.ArgumentParser:
     migrate.add_argument(
         "--expect-rows",
         type=int,
-        help="exact row count to anchor; required for an existing ledger",
+        help=(
+            "exact row count to anchor; required in every mode, including a "
+            "deliberate 0-row genesis"
+        ),
     )
     migrate.add_argument(
         "--allow-empty-genesis",
@@ -3800,13 +3874,17 @@ def main(
                         "(pass --allow-empty-genesis only for a deliberate fresh "
                         "deployment)"
                     )
-                elif expected is not None and expected != 0:
+                elif expected is None:
+                    errors.append(
+                        "expect_rows is required: migrate-ledger must name the "
+                        "exact row count it is anchoring (0 for a deliberate "
+                        "empty genesis)"
+                    )
+                elif expected != 0:
                     errors.append(
                         "an empty ledger has 0 row(s), not the expected "
                         f"{expected}; refusing to anchor a different ledger"
                     )
-                else:
-                    expected = 0
             elif expected is None:
                 errors.append(
                     "expect_rows is required: migrate-ledger must name the exact "
@@ -3828,6 +3906,15 @@ def main(
             destination = anchor_path(ledger)
             head = records[-1]["record_sha256"] if records else GENESIS_RECORD_HASH
             if args.dry_run:
+                # Run the same preconditions as the real path (including an
+                # existing anchor, state-root ownership and anchor-key
+                # availability) so an allowed dry run predicts an allowed write
+                # and a refusal predicts the real exit status.
+                _ledger_anchor_plan(
+                    ledger,
+                    expect_rows=expected,
+                    allow_empty_genesis=args.allow_empty_genesis,
+                )
                 _print({
                     "rule_id": RULE_ID,
                     "action": "migrate-ledger",

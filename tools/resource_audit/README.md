@@ -70,8 +70,13 @@ so a crash in the narrow window between them leaves a ledger that denies until
 the coordinator restores or backfills the anchor (fail closed). The
 `migrate-ledger --checkout ... --expect-rows N` command backfills the fixed
 anchor for an existing hash-chain-verified ledger without deleting or rewriting
-any row. A missing or empty ledger is refused; a deliberate fresh deployment
-must pass `--allow-empty-genesis` and `--expect-rows 0`. Both layers re-read the exact target identity immediately before
+any row. `--expect-rows` is required in every mode. A missing or empty ledger
+is refused unless the deliberate fresh deployment passes both
+`--allow-empty-genesis` and `--expect-rows 0`; the flag alone is not a
+request to write a 0-row genesis. `--dry-run` runs every precondition the real
+write runs (existing anchor, anchor-directory/state-root check, anchor-key
+availability) and returns the same refusal, so its exit status predicts the
+real run without writing. Both layers re-read the exact target identity immediately before
 execution; a volume that was already a replacement at the first inventory is
 denied because the permit carries the identity hash captured at issuance, and
 an object whose replacement cannot be distinguished is retained (R2). A
@@ -456,7 +461,10 @@ the hook denies.
 
 A permit issued before `resource_kinds` existed has no inventory kind and is
 refused; re-issue it so the kind and the volume identity are captured from the
-read-only inventory. The issuer comment is not a permit field, but it must
+read-only inventory. Keys in `resource_identities` and `resource_kinds` are
+stripped once and compared case-insensitively for duplication; two entries that
+normalize to the same resource ID deny the permit rather than letting the signed
+mapping and the looked-up mapping differ. The issuer comment is not a permit field, but it must
 repeat `permit_id`, `target`, `resources` (same IDs, same order) and
 `volumes` in the canonical binding block shown above. `permit` prints that block to standard error so the
 issuer can paste it; a comment edited to name a different operation denies.
@@ -491,8 +499,9 @@ truncated or replaced no longer matches the anchor, so `permit-use` replay
 denies even when the remaining rows are individually valid; deleting the ledger
 and the anchor both denies because the guard never creates a genesis anchor
 implicitly. `migrate-ledger` is the only initializer and it never rewrites a
-row; it refuses a missing or empty ledger unless `--allow-empty-genesis` is
-explicitly supplied. The HMAC key never enters the ledger.
+row; it refuses a missing or empty ledger unless `--allow-empty-genesis` and
+`--expect-rows 0` are both explicitly supplied. The HMAC key never enters the
+ledger.
 
 Reservation is atomic. The guard creates `<ledger>.lock` with
 `O_CREAT|O_EXCL`, then reads the ledger, checks `permit_id`/`nonce`, and appends
@@ -602,7 +611,7 @@ python -m unittest discover -s tools/resource_audit/tests -p 'test_*.py' -v
 python -P -B scripts/validate-skills.py
 ```
 
-The suite is 288 tests (151 guard + 84 hook + 28 signing + 25 closeout). It
+The suite is 301 tests (157 guard + 84 hook + 35 signing + 25 closeout). It
 covers the seven guard acceptance cases, the three-required-label rule (full
 labels owned; project+lane, missing owner and missing item UNKNOWN with cleanup
 denied and no execution), unlabelled rows retained as UNKNOWN,
@@ -650,8 +659,13 @@ evidence-pointer aliases, repository-root existence, a due review date making
 lane-owned denial, NULL DACL and bounded root/delete-child checks, anchor-key
 creation order and read privacy,
 a trust-store symlink, the restored signature-before-inventory-and-fetch test
-and the restored inside-checkout store test. The hook tests inject fake
-inventory rows and permit fixtures; no test starts Docker or Supabase.
+and the restored inside-checkout store test. The v5.6 tests add
+duplicate-normalized-key rejection for `resource_identities` and
+`resource_kinds` (including a real Ed25519 permit whose signature verifies over
+the collapsed map), the POSIX delete-child mode policy, NULL-DACL and
+inherit-only parent handling, and `migrate-ledger --dry-run` exit parity with
+the real run. The hook tests inject fake inventory rows and permit fixtures; no
+test starts Docker or Supabase.
 
 ## Limits
 
@@ -697,9 +711,11 @@ inventory rows and permit fixtures; no test starts Docker or Supabase.
   trust store and the anchor key. A lane-writable root or descendant, a NULL
   DACL, a lane write/delete ACE, a non-coordinator read ACE or mode on the anchor
   key, and a symlink all deny. It checks only the root's immediate parent, and
-  only for a `FILE_DELETE_CHILD` grant; `C:\`, `C:\ProgramData`, `/etc` and
-  `/var/lib` are OS-owned deployment anchors and are **not** required to be
-  coordinator-owned. **Residual parent-write risk:** a principal that can write
+  only for an effective `FILE_DELETE_CHILD` grant: a NULL DACL on that parent
+  denies, while an inherit-only ACE (which applies to children, not to the
+  parent itself) or an audit/alarm ACE (which grants no access) is not a grant.
+  `C:\`, `C:\ProgramData`, `/etc` and `/var/lib` are OS-owned deployment
+  anchors and are **not** required to be coordinator-owned. **Residual parent-write risk:** a principal that can write
   the root's parent can create new entries there, or race provisioning before
   the root has its explicit owner and DACL; it cannot delete or rename a
   properly provisioned root unless that parent's DACL grants it

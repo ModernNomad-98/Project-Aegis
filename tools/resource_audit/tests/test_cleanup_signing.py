@@ -223,6 +223,8 @@ class PathSecurityCases(unittest.TestCase):
     LANE = "S-1-12-1-2463848790-1132923800-2147897788-858325250"
     ALLOW = 0
     DENY = 1
+    AUDIT = 2
+    INHERIT_ONLY = 0x08
     FULL = 0x1F01FF
 
     def test_coordinator_owned_windows_acl_is_accepted(self):
@@ -253,6 +255,54 @@ class PathSecurityCases(unittest.TestCase):
             "store", self.ADMIN, [(self.ALLOW, 0x40, self.USERS)]
         )
         self.assertTrue(any("write access" in item for item in errors), errors)
+
+    def test_inherit_only_ace_is_not_an_effective_grant(self):
+        aces = [(self.ALLOW, self.INHERIT_ONLY, self.FULL, self.USERS)]
+        self.assertEqual(
+            signing.coordinator_acl_errors("store", self.ADMIN, aces),
+            [],
+        )
+        self.assertEqual(
+            signing.windows_delete_child_ace_errors("parent", aces),
+            [],
+        )
+
+    def test_audit_ace_is_not_an_access_grant(self):
+        aces = [(self.AUDIT, 0, self.FULL, self.USERS)]
+        self.assertEqual(
+            signing.coordinator_acl_errors("store", self.ADMIN, aces),
+            [],
+        )
+        self.assertEqual(
+            signing.windows_delete_child_ace_errors("parent", aces),
+            [],
+        )
+
+    def test_full_control_ace_on_parent_is_a_delete_child_grant(self):
+        errors = signing.windows_delete_child_ace_errors(
+            "parent", [(self.ALLOW, 0, self.FULL, self.USERS)]
+        )
+        self.assertTrue(
+            any("delete-child" in item and self.USERS in item for item in errors),
+            errors,
+        )
+
+    def test_null_dacl_parent_fails_closed_for_delete_child(self):
+        errors = signing.windows_delete_child_ace_errors("parent", None)
+        self.assertTrue(any("NULL DACL" in item for item in errors), errors)
+
+    def test_posix_delete_child_mode_policy(self):
+        for mode in (0o755, 0o750, 0o700):
+            with self.subTest(mode=oct(mode)):
+                self.assertEqual(
+                    signing.posix_delete_child_errors("parent", mode), []
+                )
+        for mode in (0o775, 0o757, 0o777, 0o702):
+            with self.subTest(mode=oct(mode)):
+                errors = signing.posix_delete_child_errors("parent", mode)
+                self.assertTrue(
+                    any("writable" in item for item in errors), errors
+                )
 
     def test_non_coordinator_read_is_denied_only_for_a_secret(self):
         aces = [(self.ALLOW, 0x1, self.USERS)]
@@ -475,6 +525,66 @@ class PathSecurityCases(unittest.TestCase):
             ),
             errors,
         )
+
+    @unittest.skipUnless(os.name == "nt", "Windows ACL test")
+    def test_real_inherit_only_full_control_ace_is_not_a_delete_child_grant(self):
+        """An inherit-only ACE does not apply to the parent itself."""
+        sid = self._current_sid()
+        coordinators = frozenset({sid, "S-1-5-18", "S-1-5-32-544"})
+        with tempfile.TemporaryDirectory() as tmp:
+            parent = Path(tmp) / "parent"
+            parent.mkdir()
+            parent_acl = self._icacls(
+                str(parent),
+                "/inheritance:r",
+                "/grant:r",
+                f"*{sid}:F",
+                "*S-1-5-18:F",
+                "*S-1-5-32-545:(OI)(CI)(IO)F",
+            )
+            if parent_acl.returncode != 0:
+                self.skipTest(
+                    "this host cannot set an inherit-only ACE: "
+                    + (parent_acl.stderr or parent_acl.stdout).strip()
+                )
+            errors = signing._windows_delete_child_errors(
+                parent, coordinator_sids=coordinators
+            )
+        self.assertEqual(errors, [])
+
+    @unittest.skipUnless(os.name == "nt", "Windows ACL test")
+    def test_real_null_dacl_parent_is_denied_for_delete_child(self):
+        import ctypes
+
+        with tempfile.TemporaryDirectory() as tmp:
+            parent = Path(tmp) / "parent"
+            parent.mkdir()
+            advapi32 = ctypes.WinDLL("advapi32", use_last_error=True)
+            advapi32.SetNamedSecurityInfoW.argtypes = [
+                ctypes.c_wchar_p,
+                ctypes.c_int,
+                ctypes.c_ulong,
+                ctypes.c_void_p,
+                ctypes.c_void_p,
+                ctypes.c_void_p,
+                ctypes.c_void_p,
+            ]
+            advapi32.SetNamedSecurityInfoW.restype = ctypes.c_ulong
+            result = advapi32.SetNamedSecurityInfoW(
+                str(parent),
+                1,  # SE_FILE_OBJECT
+                0x00000004,  # DACL_SECURITY_INFORMATION, NULL DACL
+                None,
+                None,
+                None,
+                None,
+            )
+            self.assertEqual(result, 0)
+            try:
+                errors = signing._windows_delete_child_errors(parent)
+            finally:
+                self._icacls(str(parent), "/reset")
+        self.assertTrue(any("NULL DACL" in item for item in errors), errors)
 
 
 class SeedFileCases(unittest.TestCase):

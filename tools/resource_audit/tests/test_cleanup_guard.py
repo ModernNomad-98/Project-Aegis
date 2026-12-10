@@ -2488,6 +2488,74 @@ class ForwardIntegrityCases(unittest.TestCase):
             self.assertTrue(payload["allowed"])
             self.assertEqual(payload["rows"], 0)
 
+    def test_migrate_ledger_cli_requires_expect_rows_with_the_genesis_flag(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            checkout = Path(tmp)
+            output = io.StringIO()
+            with contextlib.redirect_stdout(output):
+                code = cg.main(
+                    [
+                        "migrate-ledger",
+                        "--checkout", str(checkout),
+                        "--allow-empty-genesis",
+                    ],
+                    now=NOW,
+                )
+            self.assertEqual(code, 2)
+            payload = json.loads(output.getvalue())
+            self.assertFalse(payload["allowed"])
+            self.assertIn(
+                "expect_rows is required", " ".join(payload["errors"])
+            )
+
+    def test_migrate_ledger_dry_run_matches_the_real_refusal(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            checkout = root / "checkout"
+            checkout.mkdir()
+            state = root / "state"
+            state.mkdir()
+            ledger = cg.default_ledger_path(checkout, state)
+            ledger.parent.mkdir(parents=True, exist_ok=True)
+            for number in range(3):
+                cg._append_ledger_record(
+                    ledger,
+                    {
+                        "schema": cg.LEDGER_SCHEMA,
+                        "rule_id": cg.RULE_ID,
+                        "action": "test-row",
+                        "number": number,
+                    },
+                )
+            anchor = cg.initialize_ledger_anchor(
+                ledger, origin="migration", expect_rows=3, now=NOW
+            )
+            before = anchor.read_bytes()
+            command = [
+                "migrate-ledger",
+                "--checkout", str(checkout),
+                "--expect-rows", "3",
+            ]
+            dry_out, dry_err = io.StringIO(), io.StringIO()
+            with mock.patch.object(
+                cg, "default_state_root", return_value=state
+            ), contextlib.redirect_stdout(dry_out), contextlib.redirect_stderr(
+                dry_err
+            ):
+                dry_code = cg.main(command + ["--dry-run"], now=NOW)
+            real_out, real_err = io.StringIO(), io.StringIO()
+            with mock.patch.object(
+                cg, "default_state_root", return_value=state
+            ), contextlib.redirect_stdout(real_out), contextlib.redirect_stderr(
+                real_err
+            ):
+                real_code = cg.main(command, now=NOW)
+            self.assertEqual(dry_code, real_code)
+            self.assertEqual(dry_code, 1)
+            self.assertIn("already exists", dry_err.getvalue())
+            self.assertIn("already exists", real_err.getvalue())
+            self.assertEqual(anchor.read_bytes(), before)
+
     def test_migration_refuses_a_wrong_count_and_an_existing_anchor(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
@@ -2638,6 +2706,81 @@ class SignedPermitCases(unittest.TestCase):
         self.assertTrue(
             any("exact operation" in item for item in errors), errors
         )
+
+    def test_duplicate_normalized_identity_key_is_rejected(self):
+        """A spaced duplicate must not supply the hash the lookup returns.
+
+        Pre-fix, from_mapping stripped both keys into the tuple while
+        signing_fields signed dict(last) and identity_for returned first, so
+        one signed mapping could authorize a different object identity.
+        """
+        data = permit_support.make_data(
+            "permit_lane_volumes.json", checkout=CHECKOUT
+        )
+        key = "vol-lane-1"
+        signed_identity = data["resource_identities"][key]
+        data["resource_identities"] = {
+            " " + key: "a" * 64,
+            key: signed_identity,
+        }
+        with self.assertRaises(cg.PermitError) as raised:
+            cg.Permit.from_mapping(data)
+        self.assertIn("duplicate normalized", str(raised.exception).lower())
+
+    def test_duplicate_normalized_kind_key_is_rejected(self):
+        data = permit_support.make_data("permit_lane.json", checkout=CHECKOUT)
+        key = "aaaaaaaaaaaa"
+        kind = data["resource_kinds"][key]
+        data["resource_kinds"] = {
+            "\t" + key: kind,
+            key: kind,
+        }
+        with self.assertRaises(cg.PermitError) as raised:
+            cg.Permit.from_mapping(data)
+        self.assertIn("duplicate normalized", str(raised.exception).lower())
+
+    def test_real_ed25519_permit_with_a_duplicate_identity_key_is_rejected(self):
+        """The signature really verifies over the collapsed map, then parse denies."""
+        signed = permit_support.signed_permit(
+            cg, "permit_lane_volumes.json", checkout=CHECKOUT
+        )
+        self.assertEqual(cg.signing_errors(signed, CHECKOUT), [])
+        key = "vol-lane-1"
+        signed_identity = dict(signed.resource_identities)[key]
+        payload = signed.to_dict()
+        payload["resource_identities"] = {
+            " " + key: "b" * 64,
+            key: signed_identity,
+        }
+        # This is exactly what the pre-fix parser passed to the verifier: the
+        # spaced key strips onto the signed key, so dict(last) is unchanged.
+        collapsed = {
+            str(name).strip(): value
+            for name, value in payload["resource_identities"].items()
+        }
+        self.assertEqual(
+            collapsed, signed.signing_fields()["resource_identities"]
+        )
+        verifier = permit_support.signing
+        public = verifier.decode_key(payload["signature"]["public_key"])
+        message = verifier.canonical_signing_payload(signed.signing_fields())
+        signature = verifier.decode_signature(payload["signature"]["value"])
+        self.assertTrue(verifier.verify_message(public, message, signature))
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "permit.json"
+            path.write_text(json.dumps(payload), encoding="utf-8")
+            with self.assertRaises(cg.PermitError) as raised:
+                cg.load_permit(path)
+        self.assertIn("duplicate normalized", str(raised.exception).lower())
+
+    def test_identity_and_signing_fields_share_the_normalized_map(self):
+        signed = permit_support.signed_permit(
+            cg, "permit_lane_volumes.json", checkout=CHECKOUT
+        )
+        key = "vol-lane-1"
+        expected = signed.signing_fields()["resource_identities"][key]
+        self.assertEqual(signed.identity_for(key), expected)
+        self.assertEqual(signed.identity_for("  " + key + "  "), expected)
 
 
 class OrderingCases(unittest.TestCase):

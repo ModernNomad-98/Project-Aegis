@@ -28,7 +28,7 @@ v5.5 response below adds one signed permit field, `resource_kinds`.
 | **M1 — volume identity was name-only.** | Inventory reads `docker volume inspect` for every listed volume and requires `CreatedAt`; `Resource.identity` includes `CreatedAt`, driver, labels and status. A volume re-created with the same name and labels is detected between the pre-check and pre-execution reads, retained, and the name-addressed `docker volume rm` does not execute. | `Resource`, `Guard.inventory`, `replacement_errors`; `docker_volume_inspect.json`; `VolumeIdentityCases` in `test_cleanup_guard.py`. |
 | **M2 — R3 pointer not containment-checked.** | `closeout_review.py` requires `--repository-root` and marks an absolute pointer that resolves inside the repository, or a relative pointer that resolves inside it, `unverified`. | `evidence_ledger_status`, `_inside_repository`, `review_state`, `main` in `closeout_review.py`; `EvidenceLedgerCases` in `test_closeout_review.py`. |
 
-The suite is 288 tests (151 guard + 84 hook + 28 signing + 25 closeout), all
+The suite is 301 tests (157 guard + 84 hook + 35 signing + 25 closeout), all
 local and fixture-based: no test reaches Docker, Supabase or the network. The
 shared validator `python -P -B scripts/validate-skills.py` also passes.
 
@@ -46,6 +46,30 @@ cleanup:
 | **M1-2 — hex-named volume treated as a container ID.** | Permit resources carry a signed `resource_kinds` map classified from the read-only inventory, never from the name. Identity capture, permit validation and the first-inventory comparison all use the inventory kind, so a volume named like a 12-64 hex container ID requires the same identity binding as any other volume. | `Permit.resource_kinds`, `validate_permit`, `capture_missing_identities`, `permit_identity_errors`; `VolumeIdentityCases` hex-name tests. |
 | **V1-1a — positive ACL test mocked.** | A real-path positive test creates a temporary coordinator root with a real Windows DACL that denies lane write and loads the real trust store; a real-path lane-owned negative keeps fail-closed behavior. The host cannot set an owner to Administrators without SeRestorePrivilege, so the positive test supplies the test account's SID as the coordinator identity and the boundary is documented. | `test_real_path_coordinator_acl_is_accepted`, `test_real_path_lane_owned_root_fails_closed`, `test_coordinator_owned_store_is_accepted`. |
 | **DOC-1 — stale design and provisioning text.** | The anchor is described as the separate fixed coordinator directory, the suite count is refreshed, and the Windows provisioning block sets owner, inheritance and explicit ACEs on the root, state root, anchor directory, trust store, seed and anchor key. | This file; `tools/resource_audit/README.md` provisioning block. |
+
+## v5.6 audit response (M1-3, F2, F3, NIT-3, NIT-4)
+
+The v5.6 audit reviewed local commit `4026cb0f` (base `358453ce`) and found one
+blocker in the permit identity binding plus two minors and two nits. This branch
+fixes them without authorizing a live cleanup:
+
+| Finding | Fix | Evidence |
+| --- | --- | --- |
+| **M1-3 — duplicate normalized permit key defeats the signed identity binding.** | `Permit.__post_init__` canonicalizes every `resource_identities` and `resource_kinds` key once (strip; case-folded duplicate detection) and raises `PermitError` when two keys normalize to the same resource. `identity_for`, `kind_for`, `signing_fields` and `to_dict` now read the same canonical mapping, so the signed map and the looked-up map cannot differ. A permit with `" volume"` and `"volume"` is refused, including one carrying a real Ed25519 signature that verifies over the collapsed map. | `cleanup_guard.py` (`_normalized_resource_keys`, `Permit.__post_init__`, `_identity_map`, `_kind_map`); `SignedPermitCases` duplicate-key tests in `test_cleanup_guard.py`. |
+| **F2 — no POSIX delete-child test.** | The POSIX mode decision is a pure function (`posix_delete_child_errors`) used by `_posix_delete_child_errors`, so the accept/deny matrix is tested portably rather than only hand-probed. | `PathSecurityCases.test_posix_delete_child_mode_policy` in `test_cleanup_signing.py`. |
+| **F3 — parent NULL DACL failed open; ACE flags ignored.** | `windows_delete_child_ace_errors` treats a NULL parent DACL as a denial, skips inherit-only ACEs (they do not apply to the parent), ignores audit/alarm ACEs (they grant no access), and still fails closed for an unknown/object ACE type. `_windows_acl_entries` now returns each ACE's flags. | `cleanup_signing.py` (`windows_delete_child_ace_errors`, `_windows_acl_entries`); pure and real-DACL `PathSecurityCases` tests. |
+| **NIT-3 — unused `COORDINATOR_TRUSTEE_SIDS`.** | Removed; the trustee set is built where it is used. | `cleanup_signing.py`. |
+| **NIT-4 — genesis flag wording and dry-run exit.** | The CLI requires `--expect-rows` in every mode, including a deliberate 0-row genesis. The dry run calls the same `_ledger_anchor_plan` preconditions as the real write and therefore refuses an existing anchor, a lane-owned state root or a missing anchor key with the same exit status. README, `.aegis/README.md` and the CLI help now say both flags are required. | `cleanup_guard.py` (`_ledger_anchor_plan`, `migrate-ledger`); `ForwardIntegrityCases` CLI tests; README "One-use permit ledger" and Limits. |
+
+The v5.6 findings that are documented dispositions rather than fixes remain
+carried, not accepted as risk:
+
+| Residual | Status |
+| --- | --- |
+| **NIT-1 — test seams in production code.** | Carried. `_ALLOW_TEST_STATE_ROOT`, the `Guard.state_dir` path, the import-time `default_ledger_path` patch and the `setUpModule` ACL/anchor stubs remain; the real-path tests are the dedicated coverage. |
+| **NIT-2 — hook hardening (n1–n3).** | Carried. The `cmd /c %CMD%` bypass, one-revoked-entry store invalidation and non-strict Ed25519 points are unchanged; the hook is not in this change. |
+| **M2-2 — form-only external evidence pointer.** | Carried. `closeout_review.py` still records `verification: "form-only"` and `content_verified: false`; `--repository-root` remains a caller-supplied existing directory. |
+| **M1-1a — post-immediate replacement window.** | Carried. A volume replaced after the immediate pre-execution read and before the name-addressed `docker volume rm` can still be deleted; this change does not claim that window is closed. |
 
 ## Plan v2 decisions (D1-D7)
 

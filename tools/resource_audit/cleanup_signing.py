@@ -262,9 +262,6 @@ def fingerprint(raw_public: bytes) -> str:
 # ---------------------------------------------------------------------------
 
 COORDINATOR_SIDS = frozenset({"S-1-5-32-544", "S-1-5-18"})  # Administrators, SYSTEM
-# CREATOR OWNER and OWNER RIGHTS grant their rights to the object owner, which
-# the owner check above has already required to be the coordinator.
-COORDINATOR_TRUSTEE_SIDS = COORDINATOR_SIDS | frozenset({"S-1-3-0", "S-1-3-4"})
 _WIN_SE_FILE_OBJECT = 1
 _WIN_OWNER_SECURITY_INFORMATION = 0x00000001
 _WIN_DACL_SECURITY_INFORMATION = 0x00000004
@@ -296,6 +293,9 @@ _WIN_READ_MASK = (
 )
 _WIN_ACE_ALLOWED = 0
 _WIN_ACE_DENIED = 1
+_WIN_ACE_SYSTEM_AUDIT = 2
+_WIN_ACE_SYSTEM_ALARM = 3
+_WIN_INHERIT_ONLY_ACE = 0x08
 _WIN_FILE_DELETE_CHILD = 0x00000040
 _WIN_GENERIC_ALL = 0x10000000
 _WIN_MAXIMUM_ALLOWED = 0x02000000
@@ -369,7 +369,7 @@ def _windows_sid_string(advapi32: Any, sid_pointer: Any) -> str:
 def coordinator_acl_errors(
     label: str,
     owner_sid: str,
-    aces: "list[tuple[int, int, str]] | None",
+    aces: "list[tuple] | None",
     *,
     require_private_read: bool = False,
     coordinator_sids: "frozenset[str] | None" = None,
@@ -389,6 +389,8 @@ def coordinator_acl_errors(
     owner_sids = (
         COORDINATOR_SIDS if coordinator_sids is None else frozenset(coordinator_sids)
     )
+    # CREATOR OWNER and OWNER RIGHTS grant their rights to the object owner,
+    # which the owner check above has already required to be the coordinator.
     trustees = owner_sids | frozenset({_WIN_CREATOR_OWNER, _WIN_OWNER_RIGHTS})
     errors: list[str] = []
     if owner_sid not in owner_sids:
@@ -402,7 +404,18 @@ def coordinator_acl_errors(
             "account full control; denying"
         )
         return errors
-    for ace_type, mask, trustee in aces:
+    for entry in aces:
+        if len(entry) == 4:
+            ace_type, ace_flags, mask, trustee = entry
+        else:
+            ace_type, mask, trustee = entry
+            ace_flags = 0
+        if ace_flags & _WIN_INHERIT_ONLY_ACE:
+            # An inherit-only ACE applies to children, not to this object.
+            continue
+        if ace_type in (_WIN_ACE_SYSTEM_AUDIT, _WIN_ACE_SYSTEM_ALARM):
+            # Audit and alarm ACEs describe logging, not access.
+            continue
         if ace_type == _WIN_ACE_DENIED:
             continue
         if ace_type != _WIN_ACE_ALLOWED:
@@ -430,11 +443,14 @@ def coordinator_acl_errors(
 
 def _windows_acl_entries(
     path: Path,
-) -> "tuple[str, list[tuple[int, int, str]] | None, list[str]]":
+) -> "tuple[str, list[tuple[int, int, int, str]] | None, list[str]]":
     """Read one Windows owner SID and DACL entries.
 
-    Returns a tuple of (owner_sid, aces, errors). aces is None for a NULL DACL.
-    An unreadable security descriptor or ACE fails closed through errors.
+    Returns a tuple of (owner_sid, aces, errors). Each ACE is
+    (ace_type, ace_flags, mask, trustee_sid); aces is None for a NULL DACL. An
+    unreadable security descriptor or ACE fails closed through errors. Audit and
+    alarm ACEs are not access grants and are skipped; a type whose mask cannot
+    be read safely still fails closed.
     """
 
     if os.name != "nt":
@@ -475,7 +491,7 @@ def _windows_acl_entries(
         ]
     errors: list[str] = []
     owner_sid = ""
-    aces: list[tuple[int, int, str]] | None = None
+    aces: list[tuple[int, int, int, str]] | None = None
     try:
         owner_sid = _windows_sid_string(advapi32, owner.value)
         if dacl.value:
@@ -503,21 +519,34 @@ def _windows_acl_entries(
                 ace = _ctypes.cast(
                     ace_pointer, _ctypes.POINTER(_AccessAllowedAce)
                 ).contents
-                if ace.Header.AceType not in (
+                ace_type = int(ace.Header.AceType)
+                if ace_type in (_WIN_ACE_SYSTEM_AUDIT, _WIN_ACE_SYSTEM_ALARM):
+                    # Audit and alarm ACEs do not grant access; they are not a
+                    # reason to refuse the coordinator path.
+                    continue
+                if ace_type not in (
                     _WIN_ACCESS_ALLOWED_ACE_TYPE,
                     _WIN_ACCESS_DENIED_ACE_TYPE,
                 ):
-                    # Object ACEs place the mask behind extra fields. Fail closed
-                    # rather than guess whether they grant a write or a read.
+                    # Object and callback ACEs place the mask behind extra
+                    # fields. Fail closed rather than guess whether they grant
+                    # a write or a read.
                     errors.append(
                         f"the coordinator path {str(path)!r} has an ACL entry "
-                        f"type {ace.Header.AceType} that cannot be proven "
+                        f"type {ace_type} that cannot be proven "
                         "read-only; denying"
                     )
                     continue
                 sid_pointer = _ctypes.addressof(ace) + _AccessAllowedAce.SidStart.offset
                 trustee = _windows_sid_string(advapi32, sid_pointer)
-                aces.append((int(ace.Header.AceType), int(ace.Mask), trustee))
+                aces.append(
+                    (
+                        ace_type,
+                        int(ace.Header.AceFlags),
+                        int(ace.Mask),
+                        trustee,
+                    )
+                )
     finally:
         if descriptor.value:
             kernel32.LocalFree(descriptor)
@@ -549,26 +578,48 @@ def _windows_path_security_errors(
     return list(dict.fromkeys(errors))
 
 
-def _windows_delete_child_errors(
-    path: Path, *, coordinator_sids: "frozenset[str] | None" = None
+def windows_delete_child_ace_errors(
+    label: str,
+    aces: "list[tuple] | None",
+    *,
+    coordinator_sids: "frozenset[str] | None" = None,
 ) -> list[str]:
-    """Deny a lane grant of FILE_DELETE_CHILD on the coordinator root's parent."""
+    """Evaluate one parent DACL for an effective FILE_DELETE_CHILD grant.
 
-    if os.name != "nt":
-        return []
-    _, aces, errors = _windows_acl_entries(Path(path))
-    if errors:
-        return list(dict.fromkeys(errors))
+    This is a pure policy function so the NULL-DACL and inherit-only cases can
+    be tested without a privileged token. aces is None for a NULL DACL, which
+    grants everyone full control and therefore fails closed for this gate too.
+    An inherit-only ACE applies to children, not to the parent's own delete
+    right, so it is not a grant here. Audit and alarm ACEs are not access
+    grants. Any other ACE type fails closed because its mask cannot be read
+    safely.
+    """
+
+    if aces is None:
+        return [
+            f"the coordinator root's parent {label!r} has a NULL DACL, which "
+            "grants every account full control; denying"
+        ]
     owner_sids = (
         COORDINATOR_SIDS if coordinator_sids is None else frozenset(coordinator_sids)
     )
     trustees = owner_sids | frozenset({_WIN_CREATOR_OWNER, _WIN_OWNER_RIGHTS})
-    for ace_type, mask, trustee in aces or []:
+    errors: list[str] = []
+    for entry in aces:
+        if len(entry) == 4:
+            ace_type, ace_flags, mask, trustee = entry
+        else:
+            ace_type, mask, trustee = entry
+            ace_flags = 0
+        if ace_flags & _WIN_INHERIT_ONLY_ACE:
+            continue
+        if ace_type in (_WIN_ACE_SYSTEM_AUDIT, _WIN_ACE_SYSTEM_ALARM):
+            continue
         if ace_type == _WIN_ACE_DENIED:
             continue
         if ace_type != _WIN_ACE_ALLOWED:
             errors.append(
-                f"the coordinator root's parent {str(path)!r} has an ACL entry "
+                f"the coordinator root's parent {label!r} has an ACL entry "
                 f"type {ace_type} that cannot be proven delete-child-safe; denying"
             )
             continue
@@ -580,11 +631,26 @@ def _windows_delete_child_errors(
             and trustee not in trustees
         ):
             errors.append(
-                f"the coordinator root's parent {str(path)!r} grants "
+                f"the coordinator root's parent {label!r} grants "
                 f"delete-child access to {trustee!r}; a lane could remove or "
                 "rename the coordinator root"
             )
     return list(dict.fromkeys(errors))
+
+
+def _windows_delete_child_errors(
+    path: Path, *, coordinator_sids: "frozenset[str] | None" = None
+) -> list[str]:
+    """Deny a lane grant of FILE_DELETE_CHILD on the coordinator root's parent."""
+
+    if os.name != "nt":
+        return []
+    _, aces, errors = _windows_acl_entries(Path(path))
+    if errors:
+        return list(dict.fromkeys(errors))
+    return windows_delete_child_ace_errors(
+        str(path), aces, coordinator_sids=coordinator_sids
+    )
 
 
 def posix_mode_errors(
@@ -627,6 +693,17 @@ def _posix_path_security_errors(
     )
 
 
+def posix_delete_child_errors(label: str, mode: int) -> list[str]:
+    """Evaluate a POSIX parent mode for group/world-writable delete authority."""
+
+    if mode & 0o022:
+        return [
+            f"the coordinator root's parent {label!r} is group- or "
+            "world-writable; a lane could remove or replace the coordinator root"
+        ]
+    return []
+
+
 def _posix_delete_child_errors(path: Path) -> list[str]:
     """Deny a group/world-writable parent that can remove the coordinator root."""
 
@@ -636,12 +713,9 @@ def _posix_delete_child_errors(path: Path) -> list[str]:
         info = path.stat()
     except OSError as exc:
         return [f"cannot stat the coordinator root's parent {str(path)!r}: {exc}"]
-    if stat.S_IMODE(info.st_mode) & 0o022:
-        return [
-            f"the coordinator root's parent {str(path)!r} is group- or "
-            "world-writable; a lane could remove or replace the coordinator root"
-        ]
-    return []
+    return posix_delete_child_errors(
+        str(path), stat.S_IMODE(info.st_mode)
+    )
 
 
 def _delete_child_errors(
