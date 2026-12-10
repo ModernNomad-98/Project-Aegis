@@ -8733,7 +8733,7 @@ def test_consumer_install_mode_native():
             )
             assert proc.returncode == 0, (proc.returncode, proc.stdout, proc.stderr)
             files = _install_mode_files(target)
-            assert len(files) == 55, "expected 54 package files plus the record, got %d" % len(files)
+            assert len(files) == 58, "expected 57 package files plus the record, got %d" % len(files)
             assert "docs/consumer-install-record.md" in files
             record = (target / "docs" / "consumer-install-record.md").read_text(encoding="utf-8")
             assert "Install mode: human-only" in record, record[:400]
@@ -8745,7 +8745,7 @@ def test_consumer_install_mode_native():
             assert _install_mode_config(target, env) == config_before, (
                 "the human-only install changed local Git config"
             )
-            ok("S3-1: the published harness completes a human-only install with 54 "
+            ok("S3-1: the published harness completes a human-only install with 57 "
                "files, the mode in the record, 0 commits and byte-identical config")
 
             # F3: a padded human-only token installs as human-only and the record
@@ -8764,7 +8764,7 @@ def test_consumer_install_mode_native():
             )
             assert proc.returncode == 0, (proc.returncode, proc.stdout, proc.stderr)
             padded_files = _install_mode_files(padded_target)
-            assert len(padded_files) == 55, len(padded_files)
+            assert len(padded_files) == 58, len(padded_files)
             padded_text = padded_record.read_text(encoding="utf-8")
             assert "- Install mode: human-only (owner-stated;" in padded_text, padded_text[:400]
             assert "Install mode:  human-only" not in padded_text, padded_text[:400]
@@ -8983,8 +8983,8 @@ def test_consumer_install_destination_links():
             proc = install(clean, clean / "docs" / "consumer-install-record.md")
             assert proc.returncode == 0, (proc.returncode, proc.stdout, proc.stderr)
             first = _dest_snapshot(clean)
-            assert len([row for row in first if row[1] == "FILE"]) == 55, first
-            ok("S4-1: an ordinary clean target still installs 54 files plus the "
+            assert len([row for row in first if row[1] == "FILE"]) == 58, first
+            ok("S4-1: an ordinary clean target still installs 57 files plus the "
                "declared record with the containment preflight in place")
 
             # S4-26 (P5 extension): a populated target with a differing guide is
@@ -9126,10 +9126,10 @@ def test_consumer_install_destination_links():
             assert proc.returncode == 0, (proc.returncode, proc.stdout, proc.stderr)
             assert ext_record.is_file(), "the declared ordinary external record was not written"
             rows = [row for row in _dest_snapshot(external) if row[1] == "FILE"]
-            assert len(rows) == 54, rows
+            assert len(rows) == 57, rows
             assert not (external / "docs" / "consumer-install-record.md").exists()
             ok("S4-6: an ordinary external record path remains allowed and is written "
-               "at its declared location, with 54 package files in the target")
+               "at its declared location, with 57 package files in the target")
 
             # S4-7: the existing startup-file refusal is not weakened or pre-empted.
             conflict = _install_mode_repo(tmp / "d-conflict", env)
@@ -9159,7 +9159,7 @@ def test_consumer_install_destination_links():
 
             package_rows = [row for row in first if _without_second_record(row)]
             resumed_rows = [row for row in _dest_snapshot(clean) if _without_second_record(row)]
-            assert len([row for row in resumed_rows if row[1] == "FILE"]) == 55, resumed_rows
+            assert len([row for row in resumed_rows if row[1] == "FILE"]) == 58, resumed_rows
             assert package_rows == resumed_rows, (
                 "the resume changed an installed package file")
             assert (clean / "docs" / "consumer-install-record.md").is_file()
@@ -9278,7 +9278,7 @@ def test_consumer_install_destination_links():
             assert raced_record.read_bytes().startswith(b"raced-record"), (
                 "the appearing record was overwritten: %r" % raced_record.read_bytes()[:80])
             raced_rows = _dest_snapshot(raced_target)
-            assert len([row for row in raced_rows if row[1] == "FILE"]) == 55, raced_rows
+            assert len([row for row in raced_rows if row[1] == "FILE"]) == 58, raced_rows
             assert not [row for row in raced_rows if row[0].endswith(".tmp")], (
                 "the refused run left a temp file: %s" % (raced_rows,))
             ok("S4-19: a record that appears between the preflight and P9 exits 24 "
@@ -9296,7 +9296,7 @@ def test_consumer_install_destination_links():
             assert raced_record.read_bytes().startswith(b"raced-record"), (
                 "the switch overwrote the record that appeared during the run")
             raced_rows = _dest_snapshot(raced_target)
-            assert len([row for row in raced_rows if row[1] == "FILE"]) == 55, raced_rows
+            assert len([row for row in raced_rows if row[1] == "FILE"]) == 58, raced_rows
             assert not [row for row in raced_rows if row[0].endswith(".tmp")], (
                 "the refused run left a temp file: %s" % (raced_rows,))
             ok("S4-20: -AllowExistingRecord no longer skips a record that appears "
@@ -9986,7 +9986,7 @@ def test_consumer_install_record_temp_collision():
             assert stale_tmp.read_bytes() == sentinel, (
                 "the record write truncated the pre-existing .tmp leaf")
             files = [row for row in _dest_snapshot(stale) if row[1] == "FILE"]
-            assert len(files) == 56, files  # 54 package + record + stale .tmp
+            assert len(files) == 59, files  # 57 package + record + stale .tmp
             assert not list(stale_record.parent.glob("consumer-install-record.md.*.tmp")), (
                 "the record write left a unique GUID temp behind")
             ok("S4-12: a stale file at the old predictable <record>.tmp leaf is "
@@ -10092,7 +10092,7 @@ def test_consumer_install_record_write_failure():
             assert not blocked_record.exists(), "a record was left at the record path"
             assert not list(blocked.rglob("*.tmp")), "a temp file was left behind"
             files = [row for row in _dest_snapshot(blocked) if row[1] == "FILE"]
-            assert len(files) == 55, files  # 54 package + the blocker fixture
+            assert len(files) == 58, files  # 57 package + the blocker fixture
             ok("S4-15: a record-directory creation failure exits 25 with no record "
                "at -RecordPath and no temp, not a generic exit 1")
         finally:
@@ -10149,7 +10149,7 @@ def test_consumer_install_record_nonfile_switch():
             assert not list(fresh_record.parent.glob("consumer-install-record.md.*.tmp")), (
                 "a unique temp file was left behind")
             files = [row for row in _dest_snapshot(fresh) if row[1] == "FILE"]
-            assert len(files) == 55, files  # 54 package + record
+            assert len(files) == 58, files  # 57 package + record
             ok("S4-18: -AllowExistingRecord with no existing record still writes a "
                "fresh record and leaves no temp")
 

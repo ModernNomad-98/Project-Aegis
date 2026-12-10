@@ -5,7 +5,7 @@ WHY THIS EXISTS
     docs/consumer-starter-package.md section 7.1 publishes three interruption
     behaviours (resume after a kill during the P6 copy, exit 31 on a divergent
     partial, atomic P9 record write) but nothing executes them. A wall-clock
-    sleep-then-kill cannot say which row a 54-file copy had reached. This module
+    sleep-then-kill cannot say which row a 57-file copy had reached. This module
     gives a test the one thing that makes the claim falsifiable: a verified band
     - the child is started suspended, assigned to a job object before it executes
     a single instruction, resumed, then suspended and terminated only when the

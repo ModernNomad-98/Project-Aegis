@@ -87,7 +87,7 @@ VALIDATOR_TESTS = TESTS_DIR / "test_validator.py"
 P1_HEADING = "### P1 "
 P2_HEADING = "### P2 "
 HARNESS_HEADING = "### 7.1 "
-# One of the 20 installed skill directories in the 54-file package; P7 scans
+# One of the 21 installed skill directories in the 57-file package; P7 scans
 # every one of them for eval material.
 EVALS_SKILL = "project-orchestrator"
 # P5 refuses this reference when the pinned source no longer carries it.
@@ -945,7 +945,7 @@ class TestSiblingClosure(unittest.TestCase):
     Exit 32 fires only when a packaged skill file references a sibling
     '../<name>/SKILL.md' that the installed target lacks. The pins verify the
     target byte-for-byte against the pinned source, so if every reference in
-    the source resolves to one of the 20 packaged skills, the target cannot
+    the source resolves to one of the 21 packaged skills, the target cannot
     be missing any referenced sibling. This class asserts that closure, the
     ordering that makes 32 the last gate, and that the check is not vacuous.
     """
@@ -1007,9 +1007,9 @@ class TestSiblingClosure(unittest.TestCase):
                     violations.append(f"{rel} references {target}/SKILL.md")
         return violations
 
-    def test_packages_twenty_skills_over_forty_two_files(self):
-        self.assertEqual(20, len(self.skill_names), self.skill_names)
-        self.assertEqual(42, len(self.skill_files), self.skill_files)
+    def test_packages_twenty_one_skills_over_forty_five_files(self):
+        self.assertEqual(21, len(self.skill_names), self.skill_names)
+        self.assertEqual(45, len(self.skill_files), self.skill_files)
 
     def test_corpus_is_closed(self):
         self.assertIsNotNone(self.source)
