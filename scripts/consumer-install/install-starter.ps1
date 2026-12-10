@@ -19,11 +19,11 @@ $ErrorActionPreference = 'Stop'
 # or owner text, and Standard is the quote-safe mode; the invocation guard stays
 # the only control at or below 7.2.
 $PSNativeCommandArgumentPassing = 'Standard'
-$PinCommit = '191dbcd5a6f84ab531df1063093830261f936f09'
-$PinTree   = '675dd8c622fa6370e01a0a764becbb9b3e012a7d'
-$AggSha    = '889d032df9956736b79b0fb52ef245361c31de1eb3d61d5ed14b2e3681b3d0a2'
-$AggRows   = 53
-$AggBytes  = 6713
+$PinCommit = '7563dc15c8bceb473ab129c534e312b9cc684ea2'
+$PinTree   = 'a750ed95fee2011d51364894c0acdb8771dfe46c'
+$AggSha    = '0f85fe240e6a1bf7b53822d69d2eedf0f4eef2a9b6d3ff6447590b7c9088a686'
+$AggRows   = 54
+$AggBytes  = 6848
 $GateSha   = 'fd01fce7806c74e92f0fdf877c1cb58ed7704e8f24a316cccbce91b1dd7398ea'
 $GateBodySha = '36bce8638b4cbde31dbbec772c335c41fd9136004d029430cc5bf6c8112877f4'
 
@@ -147,7 +147,7 @@ if ($Verify) {
   $Mode = $Mode.Trim()
 }
 
-# P4 - the 53-path package list, transcribed from section 2.3 (ordinal order).
+# P4 - the 54-path package list, transcribed from section 2.3 (ordinal order).
 $package = @(
   '.claude/skills/agent-startup-context-gate/SKILL.md'
   '.claude/skills/agent-startup-context-gate/references/context-source-checklist.md'
@@ -174,6 +174,7 @@ $package = @(
   '.claude/skills/product-spec-writer/SKILL.md'
   '.claude/skills/product-spec-writer/references/product-spec-sheet.md'
   '.claude/skills/project-orchestrator/SKILL.md'
+  '.claude/skills/project-orchestrator/references/answer-shape.md'
   '.claude/skills/project-orchestrator/references/project-state-template.md'
   '.claude/skills/project-orchestrator/references/recording-and-authority.md'
   '.claude/skills/release-readiness-reviewer/SKILL.md'
@@ -203,7 +204,7 @@ $package = @(
   'docs/paths/test-your-app.md'
   'tools/skills-manifest.json'
 )
-if ($package.Count -ne 53) { Stop-Step 31 "package list has $($package.Count) rows, expected 53" }
+if ($package.Count -ne 54) { Stop-Step 31 "package list has $($package.Count) rows, expected 54" }
 $skillDirs = @($package | Where-Object { $_ -like '.claude/skills/*' } |
   ForEach-Object { ($_ -split '/')[0..2] -join '/' } | Sort-Object -Unique)
 if ($skillDirs.Count -ne 20) { Stop-Step 31 "package list yields $($skillDirs.Count) skill directories, expected 20" }
@@ -263,7 +264,7 @@ function Assert-SourcePackage([int]$Code = 21) {
 # the link.
 $destChecked = @{}
 # The refusal text depends on the phase: P5 runs before any write, while P9's
-# record-temp re-walk runs after the 53 package files are written.
+# record-temp re-walk runs after the 54 package files are written.
 $nothingWritten = 'nothing was written'
 $refusingBeforeWrite = 'refusing before any write'
 function Get-DestinationAttributes([string]$Path, [int]$Code = 23) {
@@ -313,7 +314,7 @@ function Assert-DestinationPath([string]$Path, [string]$Root, [int]$Code = 23) {
 }
 
 # Verify mode repeats the P5a containment walk read-only, before P7. A junction,
-# symbolic link or other reparse point on the target chain or any of the 53
+# symbolic link or other reparse point on the target chain or any of the 54
 # destination paths is refused at exit 1 (an unusable target); the message names
 # the exact path and link type, and nothing is written, followed or hashed.
 if ($Verify) {
@@ -471,7 +472,7 @@ $rows = New-Object System.Collections.Generic.List[object]
 $missing = @($package | Where-Object {
   -not (Test-Path -LiteralPath (Join-Path $Tgt ($_ -replace '/', [IO.Path]::DirectorySeparatorChar)) -PathType Leaf)
 })
-if ($missing.Count) { Stop-Step 30 "missing $($missing.Count) of 53: $($missing[0])" }
+if ($missing.Count) { Stop-Step 30 "missing $($missing.Count) of 54: $($missing[0])" }
 
 $extra = @()
 foreach ($dir in $skillDirs) {
@@ -488,7 +489,7 @@ foreach ($dir in $skillDirs) {
   $full = Join-Path $Tgt ($dir -replace '/', [IO.Path]::DirectorySeparatorChar)
   $installedSkillFiles += @(Get-ChildItem -LiteralPath $full -Recurse -Force -File -ErrorAction Stop).Count
 }
-if ($installedSkillFiles -ne 41) { Stop-Step 30 "installed skill files: $installedSkillFiles, expected 41 (53 paths minus the 2 startup files, minus 9 guides, minus the manifest)" }
+if ($installedSkillFiles -ne 42) { Stop-Step 30 "installed skill files: $installedSkillFiles, expected 42 (54 paths minus the 2 startup files, minus 9 guides, minus the manifest)" }
 
 foreach ($rel in $package) {
   $dst = Join-Path $Tgt ($rel -replace '/', [IO.Path]::DirectorySeparatorChar)
@@ -561,7 +562,7 @@ foreach ($rel in ($package | Where-Object { $_ -notlike '.claude/skills/*/SKILL.
   if ((Get-FileSha256 $dst) -ne $srcHash) { Stop-Step 31 "source pin mismatch: $rel" }
   $sourcePins++
 }
-if ($manifestPins -ne 20 -or $sourcePins -ne 33) { Stop-Step 31 "pin counts $manifestPins/$sourcePins, expected 20/33" }
+if ($manifestPins -ne 20 -or $sourcePins -ne 34) { Stop-Step 31 "pin counts $manifestPins/$sourcePins, expected 20/34" }
 
 $siblingMissing = @()
 foreach ($rel in ($package | Where-Object { $_ -like '.claude/skills/*' })) {
@@ -587,7 +588,7 @@ Write-Output ('P8: source_pins=PASS {0}/{0}' -f $sourcePins)
 Write-Output 'P8: siblings=PASS absent=0'
 Write-Output 'P8: forbidden=PASS none'
 if ($Verify) {
-  Write-Output 'VERIFY: read-only run complete; 53 files verified; nothing written'
+  Write-Output 'VERIFY: read-only run complete; 54 files verified; nothing written'
   exit 0
 }
 Write-Output ('P9: rows={0} serialized_bytes={1} aggregate={2} (matches the published value)' -f $rows.Count, $serialized.Length, $aggregate)
@@ -626,7 +627,7 @@ if ($RecordPath) {
     } else {
       [void]$record.AppendLine('- Agent commit: only under the accepted non-owner identity, with current authority and a DCO Signed-off-by trailer on every commit.')
     }
-    [void]$record.AppendLine('- Rows: 53; serialized bytes: ' + $serialized.Length + '; aggregate: ' + $aggregate)
+    [void]$record.AppendLine('- Rows: 54; serialized bytes: ' + $serialized.Length + '; aggregate: ' + $aggregate)
     [void]$record.AppendLine('- Result: P5-P8 exit 0. A later mismatch in any row is a stop, not a warning.')
     [void]$record.AppendLine('- Section 3 discloses the non-resolving source-repo citations (docs/acceptance/scenario-a-runbook.md, the two docs/skills/coverage-map.json links, and the catalog''s source-only link targets) and the startup files'' Role A governance pointers; the advisor disclosure: the source catalog is not installed, so the advisor reports it as missing and gives only a provisional (non-definitive) shortlist; it is included as the README''s shortlist door and as the pointer to the source-only catalog; links from the nine copied guides to skills outside the package follow section 4.1 install-on-demand')
     [void]$record.AppendLine('')
@@ -670,5 +671,5 @@ if ($RecordPath) {
     Write-Output "P9: install record written: $RecordPath"
   }
 }
-Write-Output 'OK: 53 installed files; closure, pins, siblings, eval and aggregate checks passed'
+Write-Output 'OK: 54 installed files; closure, pins, siblings, eval and aggregate checks passed'
 exit 0

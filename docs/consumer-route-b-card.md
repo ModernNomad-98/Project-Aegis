@@ -44,12 +44,12 @@ PowerShell 7 on your computer, except the product-work session in step 6. Start 
    `New-Item -ItemType Directory -Force 'C:\aegis-install'`; `git clone
    https://github.com/ModernNomad-98/Project-Aegis.git 'C:\aegis-install\Project-Aegis'`;
    `Set-Location -LiteralPath 'C:\aegis-install\Project-Aegis'`; `git switch --detach
-   191dbcd5a6f84ab531df1063093830261f936f09`; then `git rev-parse HEAD` prints the pin,
-   `git rev-parse "HEAD^{tree}"` starts `675dd8c6…`, and `git status --porcelain` prints nothing.
+   7563dc15c8bceb473ab129c534e312b9cc684ea2`; then `git rev-parse HEAD` prints the pin,
+   `git rev-parse "HEAD^{tree}"` starts `a750ed95…`, and `git status --porcelain` prints nothing.
    Check `$LASTEXITCODE` after each command. Safe stop: yes — your product folder is untouched.
-4. **P4 — name the 53-file package list.** Where: PowerShell 7. Open
-   [section 2](consumer-starter-package.md#2-the-53-files-20-skills-2-startup-files-9-path-guides-and-the-manifest)
-   and confirm the 53 paths the harness carries as `$package`; this is a definition step and writes
+4. **P4 — name the 54-file package list.** Where: PowerShell 7. Open
+   [section 2](consumer-starter-package.md#2-the-54-files-20-skills-2-startup-files-9-path-guides-and-the-manifest)
+   and confirm the 54 paths the harness carries as `$package`; this is a definition step and writes
    nothing. Safe stop: yes.
 5. **P5-P9 — one harness run; expect five P8: lines and the P9: line.** Where: PowerShell 7, back in
    your product folder. Save the published [harness (section 7.1)](consumer-starter-package.md#71-the-published-harness-p2-gate--p5-p9-runnable-as-written) as
@@ -64,10 +64,10 @@ PowerShell 7 on your computer, except the product-work session in step 6. Start 
    exit 0. If the harness exits non-zero, stop and use
    [section 7.2](consumer-starter-package.md#72-exit-codes). Safe stop: yes — CP5.
 6. **P9 — read the install record, then start product work.** Where: PowerShell 7, then a new
-   host-agent session on your product folder. `notepad $record`; check `rows=53`,
-   `serialized_bytes=6713` and the full aggregate
-   `889d032df9956736b79b0fb52ef245361c31de1eb3d61d5ed14b2e3681b3d0a2` — expected for pin
-   `191dbcd5` ([section 9.2](consumer-starter-package.md#92-the-aggregate-algorithm)). Then CP6,
+   host-agent session on your product folder. `notepad $record`; check `rows=54`,
+   `serialized_bytes=6848` and the full aggregate
+   `0f85fe240e6a1bf7b53822d69d2eedf0f4eef2a9b6d3ff6447590b7c9088a686` — expected for pin
+   `7563dc15` ([section 9.2](consumer-starter-package.md#92-the-aggregate-algorithm)). Then CP6,
    and CP7 in a new
    host-agent session: Stage 1 requirements only, no code yet.
 

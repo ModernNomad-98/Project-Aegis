@@ -87,7 +87,7 @@ VALIDATOR_TESTS = TESTS_DIR / "test_validator.py"
 P1_HEADING = "### P1 "
 P2_HEADING = "### P2 "
 HARNESS_HEADING = "### 7.1 "
-# One of the 20 installed skill directories in the 53-file package; P7 scans
+# One of the 20 installed skill directories in the 54-file package; P7 scans
 # every one of them for eval material.
 EVALS_SKILL = "project-orchestrator"
 # P5 refuses this reference when the pinned source no longer carries it.
@@ -1007,9 +1007,9 @@ class TestSiblingClosure(unittest.TestCase):
                     violations.append(f"{rel} references {target}/SKILL.md")
         return violations
 
-    def test_packages_twenty_skills_over_forty_one_files(self):
+    def test_packages_twenty_skills_over_forty_two_files(self):
         self.assertEqual(20, len(self.skill_names), self.skill_names)
-        self.assertEqual(41, len(self.skill_files), self.skill_files)
+        self.assertEqual(42, len(self.skill_files), self.skill_files)
 
     def test_corpus_is_closed(self):
         self.assertIsNotNone(self.source)
