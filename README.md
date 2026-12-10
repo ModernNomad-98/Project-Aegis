@@ -170,14 +170,16 @@ macOS and the evidence limits are recorded in the starter package's
    }
    $workTree = (& git rev-parse --is-inside-work-tree 2>&1 | Out-String).Trim()
    $probeExit = $LASTEXITCODE
+   $notRepo = '(?m)^fatal: not a git repository \(or any of the parent directories\): \.git[ \t\r]*$'
    if ($probeExit -ne 0) {
-       if ($workTree -match '(?m)^fatal: not a git repository' -and -not (Test-Path -LiteralPath '.git')) {
-           & git init
+       if ($workTree -match $notRepo -and -not (Test-Path -LiteralPath '.git')) {
+           $initOutput = (& git init 2>&1 | Out-String).Trim()
            if ($LASTEXITCODE -ne 0) {
                Write-Host 'STOP: git init did not create a repository.'
-               Write-Host 'Git printed its diagnostic above; fix it before retrying.'
+               Write-Host ('Git reported: {0}' -f $initOutput)
                return
            }
+           if ($initOutput) { Write-Host $initOutput }
            $workTree = (& git rev-parse --is-inside-work-tree 2>&1 | Out-String).Trim()
            $probeExit = $LASTEXITCODE
            if ($probeExit -ne 0) {
@@ -192,9 +194,14 @@ macOS and the evidence limits are recorded in the starter package's
            return
        }
    }
-   if ($workTree -ne 'true') {
+   if ($workTree -match '(?m)^false$') {
        Write-Host 'STOP: this folder is a Git repository, but it has no working tree (it is a bare repository).'
        Write-Host 'A bare repository has no working-tree folder: clone it into a normal repository instead.'
+       return
+   }
+   if ($workTree -notmatch '(?m)^true$') {
+       Write-Host 'STOP: unexpected output from git rev-parse --is-inside-work-tree.'
+       Write-Host ('Git reported: {0}' -f $workTree)
        return
    }
    $prefix = "$(git rev-parse --show-prefix)"
@@ -706,14 +713,16 @@ try {
 }
 $workTree = (& git rev-parse --is-inside-work-tree 2>&1 | Out-String).Trim()
 $probeExit = $LASTEXITCODE
+$notRepo = '(?m)^fatal: not a git repository \(or any of the parent directories\): \.git[ \t\r]*$'
 if ($probeExit -ne 0) {
-    if ($workTree -match '(?m)^fatal: not a git repository' -and -not (Test-Path -LiteralPath '.git')) {
-        & git init
+    if ($workTree -match $notRepo -and -not (Test-Path -LiteralPath '.git')) {
+        $initOutput = (& git init 2>&1 | Out-String).Trim()
         if ($LASTEXITCODE -ne 0) {
             Write-Host 'STOP: git init did not create a repository.'
-            Write-Host 'Git printed its diagnostic above; fix it before retrying.'
+            Write-Host ('Git reported: {0}' -f $initOutput)
             return
         }
+        if ($initOutput) { Write-Host $initOutput }
         $workTree = (& git rev-parse --is-inside-work-tree 2>&1 | Out-String).Trim()
         $probeExit = $LASTEXITCODE
         if ($probeExit -ne 0) {
@@ -728,9 +737,14 @@ if ($probeExit -ne 0) {
         return
     }
 }
-if ($workTree -ne 'true') {
+if ($workTree -match '(?m)^false$') {
     Write-Host 'STOP: this folder is a Git repository, but it has no working tree (it is a bare repository).'
     Write-Host 'A bare repository has no working-tree folder: clone it into a normal repository instead.'
+    return
+}
+if ($workTree -notmatch '(?m)^true$') {
+    Write-Host 'STOP: unexpected output from git rev-parse --is-inside-work-tree.'
+    Write-Host ('Git reported: {0}' -f $workTree)
     return
 }
 $prefix = "$(git rev-parse --show-prefix)"
