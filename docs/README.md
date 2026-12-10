@@ -39,6 +39,9 @@ capability-evidence gates recorded in the
 ## Maintain the source library
 
 - [Contributing](../CONTRIBUTING.md): verification, review and sign-off requirements.
+- [Role A (source-library) owner rules](role-a-source-library-rules.md): the six owner rules that bind the
+  source-library checkout only — bare-label reporting, owner approvals, AI-model disclosure, the PR #766
+  correction, Aegis skills applied and review evidence, and Aegis Maturity Package naming.
 - [Offline continuous integration (CI)](offline-ci.md): local reproduction, Linux/Windows checks and known gaps.
 - [Security policy](../SECURITY.md): supported surfaces and private reporting.
 - [Changelog](../CHANGELOG.md), [construction history](HISTORY.md), and
