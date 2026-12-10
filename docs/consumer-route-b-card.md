@@ -67,8 +67,8 @@ PowerShell 7 on your computer, except the product-work session in step 6. Start 
    `forbidden=PASS none` — and the aggregate comparison (57 rows, 7,273 serialized bytes, the
    full aggregate) runs inside P8; a mismatch stops at exit 31 and prints no `P9:` line.
    **P9 is the receipt:**
-   it prints `P9: rows=57 serialized_bytes=7273 aggregate=9982777ce54bdee2a2685437196333e7a4c9c2e56486c1163f236321616b2853` and writes the record; those
-   are console labels, with `=`. Exit 0. If the harness exits non-zero, stop and use
+   it prints `P9: rows=57 serialized_bytes=7273 aggregate=9982777ce54bdee2a2685437196333e7a4c9c2e56486c1163f236321616b2853 (matches the published value)`
+   and writes the record; those are console labels, with `=`. Exit 0. If the harness exits non-zero, stop and use
    [section 7.2](consumer-starter-package.md#72-exit-codes). Safe stop: yes — CP5.
 6. **P9 — read the saved record, then start product work.** Where: PowerShell 7, then a new
    host-agent session on your product folder. `notepad $record`. The record does not use the console
@@ -78,7 +78,7 @@ PowerShell 7 on your computer, except the product-work session in step 6. Start 
    expected for pin `7563dc15` ([section 9.2](consumer-starter-package.md#92-the-aggregate-algorithm))
    — and reject the receipt if any of the three differs:
    wrong rows, wrong serialized bytes or a wrong aggregate. One read-only command per field checks
-   all three, and each prints the receipt line only when its own field matches, so a command that
+   all three, and each prints a matching line only when its own field matches, so a command that
    prints nothing names the wrong field:
    `Select-String -LiteralPath $record -SimpleMatch '- Rows: 57;'`;
    `Select-String -LiteralPath $record -SimpleMatch 'serialized bytes: 7273;'`;

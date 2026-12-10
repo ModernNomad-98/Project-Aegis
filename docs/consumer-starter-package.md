@@ -1017,9 +1017,11 @@ A record written by the harness carries one line with the three published values
     - Rows: 57; serialized bytes: 7273; aggregate: 9982777ce54bdee2a2685437196333e7a4c9c2e56486c1163f236321616b2853
 
 The saved record's labels are `Rows:` and `serialized bytes:` (with a colon); the
-harness console and the `-Verify` output use `rows=` and `serialized_bytes=` for the
-same two numbers (section 9.2). Compare the record line, not the console labels. With
-`$record` set to the record path, each of these read-only commands prints the receipt
+install run's console P9 line uses `rows=` and `serialized_bytes=` for the same two
+numbers (section 9.2). The read-only `-Verify` run prints the five `P8:` lines and no
+`P9:` line, so it prints no `rows=` or `serialized_bytes=` field, and it never opens a
+saved record (section 7.2). Compare the record line, not the console labels. With
+`$record` set to the record path, each of these read-only commands prints a matching
 line only when its own field matches, so a command that prints nothing names the wrong
 field:
 
@@ -1919,7 +1921,7 @@ Each code stops; none warns and continues.
 
 | Code | Meaning | What you see | Next permitted action |
 | --- | --- | --- | --- |
-| 1 | Prerequisite failure | `exit 1: no sh at <path>` from the published harness, or `STOP: no Git sh.exe found` from the prerequisite snippet; also a missing source/target clone, a `sh` that did not answer, a `-ModeGate` file whose SHA-256 is not the published `install-mode.ps1`, or, in verify mode, a `-RecordPath` (verify writes no record: `-RecordPath` is not allowed with `-Verify`), or a junction, symbolic link or other reparse point on the target chain or a destination path (the install path refuses that same walk at 23). The source/target and gate checks run before any write. The published harness probes `sh` at the end of P8, so that path stops **after** the 57 files are written - the install is resumable from there and no record is written | Check that Git's `sh.exe` is found and the source/target paths exist, then re-run; the install is resumable from the post-copy stop. |
+| 1 | Prerequisite failure | `exit 1: no sh at <path>` from the published harness, or `STOP: no Git sh.exe found` from the prerequisite snippet; also a missing source/target clone, a `sh` that did not answer, a `-ModeGate` file whose SHA-256 is not the published `install-mode.ps1`, or, in verify mode, a `-RecordPath` (verify writes no record: `-RecordPath` is not allowed with `-Verify`), or a junction, symbolic link or other reparse point on the target chain or a destination path (the install path refuses that same walk at 23). The source/target and gate checks run before any write. The published harness probes `sh` at the end of P8, so that path stops **after** the 57 files are written - the install is resumable from there and no record is written | Check that Git's `sh.exe` is found and the source/target paths exist, or drop `-RecordPath` when using `-Verify`, then re-run; the install is resumable from the post-copy stop. |
 | 20 | Destination collision (skill file, guide or manifest) | The exact destination. P5 preflight collisions (foreign material in a skill directory, a differing or non-file guide/manifest leaf, or a regular file at a destination parent path) are refused **before any write**. A P6 copy-time collision (a file that appeared after P5 and differs) can occur **after earlier rows were copied**, so the target may be partially installed; nothing is overwritten. | Remove or rename the colliding destination, or choose a different target, then re-run. |
 | 21 | Unsafe or missing source path | The `..`/reparse-point segment or the missing file; nothing written | Supply the missing source file or remove the `..`/link path, then re-run; nothing was written. |
 | 22 | Startup-file conflict | The differing file; existing bytes unchanged | Move the existing startup file aside (after keeping a copy), then re-run; the installer never merges it in place. |
@@ -2409,10 +2411,11 @@ repository's evidence and does not replace the separate acceptance record.
 - The statement that a later mismatch is a stop.
 
 The record writes the aggregate on one line with its own labels: `- Rows: 57;
-serialized bytes: 7273; aggregate: <64-hex>`. The harness console and the `-Verify`
-output write the same two numbers as `rows=` and `serialized_bytes=` (section 9.2).
-Section 7 P9 gives the three read-only checks for that line, and states what `-Verify`
-does and does not check.
+serialized bytes: 7273; aggregate: <64-hex>`. The install run's console writes the
+same two numbers as `rows=` and `serialized_bytes=` (section 9.2); the read-only
+`-Verify` run prints the five `P8:` lines and no `P9:` line, so it has no `rows=` or
+`serialized_bytes=` field, and it never opens a saved record. Section 7 P9 gives the
+three read-only checks for that line, and states what `-Verify` does and does not check.
 
 The section 7.1 harness writes this file when given `-RecordPath`, so the record
 is produced by the same run that passed the checks; it is not retyped by hand.
