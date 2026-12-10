@@ -203,6 +203,9 @@ jobs:
       - name: Run Aegis Claude adapter tests
         run: python -m unittest discover -s tools/aegis_claude/tests -v
 
+      - name: Run cleanup guard and hook tests
+        run: python -m unittest discover -s tools/resource_audit/tests -p "test_*.py" -v
+
   # Windows companion to `local-tool-tests` (Aegis Maturity Package #3, item 2).
   # The guard's Windows-only containment case
   # (tools/aegis_guard/tests/test_aegis_guard.py:892) skips in the Ubuntu job,
@@ -271,6 +274,9 @@ jobs:
 
       - name: Aegis Claude adapter tests on Windows
         run: python -m unittest discover -s tools/aegis_claude/tests -v
+
+      - name: Cleanup guard and hook tests on Windows
+        run: python -m unittest discover -s tools/resource_audit/tests -p "test_*.py" -v
 
   validate-skills:
     runs-on: ubuntu-latest
