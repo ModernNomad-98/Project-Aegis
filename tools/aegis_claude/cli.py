@@ -630,12 +630,11 @@ def install(
         if not policy.is_file():
             raise AdapterError(f"policy path is not a file: {policy}")
         policy_bytes = _read_policy_bytes(policy)
-    settings_path = repo / SETTINGS_REL
-    settings = _load_settings(settings_path)
-    command = build_hook_command(aegis, repo, policy)
-    merged = _merge_settings(settings, command, force=force)
-    changed = merged != settings
 
+    # Settle the generated line file before reading or building anything for
+    # settings. The ports read the line file, so a later settings failure must
+    # not leave a stale projection behind (and a changed policy must be
+    # projected even when the settings file is malformed).
     policy_created = not policy.exists()
     if policy_created:
         _write_default_policy(policy)
@@ -662,6 +661,12 @@ def install(
         print(message, file=sys.stderr)
     else:
         _regenerate_line_policy(policy, policy_data)
+
+    settings_path = repo / SETTINGS_REL
+    settings = _load_settings(settings_path)
+    command = build_hook_command(aegis, repo, policy)
+    merged = _merge_settings(settings, command, force=force)
+    changed = merged != settings
 
     backup: Path | None = None
     if changed:
@@ -1075,13 +1080,16 @@ def _line_policy_finding(
     """Compare the generated line file with the JSON policy's projection.
 
     Returns (kind, message) where kind is ``ok``, ``info`` or ``fail``, or None
-    when there is nothing to report. Absence is information, not a failure; an
-    unprojectable policy is information when no line file exists and a failure
-    when one does; a parsed line file must equal the projection exactly.
+    when there is nothing to report. Presence is tested with
+    :func:`os.path.lexists`, so a dangling symlink is a present but unusable
+    file (a failure), not an absent one. Absence is information, not a
+    failure; an unprojectable policy is information when no line file exists
+    and a failure when one does; a parsed line file must equal the projection
+    exactly.
     """
 
     line_path = line_policy_path(policy)
-    exists = line_path.exists()
+    exists = os.path.lexists(line_path)
     if policy_problem is not None:
         if exists:
             return "fail", f"line policy: stale or unverifiable: {line_path}"
