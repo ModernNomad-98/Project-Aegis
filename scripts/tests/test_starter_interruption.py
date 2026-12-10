@@ -13,7 +13,7 @@ WHY THIS EXISTS
     assigned to a job object, resumed, single-stepped, and terminated only when
     the caller's band predicate says the kill is in band.
 
-    T-I1  kill after row 40's copy, before row 41  -> rerun exits 0, 53 rows
+    T-I1  kill after row 40's copy, before row 41  -> rerun exits 0, 54 rows
     T-I2  the same kill, one skill file rewritten  -> rerun exits 31
     T-I3  kill inside the P9 temp->rename window   -> no record, clean rerun 0
 
@@ -58,8 +58,8 @@ EXECUTOR_PATH = TESTS_DIR / "starter_interrupt.py"
 P2_HEADING = "### P2 "
 HARNESS_HEADING = "### 7.1 "
 OWNER_AUTHORIZATION = "I will make my own commits."
-ROW_40 = ".claude/skills/test-plan-designer/references/qa-scenario-extensions.md"
-ROW_41 = ".claude/skills/test-plan-designer/references/test-plan-template.md"
+ROW_40 = ".claude/skills/test-plan-designer/SKILL.md"
+ROW_41 = ".claude/skills/test-plan-designer/references/qa-scenario-extensions.md"
 RECORD_REL = Path("docs") / "consumer-install-record.md"
 ATTEMPTS = 3
 STEP_SECONDS = 0.001
@@ -123,9 +123,9 @@ class TestStarterInterruption(unittest.TestCase):
         if match is None:
             raise AssertionError("the 7.1 block does not publish the package list")
         cls.package = re.findall(r"'([^']+)'", match.group(1))
-        if len(cls.package) != 53:
+        if len(cls.package) != 54:
             raise AssertionError(
-                f"the published package list has {len(cls.package)} rows, expected 53")
+                f"the published package list has {len(cls.package)} rows, expected 54")
         if cls.package[39] != ROW_40 or cls.package[40] != ROW_41:
             raise AssertionError(
                 "the package order moved: row 40 is " + repr(cls.package[39])
@@ -219,16 +219,16 @@ class TestStarterInterruption(unittest.TestCase):
             return False, "the record exists"
         return True, "rows=40"
 
-    def _band_53(self, target: Path, source: Path) -> tuple[bool, str]:
+    def _band_54(self, target: Path, source: Path) -> tuple[bool, str]:
         present = self._present(target)
-        if len(present) != 53:
+        if len(present) != 54:
             return False, f"rows={len(present)}"
         identical, bad = self._identical(target, source)
         if not identical:
             return False, f"row differs: {bad}"
         if self._record(target).exists():
             return False, "the record exists"
-        return True, "rows=53"
+        return True, "rows=54"
 
     # ---- the single-step driver ---------------------------------------
 
@@ -314,7 +314,7 @@ class TestStarterInterruption(unittest.TestCase):
                 ex.terminate()
                 ex.read_output()
                 return None, f"attempt {index}: {value or reason}; rows={len(self._present(target))}"
-            ok, detail = self._band_53(target, source)
+            ok, detail = self._band_54(target, source)
             if not ok:
                 ex.terminate()
                 ex.read_output()
@@ -327,7 +327,7 @@ class TestStarterInterruption(unittest.TestCase):
     # ---- the three cases ----------------------------------------------
 
     def test_kill_at_fortieth_row_then_rerun_completes(self):
-        """T-I1: kill between row 40 and row 41; rerun exits 0 with 53 rows."""
+        """T-I1: kill between row 40 and row 41; rerun exits 0 with 54 rows."""
         pwsh, sh = self._host()
         with tempfile.TemporaryDirectory() as td:
             tmp = Path(td)
@@ -361,12 +361,12 @@ class TestStarterInterruption(unittest.TestCase):
                         0, rerun.returncode,
                         "the rerun did not complete at 0\n"
                         f"stdout: {rerun.stdout}\nstderr: {rerun.stderr}")
-                    self.assertEqual(53, len(self._present(target)),
-                                     "the rerun did not complete all 53 rows")
+                    self.assertEqual(54, len(self._present(target)),
+                                     "the rerun did not complete all 54 rows")
                     identical, bad = self._identical(target, source)
                     self.assertTrue(identical, f"the rerun left a bad row: {bad}")
                     self.assertIn("P9: install record written:", rerun.stdout)
-                    self.assertIn("OK: 53 installed files", rerun.stdout)
+                    self.assertIn("OK: 54 installed files", rerun.stdout)
                     self.assertTrue(record.is_file(), "the rerun wrote no record")
                     print(f"T-I1 landed on attempt {index}", file=sys.stderr)
                     return
@@ -448,7 +448,7 @@ class TestStarterInterruption(unittest.TestCase):
                     self.assertFalse(
                         record.exists(),
                         "the record was renamed before the kill landed")
-                    self.assertEqual(53, len(self._present(target)),
+                    self.assertEqual(54, len(self._present(target)),
                                      "P6 did not complete before the P9 kill")
                     identical, bad = self._identical(target, source)
                     self.assertTrue(identical, f"a post-kill row differs: {bad}")
