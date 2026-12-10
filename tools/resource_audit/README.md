@@ -600,9 +600,9 @@ volume's Docker identifier.
 
 ## Docker plan v2 decisions (D1-D7)
 
-The plan v2 decisions and how cleanup v5.5 resolves each (including R1, R2 and
+The plan v2 decisions and how cleanup v5.7 resolves each (including R1, R2 and
 R3) are recorded in
-[Docker plan v2 decisions D1-D7 and how cleanup v5.5 resolves them](../../docs/design/cleanup-v5-d1-d7-mapping.md).
+[Docker plan v2 decisions D1-D7 and how cleanup v5.7 resolves them](../../docs/design/cleanup-v5-d1-d7-mapping.md).
 
 ## Validation
 

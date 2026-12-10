@@ -1,11 +1,13 @@
-# Docker plan v2 decisions D1-D7 and how cleanup v5.3 resolves them
+# Docker plan v2 decisions D1-D7 and how cleanup v5.7 resolves them
 
-**Status:** revised mapping and evidence record for cleanup v5.3, the signed-permit
-revision. It records the owner's Docker/scratch plan v2 decisions from the
-2026-12-09 review (monitor comment 7560881823), the two monitor revisions
-7568680136 and 7569479323, and how this change resolves each. It grants no
-authority, registers no hook, deletes no resource, re-pins no starter package and
-makes no live cleanup call.
+**Status:** current mapping and evidence record for cleanup through v5.7, the
+signed-permit line. v5.7 (commit `8b0798a7`, the 2026-12-09 Windows test-fixture
+determinism fix) is the latest change on that line; the v5.4, v5.5 and v5.6 audit
+responses below are retained as history. It records the owner's Docker/scratch
+plan v2 decisions from the 2026-12-09 review (monitor comment 7560881823), the
+two monitor revisions 7568680136 and 7569479323, and how cleanup through v5.7
+resolves each. It grants no authority, registers no hook, deletes no resource,
+re-pins no starter package and makes no live cleanup call.
 
 The implementation is [cleanup_guard.py](../../tools/resource_audit/cleanup_guard.py),
 [cleanup_signing.py](../../tools/resource_audit/cleanup_signing.py),
