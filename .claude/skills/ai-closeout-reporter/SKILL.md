@@ -174,7 +174,7 @@ duplicate | superseded | unresolved), evidence, uncertainty. Access gaps are exp
 page or cursor is reported as an access gap; an unavailable review or a usage-limit
 response is never a clean review. **Never claim a pass, clean or complete review state** from a partial
 read; record what was read, what was not, and the OPEN items. This SKILL states the requirement; D/F
-stages verify the actual PR body. The authoritative owner rule is AGENTS.md "Source-library owner rule:
+stages verify the actual PR body. The authoritative owner rule is docs/role-a-source-library-rules.md, "Source-library owner rule:
 Aegis skills applied and review evidence" section 4 (review feedback from every provider); the merge-gate
 requirement is docs/delivery-workflow.md MG2 (a posted SD-F verdict comment naming the exact head and
 bound-fields hash, accepted, and its comment ID recorded in the merge receipt). Pointers only - do not

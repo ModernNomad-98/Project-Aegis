@@ -1,6 +1,6 @@
 {
   "schema": "aegis.skills-manifest/1",
-  "source_revision": "5cf1b9c8b1ec622bca62ba9c5e51170a97278ab6",
+  "source_revision": "2381da2932b680e27e28e08afa32c140270c5a10",
   "hash_input": "SKILL.md bytes, CRLF->LF normalized",
   "skills": [
     {
@@ -106,7 +106,7 @@
     {
       "name": "ai-closeout-reporter",
       "path": ".claude/skills/ai-closeout-reporter/SKILL.md",
-      "sha256": "2940ee64e430647d5b733121a790a2654e96bb69d6de4be9b8534a784bab98d2"
+      "sha256": "66d9d9d6dc0c1d130f53b29884b04d83f58003cc4e8008bcd2ccdace8425a924"
     },
     {
       "name": "ai-cost-guardrail-designer",
@@ -866,7 +866,7 @@
     {
       "name": "project-orchestrator",
       "path": ".claude/skills/project-orchestrator/SKILL.md",
-      "sha256": "5870c7262945174caa0f532c5ea86a1cc47aceba624b222502c5073a94423d69"
+      "sha256": "eba373213f6433f8dfa76699d0a71c5b085dcafaaffa03257896818b3c53ba56"
     },
     {
       "name": "promotion-packet-writer",
