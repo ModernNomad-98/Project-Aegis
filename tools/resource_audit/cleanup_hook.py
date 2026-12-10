@@ -877,7 +877,7 @@ def _checkout_path(value: str | None) -> Path:
 
 
 def _resolve_under_checkout(checkout: Path, value: str, label: str) -> Path:
-    """Resolve a hook, permit, config or ledger path inside the checkout."""
+    """Resolve a hook, permit or config path inside the checkout."""
 
     path = Path(value)
     if not path.is_absolute():
@@ -924,6 +924,8 @@ def _evaluate_inspection(
     ledger_path: "str | Path | None" = None,
     reread: Callable[[], Sequence[cg.Resource]] | None = None,
     issuer_fetcher: cg.IssuerFetcher | None = None,
+    coordinator_keys: "str | Path | Mapping[str, bytes] | None" = None,
+    state_dir: "str | Path | None" = None,
 ) -> Decision:
     if inspection.unsafe:
         return Decision(
@@ -956,10 +958,17 @@ def _evaluate_inspection(
     static_errors = cg.policy_errors(policy)
     static_errors.extend(cg.validate_permit(permit, policy, current))
     static_errors.extend(cg.checkout_errors(permit, checkout))
-    # Verify the issuer record by fetching it before any inventory read; a
-    # forged login, a comment in another repository or an unavailable fetch
-    # denies. This is the same verifier the guard uses.
-    static_errors.extend(cg.verify_issuer(permit, issuer_fetcher))
+    # The coordinator signature over the exact operation is the authorization.
+    # Verify it against the coordinator trust store before the provenance fetch
+    # or any inventory read; a self-issued permit dies here.
+    signature_issues = cg.signing_errors(permit, coordinator_keys, checkout)
+    static_errors.extend(signature_issues)
+    # Verify the issuer record by fetching it before any inventory read, but
+    # only after the coordinator signature holds; a forged login, a comment in
+    # another repository or an unavailable fetch denies. This is the same
+    # verifier the guard uses.
+    if not signature_issues:
+        static_errors.extend(cg.verify_issuer(permit, issuer_fetcher))
     if ledger_path is not None:
         static_errors.extend(cg.permit_use_errors(ledger_path, permit))
     static_errors = list(dict.fromkeys(static_errors))
@@ -978,6 +987,8 @@ def _evaluate_inspection(
         now=lambda: current,
         checkout=checkout,
         issuer_fetcher=issuer_fetcher,
+        coordinator_keys=coordinator_keys,
+        state_dir=state_dir,
     )
     try:
         resources = inventory
@@ -1060,6 +1071,8 @@ def evaluate(
     ledger_path: "str | Path | None" = None,
     reread: Callable[[], Sequence[cg.Resource]] | None = None,
     issuer_fetcher: cg.IssuerFetcher | None = None,
+    coordinator_keys: "str | Path | Mapping[str, bytes] | None" = None,
+    state_dir: "str | Path | None" = None,
 ) -> Decision:
     """Evaluate one payload without touching a real daemon or consuming a permit."""
 
@@ -1078,6 +1091,8 @@ def evaluate(
         ledger_path=ledger_path,
         reread=reread,
         issuer_fetcher=issuer_fetcher,
+        coordinator_keys=coordinator_keys,
+        state_dir=state_dir,
     )
 
 
@@ -1089,6 +1104,8 @@ class Options:
     config: str | None = None
     checkout: str | None = None
     ledger: str | None = None
+    coordinator_keys: str | None = None
+    state_dir: str | None = None
 
 
 _OPTION_FIELDS = {
@@ -1098,6 +1115,8 @@ _OPTION_FIELDS = {
     "--config": "config",
     "--checkout": "checkout",
     "--ledger": "ledger",
+    "--coordinator-keys": "coordinator_keys",
+    "--state-dir": "state_dir",
 }
 
 
@@ -1210,12 +1229,14 @@ def main(
             if options.config
             else None
         )
-        # One canonical one-use ledger per checkout. A relative --ledger
-        # resolves against the checkout; any other file (inside or outside)
-        # denies, so a second attempt cannot pick a fresh ledger to evade the
-        # consumed permit or nonce.
+        # One shared trusted ledger outside every checkout. A relative
+        # --ledger resolves against the trusted state root; any other file
+        # (including a checkout-local one) denies, so a second checkout cannot
+        # pick a fresh ledger to evade the consumed permit or nonce.
         try:
-            ledger_path = cg.resolve_checkout_ledger(checkout, options.ledger)
+            ledger_path = cg.resolve_trusted_ledger(
+                checkout, options.ledger, options.state_dir
+            )
         except cg.PermitError as exc:
             return _write_deny(
                 deny_payload(
@@ -1237,6 +1258,8 @@ def main(
             ledger_path=ledger_path,
             reread=reread,
             issuer_fetcher=issuer_fetcher,
+            coordinator_keys=options.coordinator_keys,
+            state_dir=options.state_dir,
         )
         if decision.allowed:
             # One-use: append the permit_id and nonce immediately before the

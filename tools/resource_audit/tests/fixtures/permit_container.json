@@ -1,5 +1,5 @@
 {
-  "schema": "aegis.cleanup-permit/2",
+  "schema": "aegis.cleanup-permit/3",
   "rule_id": "AEGIS-DESTRUCTIVE-CLEANUP-001",
   "permit_id": "CP-TEST-CONTAINER",
   "nonce": "nonce-container-000001",
@@ -10,14 +10,23 @@
     "record_id": 7564937071
   },
   "approver": "coordinator",
-  "checkout": "<absolute-checkout>",
   "target": "waypoint-pm-563-p16qa",
   "resources": [
     "aaaaaaaaaaaa"
   ],
   "volumes": false,
+  "scope": {
+    "checkout": "<absolute-checkout>",
+    "project_prefix": "waypoint-pm",
+    "lane": "563-p16qa",
+    "command": null
+  },
   "expiry": "2026-12-09T20:00:00Z",
-  "project_prefix": "waypoint-pm",
-  "lane": "563-p16qa",
-  "created_at": "2026-12-09T18:00:00Z"
+  "created_at": "2026-12-09T18:00:00Z",
+  "signature": {
+    "algorithm": "ed25519",
+    "public_key": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=",
+    "fingerprint": "sha256:0000000000000000000000000000000000000000000000000000000000000000",
+    "value": "AAAA"
+  }
 }

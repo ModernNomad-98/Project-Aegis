@@ -18,6 +18,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 from unittest import mock
 
+import permit_support
+
 ROOT = Path(__file__).resolve().parents[1]
 FIXTURES = Path(__file__).resolve().parent / "fixtures"
 
@@ -167,11 +169,14 @@ class HookCase(unittest.TestCase):
         checkout=None,
         ledger=None,
         issuer_fetcher=fake_issuer,
+        sign=True,
     ):
         if checkout is None:
             with tempfile.TemporaryDirectory() as tmp:
+                default_checkout = Path(tmp) / "checkout"
+                default_checkout.mkdir()
                 return self._run_hook_at(
-                    Path(tmp),
+                    default_checkout,
                     command=command,
                     raw_stdin=raw_stdin,
                     permit_name=permit_name,
@@ -188,6 +193,7 @@ class HookCase(unittest.TestCase):
                     reread=reread,
                     ledger=ledger,
                     issuer_fetcher=issuer_fetcher,
+                    sign=sign,
                 )
         return self._run_hook_at(
             checkout,
@@ -207,6 +213,7 @@ class HookCase(unittest.TestCase):
             reread=reread,
             ledger=ledger,
             issuer_fetcher=issuer_fetcher,
+            sign=sign,
         )
 
     def _run_hook_at(
@@ -229,9 +236,14 @@ class HookCase(unittest.TestCase):
         reread,
         ledger,
         issuer_fetcher,
+        sign,
     ):
         checkout = Path(checkout)
+        state = checkout.parent / (checkout.name + "-aegis-state")
+        state.mkdir(parents=True, exist_ok=True)
         argv = ["--checkout", str(checkout)]
+        argv.extend(["--state-dir", str(state)])
+        argv.extend(["--coordinator-keys", str(permit_support.TRUST_STORE)])
         if prefix is not None:
             argv.extend(["--prefix", prefix])
         if lane is not None:
@@ -240,21 +252,30 @@ class HookCase(unittest.TestCase):
             if permit_data is not None:
                 data = dict(permit_data)
             else:
-                data = fixture(permit_name)
-                data.update(permit_overrides or {})
-            if bind_checkout:
-                data["checkout"] = str(checkout)
-            try:
-                fake_issuer.body = cg.permit_binding_block(
-                    cg.Permit.from_mapping(data)
+                data = permit_support.make_data(
+                    permit_name, **(permit_overrides or {})
                 )
+            scope = data.setdefault("scope", {})
+            for field in permit_support.SCOPE_FIELDS:
+                if field in data:
+                    scope[field] = data.pop(field)
+            if bind_checkout:
+                scope["checkout"] = str(checkout)
+            try:
+                loaded = cg.Permit.from_mapping(data)
+                signed = (
+                    loaded.sign(permit_support.TEST_SEED) if sign else loaded
+                )
+                fake_issuer.body = cg.permit_binding_block(signed)
+                written = signed.to_dict()
             except (cg.PermitError, TypeError, ValueError):
                 # A deliberately invalid permit denies before any fetch; an
                 # empty body keeps the fake fetcher state deterministic.
                 fake_issuer.body = ""
+                written = data
             destination = checkout / ".aegis" / "cleanup-permit.json"
             destination.parent.mkdir(parents=True, exist_ok=True)
-            destination.write_text(json.dumps(data), encoding="utf-8")
+            destination.write_text(json.dumps(written), encoding="utf-8")
             argv.extend(["--permit", ".aegis/cleanup-permit.json"])
         if ledger is not None:
             argv.extend(["--ledger", str(ledger)])
@@ -872,7 +893,7 @@ class HookPermitIdentityCases(HookCase):
         data = fixture("permit_lane_volumes.json")
         data["schema"] = "aegis.cleanup-permit/1"
         code, out, err = self.run_hook(command=self.issue_command(), permit_data=data)
-        self.assert_denied(code, out, err, "v1 permit")
+        self.assert_denied(code, out, err, "v1 or v2 permit")
 
     def test_expired_permit_is_denied_before_inventory(self):
         data = fixture("permit_lane_volumes.json")
@@ -934,8 +955,13 @@ class HookPermitIdentityCases(HookCase):
                 reread=lambda: inventory("inventory_lane.json"),
             )
             self.assert_allowed(code, out, err)
-            ledger = checkout / ".aegis" / "cleanup-ledger.json"
+            ledger = checkout.parent / (checkout.name + "-aegis-state") / "cleanup-ledger.json"
             self.assertTrue(ledger.is_file())
+            self.assertFalse(
+                Path(cg.checkout_key(ledger)).is_relative_to(
+                    Path(cg.checkout_key(checkout))
+                )
+            )
             records = [
                 json.loads(line)
                 for line in ledger.read_text(encoding="utf-8").splitlines()
@@ -944,6 +970,70 @@ class HookPermitIdentityCases(HookCase):
         self.assertEqual(records[0]["action"], "permit-use")
         self.assertEqual(records[0]["permit_id"], "CP-TEST-CONTAINER")
         self.assertEqual(records[0]["source"], "pretooluse-hook")
+
+    def test_unsigned_permit_is_denied_before_inventory(self):
+        data = permit_support.make_data("permit_container.json")
+        data.pop("signature")
+        calls = []
+
+        def runner(argv):
+            calls.append(list(argv))
+            raise AssertionError("an unsigned permit must deny before inventory")
+
+        code, out, err = self.run_hook(
+            command="docker rm aaaaaaaaaaaa",
+            permit_data=data,
+            runner=runner,
+            inventory_override=None,
+            sign=False,
+        )
+        self.assert_denied(code, out, err, "signature")
+        self.assertEqual(calls, [])
+
+    def test_unregistered_signing_key_is_denied_before_inventory(self):
+        data = permit_support.make_data("permit_container.json")
+        signed = cg.Permit.from_mapping(data).sign(bytes(range(32)))
+        calls = []
+
+        def runner(argv):
+            calls.append(list(argv))
+            raise AssertionError("an unregistered key must deny before inventory")
+
+        code, out, err = self.run_hook(
+            command="docker rm aaaaaaaaaaaa",
+            permit_data=signed.to_dict(),
+            runner=runner,
+            inventory_override=None,
+            sign=False,
+        )
+        self.assert_denied(code, out, err, "active coordinator key")
+        self.assertEqual(calls, [])
+
+    def test_tampered_signature_is_denied_before_fetch(self):
+        data = permit_support.make_data("permit_container.json")
+        signed = cg.Permit.from_mapping(data).sign(permit_support.TEST_SEED)
+        tampered = signed.to_dict()
+        tampered["signature"]["value"] = permit_support.signing.encode_signature(
+            bytes(64)
+        )
+        fetched = []
+
+        def fetcher(url):
+            fetched.append(url)
+            raise AssertionError("a bad signature must deny before the fetch")
+
+        code, out, err = self.run_hook(
+            command="docker rm aaaaaaaaaaaa",
+            permit_data=tampered,
+            runner=lambda argv: (_ for _ in ()).throw(
+                AssertionError("a bad signature must deny before inventory")
+            ),
+            issuer_fetcher=fetcher,
+            inventory_override=None,
+            sign=False,
+        )
+        self.assert_denied(code, out, err, "exact operation")
+        self.assertEqual(fetched, [])
 
     def test_same_name_different_id_replacement_is_denied(self):
         code, out, err = self.run_hook(
@@ -1032,18 +1122,21 @@ class HookDifferentCwdCases(HookCase):
 
     def test_hook_and_permit_resolve_against_checkout_from_another_cwd(self):
         with tempfile.TemporaryDirectory() as tmp:
-            checkout = Path(tmp) / "checkout"
+            root = Path(tmp)
+            checkout = root / "checkout"
             (checkout / "tools" / "resource_audit").mkdir(parents=True)
-            for name in ("cleanup_guard.py", "cleanup_hook.py"):
+            for name in ("cleanup_guard.py", "cleanup_hook.py", "cleanup_signing.py"):
                 shutil.copy2(ROOT / name, checkout / "tools" / "resource_audit" / name)
             (checkout / ".aegis").mkdir()
-            data = fixture("permit_container.json")
-            data["checkout"] = str(checkout)
-            fake_issuer.body = cg.permit_binding_block(
-                cg.Permit.from_mapping(data)
+            state = root / "state"
+            state.mkdir()
+            data = permit_support.make_data(
+                "permit_container.json", checkout=checkout
             )
+            signed = cg.Permit.from_mapping(data).sign(permit_support.TEST_SEED)
+            fake_issuer.body = cg.permit_binding_block(signed)
             (checkout / ".aegis" / "cleanup-permit.json").write_text(
-                json.dumps(data), encoding="utf-8"
+                json.dumps(signed.to_dict()), encoding="utf-8"
             )
             elsewhere = Path(tmp) / "elsewhere"
             elsewhere.mkdir()
@@ -1064,6 +1157,8 @@ class HookDifferentCwdCases(HookCase):
                         "--permit", ".aegis/cleanup-permit.json",
                         "--prefix", "waypoint-pm",
                         "--lane", "563-p16qa",
+                        "--state-dir", str(state),
+                        "--coordinator-keys", str(permit_support.TRUST_STORE),
                     ],
                     stdin=io.StringIO(
                         json.dumps(bash_payload("docker rm aaaaaaaaaaaa"))
@@ -1076,14 +1171,14 @@ class HookDifferentCwdCases(HookCase):
             self.assertEqual(stdout.getvalue(), "")
             self.assertEqual(stderr.getvalue(), "")
             self.assertFalse((elsewhere / ".aegis").exists())
-            ledger = checkout / ".aegis" / "cleanup-ledger.json"
+            ledger = state / "cleanup-ledger.json"
             self.assertTrue(ledger.is_file())
             record = json.loads(ledger.read_text(encoding="utf-8").splitlines()[0])
             self.assertEqual(record["permit_id"], "CP-TEST-CONTAINER")
             self.assertEqual(cg.checkout_key(record["checkout"]), cg.checkout_key(checkout))
 
 class HookIssuerAndLedgerCases(HookCase):
-    """B1/B2: the hook verifies the live issuer record and one checkout ledger."""
+    """B1/B2: the hook verifies provenance and the shared trusted ledger."""
 
     def setUp(self):
         ISSUER_CALLS.clear()
@@ -1165,35 +1260,41 @@ class HookIssuerAndLedgerCases(HookCase):
         )
         self.assert_denied(code, out, err, "fetch is unavailable")
 
-    def test_out_of_checkout_ledger_is_denied(self):
+    def test_checkout_local_ledger_is_denied(self):
         with tempfile.TemporaryDirectory() as tmp:
-            checkout = Path(tmp)
-            outside = Path(tmp) / "outside-ledger.json"
+            root = Path(tmp)
+            checkout = root / "checkout"
+            checkout.mkdir()
+            local = checkout / ".aegis" / "cleanup-ledger.json"
+            code, out, err = self.run_hook(
+                command="docker rm aaaaaaaaaaaa",
+                permit_name="permit_container.json",
+                checkout=checkout,
+                extra_args=("--ledger", str(local)),
+            )
+        self.assert_denied(code, out, err, "shared trusted ledger")
+        self.assertFalse(local.exists())
+
+    def test_redirected_ledger_is_denied(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            checkout = root / "checkout"
+            checkout.mkdir()
+            outside = root / "outside-ledger.json"
             code, out, err = self.run_hook(
                 command="docker rm aaaaaaaaaaaa",
                 permit_name="permit_container.json",
                 checkout=checkout,
                 extra_args=("--ledger", str(outside)),
             )
-        self.assert_denied(code, out, err, "checkout ledger")
+        self.assert_denied(code, out, err, "shared trusted ledger")
         self.assertFalse(outside.exists())
-
-    def test_alternate_in_checkout_ledger_is_denied(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            checkout = Path(tmp)
-            alternate = checkout / ".aegis" / "other-ledger.json"
-            code, out, err = self.run_hook(
-                command="docker rm aaaaaaaaaaaa",
-                permit_name="permit_container.json",
-                checkout=checkout,
-                extra_args=("--ledger", str(alternate)),
-            )
-        self.assert_denied(code, out, err, "checkout ledger")
-        self.assertFalse(alternate.exists())
 
     def test_second_ledger_path_cannot_evade_replay(self):
         with tempfile.TemporaryDirectory() as tmp:
-            checkout = Path(tmp)
+            root = Path(tmp)
+            checkout = root / "checkout"
+            checkout.mkdir()
             first = self.run_hook(
                 command="docker rm aaaaaaaaaaaa",
                 permit_name="permit_container.json",
@@ -1207,7 +1308,7 @@ class HookIssuerAndLedgerCases(HookCase):
                 checkout=checkout,
                 extra_args=("--ledger", str(alternate)),
             )
-            self.assert_denied(*second, "checkout ledger")
+            self.assert_denied(*second, "shared trusted ledger")
             third = self.run_hook(
                 command="docker rm aaaaaaaaaaaa",
                 permit_name="permit_container.json",

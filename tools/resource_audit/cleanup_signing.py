@@ -1,0 +1,478 @@
+#!/usr/bin/env python3
+"""Ed25519 permit signing for AEGIS-DESTRUCTIVE-CLEANUP-001.
+
+The cleanup permit is signed by a coordinator-only key that lane agents do not
+hold. This module is deliberately dependency-free: it implements Ed25519 as
+specified by RFC 8032 using only the Python standard library (hashlib), so the
+guard keeps its standard-library-only posture and no third-party crypto package
+must be installed on a lane host.
+
+Scope of this module:
+
+* Ed25519 key generation, signing and verification (RFC 8032 section 5.1).
+* Coordinator key-store parsing: a small JSON file listing active coordinator
+  public keys by fingerprint. The store is the trust anchor; a permit's own
+  public key is never trusted merely because the permit names it.
+* Canonical byte serialization for the signed permit fields. The domain prefix
+  keeps these signatures from being valid in another protocol that happens to
+  sign the same JSON.
+* A tiny command-line helper the coordinator uses once to create a key pair and
+  a matching trust store. The private seed is written to a separate file and is
+  never printed to standard output.
+
+This module is isolated on purpose. An independent RFC 8032 test-vector suite
+(tests/test_cleanup_signing.py) exercises it directly, so a defect here is
+attributed to this file rather than to the guard's policy logic.
+"""
+
+from __future__ import annotations
+
+import argparse
+import base64
+import hashlib
+import json
+import os
+import stat
+import sys
+from pathlib import Path
+from typing import Any, Mapping
+
+# ---------------------------------------------------------------------------
+# Ed25519, RFC 8032 section 5.1. Field and group arithmetic use Python big
+# integers; the implementation is compact and constant-shape rather than
+# constant-time. Permit signing is an offline coordinator action and permit
+# verification handles public data only, so the timing side channel is not a
+# secret-bearing path here.
+# ---------------------------------------------------------------------------
+
+_P = 2**255 - 19
+_L = 2**252 + 27742317777372353535851937790883648493
+_D = (-121665 * pow(121666, _P - 2, _P)) % _P
+_I = pow(2, (_P - 1) // 4, _P)
+
+_BY = (4 * pow(5, _P - 2, _P)) % _P
+
+
+def _recover_x(y: int) -> int:
+    xx = ((y * y - 1) * pow(_D * y * y + 1, _P - 2, _P)) % _P
+    x = pow(xx, (_P + 3) // 8, _P)
+    if (x * x - xx) % _P != 0:
+        x = (x * _I) % _P
+    if x % 2 != 0:
+        x = _P - x
+    return x
+
+
+_BX = _recover_x(_BY)
+_BASE = (_BX, _BY, 1, (_BX * _BY) % _P)
+_IDENTITY = (0, 1, 1, 0)
+
+
+def _point_add(
+    left: tuple[int, int, int, int], right: tuple[int, int, int, int]
+) -> tuple[int, int, int, int]:
+    x1, y1, z1, t1 = left
+    x2, y2, z2, t2 = right
+    a = ((y1 - x1) * (y2 - x2)) % _P
+    b = ((y1 + x1) * (y2 + x2)) % _P
+    c = (t1 * 2 * _D * t2) % _P
+    d = (z1 * 2 * z2) % _P
+    e = (b - a) % _P
+    f = (d - c) % _P
+    g = (d + c) % _P
+    h = (b + a) % _P
+    return ((e * f) % _P, (g * h) % _P, (f * g) % _P, (e * h) % _P)
+
+
+def _scalar_mult(
+    point: tuple[int, int, int, int], scalar: int
+) -> tuple[int, int, int, int]:
+    result = _IDENTITY
+    addend = point
+    while scalar:
+        if scalar & 1:
+            result = _point_add(result, addend)
+        addend = _point_add(addend, addend)
+        scalar >>= 1
+    return result
+
+
+def _encode_point(point: tuple[int, int, int, int]) -> bytes:
+    x, y, z, _ = point
+    inverse = pow(z, _P - 2, _P)
+    x = (x * inverse) % _P
+    y = (y * inverse) % _P
+    return (y | ((x & 1) << 255)).to_bytes(32, "little")
+
+
+def _decode_point(encoded: bytes) -> tuple[int, int, int, int]:
+    if len(encoded) != 32:
+        raise ValueError("an Ed25519 point is exactly 32 bytes")
+    raw = int.from_bytes(encoded, "little")
+    sign = raw >> 255
+    y = raw & ((1 << 255) - 1)
+    if y >= _P:
+        raise ValueError("the Ed25519 point is not canonically encoded")
+    x = _recover_x(y)
+    if (x & 1) != sign:
+        x = _P - x
+    point = (x, y, 1, (x * y) % _P)
+    if not _on_curve(point):
+        raise ValueError("the Ed25519 point is not on the curve")
+    return point
+
+
+def _on_curve(point: tuple[int, int, int, int]) -> bool:
+    x, y, z, t = point
+    return (
+        (y * y - x * x - z * z - _D * t * t) % _P == 0
+        and (t - x * y) % _P == 0
+    )
+
+
+def _expand_seed(seed: bytes) -> tuple[int, bytes]:
+    if len(seed) != 32:
+        raise ValueError("an Ed25519 private seed is exactly 32 bytes")
+    digest = hashlib.sha512(seed).digest()
+    scalar = int.from_bytes(digest[:32], "little")
+    scalar &= (1 << 254) - 8
+    scalar |= 1 << 254
+    return scalar, digest[32:]
+
+
+def public_key_from_seed(seed: bytes) -> bytes:
+    """Derive the 32-byte Ed25519 public key for a 32-byte seed."""
+
+    scalar, _ = _expand_seed(seed)
+    return _encode_point(_scalar_mult(_BASE, scalar))
+
+
+def sign_message(seed: bytes, message: bytes) -> bytes:
+    """Return the 64-byte Ed25519 signature of message under seed."""
+
+    scalar, prefix = _expand_seed(seed)
+    public = _encode_point(_scalar_mult(_BASE, scalar))
+    nonce = (
+        int.from_bytes(hashlib.sha512(prefix + message).digest(), "little") % _L
+    )
+    encoded_r = _encode_point(_scalar_mult(_BASE, nonce))
+    challenge = int.from_bytes(
+        hashlib.sha512(encoded_r + public + message).digest(), "little"
+    ) % _L
+    s = (nonce + challenge * scalar) % _L
+    return encoded_r + s.to_bytes(32, "little")
+
+
+def verify_message(public: bytes, message: bytes, signature: bytes) -> bool:
+    """True only for a valid Ed25519 signature; malformed input is False."""
+
+    if len(public) != 32 or len(signature) != 64:
+        return False
+    try:
+        public_point = _decode_point(public)
+        r_point = _decode_point(signature[:32])
+    except ValueError:
+        return False
+    s = int.from_bytes(signature[32:], "little")
+    if s >= _L:
+        return False
+    challenge = int.from_bytes(
+        hashlib.sha512(signature[:32] + public + message).digest(), "little"
+    ) % _L
+    left = _scalar_mult(_BASE, s)
+    right = _point_add(r_point, _scalar_mult(public_point, challenge))
+    return _encode_point(left) == _encode_point(right)
+
+
+# ---------------------------------------------------------------------------
+# Text encodings and the coordinator trust store.
+# ---------------------------------------------------------------------------
+
+SIGNING_ALGORITHM = "ed25519"
+TRUST_STORE_SCHEMA = "aegis.coordinator-keys/1"
+SEED_FILE_SCHEMA = "aegis.coordinator-seed/1"
+SIGNING_DOMAIN = b"AEGIS-CLEANUP-PERMIT-V3\n"
+MIN_SEED_BYTES = 32
+MAX_KEY_FILE_BYTES = 64 * 1024
+
+
+class SigningError(ValueError):
+    """A key, signature, trust store or signed payload cannot be used."""
+
+
+def encode_key(raw: bytes) -> str:
+    return base64.b64encode(raw).decode("ascii")
+
+
+def decode_key(text: Any) -> bytes:
+    if not isinstance(text, str) or not text.strip():
+        raise SigningError("a base64 key is required")
+    try:
+        raw = base64.b64decode(text.strip(), validate=True)
+    except (ValueError, base64.binascii.Error) as exc:
+        raise SigningError(f"the key is not valid base64: {exc}") from exc
+    if len(raw) != 32:
+        raise SigningError("an Ed25519 key is exactly 32 bytes")
+    return raw
+
+
+def encode_signature(raw: bytes) -> str:
+    return base64.b64encode(raw).decode("ascii")
+
+
+def decode_signature(text: Any) -> bytes:
+    if not isinstance(text, str) or not text.strip():
+        raise SigningError("a base64 signature is required")
+    try:
+        raw = base64.b64decode(text.strip(), validate=True)
+    except (ValueError, base64.binascii.Error) as exc:
+        raise SigningError(f"the signature is not valid base64: {exc}") from exc
+    if len(raw) != 64:
+        raise SigningError("an Ed25519 signature is exactly 64 bytes")
+    return raw
+
+
+def fingerprint(raw_public: bytes) -> str:
+    """A stable human-comparable key fingerprint."""
+
+    if len(raw_public) != 32:
+        raise SigningError("an Ed25519 public key is exactly 32 bytes")
+    return "sha256:" + hashlib.sha256(raw_public).hexdigest()
+
+
+def private_key_from_hex(text: Any) -> bytes:
+    if not isinstance(text, str) or not text.strip():
+        raise SigningError("the coordinator seed is missing")
+    try:
+        seed = bytes.fromhex(text.strip())
+    except ValueError as exc:
+        raise SigningError(f"the coordinator seed is not hex: {exc}") from exc
+    if len(seed) != 32:
+        raise SigningError("the coordinator seed is exactly 32 bytes (64 hex characters)")
+    return seed
+
+
+def read_private_key(path: "str | Path") -> bytes:
+    """Read a coordinator seed file and reject a group/world-readable file.
+
+    The seed file is the coordinator-only secret. On POSIX, a file that another
+    account can read is refused. Windows ACLs are not inspected here; the
+    deployment step that provisions the file is documented as the boundary.
+    """
+
+    source = Path(path)
+    try:
+        raw = source.read_bytes()
+    except OSError as exc:
+        raise SigningError(f"cannot read the coordinator seed file {source}: {exc}") from exc
+    if len(raw) > MAX_KEY_FILE_BYTES:
+        raise SigningError("the coordinator seed file is too large")
+    if os.name != "nt":
+        try:
+            mode = stat.S_IMODE(source.stat().st_mode)
+        except OSError as exc:
+            raise SigningError(f"cannot stat the coordinator seed file {source}: {exc}") from exc
+        if mode & 0o077:
+            raise SigningError(
+                "the coordinator seed file is readable by group or other; "
+                "chmod 600 it before use"
+            )
+    try:
+        payload = json.loads(raw.decode("utf-8"))
+    except (UnicodeDecodeError, json.JSONDecodeError):
+        payload = None
+    if isinstance(payload, Mapping):
+        if payload.get("schema") not in (None, SEED_FILE_SCHEMA):
+            raise SigningError(f"unsupported coordinator seed schema {payload.get('schema')!r}")
+        return private_key_from_hex(payload.get("seed_hex"))
+    try:
+        text = raw.decode("utf-8", errors="strict")
+    except UnicodeDecodeError as exc:
+        raise SigningError(f"the coordinator seed file is not UTF-8 or JSON: {exc}") from exc
+    return private_key_from_hex(text)
+
+
+def read_trust_store(path: "str | Path") -> dict[str, bytes]:
+    """Read the active coordinator public keys, keyed by fingerprint.
+
+    The store must be an explicit file outside every checkout. A permit carries
+    its public key and fingerprint, but a key is trusted only when this store
+    lists the same fingerprint with role 'coordinator' and status 'active'.
+    A malformed or empty store is an error, never an empty trust set that could
+    silently accept nothing (or, worse, everything).
+    """
+
+    source = Path(path)
+    try:
+        raw = source.read_bytes()
+    except OSError as exc:
+        raise SigningError(f"cannot read the coordinator key store {source}: {exc}") from exc
+    if len(raw) > MAX_KEY_FILE_BYTES:
+        raise SigningError("the coordinator key store is too large")
+    try:
+        payload = json.loads(raw.decode("utf-8"))
+    except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+        raise SigningError(f"the coordinator key store is not valid JSON: {exc}") from exc
+    if not isinstance(payload, Mapping):
+        raise SigningError("the coordinator key store must be a JSON object")
+    if payload.get("schema") != TRUST_STORE_SCHEMA:
+        raise SigningError(
+            f"the coordinator key store schema must be {TRUST_STORE_SCHEMA!r}"
+        )
+    entries = payload.get("keys")
+    if not isinstance(entries, list) or not entries:
+        raise SigningError("the coordinator key store must list at least one key")
+    trusted: dict[str, bytes] = {}
+    for index, entry in enumerate(entries, 1):
+        if not isinstance(entry, Mapping):
+            raise SigningError(f"coordinator key entry {index} is not an object")
+        if entry.get("role") != "coordinator":
+            raise SigningError(
+                f"coordinator key entry {index} must declare role 'coordinator'"
+            )
+        if entry.get("status") != "active":
+            raise SigningError(
+                f"coordinator key entry {index} must declare status 'active'"
+            )
+        problem = entry.get("problem")
+        if problem:
+            raise SigningError(
+                f"coordinator key entry {index} is marked with a problem: {problem}"
+            )
+        public = decode_key(entry.get("public_key"))
+        declared = entry.get("fingerprint")
+        actual = fingerprint(public)
+        if not isinstance(declared, str) or declared.strip().casefold() != actual:
+            raise SigningError(
+                f"coordinator key entry {index} fingerprint does not match its public key"
+            )
+        if actual in trusted:
+            raise SigningError(
+                f"coordinator key entry {index} duplicates fingerprint {actual}"
+            )
+        trusted[actual] = public
+    return trusted
+
+
+def canonical_signing_payload(fields: Mapping[str, Any]) -> bytes:
+    """Serialize the exact operation into a signed, unambiguous byte string.
+
+    The four-field binding block binds a GitHub comment to an operation. This
+    payload binds the coordinator's signature to the same operation, including
+    the ordered resource list, volume consent, scope, expiry and one-use nonce.
+    Sorted JSON keys and compact separators make the bytes deterministic; the
+    domain prefix prevents cross-protocol reuse.
+    """
+
+    if not isinstance(fields, Mapping):
+        raise SigningError("the signed fields must be a mapping")
+    try:
+        encoded = json.dumps(
+            dict(fields), sort_keys=True, separators=(",", ":"), ensure_ascii=False
+        ).encode("utf-8")
+    except (TypeError, ValueError) as exc:
+        raise SigningError(f"the signed fields cannot be serialized: {exc}") from exc
+    return SIGNING_DOMAIN + encoded
+
+
+def write_private_key(path: "str | Path", seed: bytes) -> None:
+    if len(seed) != 32:
+        raise SigningError("an Ed25519 private seed is exactly 32 bytes")
+    destination = Path(path)
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    payload = json.dumps(
+        {"schema": SEED_FILE_SCHEMA, "seed_hex": seed.hex()},
+        indent=2,
+        sort_keys=True,
+    ) + "\n"
+    flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL
+    try:
+        descriptor = os.open(str(destination), flags, 0o600)
+    except FileExistsError:
+        raise SigningError(
+            f"the coordinator seed file {destination} already exists; refusing to overwrite it"
+        ) from None
+    try:
+        with os.fdopen(descriptor, "w", encoding="utf-8", newline="\n") as handle:
+            handle.write(payload)
+    except OSError as exc:
+        raise SigningError(f"cannot write the coordinator seed file {destination}: {exc}") from exc
+
+
+def write_trust_store(path: "str | Path", public: bytes, label: str = "coordinator") -> None:
+    destination = Path(path)
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    payload = {
+        "schema": TRUST_STORE_SCHEMA,
+        "keys": [
+            {
+                "fingerprint": fingerprint(public),
+                "public_key": encode_key(public),
+                "role": "coordinator",
+                "status": "active",
+                "label": str(label),
+            }
+        ],
+    }
+    try:
+        destination.write_text(
+            json.dumps(payload, indent=2, sort_keys=True) + "\n",
+            encoding="utf-8",
+            newline="\n",
+        )
+    except OSError as exc:
+        raise SigningError(f"cannot write the coordinator key store {destination}: {exc}") from exc
+
+
+def generate_keypair() -> tuple[bytes, bytes]:
+    """Return (seed, public_key) from the operating system's CSPRNG."""
+
+    seed = os.urandom(32)
+    return seed, public_key_from_seed(seed)
+
+
+def main(argv: "list[str] | None" = None) -> int:
+    parser = argparse.ArgumentParser(
+        prog="cleanup_signing.py",
+        description=(
+            "Create or inspect the coordinator-only Ed25519 key used to sign "
+            "AEGIS cleanup permits. Standard library only."
+        ),
+    )
+    sub = parser.add_subparsers(dest="action", required=True)
+    generate = sub.add_parser("generate", help="create a new seed file and trust store")
+    generate.add_argument("--seed-file", required=True, help="write the private seed here (0600)")
+    generate.add_argument("--trust-store", required=True, help="write the public trust store here")
+    generate.add_argument("--label", default="coordinator")
+    inspect = sub.add_parser("fingerprint", help="print a key's fingerprint")
+    inspect.add_argument("--seed-file", required=True)
+    args = parser.parse_args(argv)
+    try:
+        if args.action == "generate":
+            seed, public = generate_keypair()
+            write_private_key(args.seed_file, seed)
+            write_trust_store(args.trust_store, public, args.label)
+            print(
+                json.dumps(
+                    {
+                        "fingerprint": fingerprint(public),
+                        "public_key": encode_key(public),
+                        "seed_file": str(args.seed_file),
+                        "trust_store": str(args.trust_store),
+                    },
+                    sort_keys=True,
+                )
+            )
+            return 0
+        if args.action == "fingerprint":
+            print(fingerprint(public_key_from_seed(read_private_key(args.seed_file))))
+            return 0
+    except SigningError as exc:
+        print(f"cleanup_signing: {exc}", file=sys.stderr)
+        return 1
+    parser.error("unknown action")
+    return 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

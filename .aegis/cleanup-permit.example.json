@@ -1,5 +1,5 @@
 {
-  "schema": "aegis.cleanup-permit/2",
+  "schema": "aegis.cleanup-permit/3",
   "rule_id": "AEGIS-DESTRUCTIVE-CLEANUP-001",
   "permit_id": "CP-EXAMPLE-NOT-A-GRANT",
   "nonce": "<unique-nonce>",
@@ -10,12 +10,21 @@
     "record_id": "<comment-id>"
   },
   "approver": "<coordinator-name>",
-  "checkout": "<absolute-checkout>",
   "target": "aegis",
   "resources": [],
   "volumes": false,
+  "scope": {
+    "checkout": "<absolute-checkout>",
+    "project_prefix": "aegis",
+    "lane": "source-library",
+    "command": null
+  },
   "expiry": "2099-01-01T00:00:00Z",
-  "project_prefix": "aegis",
-  "lane": "source-library",
-  "created_at": "2026-12-09T00:00:00Z"
+  "created_at": "2026-12-09T00:00:00Z",
+  "signature": {
+    "algorithm": "ed25519",
+    "public_key": "<base64-coordinator-public-key>",
+    "fingerprint": "<sha256:coordinator-key-fingerprint>",
+    "value": "<base64-signature>"
+  }
 }

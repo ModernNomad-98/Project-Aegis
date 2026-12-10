@@ -1,0 +1,255 @@
+"""Isolated RFC 8032 and trust-store tests for cleanup_signing.
+
+The coordinator key used by the permit tests is disposable; this suite checks
+the signing primitive itself against the published RFC 8032 test vectors and
+then checks the trust-store rules that make a permit's self-declared public key
+insufficient.
+"""
+
+import hashlib
+import importlib.util
+import json
+import os
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+MODULE = Path(__file__).resolve().parents[1] / "cleanup_signing.py"
+_spec = importlib.util.spec_from_file_location("cleanup_signing_tested", MODULE)
+signing = importlib.util.module_from_spec(_spec)
+sys.modules[_spec.name] = signing
+_spec.loader.exec_module(signing)
+
+# RFC 8032 section 7.1, test vectors 1-3 and the SHA(abc) vector.
+VECTORS = (
+    (
+        "9d61b19deffd5a60ba844af492ec2cc44449c5697b326919703bac031cae7f60",
+        "d75a980182b10ab7d54bfed3c964073a0ee172f3daa62325af021a68f707511a",
+        "",
+        "e5564300c360ac729086e2cc806e828a84877f1eb8e5d974d873e06522490155"
+        "5fb8821590a33bacc61e39701cf9b46bd25bf5f0595bbe24655141438e7a100b",
+    ),
+    (
+        "4ccd089b28ff96da9db6c346ec114e0f5b8a319f35aba624da8cf6ed4fb8a6fb",
+        "3d4017c3e843895a92b70aa74d1b7ebc9c982ccf2ec4968cc0cd55f12af4660c",
+        "72",
+        "92a009a9f0d4cab8720e820b5f642540a2b27b5416503f8fb3762223ebdb69da"
+        "085ac1e43e15996e458f3613d0f11d8c387b2eaeb4302aeeb00d291612bb0c00",
+    ),
+    (
+        "c5aa8df43f9f837bedb7442f31dcb7b166d38535076f094b85ce3a2e0b4458f7",
+        "fc51cd8e6218a1a38da47ed00230f0580816ed13ba3303ac5deb911548908025",
+        "af82",
+        "6291d657deec24024827e69c3abe01a30ce548a284743a445e3680d7db5ac3ac"
+        "18ff9b538d16f290ae67f760984dc6594a7c15e9716ed28dc027beceea1ec40a",
+    ),
+    (
+        "833fe62409237b9d62ec77587520911e9a759cec1d19755b7da901b96dca3d42",
+        "ec172b93ad5e563bf4932c70e1245034c35467ef2efd4d64ebf819683467e2bf",
+        "ddaf35a193617abacc417349ae20413112e6fa4e89a97ea20a9eeee64b55d39a"
+        "2192992a274fc1a836ba3c23a3feebbd454d4423643ce80e2a9ac94fa54ca49f",
+        "dc2a4459e7369633a52b1bf277839a00201009a3efbf3ecb69bea2186c26b589"
+        "09351fc9ac90b3ecfdfbc7c66431e0303dca179c138ac17ad9bef1177331a704",
+    ),
+)
+
+
+class Rfc8032Cases(unittest.TestCase):
+    def test_public_key_and_signature_vectors(self):
+        for number, (seed_hex, public_hex, message_hex, signature_hex) in enumerate(
+            VECTORS, 1
+        ):
+            with self.subTest(vector=number):
+                seed = bytes.fromhex(seed_hex)
+                message = bytes.fromhex(message_hex)
+                self.assertEqual(
+                    signing.public_key_from_seed(seed), bytes.fromhex(public_hex)
+                )
+                signature = signing.sign_message(seed, message)
+                self.assertEqual(signature, bytes.fromhex(signature_hex))
+                self.assertTrue(
+                    signing.verify_message(
+                        bytes.fromhex(public_hex), message, signature
+                    )
+                )
+
+    def test_tampered_message_or_signature_fails(self):
+        seed = bytes.fromhex(VECTORS[1][0])
+        public = bytes.fromhex(VECTORS[1][1])
+        message = bytes.fromhex(VECTORS[1][2])
+        signature = bytes.fromhex(VECTORS[1][3])
+        self.assertFalse(signing.verify_message(public, message + b"x", signature))
+        flipped = signature[:-1] + bytes([signature[-1] ^ 1])
+        self.assertFalse(signing.verify_message(public, message, flipped))
+        self.assertFalse(
+            signing.verify_message(public[:-1] + b"\x00", message, signature)
+        )
+
+    def test_malformed_signatures_fail_closed(self):
+        public = bytes.fromhex(VECTORS[1][1])
+        message = bytes.fromhex(VECTORS[1][2])
+        self.assertFalse(signing.verify_message(public, message, b""))
+        self.assertFalse(signing.verify_message(public, message, b"\x00" * 63))
+        self.assertFalse(signing.verify_message(b"", message, b"\x00" * 64))
+        self.assertFalse(
+            signing.verify_message(public, message, b"\x00" * 64)
+        )
+
+    def test_generated_keypair_round_trips(self):
+        seed, public = signing.generate_keypair()
+        self.assertEqual(len(seed), 32)
+        self.assertEqual(len(public), 32)
+        self.assertEqual(signing.public_key_from_seed(seed), public)
+        message = b"aegis cleanup permit"
+        signature = signing.sign_message(seed, message)
+        self.assertTrue(signing.verify_message(public, message, signature))
+
+
+class EncodingAndPayloadCases(unittest.TestCase):
+    def test_key_and_signature_text_round_trip(self):
+        seed, public = signing.generate_keypair()
+        self.assertEqual(signing.decode_key(signing.encode_key(public)), public)
+        signature = signing.sign_message(seed, b"payload")
+        self.assertEqual(
+            signing.decode_signature(signing.encode_signature(signature)), signature
+        )
+        with self.assertRaises(signing.SigningError):
+            signing.decode_key("not base64!")
+        with self.assertRaises(signing.SigningError):
+            signing.decode_signature(signing.encode_key(public))
+
+    def test_fingerprint_is_sha256_of_the_public_key(self):
+        _, public = signing.generate_keypair()
+        self.assertEqual(
+            signing.fingerprint(public),
+            "sha256:" + hashlib.sha256(public).hexdigest(),
+        )
+
+    def test_canonical_payload_is_deterministic_and_order_sensitive(self):
+        fields = {
+            "permit_id": "CP-1",
+            "resources": ["a", "b"],
+            "scope": {"lane": "x", "checkout": "C:\\c"},
+        }
+        first = signing.canonical_signing_payload(fields)
+        second = signing.canonical_signing_payload(dict(reversed(list(fields.items()))))
+        self.assertEqual(first, second)
+        self.assertTrue(first.startswith(signing.SIGNING_DOMAIN))
+        reordered = dict(fields, resources=["b", "a"])
+        changed = signing.canonical_signing_payload(reordered)
+        self.assertNotEqual(first, changed)
+        with self.assertRaises(signing.SigningError):
+            signing.canonical_signing_payload({"bad": object()})
+
+
+class TrustStoreCases(unittest.TestCase):
+    def write_store(self, directory, entries):
+        path = Path(directory) / "coordinator-keys.json"
+        path.write_text(
+            json.dumps({"schema": signing.TRUST_STORE_SCHEMA, "keys": entries}),
+            encoding="utf-8",
+        )
+        return path
+
+    def entry(self, public, **overrides):
+        data = {
+            "fingerprint": signing.fingerprint(public),
+            "public_key": signing.encode_key(public),
+            "role": "coordinator",
+            "status": "active",
+        }
+        data.update(overrides)
+        return data
+
+    def test_valid_store_lists_the_key(self):
+        _, public = signing.generate_keypair()
+        with tempfile.TemporaryDirectory() as tmp:
+            path = self.write_store(tmp, [self.entry(public)])
+            trusted = signing.read_trust_store(path)
+        self.assertEqual(trusted, {signing.fingerprint(public): public})
+
+    def test_role_and_status_are_enforced(self):
+        _, public = signing.generate_keypair()
+        for field, value in (("role", "lane"), ("status", "retired")):
+            with self.subTest(field=field):
+                with tempfile.TemporaryDirectory() as tmp:
+                    path = self.write_store(
+                        tmp, [self.entry(public, **{field: value})]
+                    )
+                    with self.assertRaises(signing.SigningError):
+                        signing.read_trust_store(path)
+
+    def test_fingerprint_mismatch_is_rejected(self):
+        _, public = signing.generate_keypair()
+        with tempfile.TemporaryDirectory() as tmp:
+            path = self.write_store(
+                tmp,
+                [self.entry(public, fingerprint="sha256:" + "0" * 64)],
+            )
+            with self.assertRaises(signing.SigningError):
+                signing.read_trust_store(path)
+
+    def test_duplicate_and_empty_stores_are_rejected(self):
+        _, public = signing.generate_keypair()
+        with tempfile.TemporaryDirectory() as tmp:
+            path = self.write_store(tmp, [self.entry(public), self.entry(public)])
+            with self.assertRaises(signing.SigningError):
+                signing.read_trust_store(path)
+        with tempfile.TemporaryDirectory() as tmp:
+            path = self.write_store(tmp, [])
+            with self.assertRaises(signing.SigningError):
+                signing.read_trust_store(path)
+        with self.assertRaises(signing.SigningError):
+            signing.read_trust_store(Path(tmp) / "absent.json")
+
+    def test_generated_store_round_trips(self):
+        seed, public = signing.generate_keypair()
+        with tempfile.TemporaryDirectory() as tmp:
+            store = Path(tmp) / "store.json"
+            signing.write_trust_store(store, public)
+            self.assertEqual(
+                signing.read_trust_store(store),
+                {signing.fingerprint(public): public},
+            )
+
+
+class SeedFileCases(unittest.TestCase):
+    def test_json_seed_file_round_trips(self):
+        seed, _ = signing.generate_keypair()
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "seed.json"
+            signing.write_private_key(path, seed)
+            self.assertEqual(signing.read_private_key(path), seed)
+
+    def test_plain_hex_seed_is_accepted(self):
+        seed, _ = signing.generate_keypair()
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "seed.hex"
+            path.write_text(seed.hex() + "\n", encoding="utf-8")
+            if os.name != "nt":
+                path.chmod(0o600)
+            self.assertEqual(signing.read_private_key(path), seed)
+
+    @unittest.skipIf(os.name == "nt", "POSIX file-mode check")
+    def test_group_readable_seed_is_refused(self):
+        seed, _ = signing.generate_keypair()
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "seed.json"
+            signing.write_private_key(path, seed)
+            path.chmod(0o644)
+            with self.assertRaises(signing.SigningError) as raised:
+                signing.read_private_key(path)
+        self.assertIn("chmod 600", str(raised.exception))
+
+    def test_existing_seed_file_is_not_overwritten(self):
+        seed, _ = signing.generate_keypair()
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "seed.json"
+            signing.write_private_key(path, seed)
+            with self.assertRaises(signing.SigningError):
+                signing.write_private_key(path, seed)
+
+
+if __name__ == "__main__":
+    unittest.main()

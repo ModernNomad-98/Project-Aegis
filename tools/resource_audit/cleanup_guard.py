@@ -30,16 +30,28 @@ import subprocess
 import sys
 import urllib.error
 import urllib.request
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Callable, Iterable, Mapping, Sequence
 
+# 'python -P' does not prepend this directory to sys.path. Add the trusted
+# sibling directory explicitly so the isolated signing module always imports,
+# whether the guard is run as a script or loaded by the test harness.
+_HERE = Path(__file__).resolve().parent
+if str(_HERE) not in sys.path:
+    sys.path.insert(0, str(_HERE))
+
+import cleanup_signing as signing  # noqa: E402  (path is prepared above)
+
 RULE_ID = "AEGIS-DESTRUCTIVE-CLEANUP-001"
-LEDGER_SCHEMA = "aegis.cleanup-ledger/2"
+LEDGER_SCHEMA = "aegis.cleanup-ledger/3"
 SNAPSHOT_SCHEMA = "aegis.cleanup-snapshot/1"
-PERMIT_SCHEMA = "aegis.cleanup-permit/2"
-DEFAULT_LEDGER_PATH = Path(".aegis") / "cleanup-ledger.json"
+PERMIT_SCHEMA = "aegis.cleanup-permit/3"
+TRUSTED_LEDGER_NAME = "cleanup-ledger.json"
+TRUSTED_STATE_ENV = "AEGIS_CLEANUP_STATE_DIR"
+COORDINATOR_KEYS_ENV = "AEGIS_COORDINATOR_KEYS"
+COORDINATOR_SEED_ENV = "AEGIS_COORDINATOR_SEED_FILE"
 GENESIS_RECORD_HASH = "0" * 64
 
 ALLOWED_STATUSES = frozenset({"owned"})
@@ -51,9 +63,10 @@ SLUG_RE = re.compile(r"^[a-z0-9]+(?:-[a-z0-9]+)*$")
 CONTAINER_ID_RE = re.compile(r"^[0-9a-f]{12,64}$")
 VOLUME_FLAGS = frozenset({"--no-backup", "--volumes", "-v"})
 
-# A GitHub login is the verifiable issuer handle. The record URL is an
-# immutable issue/PR comment link: the numeric comment ID is the stable part,
-# and it must match issuer.record_id exactly.
+# A GitHub login is the provenance handle, not the authorization. The record
+# URL is an immutable issue/PR comment link: the numeric comment ID is the
+# stable part, and it must match issuer.record_id exactly. The authorization is
+# the coordinator-only Ed25519 signature over the exact operation.
 GITHUB_LOGIN_RE = re.compile(r"^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})$")
 ISSUER_RECORD_RE = re.compile(
     r"^https://github\.com/(?P<owner>[A-Za-z0-9_.-]+)/(?P<repo>[A-Za-z0-9_.-]+)/"
@@ -175,11 +188,14 @@ class Policy:
 
 @dataclass(frozen=True)
 class Permit:
-    """A permit v2: a one-use, issuer-bound approval for one checkout.
+    """A permit v3: a one-use, coordinator-signed approval for one operation.
 
-    'approver' is a human-readable display label only. The authorization is
-    the issuer identity: a GitHub login plus the immutable issue/PR comment
-    URL and numeric comment ID that record the approval.
+    'approver' and 'issuer' are provenance and display labels; they are not the
+    authorization. The authorization is the coordinator-only Ed25519 signature
+    over the exact operation (permit_id, target, ordered resource IDs, volume
+    consent, scope, expiry and nonce). The guard trusts a public key only when
+    the coordinator trust store lists its fingerprint; a permit that carries a
+    self-generated key is rejected.
     """
 
     permit_id: str
@@ -198,6 +214,10 @@ class Permit:
     command: str | None = None
     created_at: str = ""
     approver: str = ""
+    signature_algorithm: str = ""
+    signing_public_key: str = ""
+    signing_fingerprint: str = ""
+    signature_value: str = ""
 
     @classmethod
     def from_mapping(cls, data: Mapping[str, Any]) -> "Permit":
@@ -206,8 +226,9 @@ class Permit:
         schema = data.get("schema")
         if schema != PERMIT_SCHEMA:
             raise PermitError(
-                f"permit.schema must be {PERMIT_SCHEMA!r}; a v1 permit cannot "
-                "establish the issuer identity, one-use nonce or checkout binding"
+                f"permit.schema must be {PERMIT_SCHEMA!r}; a v1 or v2 permit "
+                "cannot carry the coordinator signature that authorizes the "
+                "exact operation, so it must be re-issued and re-signed"
             )
         resources = data.get("resources", [])
         if isinstance(resources, str):
@@ -226,6 +247,40 @@ class Permit:
         permit_id = data.get("permit_id") or data.get("id") or ""
         if not isinstance(permit_id, str) or not permit_id.strip():
             raise PermitError("permit.permit_id must be a non-empty string")
+
+        scope = data.get("scope")
+        if not isinstance(scope, Mapping):
+            raise PermitError(
+                "permit.scope must be an object with 'project_prefix', 'lane', "
+                "'checkout' and 'command'; the signed operation includes it"
+            )
+        unknown_scope = sorted(set(scope) - {"project_prefix", "lane", "checkout", "command"})
+        if unknown_scope:
+            raise PermitError(
+                "permit.scope has unknown field(s): " + ", ".join(unknown_scope)
+                + "; every signed field must be explicit"
+            )
+        scoped_checkout = scope.get("checkout")
+        scoped_prefix = scope.get("project_prefix")
+        scoped_lane = scope.get("lane")
+        scoped_command = scope.get("command")
+        if not isinstance(scoped_checkout, str):
+            raise PermitError("permit.scope.checkout must be an absolute path string")
+        if not isinstance(scoped_prefix, str):
+            raise PermitError("permit.scope.project_prefix must be a string")
+        if not isinstance(scoped_lane, str):
+            raise PermitError("permit.scope.lane must be a string")
+        if scoped_command is not None and not isinstance(scoped_command, str):
+            raise PermitError("permit.scope.command must be a string or null")
+        legacy = sorted(
+            key for key in ("checkout", "project_prefix", "lane", "command")
+            if key in data
+        )
+        if legacy:
+            raise PermitError(
+                "permit field(s) " + ", ".join(legacy) + " must be inside "
+                "'scope'; a top-level duplicate would not be unambiguous"
+            )
 
         issuer = data.get("issuer")
         if not isinstance(issuer, Mapping):
@@ -250,15 +305,40 @@ class Permit:
         else:
             record_id = int(record_id)
 
+        signature = data.get("signature")
+        if not isinstance(signature, Mapping):
+            raise PermitError(
+                "permit.signature must be an object with 'algorithm', "
+                "'public_key', 'fingerprint' and 'value'; an unsigned permit "
+                "cannot establish coordinator authorization"
+            )
+        unknown_signature = sorted(
+            set(signature) - {"algorithm", "public_key", "fingerprint", "value"}
+        )
+        if unknown_signature:
+            raise PermitError(
+                "permit.signature has unknown field(s): "
+                + ", ".join(unknown_signature)
+            )
+        algorithm = signature.get("algorithm")
+        public_key = signature.get("public_key")
+        key_fingerprint = signature.get("fingerprint")
+        signature_value = signature.get("value")
+        for label, value in (
+            ("algorithm", algorithm),
+            ("public_key", public_key),
+            ("fingerprint", key_fingerprint),
+            ("value", signature_value),
+        ):
+            if not isinstance(value, str) or not value.strip():
+                raise PermitError(f"permit.signature.{label} must be a non-empty string")
+
         nonce = data.get("nonce")
         if not isinstance(nonce, str):
             raise PermitError("permit.nonce must be a string")
         one_use = data.get("one_use")
         if not isinstance(one_use, bool):
             raise PermitError("permit.one_use must be the JSON boolean true")
-        checkout = data.get("checkout")
-        if not isinstance(checkout, str):
-            raise PermitError("permit.checkout must be an absolute path string")
         created_at = data.get("created_at")
         if created_at is None:
             created_at = ""
@@ -281,12 +361,52 @@ class Permit:
             issuer_record_id=record_id,
             nonce=nonce.strip(),
             one_use=one_use,
-            checkout=checkout.strip(),
-            project_prefix=str(data.get("project_prefix") or "").strip().lower(),
-            lane=str(data.get("lane") or "").strip().lower(),
-            command=str(data["command"]) if data.get("command") else None,
+            checkout=scoped_checkout.strip(),
+            project_prefix=scoped_prefix.strip().lower(),
+            lane=scoped_lane.strip().lower(),
+            command=str(scoped_command) if scoped_command else None,
             created_at=created_at.strip(),
             approver=approver.strip(),
+            signature_algorithm=algorithm.strip().lower(),
+            signing_public_key=public_key.strip(),
+            signing_fingerprint=key_fingerprint.strip(),
+            signature_value=signature_value.strip(),
+        )
+
+    def signed_scope(self) -> dict[str, Any]:
+        return {
+            "checkout": self.checkout,
+            "command": self.command,
+            "lane": self.lane,
+            "project_prefix": self.project_prefix,
+        }
+
+    def signing_fields(self) -> dict[str, Any]:
+        """The exact operation the coordinator signature covers."""
+
+        return {
+            "schema": PERMIT_SCHEMA,
+            "permit_id": self.permit_id,
+            "target": self.target,
+            "resources": list(self.resources),
+            "volumes": self.volumes,
+            "scope": self.signed_scope(),
+            "expiry": self.expiry,
+            "nonce": self.nonce,
+        }
+
+    def sign(self, seed: bytes) -> "Permit":
+        """Return a copy of this permit signed by a coordinator private seed."""
+
+        public = signing.public_key_from_seed(seed)
+        payload = signing.canonical_signing_payload(self.signing_fields())
+        value = signing.sign_message(seed, payload)
+        return replace(
+            self,
+            signature_algorithm=signing.SIGNING_ALGORITHM,
+            signing_public_key=signing.encode_key(public),
+            signing_fingerprint=signing.fingerprint(public),
+            signature_value=signing.encode_signature(value),
         )
 
     def to_dict(self) -> dict[str, Any]:
@@ -302,15 +422,18 @@ class Permit:
                 "record_id": self.issuer_record_id,
             },
             "approver": self.approver,
-            "checkout": self.checkout,
             "target": self.target,
             "resources": list(self.resources),
             "volumes": self.volumes,
+            "scope": self.signed_scope(),
             "expiry": self.expiry,
-            "project_prefix": self.project_prefix,
-            "lane": self.lane,
-            "command": self.command,
             "created_at": self.created_at,
+            "signature": {
+                "algorithm": self.signature_algorithm,
+                "public_key": self.signing_public_key,
+                "fingerprint": self.signing_fingerprint,
+                "value": self.signature_value,
+            },
         }
 
 
@@ -550,6 +673,130 @@ def validate_permit(
         if created is not None and expiry <= created:
             errors.append("expiry must be after created_at")
     return errors
+
+
+def default_coordinator_keys_path() -> Path:
+    """The coordinator trust store's default location, outside every checkout."""
+
+    if os.name == "nt":
+        base = os.environ.get("PROGRAMDATA") or str(Path.home() / "AppData" / "Local")
+        return Path(base) / "Aegis" / "coordinator-keys.json"
+    return Path("/etc/aegis/coordinator-keys.json")
+
+
+def coordinator_keys_path(explicit: "str | Path | None" = None) -> Path:
+    """Resolve the coordinator trust store path from an argument or the environment."""
+
+    value = explicit if explicit is not None else os.environ.get(COORDINATOR_KEYS_ENV)
+    path = Path(value).expanduser() if value else default_coordinator_keys_path()
+    if not path.is_absolute():
+        raise PermitError(
+            f"the coordinator key store {str(path)!r} must be an absolute path"
+        )
+    return path
+
+
+def signing_errors(
+    permit: Permit,
+    key_store: "str | Path | Mapping[str, bytes] | None" = None,
+    checkout: "str | Path | None" = None,
+) -> list[str]:
+    """Verify the coordinator signature over the exact operation, or deny.
+
+    A permit that carries its own public key proves nothing: anyone can create a
+    key pair. The signature is trusted only when the permit's fingerprint is an
+    active entry in the coordinator trust store, which lives outside every
+    checkout. The store is re-read on every verification so a revoked key stops
+    authorizing immediately.
+    """
+
+    errors: list[str] = []
+    if permit.signature_algorithm.strip().lower() != signing.SIGNING_ALGORITHM:
+        errors.append(
+            "permit.signature.algorithm must be "
+            f"{signing.SIGNING_ALGORITHM!r}; an unsigned or unknown-algorithm "
+            "permit cannot establish coordinator authorization"
+        )
+        return errors
+
+    try:
+        public = signing.decode_key(permit.signing_public_key)
+    except signing.SigningError as exc:
+        return [f"permit.signing_public_key is not a usable Ed25519 key: {exc}"]
+    actual_fingerprint = signing.fingerprint(public)
+    declared = permit.signing_fingerprint.strip().casefold()
+    if declared != actual_fingerprint:
+        return [
+            f"permit.signing_fingerprint {permit.signing_fingerprint!r} does not "
+            f"match its public key ({actual_fingerprint}); denying"
+        ]
+
+    store_path: Path | None = None
+    if isinstance(key_store, Mapping):
+        trusted = dict(key_store)
+    else:
+        try:
+            store_path = coordinator_keys_path(key_store)
+        except PermitError as exc:
+            return [str(exc)]
+        if checkout is not None:
+            store_key = checkout_key(store_path)
+            checkout_root = checkout_key(checkout)
+            try:
+                inside = bool(store_key) and bool(checkout_root) and Path(
+                    store_key
+                ).is_relative_to(Path(checkout_root))
+            except (OSError, ValueError):
+                inside = False
+            if inside:
+                return [
+                    f"the coordinator key store {str(store_path)!r} resolves "
+                    f"inside the checkout {str(checkout)!r}; a lane-controlled "
+                    "key store cannot establish coordinator authorization"
+                ]
+        try:
+            trusted = signing.read_trust_store(store_path)
+        except signing.SigningError as exc:
+            return [
+                f"the coordinator key store could not be read ({exc}); denying "
+                "because authorization cannot be established"
+            ]
+    if actual_fingerprint not in trusted:
+        return [
+            f"permit signing key {actual_fingerprint} is not an active "
+            "coordinator key in the trust store; denying"
+        ]
+    if trusted[actual_fingerprint] != public:
+        return [
+            f"the trust store entry for {actual_fingerprint} does not match the "
+            "permit's public key; denying"
+        ]
+
+    try:
+        payload = signing.canonical_signing_payload(permit.signing_fields())
+        signature = signing.decode_signature(permit.signature_value)
+    except signing.SigningError as exc:
+        return [f"permit.signature.value is not a usable Ed25519 signature: {exc}"]
+    if len(signature) != 64:
+        return ["permit.signature.value must be exactly 64 bytes (base64)"]
+    if not signing.verify_message(public, payload, signature):
+        return [
+            "permit.signature.value does not match the exact operation "
+            "(permit_id, target, ordered resources, volumes, scope, expiry and "
+            "nonce); denying"
+        ]
+    return errors
+
+
+def resource_scope_key(permit: Permit) -> str:
+    """A stable digest for the resources one operation addresses."""
+
+    payload = json.dumps(
+        {"target": permit.target, "resources": sorted(permit.resources)},
+        sort_keys=True,
+        separators=(",", ":"),
+    )
+    return hashlib.sha256(payload.encode("utf-8")).hexdigest()
 
 
 def issuer_api_url(owner: str, repo: str, comment_id: int) -> str:
@@ -812,16 +1059,21 @@ def verify_issuer(
             f"{permit.issuer_login!r}; denying"
         ]
 
+    # The real issue-comment REST payload has no 'repository_url' field (it
+    # carries url, html_url, issue_url, id, user, body and timestamps). Require
+    # the fields that do exist; validate repository_url only when a proxy or a
+    # future API adds it.
     repository_url = payload.get("repository_url")
-    expected_api_repo = f"{ISSUER_API_ROOT}/repos/{owner}/{repo}".casefold()
-    if (
-        not isinstance(repository_url, str)
-        or repository_url.strip().rstrip("/").casefold() != expected_api_repo
-    ):
-        return [
-            f"issuer record repository_url {repository_url!r} is not "
-            f"{owner}/{repo}; denying"
-        ]
+    if repository_url is not None:
+        expected_api_repo = f"{ISSUER_API_ROOT}/repos/{owner}/{repo}".casefold()
+        if (
+            not isinstance(repository_url, str)
+            or repository_url.strip().rstrip("/").casefold() != expected_api_repo
+        ):
+            return [
+                f"issuer record repository_url {repository_url!r} is not "
+                f"{owner}/{repo}; denying"
+            ]
 
     html_url = payload.get("html_url")
     if not isinstance(html_url, str) or not html_url.strip():
@@ -1410,53 +1662,113 @@ def read_snapshot(path: "str | Path") -> tuple[Resource, ...]:
     return tuple(sorted((Resource.from_dict(item) for item in payload), key=lambda item: (item.kind, item.id)))
 
 
-def default_ledger_path(checkout: "str | Path") -> Path:
-    """The canonical append-only permit-use ledger for a checkout."""
+def default_state_root() -> Path:
+    """The default coordinator-controlled state directory.
 
-    return Path(checkout) / DEFAULT_LEDGER_PATH
-
-
-def resolve_checkout_ledger(
-    checkout: "str | Path", ledger_path: "str | Path | None" = None
-) -> Path:
-    """Resolve the one permitted ledger path for a checkout, or deny.
-
-    A one-use ledger is only meaningful when every attempt reads and writes the
-    same file. The canonical location is <checkout>/.aegis/cleanup-ledger.json;
-    a relative value resolves against the checkout, and any value that resolves
-    to a different file (including one outside the checkout) is denied. That
-    removes the 'try again with another --ledger' replay escape.
+    It is deliberately outside every checkout. The production provisioning step
+    creates it with an ACL that lane agents cannot write; the guard refuses a
+    root that overlaps the checkout so a lane cannot redirect the ledger into a
+    tree it owns.
     """
 
-    checkout_path = Path(checkout)
-    canonical = default_ledger_path(checkout_path)
-    canonical_key = checkout_key(canonical)
-    checkout_root = checkout_key(checkout_path)
+    if os.name == "nt":
+        base = os.environ.get("PROGRAMDATA") or str(Path.home() / "AppData" / "Local")
+        return Path(base) / "Aegis" / "cleanup-state"
+    return Path("/var/lib/aegis/cleanup-state")
+
+
+def resolve_state_root(explicit: "str | Path | None" = None) -> Path:
+    """Resolve the trusted state root from an argument or the environment."""
+
+    value = explicit if explicit is not None else os.environ.get(TRUSTED_STATE_ENV)
+    path = Path(value).expanduser() if value else default_state_root()
+    if not path.is_absolute():
+        raise PermitError(
+            f"the trusted cleanup state directory {str(path)!r} must be an "
+            "absolute path; a relative value would resolve from the lane's "
+            "working directory"
+        )
     try:
-        canonical_inside = bool(canonical_key) and bool(checkout_root) and Path(
-            canonical_key
-        ).is_relative_to(Path(checkout_root))
+        resolved = Path(
+            os.path.realpath(os.path.abspath(os.path.expanduser(str(path))))
+        )
     except (OSError, ValueError):
-        canonical_inside = False
-    if not canonical_inside:
+        resolved = Path("")
+    if not str(resolved):
         raise PermitError(
-            "the one-use ledger must resolve inside the checkout "
-            f"{str(checkout_path)!r}; {str(canonical)!r} resolves outside it, "
-            "so it cannot prove one use"
+            f"the trusted cleanup state directory {str(path)!r} cannot be resolved"
         )
-    if ledger_path is None:
-        return canonical
-    candidate = Path(ledger_path)
-    if not candidate.is_absolute():
-        candidate = checkout_path / candidate
-    candidate_key = checkout_key(candidate)
-    if not candidate_key or candidate_key != canonical_key:
+    return resolved
+
+
+def _paths_overlap(left: Path, right: Path) -> bool:
+    try:
+        return left == right or left.is_relative_to(right) or right.is_relative_to(left)
+    except (OSError, ValueError):
+        return True
+
+
+def resolve_trusted_ledger(
+    checkout: "str | Path",
+    ledger_path: "str | Path | None" = None,
+    state_dir: "str | Path | None" = None,
+) -> Path:
+    """Resolve the one shared, trusted ledger for an operation, or deny.
+
+    R2: the ledger is not per checkout. It lives in a coordinator-controlled
+    state directory outside every checkout, and checkouts that address the same
+    resources therefore read and write the same file. A ledger argument may only
+    restate that exact path; a redirect into a checkout, a relative escape, a
+    symlink or junction that resolves outside the root, and any root that
+    overlaps the checkout all deny.
+    """
+
+    checkout_root = checkout_key(checkout)
+    if not checkout_root:
+        raise PermitError(f"the checkout {str(checkout)!r} cannot be resolved")
+    checkout_path = Path(checkout_root)
+    root = resolve_state_root(state_dir)
+    if _paths_overlap(root, checkout_path):
         raise PermitError(
-            "the one-use ledger must be the checkout ledger "
-            f"{str(canonical)!r}; {str(candidate)!r} is a different file or is "
-            "outside the checkout, so it cannot prove one use"
+            "the trusted cleanup state directory "
+            f"{str(root)!r} overlaps the checkout {str(checkout_path)!r}; the "
+            "shared ledger must live outside lane-controlled checkout paths"
         )
-    return canonical
+    canonical = root / TRUSTED_LEDGER_NAME
+    canonical_key = checkout_key(canonical)
+    if not canonical_key or not Path(canonical_key).is_relative_to(
+        Path(checkout_key(root))
+    ):
+        raise PermitError(
+            "the shared cleanup ledger "
+            f"{str(canonical)!r} resolves outside the trusted state directory "
+            f"{str(root)!r}; a redirected ledger cannot prove one use or be "
+            "shared across checkouts"
+        )
+    canonical_real = Path(
+        os.path.realpath(os.path.abspath(os.path.expanduser(str(canonical))))
+    )
+    if ledger_path is not None and str(ledger_path).strip():
+        candidate = Path(ledger_path).expanduser()
+        if not candidate.is_absolute():
+            candidate = root / candidate
+        candidate_key = checkout_key(candidate)
+        if not candidate_key or candidate_key != canonical_key:
+            raise PermitError(
+                "the one-use ledger must be the shared trusted ledger "
+                f"{str(Path(canonical_key))!r}; {str(candidate)!r} is a "
+                "different file or resolves outside the trusted root, so it "
+                "cannot prove one use"
+            )
+    return canonical_real
+
+
+def default_ledger_path(
+    checkout: "str | Path", state_dir: "str | Path | None" = None
+) -> Path:
+    """The shared trusted ledger path for a checkout (read-only resolution)."""
+
+    return resolve_trusted_ledger(checkout, None, state_dir)
 
 
 def ledger_lock_path(path: "str | Path") -> Path:
@@ -1677,12 +1989,46 @@ def reserve_permit(
             "volumes": permit.volumes,
             "checkout": str(checkout),
             "command": command,
+            "resource_scope": resource_scope_key(permit),
+            "signing_fingerprint": permit.signing_fingerprint,
+            "trusted_state_root": str(Path(path).parent),
             "permit_created_at": permit.created_at,
             "expiry": permit.expiry,
             "source": source,
             "ledger_lock": str(ledger_lock_path(path)),
         }
         return _append_ledger_record(path, record)
+
+
+def identity_ambiguity_errors(resources: Sequence["Resource"]) -> tuple[str, ...]:
+    """Retain an inventory whose object identity is ambiguous.
+
+    Two rows sharing a container ID, or two rows sharing a kind and name,
+    cannot be told apart. A later replacement check could then match the wrong
+    row, so cleanup is denied and every object is retained rather than guessed.
+    """
+
+    errors: list[str] = []
+    by_id: dict[str, list[Resource]] = {}
+    by_name: dict[tuple[str, str], list[Resource]] = {}
+    for resource in resources:
+        by_id.setdefault(resource.id, []).append(resource)
+        by_name.setdefault((resource.kind, resource.name), []).append(resource)
+    for resource_id, rows in by_id.items():
+        if len(rows) > 1:
+            errors.append(
+                f"inventory identity is ambiguous: {len(rows)} rows share ID "
+                f"{resource_id!r}; every object is retained"
+            )
+    for (kind, name), rows in by_name.items():
+        if len(rows) > 1:
+            ids = ", ".join(sorted(resource.id for resource in rows))
+            errors.append(
+                f"inventory identity is ambiguous: {len(rows)} {kind} rows share "
+                f"the name {name!r} ({ids}); a replacement cannot be "
+                "distinguished, so every object is retained"
+            )
+    return tuple(dict.fromkeys(errors))
 
 
 def replacement_errors(
@@ -1794,6 +2140,8 @@ class Guard:
         checkout: "str | Path | None" = None,
         issuer_fetcher: IssuerFetcher | None = None,
         issuer_repo: str = ISSUER_REPO,
+        coordinator_keys: "str | Path | Mapping[str, bytes] | None" = None,
+        state_dir: "str | Path | None" = None,
     ) -> None:
         self.runner = runner
         self.executor = executor
@@ -1803,6 +2151,10 @@ class Guard:
         # test process reaches the network.
         self.issuer_fetcher = issuer_fetcher
         self.issuer_repo = issuer_repo
+        # The coordinator trust store and the shared ledger root are both
+        # outside every checkout. Tests pass disposable paths.
+        self.coordinator_keys = coordinator_keys
+        self.state_dir = state_dir
 
     def inventory(self, target: str, policy: Policy) -> tuple[Resource, ...]:
         rows: list[dict[str, Any]] = []
@@ -1829,10 +2181,21 @@ class Guard:
         errors = policy_errors(policy)
         errors.extend(validate_permit(permit, policy, self.now()))
         errors.extend(checkout_errors(permit, self.checkout))
-        # Structural issuer fields are not evidence. Fetch the comment the
-        # permit names; an unreachable or mismatched record denies here, before
-        # any inventory read or executor call.
-        errors.extend(verify_issuer(permit, self.issuer_fetcher, self.issuer_repo))
+        # The signature over the exact operation is the authorization. Verify
+        # it against the coordinator trust store before any network fetch,
+        # inventory read or executor call. A self-issued permit dies here.
+        signature_issues = signing_errors(
+            permit, self.coordinator_keys, self.checkout
+        )
+        errors.extend(signature_issues)
+        # Structural issuer fields are provenance, not authorization. Fetch the
+        # comment the permit names only after the signature holds; an
+        # unreachable or mismatched record denies here too, before any
+        # inventory read or executor call.
+        if not signature_issues:
+            errors.extend(
+                verify_issuer(permit, self.issuer_fetcher, self.issuer_repo)
+            )
         if ledger_path is not None:
             errors.extend(permit_use_errors(ledger_path, permit))
         return errors
@@ -1846,6 +2209,16 @@ class Guard:
         ledger_path: "str | Path | None" = None,
     ) -> Verdict:
         plan = classify_command(command)
+        # Static permit, signature, provenance, checkout and replay errors deny
+        # before an inventory read, even when check() is called without one.
+        static_errors = self._static_errors(permit, policy, ledger_path)
+        if static_errors:
+            return Verdict(
+                False,
+                tuple(dict.fromkeys(static_errors)),
+                plan=plan,
+                inventory=tuple(inventory or ()),
+            )
         if inventory is None:
             inventory = self.inventory(permit.target, policy)
         resources = tuple(inventory)
@@ -1854,7 +2227,7 @@ class Guard:
         volume_reasons: list[str] = []
         stop_allowed = False
 
-        hard_reasons.extend(self._static_errors(permit, policy, ledger_path))
+        hard_reasons.extend(identity_ambiguity_errors(resources))
 
         if plan.parse_error:
             hard_reasons.append(plan.parse_error)
@@ -1995,11 +2368,10 @@ class Guard:
             if ledger_path is None:
                 return None
             raise PermitError(
-                "the one-use ledger must resolve inside the checkout; pass an "
-                "explicit --checkout (the permit's checkout binding) before "
-                "naming a ledger"
+                "the shared trusted ledger requires an explicit --checkout "
+                "(the permit's checkout binding) before a ledger can be named"
             )
-        return resolve_checkout_ledger(self.checkout, ledger_path)
+        return resolve_trusted_ledger(self.checkout, ledger_path, self.state_dir)
 
     def run(
         self,
@@ -2027,7 +2399,19 @@ class Guard:
             self._ledger(ledger, command, permit, verdict, None, False, None)
             return RunResult(False, False, None, verdict, None, ledger_text)
 
-        before = self.inventory(permit.target, policy)
+        try:
+            before = self.inventory(permit.target, policy)
+        except InventoryError as exc:
+            verdict = Verdict(
+                False,
+                (
+                    "the pre-cleanup inventory could not be read "
+                    f"({exc}); denying and retaining every object",
+                ),
+                plan=plan,
+            )
+            self._ledger(ledger, command, permit, verdict, None, False, None)
+            return RunResult(False, False, None, verdict, None, ledger_text)
         verdict = self.check(command, permit, policy, inventory=before, ledger_path=ledger)
         if not verdict.allowed:
             self._ledger(ledger, command, permit, verdict, None, False, None)
@@ -2036,7 +2420,20 @@ class Guard:
         # Re-read the exact target identity and re-check the exact command
         # immediately before execution; a permit issued earlier does not
         # authorise a replaced or changed object.
-        immediate = self.inventory(permit.target, policy)
+        try:
+            immediate = self.inventory(permit.target, policy)
+        except InventoryError as exc:
+            verdict = Verdict(
+                False,
+                (
+                    "the immediate pre-execution inventory re-read failed "
+                    f"({exc}); the permitted objects' identity cannot be "
+                    "distinguished, so every object is retained",
+                ),
+                plan=plan,
+            )
+            self._ledger(ledger, command, permit, verdict, None, False, None)
+            return RunResult(False, False, None, verdict, None, ledger_text)
         immediate_verdict = self.check(
             command, permit, policy, inventory=immediate, ledger_path=ledger
         )
@@ -2083,7 +2480,23 @@ class Guard:
             return RunResult(False, False, None, denied, None, ledger_text)
 
         exit_code = self.executor(argv)
-        after = self.inventory(permit.target, policy)
+        try:
+            after = self.inventory(permit.target, policy)
+        except InventoryError as exc:
+            diff = SnapshotDiff(
+                before=before,
+                after=(),
+                disappeared=(),
+                appeared=(),
+                changed=(),
+                errors=(
+                    "the post-cleanup inventory could not be read "
+                    f"({exc}); the cleanup cannot be proven and every "
+                    "remaining object is retained",
+                ),
+            )
+            self._ledger(ledger, command, permit, verdict, diff, True, exit_code)
+            return RunResult(False, True, exit_code, verdict, diff, ledger_text)
         required = (
             tuple(verdict.plan.resource_args)
             if verdict.plan is not None and verdict.plan.verb in {"rm", "volume-rm"}
@@ -2133,6 +2546,9 @@ class Guard:
             "target": permit.target,
             "command": command,
             "declared_resources": list(permit.resources),
+            "signing_fingerprint": permit.signing_fingerprint,
+            "resource_scope": resource_scope_key(permit),
+            "trusted_state_root": str(Path(path).parent),
             "volumes_allowed": permit.volumes,
             "expiry": permit.expiry,
             "allowed": verdict.allowed,
@@ -2282,6 +2698,21 @@ def build_parser() -> argparse.ArgumentParser:
     permit.add_argument("--lane", help="approved lane")
     permit.add_argument("--command", help="optional exact command binding")
     permit.add_argument("--permit-id", help="optional permit ID")
+    permit.add_argument(
+        "--signing-key-file",
+        help=(
+            "coordinator-only Ed25519 seed file (default: the "
+            "AEGIS_COORDINATOR_SEED_FILE environment variable); the permit is "
+            "signed before it is written"
+        ),
+    )
+    permit.add_argument(
+        "--coordinator-keys",
+        help=(
+            "coordinator trust store used to confirm the signing key is "
+            "registered (default: AEGIS_COORDINATOR_KEYS or the platform path)"
+        ),
+    )
     permit.add_argument("--out", help="write the permit here instead of stdout")
     permit.add_argument("--force", action="store_true", help="overwrite an existing permit file")
 
@@ -2294,7 +2725,28 @@ def build_parser() -> argparse.ArgumentParser:
     run.add_argument("--config", help="config.toml; only its default target is detected, never used as a target")
     run.add_argument("--config-default", help="explicit configured default target, for detection")
     run.add_argument("--snapshot-dir", help="write before.json and after.json here")
-    run.add_argument("--ledger", help="append-only ledger (default: <checkout>/.aegis/cleanup-ledger.json)")
+    run.add_argument(
+        "--ledger",
+        help=(
+            "the shared trusted ledger path; it may only restate the "
+            "AEGIS_CLEANUP_STATE_DIR/cleanup-ledger.json location and never a "
+            "checkout-local file"
+        ),
+    )
+    run.add_argument(
+        "--state-dir",
+        help=(
+            "trusted cleanup state directory (default: "
+            "AEGIS_CLEANUP_STATE_DIR or the platform path)"
+        ),
+    )
+    run.add_argument(
+        "--coordinator-keys",
+        help=(
+            "coordinator key store (default: AEGIS_COORDINATOR_KEYS or the "
+            "platform path)"
+        ),
+    )
     run.add_argument("--dry-run", action="store_true", help="validate only; execute nothing")
 
     audit = subparsers.add_parser("audit", help="read-only before/after proof check")
@@ -2302,7 +2754,24 @@ def build_parser() -> argparse.ArgumentParser:
     audit.add_argument("--before", required=True, help="before snapshot JSON")
     audit.add_argument("--after", required=True, help="after snapshot JSON")
     audit.add_argument("--checkout", help="absolute intended checkout the permit is bound to (default: cwd)")
-    audit.add_argument("--ledger", help="optional append-only ledger path for the audit record")
+    audit.add_argument(
+        "--ledger",
+        help="optional shared trusted ledger for the audit record",
+    )
+    audit.add_argument(
+        "--state-dir",
+        help=(
+            "trusted cleanup state directory (default: "
+            "AEGIS_CLEANUP_STATE_DIR or the platform path)"
+        ),
+    )
+    audit.add_argument(
+        "--coordinator-keys",
+        help=(
+            "coordinator key store (default: AEGIS_COORDINATOR_KEYS or the "
+            "platform path)"
+        ),
+    )
 
     return parser
 
@@ -2356,6 +2825,41 @@ def main(
             if errors:
                 _print({"rule_id": RULE_ID, "action": "permit", "allowed": False, "errors": errors})
                 return 2
+            seed_path = args.signing_key_file or os.environ.get(COORDINATOR_SEED_ENV)
+            if not seed_path:
+                _print({
+                    "rule_id": RULE_ID,
+                    "action": "permit",
+                    "allowed": False,
+                    "errors": [
+                        "a coordinator-only signing key is required: pass "
+                        "--signing-key-file or set AEGIS_COORDINATOR_SEED_FILE; "
+                        "an unsigned permit cannot authorize a cleanup"
+                    ],
+                })
+                return 2
+            try:
+                seed = signing.read_private_key(seed_path)
+                permit = permit.sign(seed)
+            except signing.SigningError as exc:
+                _print({
+                    "rule_id": RULE_ID,
+                    "action": "permit",
+                    "allowed": False,
+                    "errors": [f"cannot sign the permit: {exc}"],
+                })
+                return 2
+            key_errors = signing_errors(
+                permit, args.coordinator_keys, checkout
+            )
+            if key_errors:
+                _print({
+                    "rule_id": RULE_ID,
+                    "action": "permit",
+                    "allowed": False,
+                    "errors": key_errors,
+                })
+                return 2
             payload = permit.to_dict()
             if args.out:
                 destination = Path(args.out)
@@ -2386,13 +2890,14 @@ def main(
             permit = load_permit(permit_path)
             config_path = _resolve_path(args.config, checkout) if args.config else None
             policy = _policy_from_args(args, permit, config_path=config_path)
-            ledger = _resolve_path(args.ledger, checkout) if args.ledger else None
             guard = Guard(
                 active_runner,
                 executor or SubprocessExecutor(),
                 now=lambda: current,
                 checkout=checkout,
                 issuer_fetcher=issuer_fetcher,
+                coordinator_keys=args.coordinator_keys,
+                state_dir=args.state_dir,
             )
             result = guard.run(
                 args.command,
@@ -2400,7 +2905,7 @@ def main(
                 policy,
                 dry_run=args.dry_run,
                 snapshot_dir=args.snapshot_dir,
-                ledger_path=ledger,
+                ledger_path=args.ledger,
             )
             _print(result.to_dict())
             return 0 if result.allowed else 2
@@ -2409,12 +2914,15 @@ def main(
             permit_path = _resolve_path(args.permit, checkout)
             permit = load_permit(permit_path)
             checkout_binding_errors = checkout_errors(permit, checkout)
-            if checkout_binding_errors:
+            signature_issues = signing_errors(
+                permit, args.coordinator_keys, checkout
+            )
+            if checkout_binding_errors or signature_issues:
                 _print({
                     "rule_id": RULE_ID,
                     "action": "audit",
                     "allowed": False,
-                    "errors": checkout_binding_errors,
+                    "errors": checkout_binding_errors + signature_issues,
                 })
                 return 2
             guard = Guard(active_runner, executor, now=lambda: current, checkout=checkout)
@@ -2422,11 +2930,16 @@ def main(
             after = read_snapshot(args.after)
             diff = guard.audit(permit, before, after)
             if args.ledger:
-                write_ledger(_resolve_path(args.ledger, checkout), {
+                audit_ledger = resolve_trusted_ledger(
+                    checkout, args.ledger, args.state_dir
+                )
+                write_ledger(audit_ledger, {
                     "schema": LEDGER_SCHEMA,
                     "rule_id": RULE_ID,
                     "recorded_at": current.isoformat(),
                     "permit_id": permit.permit_id,
+                    "signing_fingerprint": permit.signing_fingerprint,
+                    "resource_scope": resource_scope_key(permit),
                     "action": "audit",
                     "disappeared": list(diff.disappeared),
                     "appeared": list(diff.appeared),
