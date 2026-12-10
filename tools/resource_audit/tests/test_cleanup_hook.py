@@ -61,16 +61,24 @@ def setUpModule():
             "load_trusted_store": cg.load_trusted_store,
             "default_anchor_key_path": cg.default_anchor_key_path,
             "anchor_key_errors": cg.anchor_key_errors,
+            "default_anchor_dir": cg.default_anchor_dir,
+            "anchor_path_errors": cg.anchor_path_errors,
+            "coordinator_dir_errors": cg.coordinator_dir_errors,
+            "state_root_errors": cg.state_root_errors,
         }
     )
     cg.default_coordinator_keys_path = lambda: permit_support.TRUST_STORE
     cg.load_trusted_store = lambda checkout=None: permit_support.TRUSTED_KEYS
     cg.default_anchor_key_path = lambda: permit_support.ANCHOR_KEY
     cg.anchor_key_errors = lambda path: []
+    cg.default_anchor_dir = lambda: permit_support.ANCHOR_DIR
+    cg.anchor_path_errors = lambda path: []
+    cg.coordinator_dir_errors = lambda path: []
+    cg.state_root_errors = lambda path: []
     cg.default_state_root = lambda checkout=None: (
         Path(checkout).parent / (Path(checkout).name + "-aegis-state")
         if checkout is not None
-        else Path(tempfile.mkdtemp(prefix="aegis-cleanup-v54-hook-state-"))
+        else Path(tempfile.mkdtemp(prefix="aegis-cleanup-v55-hook-state-"))
     )
     cg._ALLOW_TEST_STATE_ROOT = True
 
@@ -265,6 +273,11 @@ class HookCase(unittest.TestCase):
         checkout = Path(checkout)
         state = checkout.parent / (checkout.name + "-aegis-state")
         state.mkdir(parents=True, exist_ok=True)
+        state_ledger = cg.default_ledger_path(checkout)
+        if not cg.anchor_path(state_ledger).exists():
+            cg.initialize_ledger_anchor(
+                state_ledger, origin="hook-test", now=cg.utc_now()
+            )
         argv = ["--checkout", str(checkout)]
         if prefix is not None:
             argv.extend(["--prefix", prefix])
@@ -1181,6 +1194,9 @@ class HookDifferentCwdCases(HookCase):
             (checkout / ".aegis").mkdir()
             state = root / "state"
             state.mkdir()
+            cg.initialize_ledger_anchor(
+                state / cg.TRUSTED_LEDGER_NAME, origin="hook-test", now=cg.utc_now()
+            )
             data = permit_support.make_data(
                 "permit_container.json", checkout=checkout
             )

@@ -266,6 +266,7 @@ _WIN_WRITE_MASK = (
     0x00000002  # FILE_WRITE_DATA / FILE_ADD_FILE
     | 0x00000004  # FILE_APPEND_DATA / FILE_ADD_SUBDIRECTORY
     | 0x00000010  # FILE_WRITE_EA
+    | 0x00000040  # FILE_DELETE_CHILD
     | 0x00000100  # FILE_WRITE_ATTRIBUTES
     | 0x00010000  # DELETE
     | 0x00040000  # WRITE_DAC
@@ -273,6 +274,18 @@ _WIN_WRITE_MASK = (
     | 0x10000000  # GENERIC_ALL
     | 0x40000000  # GENERIC_WRITE
 )
+# The anchor key is an HMAC secret, not a public trust store. A non-coordinator
+# account that can read it can forge the ledger anchor.
+_WIN_READ_MASK = (
+    0x00000001  # FILE_READ_DATA / FILE_LIST_DIRECTORY
+    | 0x00000008  # FILE_READ_EA
+    | 0x00000080  # FILE_READ_ATTRIBUTES
+    | 0x00020000  # READ_CONTROL
+    | 0x80000000  # GENERIC_READ
+    | 0x10000000  # GENERIC_ALL
+)
+_WIN_ACE_ALLOWED = 0
+_WIN_ACE_DENIED = 1
 
 
 class _AclSizeInformation(ctypes.Structure):
@@ -316,8 +329,67 @@ def _windows_sid_string(advapi32: Any, sid_pointer: Any) -> str:
             pass
 
 
-def _windows_path_security_errors(path: Path) -> list[str]:
-    """Owner SID and DACL write-ACE checks for one Windows path."""
+def coordinator_acl_errors(
+    label: str,
+    owner_sid: str,
+    aces: "list[tuple[int, int, str]] | None",
+    *,
+    require_private_read: bool = False,
+) -> list[str]:
+    """Evaluate a Windows owner SID and DACL against the coordinator policy.
+
+    This is a pure function so the acceptance path can be tested without an
+    elevated token: the audit host's filtered administrator cannot set a
+    temporary file's owner to BUILTIN\\Administrators. A NULL DACL (None) is
+    denied: it grants everyone full control and the owner check alone cannot
+    recover that. Every allow ACE is inspected for write access (including
+    FILE_DELETE_CHILD) and, when the object is a secret such as the anchor key,
+    for read access. Deny ACEs are not grants and are ignored; an ACE type whose
+    mask cannot be read safely fails closed.
+    """
+
+    errors: list[str] = []
+    if owner_sid not in COORDINATOR_SIDS:
+        errors.append(
+            f"the coordinator path {label!r} is owned by {owner_sid!r}, not the "
+            "coordinator (Administrators or SYSTEM); denying"
+        )
+    if aces is None:
+        errors.append(
+            f"the coordinator path {label!r} has a NULL DACL, which grants every "
+            "account full control; denying"
+        )
+        return errors
+    for ace_type, mask, trustee in aces:
+        if ace_type == _WIN_ACE_DENIED:
+            continue
+        if ace_type != _WIN_ACE_ALLOWED:
+            errors.append(
+                f"the coordinator path {label!r} has an ACL entry type {ace_type} "
+                "that cannot be proven read-only; denying"
+            )
+            continue
+        if mask & _WIN_WRITE_MASK and trustee not in COORDINATOR_TRUSTEE_SIDS:
+            errors.append(
+                f"the coordinator path {label!r} grants write access to "
+                f"{trustee!r}; a lane-writable coordinator path is refused"
+            )
+        if (
+            require_private_read
+            and mask & _WIN_READ_MASK
+            and trustee not in COORDINATOR_TRUSTEE_SIDS
+        ):
+            errors.append(
+                f"the coordinator path {label!r} grants read access to "
+                f"{trustee!r}; a lane-readable coordinator secret is refused"
+            )
+    return errors
+
+
+def _windows_path_security_errors(
+    path: Path, *, require_private_read: bool = False
+) -> list[str]:
+    """Owner SID and DACL checks for one Windows path."""
 
     if os.name != "nt":
         return []
@@ -358,12 +430,9 @@ def _windows_path_security_errors(path: Path) -> list[str]:
     errors: list[str] = []
     try:
         owner_sid = _windows_sid_string(advapi32, owner.value)
-        if owner_sid not in COORDINATOR_SIDS:
-            errors.append(
-                f"the coordinator path {str(path)!r} is owned by {owner_sid!r}, "
-                "not the coordinator (Administrators or SYSTEM); denying"
-            )
+        aces: list[tuple[int, int, str]] | None = None
         if dacl.value:
+            aces = []
             size = _AclSizeInformation()
             if not advapi32.GetAclInformation(
                 _ctypes.c_void_p(dacl.value),
@@ -387,57 +456,92 @@ def _windows_path_security_errors(path: Path) -> list[str]:
                 ace = _ctypes.cast(
                     ace_pointer, _ctypes.POINTER(_AccessAllowedAce)
                 ).contents
-                if ace.Header.AceType != _WIN_ACCESS_ALLOWED_ACE_TYPE:
-                    if ace.Header.AceType not in (_WIN_ACCESS_DENIED_ACE_TYPE,):
-                        # Object ACEs place the mask behind extra fields. Fail
-                        # closed rather than guess whether it grants a write.
-                        errors.append(
-                            f"the coordinator path {str(path)!r} has an ACL entry "
-                            f"type {ace.Header.AceType} that cannot be proven "
-                            "read-only; denying"
-                        )
-                    continue
-                if not (ace.Mask & _WIN_WRITE_MASK):
+                if ace.Header.AceType not in (
+                    _WIN_ACCESS_ALLOWED_ACE_TYPE,
+                    _WIN_ACCESS_DENIED_ACE_TYPE,
+                ):
+                    # Object ACEs place the mask behind extra fields. Fail closed
+                    # rather than guess whether they grant a write or a read.
+                    errors.append(
+                        f"the coordinator path {str(path)!r} has an ACL entry "
+                        f"type {ace.Header.AceType} that cannot be proven "
+                        "read-only; denying"
+                    )
                     continue
                 sid_pointer = _ctypes.addressof(ace) + _AccessAllowedAce.SidStart.offset
                 trustee = _windows_sid_string(advapi32, sid_pointer)
-                if trustee not in COORDINATOR_TRUSTEE_SIDS:
-                    errors.append(
-                        f"the coordinator path {str(path)!r} grants write access to "
-                        f"{trustee!r}; a lane-writable trust anchor is refused"
-                    )
+                aces.append((int(ace.Header.AceType), int(ace.Mask), trustee))
+        errors.extend(
+            coordinator_acl_errors(
+                str(path),
+                owner_sid,
+                aces,
+                require_private_read=require_private_read,
+            )
+        )
     finally:
         if descriptor.value:
             kernel32.LocalFree(descriptor)
+    return list(dict.fromkeys(errors))
+
+
+def posix_mode_errors(
+    label: str, uid: int, mode: int, *, require_private_read: bool = False
+) -> list[str]:
+    """Evaluate a POSIX owner uid and mode against the coordinator policy."""
+
+    errors: list[str] = []
+    if uid != 0:
+        errors.append(
+            f"the coordinator path {label!r} is owned by uid {uid}, not root "
+            "(uid 0); denying"
+        )
+    if mode & 0o022:
+        errors.append(
+            f"the coordinator path {label!r} is group- or world-writable; denying"
+        )
+    if require_private_read and mode & 0o077:
+        errors.append(
+            f"the coordinator path {label!r} is readable by group or other; a "
+            "lane-readable coordinator secret is refused"
+        )
     return errors
 
 
-def _posix_path_security_errors(path: Path) -> list[str]:
+def _posix_path_security_errors(
+    path: Path, *, require_private_read: bool = False
+) -> list[str]:
     if os.name == "nt":
         return []
-    errors: list[str] = []
     try:
         info = path.stat()
     except OSError as exc:
         return [f"cannot stat the coordinator path {str(path)!r}: {exc}"]
-    if info.st_uid != 0:
-        errors.append(
-            f"the coordinator path {str(path)!r} is owned by uid {info.st_uid}, "
-            "not root (uid 0); denying"
-        )
-    if stat.S_IMODE(info.st_mode) & 0o022:
-        errors.append(
-            f"the coordinator path {str(path)!r} is group- or world-writable; denying"
-        )
-    return errors
+    return posix_mode_errors(
+        str(path),
+        int(info.st_uid),
+        stat.S_IMODE(info.st_mode),
+        require_private_read=require_private_read,
+    )
 
 
-def secure_path_errors(path: "str | Path", *, require_parent: bool = True) -> list[str]:
-    """Deny a trust-anchor path a lane could own or rewrite.
+def secure_path_errors(
+    path: "str | Path",
+    *,
+    require_parent: bool = True,
+    require_private_read: bool = False,
+    check_ancestors: bool = False,
+) -> list[str]:
+    """Deny a coordinator path a lane could own or rewrite.
 
     A symlink is refused outright: resolving it would let a lane point the
-    fixed trust-anchor location at a file it created. The file and, by default,
-    its parent directory must be coordinator-owned and not lane-writable.
+    fixed coordinator location at a file it created. The file and, by default,
+    its parent directory must be coordinator-owned and not lane-writable. When
+    check_ancestors is set, every ancestor is checked too, so a lane-writable
+    intermediate directory (the v5.4 B1-2 gap) cannot be hidden behind an
+    otherwise secure leaf. A NULL DACL and FILE_DELETE_CHILD are denied, and
+    require_private_read additionally refuses a non-coordinator read ACE/mode
+    for a secret such as the ledger anchor key.
     """
 
     source = Path(path)
@@ -453,17 +557,26 @@ def secure_path_errors(path: "str | Path", *, require_parent: bool = True) -> li
     if not same_file:
         return [
             f"the coordinator path {str(source)!r} resolves to {str(resolved)!r}; "
-            "a redirected trust anchor is refused"
+            "a redirected coordinator path is refused"
         ]
-    if os.name == "nt":
-        errors = _windows_path_security_errors(resolved)
-        if require_parent:
-            errors.extend(_windows_path_security_errors(resolved.parent))
-        return errors
-    errors = _posix_path_security_errors(resolved)
+    errors: list[str] = []
+    checker = (
+        _windows_path_security_errors
+        if os.name == "nt"
+        else _posix_path_security_errors
+    )
+    errors.extend(checker(resolved, require_private_read=require_private_read))
     if require_parent:
-        errors.extend(_posix_path_security_errors(resolved.parent))
-    return errors
+        # A parent grants create/delete/rename, not read of this file; read
+        # confidentiality applies to the leaf secret only, so a world-readable
+        # intermediate directory does not reject a 0600 key.
+        errors.extend(checker(resolved.parent, require_private_read=False))
+    if check_ancestors:
+        for ancestor in resolved.parents:
+            if ancestor == resolved.parent:
+                continue
+            errors.extend(checker(ancestor, require_private_read=False))
+    return list(dict.fromkeys(errors))
 
 
 def private_key_from_hex(text: Any) -> bytes:

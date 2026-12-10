@@ -39,6 +39,15 @@ EXTERNAL_LEDGER_FIELD = "external_ledger_pointer"
 CUSTODIAN_FIELD = "custodian"
 
 _DIGEST_RE = re.compile(r"^sha256:[0-9a-f]{64}$")
+# A UNC/network path and a Windows device path are absolute-looking aliases to
+# another location (\\localhost\C$\... reaches the local C: drive). They are
+# refused before any path comparison: realpath keeps the UNC form, so a string
+# prefix check would otherwise report an inside-checkout file as supplied.
+_UNC_RE = re.compile(r"^(?:\\\\|//)")
+_WIN_DEVICE_RE = re.compile(r"^\\\\[?.]")
+# An 8.3 short component (for example CLEANU~2) is a second name for the same
+# path; refuse it rather than risk an unresolved alias.
+_SHORT_NAME_RE = re.compile(r"(?:^|[\\/])[^\\/]*~[0-9]")
 _PLACEHOLDER_RE = re.compile(
     r"[<>]|placeholder|changeme|change-me|todo|tbd|unverified|none",
     re.IGNORECASE,
@@ -128,6 +137,42 @@ def label_exception_status(
     }
 
 
+def _path_alias_reason(location: str) -> str | None:
+    """Return a refusal reason for a non-local or aliased path form."""
+
+    text = location.strip()
+    if _WIN_DEVICE_RE.match(text):
+        return (
+            "the external evidence ledger pointer is a Windows device path; "
+            "it is unverified"
+        )
+    if _UNC_RE.match(text):
+        return (
+            "the external evidence ledger pointer is a UNC or network alias "
+            "path; it is not a local external path, so the pointer is unverified"
+        )
+    if _SHORT_NAME_RE.search(text):
+        return (
+            "the external evidence ledger pointer contains an 8.3 short-name "
+            "component; an unresolved path alias is unverified"
+        )
+    return None
+
+
+def _repository_root_problem(repository_root: "str | Path | None") -> str | None:
+    if repository_root is None:
+        return "the repository root was not supplied"
+    root = Path(repository_root).expanduser()
+    if not root.is_absolute():
+        return f"the repository root {str(root)!r} is not absolute"
+    try:
+        if not root.is_dir():
+            return f"the repository root {str(root)!r} does not exist as a directory"
+    except OSError as exc:
+        return f"the repository root {str(root)!r} cannot be read: {exc}"
+    return None
+
+
 def _canonical_path(value: "str | Path") -> Path | None:
     try:
         return Path(os.path.realpath(os.path.abspath(os.path.expanduser(str(value)))))
@@ -186,42 +231,47 @@ def evidence_ledger_status(
             "the external evidence ledger pointer is missing; the ledger is unverified"
         )
     else:
-        path = Path(location).expanduser()
-        is_absolute_path = path.is_absolute()
-        is_https = location.startswith("https://") and len(location) > len("https://")
-        if not (is_absolute_path or is_https):
-            reasons.append(
-                "the external evidence ledger pointer must be an absolute path "
-                "or an https URL; it is unverified"
-            )
-            if repository_root is not None:
-                relative_candidate = _canonical_path(Path(repository_root) / path)
-                if relative_candidate is not None and _inside_repository(
-                    relative_candidate, repository_root
-                ):
-                    reasons.append(
-                        "the relative external evidence ledger pointer resolves "
-                        "inside the repository checkout; it is unverified"
-                    )
-        elif is_absolute_path:
-            if repository_root is None:
+        alias_reason = _path_alias_reason(location)
+        if alias_reason:
+            reasons.append(alias_reason)
+        else:
+            path = Path(location).expanduser()
+            is_absolute_path = path.is_absolute()
+            is_https = location.startswith("https://") and len(location) > len("https://")
+            if not (is_absolute_path or is_https):
                 reasons.append(
-                    "the repository root was not supplied, so the external "
-                    "ledger pointer's containment cannot be proven; it is unverified"
+                    "the external evidence ledger pointer must be an absolute path "
+                    "or an https URL; it is unverified"
                 )
-            else:
-                candidate = _canonical_path(path)
-                if candidate is None:
+                if repository_root is not None:
+                    relative_candidate = _canonical_path(Path(repository_root) / path)
+                    if relative_candidate is not None and _inside_repository(
+                        relative_candidate, repository_root
+                    ):
+                        reasons.append(
+                            "the relative external evidence ledger pointer resolves "
+                            "inside the repository checkout; it is unverified"
+                        )
+            elif is_absolute_path:
+                root_problem = _repository_root_problem(repository_root)
+                if root_problem:
                     reasons.append(
-                        "the external evidence ledger pointer cannot be resolved; "
-                        "it is unverified"
+                        "the external evidence ledger pointer's containment cannot "
+                        f"be proven ({root_problem}); it is unverified"
                     )
-                elif _inside_repository(candidate, repository_root):
-                    reasons.append(
-                        "the external evidence ledger pointer resolves inside the "
-                        "repository checkout; a lane-controlled evidence file is "
-                        "not external evidence, so the pointer is unverified"
-                    )
+                else:
+                    candidate = _canonical_path(path)
+                    if candidate is None:
+                        reasons.append(
+                            "the external evidence ledger pointer cannot be resolved; "
+                            "it is unverified"
+                        )
+                    elif _inside_repository(candidate, repository_root):
+                        reasons.append(
+                            "the external evidence ledger pointer resolves inside the "
+                            "repository checkout; a lane-controlled evidence file is "
+                            "not external evidence, so the pointer is unverified"
+                        )
     if not digest:
         reasons.append(
             "the external evidence ledger digest is missing; the pointer is unverified"
@@ -244,6 +294,9 @@ def evidence_ledger_status(
             "sha256": digest or None,
             "custodian": custodian_name or None,
             "reasons": reasons,
+            "verification": "form-only",
+            "digest_form_checked": bool(digest and _DIGEST_RE.fullmatch(digest)),
+            "content_verified": False,
         }
     return {
         "state": SUPPLIED,
@@ -252,6 +305,9 @@ def evidence_ledger_status(
         "sha256": digest,
         "custodian": custodian_name,
         "reasons": [],
+        "verification": "form-only",
+        "digest_form_checked": True,
+        "content_verified": False,
     }
 
 
@@ -278,11 +334,17 @@ def review_state(
         for index, status in enumerate(statuses, 1)
         if not status["reviewed"]
     ]
-    ok = not missing_review and evidence["supplied"]
+    due_review = [
+        status["item"] or f"row {index}"
+        for index, status in enumerate(statuses, 1)
+        if status["review_due"]
+    ]
+    ok = not missing_review and not due_review and evidence["supplied"]
     return {
         "label_only_exceptions": statuses,
         "evidence_ledger": evidence,
         "missing_review_dates": missing_review,
+        "due_review_dates": due_review,
         "ok": ok,
     }
 
@@ -316,6 +378,16 @@ def main(argv: "list[str] | None" = None) -> int:
         if not repository_root.is_absolute():
             print(
                 "closeout_review: --repository-root must be an absolute path",
+                file=sys.stderr,
+            )
+            return 1
+        try:
+            root_is_directory = repository_root.is_dir()
+        except OSError:
+            root_is_directory = False
+        if not root_is_directory:
+            print(
+                "closeout_review: --repository-root must be an existing directory",
                 file=sys.stderr,
             )
             return 1

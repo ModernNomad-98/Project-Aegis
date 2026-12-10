@@ -11,6 +11,7 @@ import hashlib
 import importlib.util
 import json
 import os
+import re
 import sys
 import tempfile
 from pathlib import Path
@@ -37,6 +38,10 @@ signing.write_private_key(SEED_FILE, TEST_SEED)
 # the guard's fixed key path to this disposable file.
 ANCHOR_KEY = _KEYS_DIR / "cleanup-ledger-anchor.key"
 ANCHOR_KEY.write_text(os.urandom(32).hex(), encoding="ascii")
+# The fixed coordinator-side anchor directory for this test process.
+ANCHOR_DIR = _KEYS_DIR / "cleanup-anchors"
+ANCHOR_DIR.mkdir()
+_CONTAINER_ID_RE = re.compile(r"^[0-9a-f]{12,64}$")
 
 SCOPE_FIELDS = ("checkout", "project_prefix", "lane", "command")
 
@@ -60,6 +65,23 @@ def make_data(name, **overrides):
             scope[field] = value
     data["scope"] = scope
     data.update(overrides)
+    if "resources" in overrides and "resource_identities" not in overrides:
+        resources = list(overrides["resources"])
+        identities = {
+            key: value
+            for key, value in (data.get("resource_identities") or {}).items()
+            if key in resources
+        }
+        for resource_id in resources:
+            if resource_id in identities or _CONTAINER_ID_RE.fullmatch(resource_id):
+                continue
+            # A synthetic identity keeps deliberately absent/replaced-resource
+            # tests reaching the guard's inventory and replacement checks; the
+            # real vol-lane-1 hash comes from the fixture.
+            identities[resource_id] = hashlib.sha256(
+                ("aegis-test-unbound:" + resource_id).encode("utf-8")
+            ).hexdigest()
+        data["resource_identities"] = identities
     return data
 
 

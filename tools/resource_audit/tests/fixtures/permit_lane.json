@@ -16,6 +16,9 @@
     "bbbbbbbbbbbb",
     "vol-lane-1"
   ],
+  "resource_identities": {
+    "vol-lane-1": "344f7ee71d525dc1d8438af5423d9eb8267bf5b257a505e4a7fa04f6372aad0a"
+  },
   "volumes": false,
   "scope": {
     "checkout": "<absolute-checkout>",

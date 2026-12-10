@@ -12,6 +12,7 @@
   "approver": "<coordinator-name>",
   "target": "aegis",
   "resources": [],
+  "resource_identities": {},
   "volumes": false,
   "scope": {
     "checkout": "<absolute-checkout>",

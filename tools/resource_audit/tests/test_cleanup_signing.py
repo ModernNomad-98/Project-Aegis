@@ -214,6 +214,110 @@ class TrustStoreCases(unittest.TestCase):
             )
 
 
+class PathSecurityCases(unittest.TestCase):
+    """B1/B2: the coordinator ACL policy accepts the positive path too."""
+
+    ADMIN = "S-1-5-32-544"
+    SYSTEM = "S-1-5-18"
+    USERS = "S-1-5-32-545"
+    LANE = "S-1-12-1-2463848790-1132923800-2147897788-858325250"
+    ALLOW = 0
+    DENY = 1
+    FULL = 0x1F01FF
+
+    def test_coordinator_owned_windows_acl_is_accepted(self):
+        self.assertEqual(
+            signing.coordinator_acl_errors(
+                "store",
+                self.ADMIN,
+                [
+                    (self.ALLOW, self.FULL, self.ADMIN),
+                    (self.ALLOW, self.FULL, self.SYSTEM),
+                ],
+            ),
+            [],
+        )
+
+    def test_non_coordinator_windows_owner_is_denied(self):
+        errors = signing.coordinator_acl_errors(
+            "store", self.LANE, [(self.ALLOW, self.FULL, self.LANE)]
+        )
+        self.assertTrue(any("owned by" in item for item in errors), errors)
+
+    def test_null_dacl_is_denied(self):
+        errors = signing.coordinator_acl_errors("store", self.ADMIN, None)
+        self.assertTrue(any("NULL DACL" in item for item in errors), errors)
+
+    def test_file_delete_child_is_treated_as_write(self):
+        errors = signing.coordinator_acl_errors(
+            "store", self.ADMIN, [(self.ALLOW, 0x40, self.USERS)]
+        )
+        self.assertTrue(any("write access" in item for item in errors), errors)
+
+    def test_non_coordinator_read_is_denied_only_for_a_secret(self):
+        aces = [(self.ALLOW, 0x1, self.USERS)]
+        self.assertEqual(
+            signing.coordinator_acl_errors("public", self.ADMIN, aces),
+            [],
+        )
+        errors = signing.coordinator_acl_errors(
+            "secret", self.ADMIN, aces, require_private_read=True
+        )
+        self.assertTrue(any("read access" in item for item in errors), errors)
+
+    def test_posix_coordinator_mode_is_accepted(self):
+        self.assertEqual(
+            signing.posix_mode_errors("path", 0, 0o600), []
+        )
+        self.assertEqual(
+            signing.posix_mode_errors(
+                "secret", 0, 0o600, require_private_read=True
+            ),
+            [],
+        )
+
+    def test_posix_owner_and_modes_are_denied(self):
+        self.assertTrue(signing.posix_mode_errors("path", 501, 0o600))
+        self.assertTrue(
+            any("writable" in item for item in signing.posix_mode_errors("path", 0, 0o660))
+        )
+        self.assertTrue(
+            any(
+                "readable by group or other" in item
+                for item in signing.posix_mode_errors(
+                    "secret", 0, 0o644, require_private_read=True
+                )
+            )
+        )
+
+    def test_secure_path_checks_every_ancestor(self):
+        if os.name != "nt":
+            self.skipTest("the ancestor wiring test uses the Windows checker")
+        from unittest import mock
+
+        with tempfile.TemporaryDirectory() as tmp:
+            leaf = Path(tmp) / "coordinator"
+            leaf.mkdir()
+            seen = []
+
+            parent = leaf.parent.resolve()
+
+            def checker(path, *, require_private_read=False):
+                seen.append(Path(path))
+                return (
+                    ["an ancestor is lane-writable"]
+                    if Path(path) == parent
+                    else []
+                )
+
+            with mock.patch.object(
+                signing, "_windows_path_security_errors", side_effect=checker
+            ):
+                errors = signing.secure_path_errors(leaf, check_ancestors=True)
+        self.assertIn("an ancestor is lane-writable", errors)
+        self.assertIn(parent, seen)
+
+
 class SeedFileCases(unittest.TestCase):
     def test_json_seed_file_round_trips(self):
         seed, _ = signing.generate_keypair()

@@ -206,18 +206,20 @@ not independently verified it. Evidence path:
 **Cleanup guard is the only permitted path (reference).**
 `tools/resource_audit/cleanup_guard.py` is the only permitted way to perform a
 destructive cleanup under this rule. Its commands are `inventory --target`,
-`permit --target --resources --volumes --checkout --issuer-login
---issuer-record-url --expiry --signing-key-file`, `run --permit --checkout`
+`permit --target --resources --resource-identity --volumes --checkout
+--issuer-login --issuer-record-url --expiry --signing-key-file`,
+`migrate-ledger --checkout --expect-rows`, `run --permit --checkout`
 (which re-validates the signature, the exact command, the checkout binding, the
 one-use ledger and the exact object identity immediately before execution) and
 `audit`; `inventory` and `audit` are read-only by default and `run` executes
 only under a valid, unexpired, one-use permit. A permit must carry a
 coordinator-only Ed25519 signature over the exact operation (`permit_id`,
-`target`, the ordered `resources`, `volumes`, the signed `scope`, `expiry`
-and `nonce`), verified against an active coordinator key in a trust store
-outside every checkout; a self-generated, unregistered, revoked or mismatched
-key denies before the fetch, inventory or execution. Lane agents do not hold the
-coordinator private seed. The permit also carries a verifiable issuer (a GitHub
+`target`, the ordered `resources`, the expected `resource_identities` hash
+captured at issuance for each name-addressed volume, `volumes`, the signed
+`scope`, `expiry` and `nonce`), verified against an active coordinator key in
+a trust store outside every checkout; a self-generated, unregistered, revoked
+or mismatched key denies before the fetch, inventory or execution. Lane agents
+do not hold the coordinator private seed. The permit also carries a verifiable issuer (a GitHub
 login plus an immutable issue/PR comment URL and numeric comment ID), a unique
 nonce, `one_use: true`, `created_at` and an expiry; at execution the guard
 fetches the comment and requires the fields the real issue-comment payload
@@ -227,11 +229,21 @@ denies. An approver name alone is not an identity. The guard never chooses a
 target from configuration, requires the explicit `--project-id` or exact IDs,
 inventories before and after, records the permit use in the shared trusted
 ledger immediately before execution, and writes the ledger. The ledger must be
-exactly `<trusted-state-root>/cleanup-ledger.json` in the absolute
-`AEGIS_CLEANUP_STATE_DIR` outside every checkout; a checkout-local, redirected
-or different `--ledger` is denied, and reservation is serialized by an
-`O_CREAT|O_EXCL` lock file so two processes, including two checkouts addressing
-the same resources, cannot both consume one permit.
+exactly `<fixed-state-root>/cleanup-ledger.json` in the fixed coordinator state
+directory outside every checkout (`%PROGRAMDATA%\Aegis\cleanup-state` on
+Windows, `/var/lib/aegis/cleanup-state` elsewhere). The state root cannot be
+selected: `--state-dir` and the `AEGIS_CLEANUP_STATE_DIR` environment variable
+are refused. Its owner/ACL and the anchor's are checked, and a lane-owned state
+root denies. A checkout-local, redirected or different `--ledger` is denied,
+and reservation is serialized by an `O_CREAT|O_EXCL` lock file so two
+processes, including two checkouts addressing the same resources, cannot both
+consume one permit. The forward-integrity anchor lives in the separate fixed
+coordinator directory `%PROGRAMDATA%\Aegis\cleanup-anchors` (or
+`/etc/aegis/cleanup-anchors`), not in the state root; a missing anchor denies
+and is never recreated implicitly, and `migrate-ledger` backfills an existing
+hash-chain-verified ledger once. A principal that can write the coordinator
+anchor directory or replace the anchor key is outside the enforced threat
+model.
 Good example: inventory the lane stack before touching `config.toml`; run
 `supabase stop --project-id <prefix>-<lane>-<purpose>` with volumes preserved;
 delete volumes only under a separate permit that sets `volumes=true` and names
