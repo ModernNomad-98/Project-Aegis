@@ -22,11 +22,16 @@ a lane agent. The permit is authorized by a **coordinator-only Ed25519
 signature** over the exact operation: `permit_id`, `target`, the ordered
 `resources`, the `volumes` consent, the signed `scope` (`project_prefix`,
 `lane`, `checkout`, optional exact `command`), `expiry` and the one-use
-`nonce`. The guard trusts a public key only when the coordinator trust store
-(outside every checkout, named by `AEGIS_COORDINATOR_KEYS`) lists its
-fingerprint as an active coordinator key. A permit that carries a self-generated
-key, or a signature over any different field, is denied before any fetch,
-inventory read or executor call.
+`nonce`. The guard trusts a public key only when the **fixed** coordinator
+trust store (outside every checkout: `%PROGRAMDATA%\Aegis\coordinator-keys.json`
+on Windows, `/etc/aegis/coordinator-keys.json` elsewhere) lists its fingerprint
+as an active coordinator key. The store's location is not selectable: a
+`--coordinator-keys` argument or an `AEGIS_COORDINATOR_KEYS` environment value
+is refused. The store must be owned by the coordinator (Administrators or SYSTEM
+on Windows; uid 0 on POSIX), must not be a symlink, and must have no
+lane-writable ACL entry, mode or parent directory; an absent or lane-created
+default denies. A permit that carries a self-generated key, or a signature over
+any different field, is denied before any fetch, inventory read or executor call.
 
 The permit also carries a verifiable **provenance record** (GitHub login plus an
 immutable issue/PR comment URL and numeric comment ID). At execution the hook
@@ -40,14 +45,27 @@ still denies. The body must carry exactly one canonical
 bounded result). The signature, not the comment, is the authorization.
 
 The one-use reservation is recorded in a **single shared trusted ledger outside
-every checkout** (`AEGIS_CLEANUP_STATE_DIR/cleanup-ledger.json`), so two
+every checkout** (`%PROGRAMDATA%\Aegis\cleanup-state\cleanup-ledger.json` on
+Windows, `/var/lib/aegis/cleanup-state/cleanup-ledger.json` elsewhere), so two
 checkouts that address the same resources cannot each consume the same permit.
-`--ledger` may only restate that exact path; a checkout-local ledger, a
-redirected path, a symlink or junction that resolves outside the root, and a
-state root that overlaps the checkout all deny. Reservation is serialized with
-an `O_CREAT|O_EXCL` lock file. Both layers re-read the exact target identity
-immediately before execution; an object whose replacement cannot be
-distinguished is retained (R2).
+The state root is fixed: no `--state-dir` argument, `AEGIS_CLEANUP_STATE_DIR`
+value or other alternate root is accepted. `--ledger` may only restate that
+exact path; a checkout-local ledger, a redirected path, a symlink or junction
+that resolves outside the root, and a state root that overlaps the checkout all
+deny. Reservation is serialized with an `O_CREAT|O_EXCL` lock file.
+
+Every ledger append also advances a **forward-integrity anchor** beside the
+ledger (`cleanup-ledger.json.anchor.json`), an HMAC over the exact ledger path,
+head hash and row count using the coordinator-only key
+`%PROGRAMDATA%\Aegis\cleanup-ledger-anchor.key` (or
+`/etc/aegis/cleanup-ledger-anchor.key`). Truncating the last permit-use row
+changes the head and row count, so the next reservation denies before replay;
+a missing anchor on a non-empty ledger, a bad MAC and an anchor copied from
+another ledger also deny. The append and the anchor write are separate file
+operations, so a crash in the narrow window between them leaves a ledger that
+denies until the coordinator restores the anchor (fail closed). Both layers
+re-read the exact target identity immediately before execution; an object whose
+replacement cannot be distinguished is retained (R2).
 
 ## Why the hard stop exists
 
@@ -73,34 +91,30 @@ python tools/resource_audit/cleanup_guard.py permit --target <target> \
   --issuer-login <github-login> --issuer-record-url <comment-url> \
   [--issuer-record-id <comment-id>] [--nonce <unique>] \
   --expiry <ISO-8601> --signing-key-file <coordinator-seed-file> \
-  [--coordinator-keys <trust-store>] \
   [--prefix <prefix>] [--lane <lane>] [--out permit.json]
 
 python tools/resource_audit/cleanup_guard.py run --permit <permit.json> \
   --command "<exact command>" --checkout <absolute-checkout> \
   [--prefix <prefix>] [--lane <lane>] [--config <config.toml>] \
-  [--snapshot-dir <dir>] [--state-dir <trusted-root>] \
-  [--coordinator-keys <trust-store>] [--dry-run]
+  [--snapshot-dir <dir>] [--dry-run]
 
 python tools/resource_audit/cleanup_guard.py audit --permit <permit.json> \
   --before <before.json> --after <after.json> [--checkout <absolute-checkout>] \
-  [--coordinator-keys <trust-store>] [--state-dir <trusted-root>] \
   [--ledger <shared-ledger>]
 ```
 
 `--checkout` must be absolute. A relative `--permit` or `--config` path
 resolves against it, never against the current working directory. The only
 accepted one-use ledger is the shared trusted ledger
-`<trusted-state-root>/cleanup-ledger.json`, where the root is
-`AEGIS_CLEANUP_STATE_DIR` (or `--state-dir`; default
+`<trusted-state-root>/cleanup-ledger.json`, where the root is the fixed
 `%PROGRAMDATA%\Aegis\cleanup-state` on Windows and
-`/var/lib/aegis/cleanup-state` elsewhere). The root must be absolute, must not
-overlap the checkout, and must be provisioned so lane agents cannot write it. A
-relative `--ledger` resolves against that root; any file that is not the
-trusted ledger, including a checkout-local one, denies. If a permit omits
-`project_prefix`/`lane`, `permit` writes it with a warning and `run` refuses
-until both are supplied; the permit alone is never enough. The coordinator key
-store defaults to `AEGIS_COORDINATOR_KEYS` or
+`/var/lib/aegis/cleanup-state` elsewhere. No option or environment variable can
+move it. The root must not overlap the checkout and must be provisioned so lane
+agents cannot write it. A relative `--ledger` resolves against that root; any
+file that is not the trusted ledger, including a checkout-local one, denies. If
+a permit omits `project_prefix`/`lane`, `permit` writes it with a warning and
+`run` refuses until both are supplied; the permit alone is never enough. The
+coordinator key store is the fixed
 `%PROGRAMDATA%\Aegis\coordinator-keys.json` on Windows and
 `/etc/aegis/coordinator-keys.json` elsewhere.
 
@@ -266,7 +280,6 @@ denies it.
 python -P -B <absolute-checkout>/tools/resource_audit/cleanup_hook.py \
   --checkout <absolute-checkout> --prefix <prefix> --lane <lane> \
   --permit .aegis/cleanup-permit.json \
-  --coordinator-keys <trust-store> [--state-dir <trusted-root>] \
   [--ledger <shared-ledger>] [--config <config.toml>]
 ```
 
@@ -275,8 +288,8 @@ resolves a relative `--permit` or `--config` against it, never against the
 working directory; those paths must stay inside the checkout. A relative
 `--ledger` resolves against the trusted state root, not the checkout, and must
 equal `<trusted-state-root>/cleanup-ledger.json`; a checkout-local ledger
-denies. `--coordinator-keys` names the trust store outside the checkout; it
-defaults to `AEGIS_COORDINATOR_KEYS` or the platform path. `--prefix` and
+denies. The trust store and state root are fixed (see above); the hook has no
+`--coordinator-keys` or `--state-dir` option. `--prefix` and
 `--lane` are the approved policy. The hook also accepts their values from the
 permit when the command line omits them; if neither source is complete, a
 destructive call is denied. `--permit` is required for a destructive call:
@@ -314,7 +327,7 @@ against whatever working directory the host happens to use.
         "hooks": [
           {
             "type": "command",
-            "command": "python -P -B \"<absolute-checkout>/tools/resource_audit/cleanup_hook.py\" --checkout \"<absolute-checkout>\" --prefix <prefix> --lane <lane> --permit \"<absolute-checkout>/.aegis/cleanup-permit.json\" --coordinator-keys \"<absolute-trust-store>\" --state-dir \"<absolute-trusted-state-root>\""
+            "command": "python -P -B \"<absolute-checkout>/tools/resource_audit/cleanup_hook.py\" --checkout \"<absolute-checkout>\" --prefix <prefix> --lane <lane> --permit \"<absolute-checkout>/.aegis/cleanup-permit.json\""
           }
         ]
       }
@@ -431,15 +444,15 @@ issuer can paste it; a comment edited to name a different operation denies.
 ## One-use permit ledger
 
 The only accepted ledger is exactly
-`<trusted-state-root>/cleanup-ledger.json`. The root is
-`AEGIS_CLEANUP_STATE_DIR` (or `--state-dir`; default
+`<trusted-state-root>/cleanup-ledger.json`. The root is the fixed
 `%PROGRAMDATA%\Aegis\cleanup-state` on Windows and
-`/var/lib/aegis/cleanup-state` elsewhere), must be absolute, must not overlap
-the checkout, and must be provisioned outside lane write access. `--ledger`
-may only restate the exact trusted ledger path; a relative value resolves
-against the root. A checkout-local ledger, another file, a symlink or junction
-that resolves outside the root, a relative root and a root inside the checkout
-all deny. Because the ledger is shared, two checkouts that address the same
+`/var/lib/aegis/cleanup-state` elsewhere; no `--state-dir` or
+`AEGIS_CLEANUP_STATE_DIR` selection is accepted, so one permit cannot reserve
+in root A and replay in root B. It must not overlap the checkout and must be
+provisioned outside lane write access. `--ledger` may only restate the exact
+trusted ledger path; a relative value resolves against the root. A
+checkout-local ledger, another file, a symlink or junction that resolves outside
+the root, a relative root and a root inside the checkout all deny. Because the ledger is shared, two checkouts that address the same
 resources read and write the same file and contend for the same lock: exactly
 one reservation can succeed.
 
@@ -449,6 +462,13 @@ the guard denies rather than treating the ledger as empty. A `permit-use` row
 records the `permit_id`, `nonce`, signing fingerprint, resource-scope digest,
 issuer, checkout, target, resources, volume policy, command and timestamp, plus
 the lock path used.
+
+Every append is also summarized by a forward-integrity anchor
+`cleanup-ledger.json.anchor.json` beside the ledger. It carries the ledger's
+canonical path, its head hash and its row count, MACed with the coordinator-only
+key at the fixed anchor-key path. A ledger whose tail was truncated or replaced
+no longer matches the anchor, so `permit-use` replay denies even when the
+remaining rows are individually valid. The HMAC key never enters the ledger.
 
 Reservation is atomic. The guard creates `<ledger>.lock` with
 `O_CREAT|O_EXCL`, then reads the ledger, checks `permit_id`/`nonce`, and appends
@@ -496,11 +516,14 @@ read-only check:
 
 ```text
 python tools/resource_audit/closeout_review.py --state <local-resources.json> \
-  [--today YYYY-MM-DD]
+  --repository-root <absolute-checkout> [--today YYYY-MM-DD]
 ```
 
-It returns `0` only when every label-only exception has a usable review date
-and a supplied external-ledger pointer; otherwise it returns `2`. It never
+`--repository-root` is required: an absolute pointer that resolves inside the
+checkout, or a relative pointer that resolves inside it, is `unverified`, so a
+lane cannot cite a file it controls as external evidence. It returns `0` only
+when every label-only exception has a usable review date and a supplied
+external-ledger pointer; otherwise it returns `2`. It never
 reads or writes Docker and never edits project-state.
 
 ## Inventory statuses
@@ -532,8 +555,8 @@ volume's Docker identifier.
    `AEGIS-CLEANUP-PERMIT` binding block it prints into that comment exactly
    once; the verifier parses the fetched body and requires an exact match.
 3. Stop with volumes preserved: `supabase stop --project-id
-   waypoint-pm-563-p16qa` (no `--no-backup`), through `run` with
-   `--state-dir <trusted-root>` and `--coordinator-keys <trust-store>`.
+   waypoint-pm-563-p16qa` (no `--no-backup`), through `run`; the trust store
+   and state root are fixed, and neither is passed on the command line.
 4. Only for a separately approved volume deletion, issue a second permit with
    `--volumes` and the exact volume IDs; `run` with
    `supabase stop --project-id waypoint-pm-563-p16qa --no-backup`, or
@@ -555,7 +578,7 @@ python -m unittest discover -s tools/resource_audit/tests -p 'test_*.py' -v
 python -P -B scripts/validate-skills.py
 ```
 
-The suite is 225 tests (109 guard + 84 hook + 16 signing + 16 closeout). It
+The suite is 241 tests (122 guard + 84 hook + 16 signing + 19 closeout). It
 covers the seven guard acceptance cases, the three-required-label rule (full
 labels owned; project+lane, missing owner and missing item UNKNOWN with cleanup
 denied and no execution), unlabelled rows retained as UNKNOWN,
@@ -573,9 +596,17 @@ shared trusted ledger (checkout-local, redirected, symlinked, relative and
 overlapping roots denied; second use and reused nonce denied; a held lock; the
 replay check under the lock; one winner for two threads and for two separate
 checkout processes), checkout binding from a different working directory,
-object replacement (same name different ID, a replaced volume and an ambiguous
-duplicate identity retained), R3 review-date retention and external-ledger
-pointer states, and the guard CLI. It also
+object replacement (same name different ID, a volume re-created with the same
+name and labels but a different `docker volume inspect` `CreatedAt`, and an
+ambiguous duplicate identity retained), the fixed trust anchor (caller-,
+environment- and CLI-selected stores refused; absent and lane-created defaults
+denied; Windows SID/ACL and POSIX uid/mode checks), the fixed state root
+(alternate roots and environment roots refused) and the ledger anchor
+(truncating the last permit-use row detected; replay after truncation denied;
+an anchor copied from another ledger denied; one winner for concurrent
+reservations), R3 review-date retention and external-ledger pointer containment
+(absolute and relative pointers inside the repository are unverified), and the
+guard CLI. It also
 covers the hook's eight owner cases, the
 literal allow/deny exit contract through a real subprocess, malformed input,
 unknown tool shapes, the hardened shell spellings (environment assignments
@@ -621,13 +652,20 @@ Docker or Supabase.
   deployment responsibilities, not properties this code can prove. A stolen
   coordinator seed is the new compromise boundary; losing every copy makes new
   permits impossible until a new key is generated and trusted.
-- **The shared state root relies on the host's filesystem controls.** The ledger
-  path is fixed outside every checkout, cannot be redirected into a checkout,
-  and its hash chain detects an edited, reordered or removed row. A user who can
-  rewrite or delete the whole trusted root can still reset it; the project
-  cleanup ledger, the external evidence ledger and the closeout review remain the
-  independent records. Provision the root with an ACL that lane agents cannot
-  write, or the "outside lane control" property is documentation only. The claim
+- **The shared state root and the trust anchor rely on the host's filesystem
+  controls.** The ledger path and the trust-store path are fixed outside every
+  checkout and cannot be redirected into a checkout. The hash chain detects an
+  edited or reordered row, and the HMAC anchor detects a truncated tail. The
+  anchor key and the trust store are accepted only from a coordinator-owned path
+  (Administrators/SYSTEM or uid 0, no lane-writable ACL, mode or parent); a
+  lane-writable fixed directory denies. A principal that can rewrite the whole
+  state root and the anchor key file together can still reset both, and the
+  guard process must be able to read the anchor key, so the key must be
+  provisioned for the guard's account but kept unreadable to lane accounts.
+  Provision both directories with an ACL that lane agents cannot write, or the
+  "outside lane control" property is documentation only. The project cleanup
+  ledger, the external evidence ledger and the closeout review remain the
+  independent records. The claim
   is appended under an `O_CREAT|O_EXCL` lock before execution, so a crash after
   the claim burns the permit rather than allowing a retry. A stale lock denies
   until a human removes it; that is a deliberate fail-closed availability cost,

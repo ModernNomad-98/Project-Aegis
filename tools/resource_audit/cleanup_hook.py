@@ -924,8 +924,6 @@ def _evaluate_inspection(
     ledger_path: "str | Path | None" = None,
     reread: Callable[[], Sequence[cg.Resource]] | None = None,
     issuer_fetcher: cg.IssuerFetcher | None = None,
-    coordinator_keys: "str | Path | Mapping[str, bytes] | None" = None,
-    state_dir: "str | Path | None" = None,
 ) -> Decision:
     if inspection.unsafe:
         return Decision(
@@ -961,7 +959,7 @@ def _evaluate_inspection(
     # The coordinator signature over the exact operation is the authorization.
     # Verify it against the coordinator trust store before the provenance fetch
     # or any inventory read; a self-issued permit dies here.
-    signature_issues = cg.signing_errors(permit, coordinator_keys, checkout)
+    signature_issues = cg.signing_errors(permit, checkout)
     static_errors.extend(signature_issues)
     # Verify the issuer record by fetching it before any inventory read, but
     # only after the coordinator signature holds; a forged login, a comment in
@@ -987,8 +985,6 @@ def _evaluate_inspection(
         now=lambda: current,
         checkout=checkout,
         issuer_fetcher=issuer_fetcher,
-        coordinator_keys=coordinator_keys,
-        state_dir=state_dir,
     )
     try:
         resources = inventory
@@ -1071,8 +1067,6 @@ def evaluate(
     ledger_path: "str | Path | None" = None,
     reread: Callable[[], Sequence[cg.Resource]] | None = None,
     issuer_fetcher: cg.IssuerFetcher | None = None,
-    coordinator_keys: "str | Path | Mapping[str, bytes] | None" = None,
-    state_dir: "str | Path | None" = None,
 ) -> Decision:
     """Evaluate one payload without touching a real daemon or consuming a permit."""
 
@@ -1091,8 +1085,6 @@ def evaluate(
         ledger_path=ledger_path,
         reread=reread,
         issuer_fetcher=issuer_fetcher,
-        coordinator_keys=coordinator_keys,
-        state_dir=state_dir,
     )
 
 
@@ -1104,8 +1096,6 @@ class Options:
     config: str | None = None
     checkout: str | None = None
     ledger: str | None = None
-    coordinator_keys: str | None = None
-    state_dir: str | None = None
 
 
 _OPTION_FIELDS = {
@@ -1115,8 +1105,6 @@ _OPTION_FIELDS = {
     "--config": "config",
     "--checkout": "checkout",
     "--ledger": "ledger",
-    "--coordinator-keys": "coordinator_keys",
-    "--state-dir": "state_dir",
 }
 
 
@@ -1235,7 +1223,7 @@ def main(
         # pick a fresh ledger to evade the consumed permit or nonce.
         try:
             ledger_path = cg.resolve_trusted_ledger(
-                checkout, options.ledger, options.state_dir
+                checkout, options.ledger
             )
         except cg.PermitError as exc:
             return _write_deny(
@@ -1258,8 +1246,6 @@ def main(
             ledger_path=ledger_path,
             reread=reread,
             issuer_fetcher=issuer_fetcher,
-            coordinator_keys=options.coordinator_keys,
-            state_dir=options.state_dir,
         )
         if decision.allowed:
             # One-use: append the permit_id and nonce immediately before the

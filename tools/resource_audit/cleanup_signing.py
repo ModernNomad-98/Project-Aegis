@@ -29,6 +29,7 @@ from __future__ import annotations
 
 import argparse
 import base64
+import ctypes
 import hashlib
 import json
 import os
@@ -238,6 +239,231 @@ def fingerprint(raw_public: bytes) -> str:
     if len(raw_public) != 32:
         raise SigningError("an Ed25519 public key is exactly 32 bytes")
     return "sha256:" + hashlib.sha256(raw_public).hexdigest()
+
+
+# ---------------------------------------------------------------------------
+# Trust-anchor path security
+#
+# The coordinator trust store is the one trust anchor for a permit signature.
+# A lane that can choose, create or write that store can mint its own
+# coordinator. The location is therefore fixed by the guard, and this module
+# refuses a store whose owner or ACL lets the lane control it. Windows checks
+# the owner SID and every write-capable allow ACE in the DACL; POSIX checks the
+# owner uid and the group/other write bits on the file and its parent.
+# ---------------------------------------------------------------------------
+
+COORDINATOR_SIDS = frozenset({"S-1-5-32-544", "S-1-5-18"})  # Administrators, SYSTEM
+# CREATOR OWNER and OWNER RIGHTS grant their rights to the object owner, which
+# the owner check above has already required to be the coordinator.
+COORDINATOR_TRUSTEE_SIDS = COORDINATOR_SIDS | frozenset({"S-1-3-0", "S-1-3-4"})
+_WIN_SE_FILE_OBJECT = 1
+_WIN_OWNER_SECURITY_INFORMATION = 0x00000001
+_WIN_DACL_SECURITY_INFORMATION = 0x00000004
+_WIN_ACL_SIZE_INFORMATION = 2
+_WIN_ACCESS_ALLOWED_ACE_TYPE = 0
+_WIN_ACCESS_DENIED_ACE_TYPE = 1
+_WIN_WRITE_MASK = (
+    0x00000002  # FILE_WRITE_DATA / FILE_ADD_FILE
+    | 0x00000004  # FILE_APPEND_DATA / FILE_ADD_SUBDIRECTORY
+    | 0x00000010  # FILE_WRITE_EA
+    | 0x00000100  # FILE_WRITE_ATTRIBUTES
+    | 0x00010000  # DELETE
+    | 0x00040000  # WRITE_DAC
+    | 0x00080000  # WRITE_OWNER
+    | 0x10000000  # GENERIC_ALL
+    | 0x40000000  # GENERIC_WRITE
+)
+
+
+class _AclSizeInformation(ctypes.Structure):
+    _fields_ = [
+        ("AceCount", ctypes.c_ulong),
+        ("AclBytesInUse", ctypes.c_ulong),
+        ("AclBytesFree", ctypes.c_ulong),
+    ]
+
+
+class _AceHeader(ctypes.Structure):
+    _fields_ = [
+        ("AceType", ctypes.c_ubyte),
+        ("AceFlags", ctypes.c_ubyte),
+        ("AceSize", ctypes.c_ushort),
+    ]
+
+
+class _AccessAllowedAce(ctypes.Structure):
+    _fields_ = [
+        ("Header", _AceHeader),
+        ("Mask", ctypes.c_ulong),
+        ("SidStart", ctypes.c_ulong),
+    ]
+
+
+def _windows_sid_string(advapi32: Any, sid_pointer: Any) -> str:
+    text_pointer = ctypes.c_wchar_p()
+    if not advapi32.ConvertSidToStringSidW(
+        ctypes.c_void_p(sid_pointer), ctypes.byref(text_pointer)
+    ):
+        raise OSError(ctypes.get_last_error(), "cannot render a Windows SID")
+    try:
+        return str(text_pointer.value or "")
+    finally:
+        # LocalFree is exposed by kernel32; the caller owns the security
+        # descriptor, not this string.
+        try:
+            ctypes.windll.kernel32.LocalFree(text_pointer)
+        except (AttributeError, OSError):
+            pass
+
+
+def _windows_path_security_errors(path: Path) -> list[str]:
+    """Owner SID and DACL write-ACE checks for one Windows path."""
+
+    if os.name != "nt":
+        return []
+    import ctypes as _ctypes
+
+    advapi32 = _ctypes.WinDLL("advapi32", use_last_error=True)
+    kernel32 = _ctypes.WinDLL("kernel32", use_last_error=True)
+    get_info = advapi32.GetNamedSecurityInfoW
+    get_info.argtypes = [
+        _ctypes.c_wchar_p,
+        _ctypes.c_int,
+        _ctypes.c_ulong,
+        _ctypes.POINTER(_ctypes.c_void_p),
+        _ctypes.POINTER(_ctypes.c_void_p),
+        _ctypes.POINTER(_ctypes.c_void_p),
+        _ctypes.POINTER(_ctypes.c_void_p),
+        _ctypes.POINTER(_ctypes.c_void_p),
+    ]
+    get_info.restype = _ctypes.c_ulong
+    owner = _ctypes.c_void_p()
+    dacl = _ctypes.c_void_p()
+    descriptor = _ctypes.c_void_p()
+    result = get_info(
+        str(path),
+        _WIN_SE_FILE_OBJECT,
+        _WIN_OWNER_SECURITY_INFORMATION | _WIN_DACL_SECURITY_INFORMATION,
+        _ctypes.byref(owner),
+        None,
+        _ctypes.byref(dacl),
+        None,
+        _ctypes.byref(descriptor),
+    )
+    if result != 0:
+        return [
+            f"the coordinator path {str(path)!r} has no readable Windows "
+            f"security descriptor (error {result}); denying"
+        ]
+    errors: list[str] = []
+    try:
+        owner_sid = _windows_sid_string(advapi32, owner.value)
+        if owner_sid not in COORDINATOR_SIDS:
+            errors.append(
+                f"the coordinator path {str(path)!r} is owned by {owner_sid!r}, "
+                "not the coordinator (Administrators or SYSTEM); denying"
+            )
+        if dacl.value:
+            size = _AclSizeInformation()
+            if not advapi32.GetAclInformation(
+                _ctypes.c_void_p(dacl.value),
+                _ctypes.byref(size),
+                _ctypes.sizeof(size),
+                _WIN_ACL_SIZE_INFORMATION,
+            ):
+                errors.append(
+                    f"the coordinator path {str(path)!r} has an unreadable ACL; denying"
+                )
+            for index in range(int(size.AceCount)):
+                ace_pointer = _ctypes.c_void_p()
+                if not advapi32.GetAce(
+                    _ctypes.c_void_p(dacl.value), index, _ctypes.byref(ace_pointer)
+                ):
+                    errors.append(
+                        f"the coordinator path {str(path)!r} has an unreadable ACL "
+                        f"entry {index}; denying"
+                    )
+                    continue
+                ace = _ctypes.cast(
+                    ace_pointer, _ctypes.POINTER(_AccessAllowedAce)
+                ).contents
+                if ace.Header.AceType != _WIN_ACCESS_ALLOWED_ACE_TYPE:
+                    if ace.Header.AceType not in (_WIN_ACCESS_DENIED_ACE_TYPE,):
+                        # Object ACEs place the mask behind extra fields. Fail
+                        # closed rather than guess whether it grants a write.
+                        errors.append(
+                            f"the coordinator path {str(path)!r} has an ACL entry "
+                            f"type {ace.Header.AceType} that cannot be proven "
+                            "read-only; denying"
+                        )
+                    continue
+                if not (ace.Mask & _WIN_WRITE_MASK):
+                    continue
+                sid_pointer = _ctypes.addressof(ace) + _AccessAllowedAce.SidStart.offset
+                trustee = _windows_sid_string(advapi32, sid_pointer)
+                if trustee not in COORDINATOR_TRUSTEE_SIDS:
+                    errors.append(
+                        f"the coordinator path {str(path)!r} grants write access to "
+                        f"{trustee!r}; a lane-writable trust anchor is refused"
+                    )
+    finally:
+        if descriptor.value:
+            kernel32.LocalFree(descriptor)
+    return errors
+
+
+def _posix_path_security_errors(path: Path) -> list[str]:
+    if os.name == "nt":
+        return []
+    errors: list[str] = []
+    try:
+        info = path.stat()
+    except OSError as exc:
+        return [f"cannot stat the coordinator path {str(path)!r}: {exc}"]
+    if info.st_uid != 0:
+        errors.append(
+            f"the coordinator path {str(path)!r} is owned by uid {info.st_uid}, "
+            "not root (uid 0); denying"
+        )
+    if stat.S_IMODE(info.st_mode) & 0o022:
+        errors.append(
+            f"the coordinator path {str(path)!r} is group- or world-writable; denying"
+        )
+    return errors
+
+
+def secure_path_errors(path: "str | Path", *, require_parent: bool = True) -> list[str]:
+    """Deny a trust-anchor path a lane could own or rewrite.
+
+    A symlink is refused outright: resolving it would let a lane point the
+    fixed trust-anchor location at a file it created. The file and, by default,
+    its parent directory must be coordinator-owned and not lane-writable.
+    """
+
+    source = Path(path)
+    try:
+        if source.is_symlink():
+            return [f"the coordinator path {str(source)!r} is a symlink; denying"]
+        if not source.exists():
+            return [f"the coordinator path {str(source)!r} is absent; denying"]
+        resolved = source.resolve(strict=True)
+        same_file = os.path.samefile(source, resolved)
+    except OSError as exc:
+        return [f"the coordinator path {str(source)!r} cannot be resolved: {exc}"]
+    if not same_file:
+        return [
+            f"the coordinator path {str(source)!r} resolves to {str(resolved)!r}; "
+            "a redirected trust anchor is refused"
+        ]
+    if os.name == "nt":
+        errors = _windows_path_security_errors(resolved)
+        if require_parent:
+            errors.extend(_windows_path_security_errors(resolved.parent))
+        return errors
+    errors = _posix_path_security_errors(resolved)
+    if require_parent:
+        errors.extend(_posix_path_security_errors(resolved.parent))
+    return errors
 
 
 def private_key_from_hex(text: Any) -> bytes:

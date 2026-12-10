@@ -22,6 +22,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import re
 import sys
 from datetime import date, datetime, timezone
@@ -127,9 +128,29 @@ def label_exception_status(
     }
 
 
+def _canonical_path(value: "str | Path") -> Path | None:
+    try:
+        return Path(os.path.realpath(os.path.abspath(os.path.expanduser(str(value)))))
+    except (OSError, ValueError):
+        return None
+
+
+def _inside_repository(candidate: Path, repository_root: "str | Path") -> bool:
+    root = _canonical_path(repository_root)
+    if root is None:
+        return True  # cannot prove containment: fail closed
+    try:
+        return os.path.normcase(str(candidate)).startswith(
+            os.path.normcase(str(root)) + os.sep
+        ) or os.path.normcase(str(candidate)) == os.path.normcase(str(root))
+    except (OSError, ValueError):
+        return True
+
+
 def evidence_ledger_status(
     pointer: Any,
     custodian: Any = None,
+    repository_root: "str | Path | None" = None,
 ) -> dict[str, Any]:
     """Return the external-ledger pointer state, defaulting to unverified.
 
@@ -137,6 +158,11 @@ def evidence_ledger_status(
     plus a separate 'sha256:<64 hex>' digest, or an object with 'location' and
     'sha256' fields. The custodian must be named. Anything incomplete is
     recorded as unverified rather than silently accepted.
+
+    R3 containment: the source-library evidence ledger must live outside the
+    repository checkout. An absolute path inside the repository, or a relative
+    path that resolves inside it, is unverified even when its digest looks
+    valid, because a lane could write the evidence it is citing.
     """
 
     location = ""
@@ -168,6 +194,34 @@ def evidence_ledger_status(
                 "the external evidence ledger pointer must be an absolute path "
                 "or an https URL; it is unverified"
             )
+            if repository_root is not None:
+                relative_candidate = _canonical_path(Path(repository_root) / path)
+                if relative_candidate is not None and _inside_repository(
+                    relative_candidate, repository_root
+                ):
+                    reasons.append(
+                        "the relative external evidence ledger pointer resolves "
+                        "inside the repository checkout; it is unverified"
+                    )
+        elif is_absolute_path:
+            if repository_root is None:
+                reasons.append(
+                    "the repository root was not supplied, so the external "
+                    "ledger pointer's containment cannot be proven; it is unverified"
+                )
+            else:
+                candidate = _canonical_path(path)
+                if candidate is None:
+                    reasons.append(
+                        "the external evidence ledger pointer cannot be resolved; "
+                        "it is unverified"
+                    )
+                elif _inside_repository(candidate, repository_root):
+                    reasons.append(
+                        "the external evidence ledger pointer resolves inside the "
+                        "repository checkout; a lane-controlled evidence file is "
+                        "not external evidence, so the pointer is unverified"
+                    )
     if not digest:
         reasons.append(
             "the external evidence ledger digest is missing; the pointer is unverified"
@@ -201,7 +255,11 @@ def evidence_ledger_status(
     }
 
 
-def review_state(payload: Mapping[str, Any], today: date | None = None) -> dict[str, Any]:
+def review_state(
+    payload: Mapping[str, Any],
+    today: date | None = None,
+    repository_root: "str | Path | None" = None,
+) -> dict[str, Any]:
     """Review one Local-resources excerpt and report whether it is complete."""
 
     if not isinstance(payload, Mapping):
@@ -213,6 +271,7 @@ def review_state(payload: Mapping[str, Any], today: date | None = None) -> dict[
     evidence = evidence_ledger_status(
         payload.get(EXTERNAL_LEDGER_FIELD, payload.get("evidence_ledger")),
         payload.get(CUSTODIAN_FIELD),
+        repository_root,
     )
     missing_review = [
         status["item"] or f"row {index}"
@@ -238,6 +297,11 @@ def main(argv: "list[str] | None" = None) -> int:
         ),
     )
     parser.add_argument("--state", required=True, help="JSON excerpt of the Local resources section")
+    parser.add_argument(
+        "--repository-root",
+        required=True,
+        help="absolute repository checkout the external ledger must be outside",
+    )
     parser.add_argument("--today", help="override today's date (YYYY-MM-DD) for a deterministic check")
     args = parser.parse_args(argv)
     today = None
@@ -248,8 +312,15 @@ def main(argv: "list[str] | None" = None) -> int:
             print(f"closeout_review: --today {args.today!r} is not YYYY-MM-DD", file=sys.stderr)
             return 1
     try:
+        repository_root = Path(args.repository_root).expanduser()
+        if not repository_root.is_absolute():
+            print(
+                "closeout_review: --repository-root must be an absolute path",
+                file=sys.stderr,
+            )
+            return 1
         payload = json.loads(Path(args.state).read_text(encoding="utf-8"))
-        result = review_state(payload, today)
+        result = review_state(payload, today, repository_root)
     except (OSError, ValueError, json.JSONDecodeError) as exc:
         print(f"closeout_review: {exc}", file=sys.stderr)
         return 1

@@ -50,12 +50,36 @@ def _blocked_urlopen(*args, **kwargs):
     raise AssertionError("a test attempted a real network fetch")
 
 
+_ORIGINAL_TEST_HOOKS = {}
+
+
 def setUpModule():
     cg.urllib.request.urlopen = _blocked_urlopen
+    _ORIGINAL_TEST_HOOKS.update(
+        {
+            "default_coordinator_keys_path": cg.default_coordinator_keys_path,
+            "load_trusted_store": cg.load_trusted_store,
+            "default_anchor_key_path": cg.default_anchor_key_path,
+            "anchor_key_errors": cg.anchor_key_errors,
+        }
+    )
+    cg.default_coordinator_keys_path = lambda: permit_support.TRUST_STORE
+    cg.load_trusted_store = lambda checkout=None: permit_support.TRUSTED_KEYS
+    cg.default_anchor_key_path = lambda: permit_support.ANCHOR_KEY
+    cg.anchor_key_errors = lambda path: []
+    cg.default_state_root = lambda checkout=None: (
+        Path(checkout).parent / (Path(checkout).name + "-aegis-state")
+        if checkout is not None
+        else Path(tempfile.mkdtemp(prefix="aegis-cleanup-v54-hook-state-"))
+    )
+    cg._ALLOW_TEST_STATE_ROOT = True
 
 
 def tearDownModule():
     cg.urllib.request.urlopen = _REAL_URLOPEN
+    for name, value in _ORIGINAL_TEST_HOOKS.items():
+        setattr(cg, name, value)
+    cg._ALLOW_TEST_STATE_ROOT = False
 
 
 BINDING_FIELDS = ("permit_id", "target", "resources", "volumes")
@@ -242,8 +266,6 @@ class HookCase(unittest.TestCase):
         state = checkout.parent / (checkout.name + "-aegis-state")
         state.mkdir(parents=True, exist_ok=True)
         argv = ["--checkout", str(checkout)]
-        argv.extend(["--state-dir", str(state)])
-        argv.extend(["--coordinator-keys", str(permit_support.TRUST_STORE)])
         if prefix is not None:
             argv.extend(["--prefix", prefix])
         if lane is not None:
@@ -516,11 +538,37 @@ class HookShapeAndBypassCases(HookCase):
             calls.append(list(argv))
             if argv[:2] == ["docker", "ps"]:
                 selected = [row for row in rows if row.get("kind") == "container"]
-            elif argv[:3] == ["docker", "volume", "ls"]:
+                return "\n".join(json.dumps(row) for row in selected)
+            if argv[:3] == ["docker", "volume", "ls"]:
                 selected = [row for row in rows if row.get("kind") == "volume"]
-            else:
-                raise AssertionError("unexpected command: " + " ".join(argv))
-            return "\n".join(json.dumps(row) for row in selected)
+                return "\n".join(json.dumps(row) for row in selected)
+            if argv[:3] == ["docker", "volume", "inspect"]:
+                name = argv[3]
+                for row in rows:
+                    if row.get("kind") == "volume" and name in (
+                        row.get("Name"),
+                        row.get("name"),
+                        row.get("id"),
+                    ):
+                        return json.dumps(
+                            [
+                                {
+                                    "CreatedAt": row.get("CreatedAt")
+                                    or "2026-12-09T00:00:00Z",
+                                    "Driver": "local",
+                                    "Labels": row.get("Labels")
+                                    or row.get("labels")
+                                    or {},
+                                    "Mountpoint": "/var/lib/docker/volumes/"
+                                    + name
+                                    + "/_data",
+                                    "Name": name,
+                                    "Options": None,
+                                    "Scope": "local",
+                                }
+                            ]
+                        )
+            raise AssertionError("unexpected command: " + " ".join(argv))
 
         with mock.patch(
             "subprocess.run", side_effect=AssertionError("a real process ran")
@@ -531,13 +579,16 @@ class HookShapeAndBypassCases(HookCase):
                 runner=runner,
             )
         self.assert_allowed(code, out, err)
-        # Two read-only reads: the check inventory and the immediate
-        # pre-execution re-read that proves the object identity is unchanged.
-        self.assertEqual(len(calls), 4)
-        for index in (0, 2):
+        # Two read-only inventories: the check inventory and the immediate
+        # pre-execution re-read. Each inventory is docker ps, docker volume ls
+        # and one docker volume inspect per volume.
+        self.assertEqual(len(calls), 6, calls)
+        for index in (0, 3):
             self.assertEqual(calls[index][:2], ["docker", "ps"])
-        for index in (1, 3):
+        for index in (1, 4):
             self.assertEqual(calls[index][:3], ["docker", "volume", "ls"])
+        for index in (2, 5):
+            self.assertEqual(calls[index][:3], ["docker", "volume", "inspect"])
 
     def test_unknown_hook_argument_is_denied(self):
         code, out, err = self.run_hook(
@@ -1148,7 +1199,9 @@ class HookDifferentCwdCases(HookCase):
             sys.path[:] = saved_path
             stdout = io.StringIO()
             stderr = io.StringIO()
-            with contextlib.chdir(elsewhere), contextlib.redirect_stdout(
+            with mock.patch.object(
+                cg, "default_state_root", return_value=state
+            ), contextlib.chdir(elsewhere), contextlib.redirect_stdout(
                 stdout
             ), contextlib.redirect_stderr(stderr):
                 code = copied_hook.main(
@@ -1157,8 +1210,6 @@ class HookDifferentCwdCases(HookCase):
                         "--permit", ".aegis/cleanup-permit.json",
                         "--prefix", "waypoint-pm",
                         "--lane", "563-p16qa",
-                        "--state-dir", str(state),
-                        "--coordinator-keys", str(permit_support.TRUST_STORE),
                     ],
                     stdin=io.StringIO(
                         json.dumps(bash_payload("docker rm aaaaaaaaaaaa"))

@@ -10,6 +10,7 @@ committed.
 import hashlib
 import importlib.util
 import json
+import os
 import sys
 import tempfile
 from pathlib import Path
@@ -29,8 +30,13 @@ TEST_FINGERPRINT = signing.fingerprint(TEST_PUBLIC)
 _KEYS_DIR = Path(tempfile.mkdtemp(prefix="aegis-cleanup-v53-keys-"))
 TRUST_STORE = _KEYS_DIR / "coordinator-keys.json"
 signing.write_trust_store(TRUST_STORE, TEST_PUBLIC, label="disposable test coordinator")
+TRUSTED_KEYS = signing.read_trust_store(TRUST_STORE)
 SEED_FILE = _KEYS_DIR / "coordinator-seed.json"
 signing.write_private_key(SEED_FILE, TEST_SEED)
+# The forward-integrity anchor needs a coordinator-only HMAC key. Tests patch
+# the guard's fixed key path to this disposable file.
+ANCHOR_KEY = _KEYS_DIR / "cleanup-ledger-anchor.key"
+ANCHOR_KEY.write_text(os.urandom(32).hex(), encoding="ascii")
 
 SCOPE_FIELDS = ("checkout", "project_prefix", "lane", "command")
 

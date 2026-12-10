@@ -15,7 +15,12 @@ sys.modules[_spec.name] = review
 _spec.loader.exec_module(review)
 
 TODAY = date(2026, 12, 9)
-POINTER = "C:\\evidence\\aegis-cleanup-ledger.json#sha256:" + "a" * 64
+REPO = Path(tempfile.gettempdir()).resolve() / "aegis-test-repository"
+POINTER = (
+    str(Path(tempfile.gettempdir()).resolve() / "evidence" / "aegis-cleanup-ledger.json")
+    + "#sha256:"
+    + "a" * 64
+)
 
 
 def exception_row(**overrides):
@@ -91,14 +96,14 @@ class LabelExceptionCases(unittest.TestCase):
 
 class EvidenceLedgerCases(unittest.TestCase):
     def test_missing_pointer_is_unverified(self):
-        status = review.evidence_ledger_status(None, "custodian")
+        status = review.evidence_ledger_status(None, "custodian", REPO)
         self.assertEqual(status["state"], review.UNVERIFIED)
         self.assertFalse(status["supplied"])
         self.assertIn("pointer is missing", " | ".join(status["reasons"]))
 
     def test_relative_pointer_is_unverified(self):
         status = review.evidence_ledger_status(
-            "relative/ledger.json#sha256:" + "a" * 64, "custodian"
+            "relative/ledger.json#sha256:" + "a" * 64, "custodian", REPO
         )
         self.assertFalse(status["supplied"])
         self.assertIn("absolute path", " | ".join(status["reasons"]))
@@ -110,25 +115,56 @@ class EvidenceLedgerCases(unittest.TestCase):
             "C:\\evidence\\ledger.json#sha256:" + "g" * 64,
         ):
             with self.subTest(pointer=pointer):
-                status = review.evidence_ledger_status(pointer, "custodian")
+                status = review.evidence_ledger_status(pointer, "custodian", REPO)
                 self.assertFalse(status["supplied"])
                 self.assertIn("digest", " | ".join(status["reasons"]))
 
     def test_unnamed_custodian_is_unverified(self):
-        status = review.evidence_ledger_status(POINTER, "")
+        status = review.evidence_ledger_status(POINTER, "", REPO)
         self.assertFalse(status["supplied"])
         self.assertIn("custodian", " | ".join(status["reasons"]))
 
     def test_valid_pointer_is_supplied(self):
-        status = review.evidence_ledger_status(POINTER, "coordinator/session-1")
+        status = review.evidence_ledger_status(POINTER, "coordinator/session-1", REPO)
         self.assertEqual(status["state"], review.SUPPLIED)
         self.assertTrue(status["supplied"])
         self.assertEqual(status["sha256"], "sha256:" + "a" * 64)
+
+    def test_absolute_pointer_inside_the_repository_is_unverified(self):
+        inside = REPO / "artifacts" / "cleanup-ledger.json"
+        status = review.evidence_ledger_status(
+            str(inside) + "#sha256:" + "c" * 64,
+            "custodian",
+            REPO,
+        )
+        self.assertFalse(status["supplied"])
+        self.assertIn(
+            "inside the repository", " | ".join(status["reasons"])
+        )
+
+    def test_relative_pointer_inside_the_repository_is_unverified(self):
+        status = review.evidence_ledger_status(
+            "artifacts/cleanup-ledger.json#sha256:" + "d" * 64,
+            "custodian",
+            REPO,
+        )
+        self.assertFalse(status["supplied"])
+        self.assertIn(
+            "inside the repository", " | ".join(status["reasons"])
+        )
+
+    def test_missing_repository_root_leaves_an_absolute_pointer_unverified(self):
+        status = review.evidence_ledger_status(POINTER, "custodian")
+        self.assertFalse(status["supplied"])
+        self.assertIn(
+            "containment cannot be proven", " | ".join(status["reasons"])
+        )
 
     def test_mapping_pointer_is_accepted(self):
         status = review.evidence_ledger_status(
             {"location": "https://example.invalid/ledger.json", "sha256": "sha256:" + "b" * 64},
             "custodian",
+            REPO,
         )
         self.assertTrue(status["supplied"])
 
@@ -144,7 +180,7 @@ class ReviewStateCases(unittest.TestCase):
         return data
 
     def test_complete_record_is_ok(self):
-        result = review.review_state(self.payload(), TODAY)
+        result = review.review_state(self.payload(), TODAY, REPO)
         self.assertTrue(result["ok"])
         self.assertTrue(result["evidence_ledger"]["supplied"])
         self.assertEqual(result["missing_review_dates"], [])
@@ -153,13 +189,14 @@ class ReviewStateCases(unittest.TestCase):
         result = review.review_state(
             self.payload(label_only_exceptions=[exception_row(review_date="")]),
             TODAY,
+            REPO,
         )
         self.assertFalse(result["ok"])
         self.assertEqual(result["missing_review_dates"], ["api"])
 
     def test_missing_pointer_makes_the_record_not_ok(self):
         result = review.review_state(
-            self.payload(external_ledger_pointer=None), TODAY
+            self.payload(external_ledger_pointer=None), TODAY, REPO
         )
         self.assertFalse(result["ok"])
         self.assertEqual(result["evidence_ledger"]["state"], review.UNVERIFIED)
@@ -178,11 +215,19 @@ class ReviewStateCases(unittest.TestCase):
                 encoding="utf-8",
             )
             self.assertEqual(
-                review.main(["--state", str(good), "--today", TODAY.isoformat()]),
+                review.main([
+                    "--state", str(good),
+                    "--repository-root", str(REPO),
+                    "--today", TODAY.isoformat(),
+                ]),
                 0,
             )
             self.assertEqual(
-                review.main(["--state", str(bad), "--today", TODAY.isoformat()]),
+                review.main([
+                    "--state", str(bad),
+                    "--repository-root", str(REPO),
+                    "--today", TODAY.isoformat(),
+                ]),
                 2,
             )
 
