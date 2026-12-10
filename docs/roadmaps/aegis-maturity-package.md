@@ -6,7 +6,7 @@ This page records the owner's 2026-11-04 direction to permanently register the p
 
 - **Item:** the **Aegis Maturity Package Registration and Naming Rule** (blueprint labels: WP-01 registration and program record, reference only).
 - **Program id:** `AEGIS-MATURITY-PACKAGE-2026-11-04` — an administrative label only, not an item naming scheme.
-- **Authoritative naming rule:** the permanent rule appended to [docs/role-a-source-library-rules.md](../../docs/role-a-source-library-rules.md) by the same change that adds this page; that rule governs if this page and the rule ever diverge.
+- **Authoritative naming rule:** the permanent rule appended to `AGENTS.md` at `5a5f9ea5` (merged in PR #999 at `db257b8f` on 2026-11-08) and moved to [docs/role-a-source-library-rules.md](../../docs/role-a-source-library-rules.md) at `2381da29`; that rule governs if this page and the rule ever diverge.
 - **Class:** DOCUMENTED POLICY. **No mechanical enforcement exists or is claimed**; the rule is checked procedurally by the independent plan, implementation and final reviewers under the [delivery workflow](../delivery-workflow.md).
 
 **Model attribution (the 2026-10-13 rule).** This page was drafted by a dedicated **DeepSeek** teammate (`packaging-host`, DeepSeek Harness; configured route `deepseek-flash`; serving model not observable), the Stage C implementing agent for the registration slice, from the owner's captured instruction and the session name register. Nothing in this page claims the owner typed into this repository.
@@ -27,7 +27,7 @@ This page records the owner's 2026-11-04 direction to permanently register the p
 
 ## S2. Naming rule (summary; authoritative copy in docs/role-a-source-library-rules.md)
 
-The authoritative, normative copy of the rule is the permanent rule appended to [docs/role-a-source-library-rules.md](../../docs/role-a-source-library-rules.md), titled **"Source-library owner rule: Aegis Maturity Package naming and item names (owner directive 2026-11-04 — permanent)"**. In summary:
+The authoritative, normative copy of the rule is the permanent rule appended to `AGENTS.md` at `5a5f9ea5` (merged in PR #999 at `db257b8f` on 2026-11-08) and moved to [docs/role-a-source-library-rules.md](../../docs/role-a-source-library-rules.md) at `2381da29`, titled **"Source-library owner rule: Aegis Maturity Package naming and item names (owner directive 2026-11-04 — permanent)"**. In summary:
 
 1. The improvement work is always called the **Aegis Maturity Package**; an abbreviation-only label is not the program's name.
 2. Every item being worked on has a readable, plain-language name. Code-like item names such as `AM3-xx`, `AM3-01` or `WP-02A` are prohibited as item names.
