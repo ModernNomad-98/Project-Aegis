@@ -82,7 +82,18 @@ from pathlib import Path
 TESTS_DIR = Path(__file__).resolve().parent
 REPO_ROOT = TESTS_DIR.parent.parent
 STARTER_DOC = REPO_ROOT / "docs" / "consumer-starter-package.md"
+ROUTE_B_CARD = REPO_ROOT / "docs" / "consumer-route-b-card.md"
 VALIDATOR_TESTS = TESTS_DIR / "test_validator.py"
+
+# The Route B card's P9 receipt values, and the install record line that must
+# repeat them exactly. The card is a checklist for a non-technical reader, so
+# its three numbers have to track the harness constants and the written record.
+CARD_RECEIPT = re.compile(
+    r"check `rows=(\d+)`,\s*`serialized_bytes=(\d+)` and the full aggregate\s*"
+    r"`([0-9a-f]{64})`", re.S)
+RECORD_RECEIPT = re.compile(
+    r"^- Rows: (\d+); serialized bytes: (\d+); aggregate: ([0-9a-f]{64})$",
+    re.M)
 
 P1_HEADING = "### P1 "
 P2_HEADING = "### P2 "
@@ -829,6 +840,120 @@ class TestStarterRefusals(unittest.TestCase):
                 self.assertEqual(
                     before_missing, _files(target),
                     "the missing-source refusal changed the target")
+            finally:
+                _remove_pinned_worktree(source)
+
+    def test_route_b_card_receipt_and_rejections(self):
+        """The card's P9 receipt is the install's; P8 rejects each wrong value.
+
+        The Route B card tells a beginner to check three numbers in the install
+        record. If the card, the harness constants or the written record drift,
+        the checklist sends the reader to a false stop. This test binds the card
+        to the real record from a full install and then proves the P8 gate
+        rejects each of the three mismatches the card warns about: wrong rows,
+        wrong serialized bytes and a wrong aggregate. Verify mode is used for
+        the three refusals so the valid receipt is never replaced.
+        """
+        if not ROUTE_B_CARD.is_file():
+            self.fail(f"the Route B card is missing: {ROUTE_B_CARD}")
+        card = ROUTE_B_CARD.read_text(encoding="utf-8")
+        match = CARD_RECEIPT.search(card)
+        self.assertIsNotNone(
+            match, "the Route B card does not state rows=, serialized_bytes= and "
+                   "the full aggregate in its P9 step")
+        card_receipt = (int(match.group(1)), int(match.group(2)), match.group(3))
+        published = (57, 7273,
+                     "9982777ce54bdee2a2685437196333e7a4c9c2e56486c1163f236321616b2853")
+        self.assertEqual(published, card_receipt,
+                         "the Route B card receipt is not the published current one")
+        for required in ("57 paths", "21 skills", "45 skill-directory",
+                         "installed=57", "21/21", "36/36",
+                         "wrong rows, wrong serialized bytes or a wrong aggregate"):
+            self.assertIn(required, card,
+                          f"the Route B card no longer carries {required!r}")
+
+        pwsh, sh = self._harness_host()
+        with tempfile.TemporaryDirectory() as td:
+            tmp = Path(td)
+            env = helper._install_mode_env(tmp)
+            gate, harness = self._published_harness(tmp)
+            source = self._pinned_source(tmp)
+            try:
+                self._assert_pin(source, env)
+                target = helper._install_mode_repo(
+                    tmp / "target", env,
+                    owner=helper.STARTER_SOLO, ident=helper.STARTER_SOLO)
+                record = target / "docs" / "consumer-install-record.md"
+                install = self._run_harness(
+                    pwsh, sh, env, harness, gate, source, target, record)
+                self.assertEqual(
+                    0, install.returncode,
+                    "the install whose receipt the card describes failed\n"
+                    f"stdout: {install.stdout}\nstderr: {install.stderr}")
+                self.assertIn(
+                    "P9: rows=57 serialized_bytes=7273 aggregate=" + published[2],
+                    install.stdout, install.stdout)
+                record_text = record.read_text(encoding="utf-8")
+                written = RECORD_RECEIPT.search(record_text)
+                self.assertIsNotNone(
+                    written, "the install record lacks its Rows/serialized/aggregate line")
+                record_receipt = (int(written.group(1)), int(written.group(2)),
+                                   written.group(3))
+                self.assertEqual(
+                    card_receipt, record_receipt,
+                    "the Route B card and the written install record disagree")
+
+                # Three refusal cases. Each mutation changes one published
+                # expectation; the installed tree and its record stay valid, so
+                # the only reason to stop is the mismatched receipt value.
+                harness_text = harness.read_text(encoding="utf-8")
+                record_before = record.read_bytes()
+                target_before = _files(target)
+                cases = (
+                    ("wrong rows",
+                     r"(?m)^\$AggRows\s*=\s*\d+$",
+                     "$AggRows   = 56",
+                     "aggregate rows: 57, expected 56"),
+                    ("wrong serialized bytes",
+                     r"(?m)^\$AggBytes\s*=\s*\d+$",
+                     "$AggBytes  = 7272",
+                     "serialized bytes: 7273, expected 7272"),
+                    ("wrong aggregate",
+                     r"(?m)^\$AggSha\s*=\s*'[0-9a-f]{64}'$",
+                     "$AggSha    = '" + "0" * 64 + "'",
+                     "does not match the published"),
+                )
+                for index, (label, pattern, replacement, expected) in enumerate(cases):
+                    with self.subTest(case=label):
+                        mutated_text, count = re.subn(
+                            pattern, replacement, harness_text, count=1)
+                        self.assertEqual(
+                            1, count,
+                            f"the {label} fixture did not mutate exactly one constant")
+                        mutated = tmp / ("install-starter-%d.ps1" % index)
+                        mutated.write_text(mutated_text, encoding="utf-8",
+                                           newline="\n")
+                        verify = subprocess.run(
+                            [pwsh, "-NoProfile", "-File", str(mutated),
+                             "-Src", str(source), "-Tgt", str(target), "-Verify"],
+                            env=env, capture_output=True, text=True,
+                            encoding="utf-8", errors="replace", timeout=600,
+                        )
+                        self.assertEqual(
+                            31, verify.returncode,
+                            f"the {label} case was not refused at 31\n"
+                            f"stdout: {verify.stdout}\nstderr: {verify.stderr}")
+                        self.assertIn("exit 31", verify.stderr, verify.stderr)
+                        self.assertIn(expected, verify.stderr, verify.stderr)
+                        self.assertEqual(
+                            record_before, record.read_bytes(),
+                            f"the {label} refusal changed the receipt")
+                        self.assertEqual(
+                            target_before, _files(target),
+                            f"the {label} refusal changed the installed tree")
+                        print(
+                            f"ok: {label} receipt refused at 31 ({expected})",
+                            flush=True)
             finally:
                 _remove_pinned_worktree(source)
 
