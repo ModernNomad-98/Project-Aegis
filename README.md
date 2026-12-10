@@ -194,18 +194,24 @@ macOS and the evidence limits are recorded in the starter package's
    section 7 remains the procedure). The library's own checkout is for maintenance; the
    [Maintainer reading routes](#maintainer-reading-routes) are separate.
 
-   **After a successful install (CP6): copy the `aegis-setup` skill first, then say "Help me set up Aegis"** or **"Help me change my Aegis setup"**. Copy
-   `.claude/skills/aegis-setup/` (with its `SKILL.md`) from the pinned helper clone into your
-   product folder's `.claude/skills/`; the skill is not available until that folder is present.
-   Then say either phrase to invoke the manual-only
-   [`aegis-setup`](.claude/skills/aegis-setup/SKILL.md) skill. It offers Aegis alone (without a
-   local or online helper), a local helper, an online helper, and help choosing. Only the
-   Aegis-alone selection can currently be completed and remembered; its saved-selection path is
-   tested only on single-user **Windows PowerShell 5.1** (one local checkout). Local and online
-   helpers remain unavailable; no provider is connected and no token saving is measured.
-   Ordinary project work still starts with
-   `project-orchestrator`. `aegis-setup` is MANUAL-ONLY and not installed by the starter package:
-   it is an optional setup conversation, not an installation route, and a completed starter
+   **After a successful install (CP6), optional: the `aegis-setup` preference.**
+   The starter install is complete without this step. If you want to save an
+   Aegis-only setup preference by hand, follow the
+   [manual setup guide](docs/consumer-manual-setup.md). It gives the opt-in
+   record your own folder needs before you copy, and it names the exact four
+   files that may be copied (28,314 B total), the three required skill files
+   (20,933 B; the save command itself only needs `scripts/selection.ps1`,
+   10,173 B), and the Windows PowerShell 5.1 saved-state rule: the
+   saved-selection path is tested only on single-user **Windows PowerShell 5.1**
+   (one local checkout). The guide is opt-in; no agent starts it for you.
+   If you have adopted the manual-only policy, record the named
+   invocation in your own authority register first; if you have not adopted
+   that policy, do not invoke the skill at all. Only the Aegis-alone selection
+   can currently be completed and remembered; local and online helpers remain
+   unavailable; no provider is connected and no token saving is measured.
+   Ordinary project work still starts with `project-orchestrator`. `aegis-setup`
+   is MANUAL-ONLY and not installed by the starter package: it is an optional
+   setup conversation, not an installation route, and a completed starter
    install does not include it.
 
 3. **Describe your task in the right repository.** Open your product folder
