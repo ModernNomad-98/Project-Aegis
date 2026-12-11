@@ -140,18 +140,53 @@ macOS and the evidence limits are recorded in the starter package's
    changing anything and tells you to choose an unused name, for example `my-product-2`. An empty
    folder can still belong to someone, so the block never reuses or initialises an existing path.
    Otherwise it creates the folder, enters it, and initialises a repository only when Git
-   confirms it has none:
+   finds no repository there or in a parent folder:
 
    ```powershell
    $ErrorActionPreference = 'Stop'
-   $gitOk = $false
-   try {
-       $gitVersion = (& git --version 2>$null | Out-String).Trim()
-       if ($LASTEXITCODE -eq 0 -and $gitVersion.StartsWith('git version ')) { $gitOk = $true }
-   } catch { $gitOk = $false }
-   if (-not $gitOk) {
-       Write-Host 'STOP: Git is not installed, or not working in this window.'
+   # Keep this block identical to the other "If you are starting a new one" block.
+   function Invoke-GitCommand {
+       param([Parameter(ValueFromRemainingArguments = $true)][string[]]$Arguments)
+       $outFile = [System.IO.Path]::GetTempFileName()
+       $errFile = [System.IO.Path]::GetTempFileName()
+       try {
+           $process = Start-Process -FilePath 'git' -ArgumentList $Arguments -NoNewWindow -Wait -PassThru -RedirectStandardOutput $outFile -RedirectStandardError $errFile
+           [pscustomobject]@{
+               ExitCode = $process.ExitCode
+               StdOut = ([System.IO.File]::ReadAllText($outFile, [System.Text.Encoding]::UTF8)).Trim()
+               StdErr = ([System.IO.File]::ReadAllText($errFile, [System.Text.Encoding]::UTF8)).Trim()
+           }
+       } finally {
+           Remove-Item -LiteralPath $outFile, $errFile -Force -ErrorAction SilentlyContinue
+       }
+   }
+   function Test-GitEntry {
+       param([string]$Folder)
+       try {
+           $null = Get-Item -LiteralPath (Join-Path $Folder '.git') -Force -ErrorAction Stop
+           return $true
+       } catch [System.Management.Automation.ItemNotFoundException] {
+           return $false
+       } catch {
+           return $true
+       }
+   }
+   $gitCommand = Get-Command git -ErrorAction SilentlyContinue
+   if ($null -eq $gitCommand) {
+       Write-Host 'STOP: Git is not installed, or not on PATH in this window.'
        Write-Host 'Install Git from https://git-scm.com/downloads, close and reopen this PowerShell 7 window, then run this block again.'
+       return
+   }
+   $gitVersion = Invoke-GitCommand --version
+   if ($gitVersion.ExitCode -ne 0 -or -not $gitVersion.StdOut.StartsWith('git version ')) {
+       Write-Host 'STOP: Git is installed but could not run in this window.'
+       if ($gitVersion.StdOut) { Write-Host ('Git reported: {0}' -f $gitVersion.StdOut) }
+       if ($gitVersion.StdErr) { Write-Host ('Git reported: {0}' -f $gitVersion.StdErr) }
+       return
+   }
+   if ($env:GIT_DIR -or $env:GIT_WORK_TREE) {
+       Write-Host 'STOP: GIT_DIR or GIT_WORK_TREE is set in this window.'
+       Write-Host 'These variables make Git use another repository. Remove them, open a new window, then run this block again. Nothing was created.'
        return
    }
    $product = Join-Path $HOME 'my-product'
@@ -168,47 +203,62 @@ macOS and the evidence limits are recorded in the starter package's
        Write-Host ('STOP: {0} could not be created or opened. Check your home folder, then run this block again.' -f $product)
        return
    }
-   $workTree = (& git rev-parse --is-inside-work-tree 2>$null | Out-String).Trim()
-   $probeExit = $LASTEXITCODE
-   $notRepo = 'fatal: not a git repository (or any of the parent directories): .git'
-   if ($probeExit -ne 0) {
-       $probeOutput = (& git rev-parse --is-inside-work-tree 2>&1 | Out-String).Trim()
-       if ($probeOutput -eq $notRepo -and -not (Test-Path -LiteralPath '.git')) {
-           $initOutput = (& git init 2>&1 | Out-String).Trim()
-           if ($LASTEXITCODE -ne 0) {
-               Write-Host 'STOP: git init did not create a repository.'
-               Write-Host ('Git reported: {0}' -f $initOutput)
-               return
-           }
-           if ($initOutput) { Write-Host $initOutput }
-           $workTree = (& git rev-parse --is-inside-work-tree 2>$null | Out-String).Trim()
-           $probeExit = $LASTEXITCODE
-           if ($probeExit -ne 0) {
-               $probeOutput = (& git rev-parse --is-inside-work-tree 2>&1 | Out-String).Trim()
-               Write-Host 'STOP: git init did not create a repository.'
-               Write-Host ('Git reported: {0}' -f $probeOutput)
-               return
-           }
-       } else {
+   $probe = Invoke-GitCommand rev-parse --is-inside-work-tree
+   if ($probe.ExitCode -ne 0) {
+       $hereEntry = Test-GitEntry (Get-Location).Path
+       $parent = (Get-Item -LiteralPath (Get-Location).Path).Parent
+       $parentEntry = $null
+       while ($null -ne $parent) {
+           if (Test-GitEntry $parent.FullName) { $parentEntry = $parent.FullName; break }
+           $parent = $parent.Parent
+       }
+       if ($hereEntry) {
            Write-Host 'STOP: Git could not read this folder as a Git repository.'
-           Write-Host ('Git reported: {0}' -f $probeOutput)
-           Write-Host 'Do not run git init for this error: fix the Git problem above, then run this block again.'
+           Write-Host ('Git reported: {0}' -f $probe.StdErr)
+           Write-Host 'A .git entry already exists here; the block changed no files and did not run git init. Fix the Git error above, then run this block again.'
+           return
+       }
+       if ($null -ne $parentEntry) {
+           Write-Host ('STOP: a parent folder contains a Git repository entry: {0}' -f $parentEntry)
+           Write-Host ('Git reported: {0}' -f $probe.StdErr)
+           Write-Host 'The block changed no files and did not run git init. Fix that repository or choose a folder outside it, then run this block again.'
+           return
+       }
+       $init = Invoke-GitCommand init
+       if ($init.ExitCode -ne 0) {
+           Write-Host 'STOP: git init did not create a repository.'
+           if ($init.StdOut) { Write-Host ('Git reported: {0}' -f $init.StdOut) }
+           if ($init.StdErr) { Write-Host ('Git reported: {0}' -f $init.StdErr) }
+           return
+       }
+       if ($init.StdOut) { Write-Host $init.StdOut }
+       if ($init.StdErr) { Write-Host $init.StdErr }
+       $probe = Invoke-GitCommand rev-parse --is-inside-work-tree
+       if ($probe.ExitCode -ne 0) {
+           Write-Host 'STOP: git init did not create a repository.'
+           if ($probe.StdOut) { Write-Host ('Git reported: {0}' -f $probe.StdOut) }
+           if ($probe.StdErr) { Write-Host ('Git reported: {0}' -f $probe.StdErr) }
            return
        }
    }
-   if ($workTree -eq 'false') {
-       Write-Host 'STOP: this folder is a Git repository, but it has no working tree (it is a bare repository).'
+   if ($probe.StdOut -eq 'false') {
+       Write-Host 'STOP: this folder has no working tree (for example, it is a bare repository).'
        Write-Host 'A bare repository has no working-tree folder: clone it into a normal repository instead.'
        return
    }
-   if ($workTree -ne 'true') {
+   if ($probe.StdOut -ne 'true') {
        Write-Host 'STOP: unexpected output from git rev-parse --is-inside-work-tree.'
-       Write-Host ('Git reported: {0}' -f $workTree)
+       Write-Host ('Git reported: {0}' -f $probe.StdOut)
+       if ($probe.StdErr) { Write-Host ('Git diagnostic: {0}' -f $probe.StdErr) }
        return
    }
-   $prefix = "$(git rev-parse --show-prefix)"
-   if ($LASTEXITCODE -ne 0) { Write-Host 'STOP: git rev-parse failed.'; return }
-   if ($prefix.Trim()) {
+   $prefix = Invoke-GitCommand rev-parse --show-prefix
+   if ($prefix.ExitCode -ne 0) {
+       Write-Host 'STOP: git rev-parse --show-prefix failed.'
+       if ($prefix.StdErr) { Write-Host ('Git reported: {0}' -f $prefix.StdErr) }
+       return
+   }
+   if ($prefix.StdOut) {
        Write-Host 'STOP: not at the repository root. Run git rev-parse --show-toplevel, go there, or stop.'
        return
    }
@@ -216,15 +266,20 @@ macOS and the evidence limits are recorded in the starter package's
    ```
 
    `git rev-parse --show-prefix` prints nothing at the repository root and a relative path below
-   it; the block stops if the folder cannot be opened, has no working tree (a bare repository),
-   the prefix is non-empty, or a Git command fails. If `$HOME` is itself inside a Git
-   repository, the new folder is not the repository root, and the block stops instead of
-   creating a nested repository. It runs `git init` only when the worktree probe reports Git's
-   exact not-a-repository diagnostic and no `.git` entry exists; any other worktree-probe or
-   `git init` failure prints Git's own diagnostic and does not run or suggest `git init`. If it
-   prints `STOP: Git could not read this folder as a Git repository.`, the next line repeats
-   Git's diagnostic; fix that error before retrying. Safe stop at this point: **no product or package files have changed** (`git init` creates only
-   `.git\`).
+   it; the block stops if the folder cannot be opened, has no working tree (for example a bare
+   repository), the prefix is non-empty, or a Git command that must succeed fails. If `$HOME` is
+   itself inside a Git repository, the new folder is not the repository root, and the block stops
+   instead of creating a nested repository. The block reads Git's standard output and standard
+   error separately and decides from the exit code, the exact `true`/`false` value, and whether a
+   `.git` entry exists; it does not read Git's English diagnostic, so a translated Git takes the
+   same path. It runs `git init` only when the worktree probe fails, no `.git` entry exists in
+   the folder or any parent folder, and `GIT_DIR`/`GIT_WORK_TREE` are not set. If it prints
+   `STOP: Git could not read this folder as a Git repository.`, a `.git` entry exists here but
+   Git could not read it (for example a malformed `.git\config`); the next line repeats Git's own
+   diagnostic. The block changed no files and did not run `git init`; fix that error before
+   retrying. If it prints `STOP: git init did not create a repository.`, the block already ran
+   `git init` and Git did not deliver a readable repository; the following lines repeat Git's output. Safe stop at this point:
+   **no product or package files have changed** (`git init` creates only `.git\`).
    All product-work commands run from this folder; the installer uses a separate helper clone
    (the step labelled P3 in the starter package's install procedure).
 2. **Install the skills into your product folder.** Follow the
@@ -686,18 +741,53 @@ even as an empty folder, a folder holding only hidden files, a link, or a file â
 before creating or changing anything and tells you to choose an unused name, for example
 `my-product-2`. An empty folder can still belong to someone, so the block never reuses or
 initialises an existing path. Otherwise it creates the folder, enters it, and initialises a
-repository only when Git confirms it has none:
+repository only when Git finds no repository there or in a parent folder:
 
 ```powershell
 $ErrorActionPreference = 'Stop'
-$gitOk = $false
-try {
-    $gitVersion = (& git --version 2>$null | Out-String).Trim()
-    if ($LASTEXITCODE -eq 0 -and $gitVersion.StartsWith('git version ')) { $gitOk = $true }
-} catch { $gitOk = $false }
-if (-not $gitOk) {
-    Write-Host 'STOP: Git is not installed, or not working in this window.'
+# Keep this block identical to the other "If you are starting a new one" block.
+function Invoke-GitCommand {
+    param([Parameter(ValueFromRemainingArguments = $true)][string[]]$Arguments)
+    $outFile = [System.IO.Path]::GetTempFileName()
+    $errFile = [System.IO.Path]::GetTempFileName()
+    try {
+        $process = Start-Process -FilePath 'git' -ArgumentList $Arguments -NoNewWindow -Wait -PassThru -RedirectStandardOutput $outFile -RedirectStandardError $errFile
+        [pscustomobject]@{
+            ExitCode = $process.ExitCode
+            StdOut = ([System.IO.File]::ReadAllText($outFile, [System.Text.Encoding]::UTF8)).Trim()
+            StdErr = ([System.IO.File]::ReadAllText($errFile, [System.Text.Encoding]::UTF8)).Trim()
+        }
+    } finally {
+        Remove-Item -LiteralPath $outFile, $errFile -Force -ErrorAction SilentlyContinue
+    }
+}
+function Test-GitEntry {
+    param([string]$Folder)
+    try {
+        $null = Get-Item -LiteralPath (Join-Path $Folder '.git') -Force -ErrorAction Stop
+        return $true
+    } catch [System.Management.Automation.ItemNotFoundException] {
+        return $false
+    } catch {
+        return $true
+    }
+}
+$gitCommand = Get-Command git -ErrorAction SilentlyContinue
+if ($null -eq $gitCommand) {
+    Write-Host 'STOP: Git is not installed, or not on PATH in this window.'
     Write-Host 'Install Git from https://git-scm.com/downloads, close and reopen this PowerShell 7 window, then run this block again.'
+    return
+}
+$gitVersion = Invoke-GitCommand --version
+if ($gitVersion.ExitCode -ne 0 -or -not $gitVersion.StdOut.StartsWith('git version ')) {
+    Write-Host 'STOP: Git is installed but could not run in this window.'
+    if ($gitVersion.StdOut) { Write-Host ('Git reported: {0}' -f $gitVersion.StdOut) }
+    if ($gitVersion.StdErr) { Write-Host ('Git reported: {0}' -f $gitVersion.StdErr) }
+    return
+}
+if ($env:GIT_DIR -or $env:GIT_WORK_TREE) {
+    Write-Host 'STOP: GIT_DIR or GIT_WORK_TREE is set in this window.'
+    Write-Host 'These variables make Git use another repository. Remove them, open a new window, then run this block again. Nothing was created.'
     return
 }
 $product = Join-Path $HOME 'my-product'
@@ -714,47 +804,62 @@ try {
     Write-Host ('STOP: {0} could not be created or opened. Check your home folder, then run this block again.' -f $product)
     return
 }
-$workTree = (& git rev-parse --is-inside-work-tree 2>$null | Out-String).Trim()
-$probeExit = $LASTEXITCODE
-$notRepo = 'fatal: not a git repository (or any of the parent directories): .git'
-if ($probeExit -ne 0) {
-    $probeOutput = (& git rev-parse --is-inside-work-tree 2>&1 | Out-String).Trim()
-    if ($probeOutput -eq $notRepo -and -not (Test-Path -LiteralPath '.git')) {
-        $initOutput = (& git init 2>&1 | Out-String).Trim()
-        if ($LASTEXITCODE -ne 0) {
-            Write-Host 'STOP: git init did not create a repository.'
-            Write-Host ('Git reported: {0}' -f $initOutput)
-            return
-        }
-        if ($initOutput) { Write-Host $initOutput }
-        $workTree = (& git rev-parse --is-inside-work-tree 2>$null | Out-String).Trim()
-        $probeExit = $LASTEXITCODE
-        if ($probeExit -ne 0) {
-            $probeOutput = (& git rev-parse --is-inside-work-tree 2>&1 | Out-String).Trim()
-            Write-Host 'STOP: git init did not create a repository.'
-            Write-Host ('Git reported: {0}' -f $probeOutput)
-            return
-        }
-    } else {
+$probe = Invoke-GitCommand rev-parse --is-inside-work-tree
+if ($probe.ExitCode -ne 0) {
+    $hereEntry = Test-GitEntry (Get-Location).Path
+    $parent = (Get-Item -LiteralPath (Get-Location).Path).Parent
+    $parentEntry = $null
+    while ($null -ne $parent) {
+        if (Test-GitEntry $parent.FullName) { $parentEntry = $parent.FullName; break }
+        $parent = $parent.Parent
+    }
+    if ($hereEntry) {
         Write-Host 'STOP: Git could not read this folder as a Git repository.'
-        Write-Host ('Git reported: {0}' -f $probeOutput)
-        Write-Host 'Do not run git init for this error: fix the Git problem above, then run this block again.'
+        Write-Host ('Git reported: {0}' -f $probe.StdErr)
+        Write-Host 'A .git entry already exists here; the block changed no files and did not run git init. Fix the Git error above, then run this block again.'
+        return
+    }
+    if ($null -ne $parentEntry) {
+        Write-Host ('STOP: a parent folder contains a Git repository entry: {0}' -f $parentEntry)
+        Write-Host ('Git reported: {0}' -f $probe.StdErr)
+        Write-Host 'The block changed no files and did not run git init. Fix that repository or choose a folder outside it, then run this block again.'
+        return
+    }
+    $init = Invoke-GitCommand init
+    if ($init.ExitCode -ne 0) {
+        Write-Host 'STOP: git init did not create a repository.'
+        if ($init.StdOut) { Write-Host ('Git reported: {0}' -f $init.StdOut) }
+        if ($init.StdErr) { Write-Host ('Git reported: {0}' -f $init.StdErr) }
+        return
+    }
+    if ($init.StdOut) { Write-Host $init.StdOut }
+    if ($init.StdErr) { Write-Host $init.StdErr }
+    $probe = Invoke-GitCommand rev-parse --is-inside-work-tree
+    if ($probe.ExitCode -ne 0) {
+        Write-Host 'STOP: git init did not create a repository.'
+        if ($probe.StdOut) { Write-Host ('Git reported: {0}' -f $probe.StdOut) }
+        if ($probe.StdErr) { Write-Host ('Git reported: {0}' -f $probe.StdErr) }
         return
     }
 }
-if ($workTree -eq 'false') {
-    Write-Host 'STOP: this folder is a Git repository, but it has no working tree (it is a bare repository).'
+if ($probe.StdOut -eq 'false') {
+    Write-Host 'STOP: this folder has no working tree (for example, it is a bare repository).'
     Write-Host 'A bare repository has no working-tree folder: clone it into a normal repository instead.'
     return
 }
-if ($workTree -ne 'true') {
+if ($probe.StdOut -ne 'true') {
     Write-Host 'STOP: unexpected output from git rev-parse --is-inside-work-tree.'
-    Write-Host ('Git reported: {0}' -f $workTree)
+    Write-Host ('Git reported: {0}' -f $probe.StdOut)
+    if ($probe.StdErr) { Write-Host ('Git diagnostic: {0}' -f $probe.StdErr) }
     return
 }
-$prefix = "$(git rev-parse --show-prefix)"
-if ($LASTEXITCODE -ne 0) { Write-Host 'STOP: git rev-parse failed.'; return }
-if ($prefix.Trim()) {
+$prefix = Invoke-GitCommand rev-parse --show-prefix
+if ($prefix.ExitCode -ne 0) {
+    Write-Host 'STOP: git rev-parse --show-prefix failed.'
+    if ($prefix.StdErr) { Write-Host ('Git reported: {0}' -f $prefix.StdErr) }
+    return
+}
+if ($prefix.StdOut) {
     Write-Host 'STOP: not at the repository root. Run git rev-parse --show-toplevel, go there, or stop.'
     return
 }
@@ -762,16 +867,19 @@ Write-Host 'OK: this folder is the repository root.'
 ```
 
 The check prints `OK: this folder is the repository root.` at the root; it stops if the folder
-cannot be opened, has no working tree (a bare repository), the prefix is non-empty, or a Git
-command fails. If `$HOME` is itself inside a Git repository, the new folder is not the
-repository root, and the block stops instead of creating a nested repository. It runs `git init`
-only when the worktree probe reports Git's exact not-a-repository diagnostic and no `.git` entry
-exists; any other worktree-probe or `git init` failure prints Git's own diagnostic and does not
-run or suggest `git init`. If it prints `STOP: Git could not read this folder as a Git
-repository.`, the next line repeats Git's diagnostic; fix that error before retrying. Safe
-stop: no product or package files have changed (`git init` creates only
-`.git\`). Every local option below opens this folder; none of them opens a copy of the Aegis
-library.
+cannot be opened, has no working tree (for example a bare repository), the prefix is non-empty,
+or a Git command that must succeed fails. If `$HOME` is itself inside a Git repository, the new
+folder is not the repository root, and the block stops instead of creating a nested repository.
+The block reads Git's standard output and standard error separately and decides from the exit
+code, the exact `true`/`false` value, and whether a `.git` entry exists; it does not read Git's
+English diagnostic, so a translated Git takes the same path. It runs `git init` only when the
+worktree probe fails, no `.git` entry exists in the folder or any parent folder, and
+`GIT_DIR`/`GIT_WORK_TREE` are not set. If it prints `STOP: Git could not read this folder as a
+Git repository.`, a `.git` entry exists here but Git could not read it; the next line repeats
+Git's own diagnostic, and the block did not run `git init`. If it prints `STOP: git init did not
+create a repository.`, the block ran `git init` and Git did not deliver a readable repository; the
+following lines repeat Git's output. Safe stop: no product or package files have changed (`git init` creates only `.git\`).
+Every local option below opens this folder; none of them opens a copy of the Aegis library.
 
 **Step 2 â€” install the skills into your product folder.** Follow the
 [starter package's install procedure](docs/consumer-starter-package.md#7-the-install-procedure)
