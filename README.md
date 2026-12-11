@@ -147,36 +147,62 @@ macOS and the evidence limits are recorded in the starter package's
    # Keep this block identical to the other "If you are starting a new one" block.
    function Invoke-GitCommand {
        param([Parameter(ValueFromRemainingArguments = $true)][string[]]$Arguments)
-       $outFile = [System.IO.Path]::GetTempFileName()
-       $errFile = [System.IO.Path]::GetTempFileName()
+       $outFile = $null
+       $errFile = $null
        try {
-           $process = Start-Process -FilePath 'git' -ArgumentList $Arguments -NoNewWindow -Wait -PassThru -RedirectStandardOutput $outFile -RedirectStandardError $errFile
+           $outFile = [System.IO.Path]::GetTempFileName()
+           $errFile = [System.IO.Path]::GetTempFileName()
+           $process = Start-Process -FilePath $gitExe -ArgumentList $Arguments -NoNewWindow -Wait -PassThru -RedirectStandardOutput $outFile -RedirectStandardError $errFile
            [pscustomobject]@{
                ExitCode = $process.ExitCode
                StdOut = ([System.IO.File]::ReadAllText($outFile, [System.Text.Encoding]::UTF8)).Trim()
                StdErr = ([System.IO.File]::ReadAllText($errFile, [System.Text.Encoding]::UTF8)).Trim()
            }
+       } catch {
+           [pscustomobject]@{
+               ExitCode = 127
+               StdOut = ''
+               StdErr = $_.Exception.Message
+           }
        } finally {
-           Remove-Item -LiteralPath $outFile, $errFile -Force -ErrorAction SilentlyContinue
+           if ($outFile) { Remove-Item -LiteralPath $outFile -Force -ErrorAction SilentlyContinue }
+           if ($errFile) { Remove-Item -LiteralPath $errFile -Force -ErrorAction SilentlyContinue }
        }
    }
-   function Test-GitEntry {
+   function Remove-EmptyCreatedFolder {
+       param([string]$Folder)
+       try {
+           Set-Location -LiteralPath (Split-Path -Parent $Folder) -ErrorAction Stop
+           $entries = @(Get-ChildItem -LiteralPath $Folder -Force -ErrorAction Stop)
+           if ($entries.Count -eq 0) {
+               Remove-Item -LiteralPath $Folder -Force -ErrorAction Stop
+               Write-Host ('Removed the empty folder this block created: {0}' -f $Folder)
+           } else {
+               Write-Host ('Left the folder this block created in place because it is not empty: {0}' -f $Folder)
+           }
+       } catch {
+           Write-Host ('Could not remove the folder this block created; remove it manually before retrying: {0}' -f $Folder)
+       }
+   }
+   function Get-GitEntryState {
        param([string]$Folder)
        try {
            $null = Get-Item -LiteralPath (Join-Path $Folder '.git') -Force -ErrorAction Stop
-           return $true
+           return 'Exists'
        } catch [System.Management.Automation.ItemNotFoundException] {
-           return $false
+           return 'NotFound'
        } catch {
-           return $true
+           return 'Unknown'
        }
    }
-   $gitCommand = Get-Command git -ErrorAction SilentlyContinue
+   $gitExe = 'git'
+   $gitCommand = Get-Command git -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
    if ($null -eq $gitCommand) {
-       Write-Host 'STOP: Git is not installed, or not on PATH in this window.'
+       Write-Host 'STOP: Git is not installed, or no Git executable is on PATH in this window.'
        Write-Host 'Install Git from https://git-scm.com/downloads, close and reopen this PowerShell 7 window, then run this block again.'
        return
    }
+   $gitExe = $gitCommand.Source
    $gitVersion = Invoke-GitCommand --version
    if ($gitVersion.ExitCode -ne 0 -or -not $gitVersion.StdOut.StartsWith('git version ')) {
        Write-Host 'STOP: Git is installed but could not run in this window.'
@@ -196,32 +222,54 @@ macOS and the evidence limits are recorded in the starter package's
        Write-Host ('The name is my-product inside your home folder; change the last part of the path to an unused name, for example {0}.' -f $example)
        return
    }
+   $created = $false
    try {
        New-Item -ItemType Directory -Path $product -ErrorAction Stop | Out-Null
+       $created = $true
        Set-Location -LiteralPath $product -ErrorAction Stop
    } catch {
        Write-Host ('STOP: {0} could not be created or opened. Check your home folder, then run this block again.' -f $product)
+       if ($created) { Remove-EmptyCreatedFolder $product }
        return
    }
    $probe = Invoke-GitCommand rev-parse --is-inside-work-tree
    if ($probe.ExitCode -ne 0) {
-       $hereEntry = Test-GitEntry (Get-Location).Path
+       $hereState = Get-GitEntryState (Get-Location).Path
        $parent = (Get-Item -LiteralPath (Get-Location).Path).Parent
        $parentEntry = $null
+       $parentUnknown = $null
        while ($null -ne $parent) {
-           if (Test-GitEntry $parent.FullName) { $parentEntry = $parent.FullName; break }
+           $state = Get-GitEntryState $parent.FullName
+           if ($state -eq 'Exists') { $parentEntry = $parent.FullName; break }
+           if ($state -eq 'Unknown') { $parentUnknown = $parent.FullName; break }
            $parent = $parent.Parent
        }
-       if ($hereEntry) {
+       if ($hereState -eq 'Unknown') {
+           Write-Host 'STOP: could not determine whether a .git entry exists in this folder.'
+           Write-Host ('Git reported: {0}' -f $probe.StdErr)
+           Write-Host ('The block created {0} and did not run git init.' -f $product)
+           Remove-EmptyCreatedFolder $product
+           return
+       }
+       if ($hereState -eq 'Exists') {
            Write-Host 'STOP: Git could not read this folder as a Git repository.'
            Write-Host ('Git reported: {0}' -f $probe.StdErr)
-           Write-Host 'A .git entry already exists here; the block changed no files and did not run git init. Fix the Git error above, then run this block again.'
+           Write-Host ('A .git entry already exists here; the block created {0} and did not run git init. Fix the Git error above, then run this block again.' -f $product)
+           Remove-EmptyCreatedFolder $product
+           return
+       }
+       if ($null -ne $parentUnknown) {
+           Write-Host ('STOP: could not determine whether a parent folder has a .git entry: {0}' -f $parentUnknown)
+           Write-Host ('Git reported: {0}' -f $probe.StdErr)
+           Write-Host ('The block created {0} and did not run git init.' -f $product)
+           Remove-EmptyCreatedFolder $product
            return
        }
        if ($null -ne $parentEntry) {
-           Write-Host ('STOP: a parent folder contains a Git repository entry: {0}' -f $parentEntry)
+           Write-Host ('STOP: a parent folder contains a physical .git entry: {0}' -f $parentEntry)
            Write-Host ('Git reported: {0}' -f $probe.StdErr)
-           Write-Host 'The block changed no files and did not run git init. Fix that repository or choose a folder outside it, then run this block again.'
+           Write-Host ('The block created {0} and did not run git init.' -f $product)
+           Remove-EmptyCreatedFolder $product
            return
        }
        $init = Invoke-GitCommand init
@@ -229,6 +277,7 @@ macOS and the evidence limits are recorded in the starter package's
            Write-Host 'STOP: git init did not create a repository.'
            if ($init.StdOut) { Write-Host ('Git reported: {0}' -f $init.StdOut) }
            if ($init.StdErr) { Write-Host ('Git reported: {0}' -f $init.StdErr) }
+           Write-Host ('The block created {0}; remove that folder (including any partial .git inside it) before running this block again.' -f $product)
            return
        }
        if ($init.StdOut) { Write-Host $init.StdOut }
@@ -238,28 +287,37 @@ macOS and the evidence limits are recorded in the starter package's
            Write-Host 'STOP: git init did not create a repository.'
            if ($probe.StdOut) { Write-Host ('Git reported: {0}' -f $probe.StdOut) }
            if ($probe.StdErr) { Write-Host ('Git reported: {0}' -f $probe.StdErr) }
+           Write-Host ('The block created {0}; remove that folder (including any partial .git inside it) before running this block again.' -f $product)
            return
        }
    }
-   if ($probe.StdOut -eq 'false') {
+   if ($probe.StdOut -ceq 'false') {
        Write-Host 'STOP: this folder has no working tree (for example, it is a bare repository).'
        Write-Host 'A bare repository has no working-tree folder: clone it into a normal repository instead.'
+       Write-Host ('The block created {0} and did not run git init.' -f $product)
+       Remove-EmptyCreatedFolder $product
        return
    }
-   if ($probe.StdOut -ne 'true') {
+   if ($probe.StdOut -cne 'true') {
        Write-Host 'STOP: unexpected output from git rev-parse --is-inside-work-tree.'
        Write-Host ('Git reported: {0}' -f $probe.StdOut)
        if ($probe.StdErr) { Write-Host ('Git diagnostic: {0}' -f $probe.StdErr) }
+       Write-Host ('The block created {0} and did not run git init.' -f $product)
+       Remove-EmptyCreatedFolder $product
        return
    }
    $prefix = Invoke-GitCommand rev-parse --show-prefix
    if ($prefix.ExitCode -ne 0) {
        Write-Host 'STOP: git rev-parse --show-prefix failed.'
        if ($prefix.StdErr) { Write-Host ('Git reported: {0}' -f $prefix.StdErr) }
+       Write-Host ('The block created {0} and did not run git init.' -f $product)
+       Remove-EmptyCreatedFolder $product
        return
    }
    if ($prefix.StdOut) {
        Write-Host 'STOP: not at the repository root. Run git rev-parse --show-toplevel, go there, or stop.'
+       Write-Host ('The block created {0} and did not run git init.' -f $product)
+       Remove-EmptyCreatedFolder $product
        return
    }
    Write-Host 'OK: this folder is the repository root.'
@@ -269,17 +327,21 @@ macOS and the evidence limits are recorded in the starter package's
    it; the block stops if the folder cannot be opened, has no working tree (for example a bare
    repository), the prefix is non-empty, or a Git command that must succeed fails. If `$HOME` is
    itself inside a Git repository, the new folder is not the repository root, and the block stops
-   instead of creating a nested repository. The block reads Git's standard output and standard
-   error separately and decides from the exit code, the exact `true`/`false` value, and whether a
-   `.git` entry exists; it does not read Git's English diagnostic, so a translated Git takes the
-   same path. It runs `git init` only when the worktree probe fails, no `.git` entry exists in
-   the folder or any parent folder, and `GIT_DIR`/`GIT_WORK_TREE` are not set. If it prints
-   `STOP: Git could not read this folder as a Git repository.`, a `.git` entry exists here but
-   Git could not read it (for example a malformed `.git\config`); the next line repeats Git's own
-   diagnostic. The block changed no files and did not run `git init`; fix that error before
-   retrying. If it prints `STOP: git init did not create a repository.`, the block already ran
-   `git init` and Git did not deliver a readable repository; the following lines repeat Git's output. Safe stop at this point:
-   **no product or package files have changed** (`git init` creates only `.git\`).
+   instead of creating a nested repository. The parent check looks for a physical `.git` entry and
+   is deliberately conservative; it does not honor Git discovery controls such as
+   `GIT_CEILING_DIRECTORIES`. The block reads Git's standard output and standard error separately
+   and decides from the exit code, the literal `true`/`false` value, and whether a physical `.git`
+   entry exists; it does not interpret or depend on Git's diagnostic text, so a translated Git
+   takes the same path. It runs `git init` only when the worktree probe fails, no `.git` entry
+   exists in the folder or any parent folder, and `GIT_DIR`/`GIT_WORK_TREE` are not set. On a stop
+   before `git init`, it removes the empty `my-product` folder it just created and says so; if the
+   folder is not empty or cannot be removed, it leaves it and says why. If it prints
+   `STOP: Git could not read this folder as a Git repository.`, a `.git` entry exists here but Git
+   could not read it (for example a malformed `.git\config`); the next line repeats Git's own
+   diagnostic, and the block did not run `git init`. If it prints
+   `STOP: git init did not create a repository.`, the block already ran `git init`; it leaves the
+   folder and any partial `.git` in place and tells you to remove them before retrying. Safe stop:
+   no product or package files have changed (`git init` creates only `.git\`).
    All product-work commands run from this folder; the installer uses a separate helper clone
    (the step labelled P3 in the starter package's install procedure).
 2. **Install the skills into your product folder.** Follow the
@@ -748,36 +810,62 @@ $ErrorActionPreference = 'Stop'
 # Keep this block identical to the other "If you are starting a new one" block.
 function Invoke-GitCommand {
     param([Parameter(ValueFromRemainingArguments = $true)][string[]]$Arguments)
-    $outFile = [System.IO.Path]::GetTempFileName()
-    $errFile = [System.IO.Path]::GetTempFileName()
+    $outFile = $null
+    $errFile = $null
     try {
-        $process = Start-Process -FilePath 'git' -ArgumentList $Arguments -NoNewWindow -Wait -PassThru -RedirectStandardOutput $outFile -RedirectStandardError $errFile
+        $outFile = [System.IO.Path]::GetTempFileName()
+        $errFile = [System.IO.Path]::GetTempFileName()
+        $process = Start-Process -FilePath $gitExe -ArgumentList $Arguments -NoNewWindow -Wait -PassThru -RedirectStandardOutput $outFile -RedirectStandardError $errFile
         [pscustomobject]@{
             ExitCode = $process.ExitCode
             StdOut = ([System.IO.File]::ReadAllText($outFile, [System.Text.Encoding]::UTF8)).Trim()
             StdErr = ([System.IO.File]::ReadAllText($errFile, [System.Text.Encoding]::UTF8)).Trim()
         }
+    } catch {
+        [pscustomobject]@{
+            ExitCode = 127
+            StdOut = ''
+            StdErr = $_.Exception.Message
+        }
     } finally {
-        Remove-Item -LiteralPath $outFile, $errFile -Force -ErrorAction SilentlyContinue
+        if ($outFile) { Remove-Item -LiteralPath $outFile -Force -ErrorAction SilentlyContinue }
+        if ($errFile) { Remove-Item -LiteralPath $errFile -Force -ErrorAction SilentlyContinue }
     }
 }
-function Test-GitEntry {
+function Remove-EmptyCreatedFolder {
+    param([string]$Folder)
+    try {
+        Set-Location -LiteralPath (Split-Path -Parent $Folder) -ErrorAction Stop
+        $entries = @(Get-ChildItem -LiteralPath $Folder -Force -ErrorAction Stop)
+        if ($entries.Count -eq 0) {
+            Remove-Item -LiteralPath $Folder -Force -ErrorAction Stop
+            Write-Host ('Removed the empty folder this block created: {0}' -f $Folder)
+        } else {
+            Write-Host ('Left the folder this block created in place because it is not empty: {0}' -f $Folder)
+        }
+    } catch {
+        Write-Host ('Could not remove the folder this block created; remove it manually before retrying: {0}' -f $Folder)
+    }
+}
+function Get-GitEntryState {
     param([string]$Folder)
     try {
         $null = Get-Item -LiteralPath (Join-Path $Folder '.git') -Force -ErrorAction Stop
-        return $true
+        return 'Exists'
     } catch [System.Management.Automation.ItemNotFoundException] {
-        return $false
+        return 'NotFound'
     } catch {
-        return $true
+        return 'Unknown'
     }
 }
-$gitCommand = Get-Command git -ErrorAction SilentlyContinue
+$gitExe = 'git'
+$gitCommand = Get-Command git -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
 if ($null -eq $gitCommand) {
-    Write-Host 'STOP: Git is not installed, or not on PATH in this window.'
+    Write-Host 'STOP: Git is not installed, or no Git executable is on PATH in this window.'
     Write-Host 'Install Git from https://git-scm.com/downloads, close and reopen this PowerShell 7 window, then run this block again.'
     return
 }
+$gitExe = $gitCommand.Source
 $gitVersion = Invoke-GitCommand --version
 if ($gitVersion.ExitCode -ne 0 -or -not $gitVersion.StdOut.StartsWith('git version ')) {
     Write-Host 'STOP: Git is installed but could not run in this window.'
@@ -797,32 +885,54 @@ if (Test-Path -LiteralPath $product) {
     Write-Host ('The name is my-product inside your home folder; change the last part of the path to an unused name, for example {0}.' -f $example)
     return
 }
+$created = $false
 try {
     New-Item -ItemType Directory -Path $product -ErrorAction Stop | Out-Null
+    $created = $true
     Set-Location -LiteralPath $product -ErrorAction Stop
 } catch {
     Write-Host ('STOP: {0} could not be created or opened. Check your home folder, then run this block again.' -f $product)
+    if ($created) { Remove-EmptyCreatedFolder $product }
     return
 }
 $probe = Invoke-GitCommand rev-parse --is-inside-work-tree
 if ($probe.ExitCode -ne 0) {
-    $hereEntry = Test-GitEntry (Get-Location).Path
+    $hereState = Get-GitEntryState (Get-Location).Path
     $parent = (Get-Item -LiteralPath (Get-Location).Path).Parent
     $parentEntry = $null
+    $parentUnknown = $null
     while ($null -ne $parent) {
-        if (Test-GitEntry $parent.FullName) { $parentEntry = $parent.FullName; break }
+        $state = Get-GitEntryState $parent.FullName
+        if ($state -eq 'Exists') { $parentEntry = $parent.FullName; break }
+        if ($state -eq 'Unknown') { $parentUnknown = $parent.FullName; break }
         $parent = $parent.Parent
     }
-    if ($hereEntry) {
+    if ($hereState -eq 'Unknown') {
+        Write-Host 'STOP: could not determine whether a .git entry exists in this folder.'
+        Write-Host ('Git reported: {0}' -f $probe.StdErr)
+        Write-Host ('The block created {0} and did not run git init.' -f $product)
+        Remove-EmptyCreatedFolder $product
+        return
+    }
+    if ($hereState -eq 'Exists') {
         Write-Host 'STOP: Git could not read this folder as a Git repository.'
         Write-Host ('Git reported: {0}' -f $probe.StdErr)
-        Write-Host 'A .git entry already exists here; the block changed no files and did not run git init. Fix the Git error above, then run this block again.'
+        Write-Host ('A .git entry already exists here; the block created {0} and did not run git init. Fix the Git error above, then run this block again.' -f $product)
+        Remove-EmptyCreatedFolder $product
+        return
+    }
+    if ($null -ne $parentUnknown) {
+        Write-Host ('STOP: could not determine whether a parent folder has a .git entry: {0}' -f $parentUnknown)
+        Write-Host ('Git reported: {0}' -f $probe.StdErr)
+        Write-Host ('The block created {0} and did not run git init.' -f $product)
+        Remove-EmptyCreatedFolder $product
         return
     }
     if ($null -ne $parentEntry) {
-        Write-Host ('STOP: a parent folder contains a Git repository entry: {0}' -f $parentEntry)
+        Write-Host ('STOP: a parent folder contains a physical .git entry: {0}' -f $parentEntry)
         Write-Host ('Git reported: {0}' -f $probe.StdErr)
-        Write-Host 'The block changed no files and did not run git init. Fix that repository or choose a folder outside it, then run this block again.'
+        Write-Host ('The block created {0} and did not run git init.' -f $product)
+        Remove-EmptyCreatedFolder $product
         return
     }
     $init = Invoke-GitCommand init
@@ -830,6 +940,7 @@ if ($probe.ExitCode -ne 0) {
         Write-Host 'STOP: git init did not create a repository.'
         if ($init.StdOut) { Write-Host ('Git reported: {0}' -f $init.StdOut) }
         if ($init.StdErr) { Write-Host ('Git reported: {0}' -f $init.StdErr) }
+        Write-Host ('The block created {0}; remove that folder (including any partial .git inside it) before running this block again.' -f $product)
         return
     }
     if ($init.StdOut) { Write-Host $init.StdOut }
@@ -839,28 +950,37 @@ if ($probe.ExitCode -ne 0) {
         Write-Host 'STOP: git init did not create a repository.'
         if ($probe.StdOut) { Write-Host ('Git reported: {0}' -f $probe.StdOut) }
         if ($probe.StdErr) { Write-Host ('Git reported: {0}' -f $probe.StdErr) }
+        Write-Host ('The block created {0}; remove that folder (including any partial .git inside it) before running this block again.' -f $product)
         return
     }
 }
-if ($probe.StdOut -eq 'false') {
+if ($probe.StdOut -ceq 'false') {
     Write-Host 'STOP: this folder has no working tree (for example, it is a bare repository).'
     Write-Host 'A bare repository has no working-tree folder: clone it into a normal repository instead.'
+    Write-Host ('The block created {0} and did not run git init.' -f $product)
+    Remove-EmptyCreatedFolder $product
     return
 }
-if ($probe.StdOut -ne 'true') {
+if ($probe.StdOut -cne 'true') {
     Write-Host 'STOP: unexpected output from git rev-parse --is-inside-work-tree.'
     Write-Host ('Git reported: {0}' -f $probe.StdOut)
     if ($probe.StdErr) { Write-Host ('Git diagnostic: {0}' -f $probe.StdErr) }
+    Write-Host ('The block created {0} and did not run git init.' -f $product)
+    Remove-EmptyCreatedFolder $product
     return
 }
 $prefix = Invoke-GitCommand rev-parse --show-prefix
 if ($prefix.ExitCode -ne 0) {
     Write-Host 'STOP: git rev-parse --show-prefix failed.'
     if ($prefix.StdErr) { Write-Host ('Git reported: {0}' -f $prefix.StdErr) }
+    Write-Host ('The block created {0} and did not run git init.' -f $product)
+    Remove-EmptyCreatedFolder $product
     return
 }
 if ($prefix.StdOut) {
     Write-Host 'STOP: not at the repository root. Run git rev-parse --show-toplevel, go there, or stop.'
+    Write-Host ('The block created {0} and did not run git init.' -f $product)
+    Remove-EmptyCreatedFolder $product
     return
 }
 Write-Host 'OK: this folder is the repository root.'
@@ -870,16 +990,21 @@ The check prints `OK: this folder is the repository root.` at the root; it stops
 cannot be opened, has no working tree (for example a bare repository), the prefix is non-empty,
 or a Git command that must succeed fails. If `$HOME` is itself inside a Git repository, the new
 folder is not the repository root, and the block stops instead of creating a nested repository.
-The block reads Git's standard output and standard error separately and decides from the exit
-code, the exact `true`/`false` value, and whether a `.git` entry exists; it does not read Git's
-English diagnostic, so a translated Git takes the same path. It runs `git init` only when the
-worktree probe fails, no `.git` entry exists in the folder or any parent folder, and
-`GIT_DIR`/`GIT_WORK_TREE` are not set. If it prints `STOP: Git could not read this folder as a
-Git repository.`, a `.git` entry exists here but Git could not read it; the next line repeats
-Git's own diagnostic, and the block did not run `git init`. If it prints `STOP: git init did not
-create a repository.`, the block ran `git init` and Git did not deliver a readable repository; the
-following lines repeat Git's output. Safe stop: no product or package files have changed (`git init` creates only `.git\`).
-Every local option below opens this folder; none of them opens a copy of the Aegis library.
+The parent check is a conservative physical `.git` scan and does not honor Git discovery controls
+such as `GIT_CEILING_DIRECTORIES`. The block reads Git's standard output and standard error
+separately and decides from the exit code, the literal `true`/`false` value, and whether a
+physical `.git` entry exists; it does not interpret or depend on Git's diagnostic text, so a
+translated Git takes the same path. It runs `git init` only when the worktree probe fails, no
+`.git` entry exists in the folder or any parent folder, and `GIT_DIR`/`GIT_WORK_TREE` are not set.
+On a stop before `git init`, it removes the empty folder it just created and says so; if the
+folder is not empty or cannot be removed, it leaves it and says why. If it prints
+`STOP: Git could not read this folder as a Git repository.`, a `.git` entry exists here but Git
+could not read it; the next line repeats Git's own diagnostic, and the block did not run
+`git init`. If it prints `STOP: git init did not create a repository.`, the block already ran
+`git init`; it leaves the folder and any partial `.git` in place and tells you to remove them
+before retrying. Safe stop: no product or package files have changed (`git init` creates only
+`.git\`). Every local option below opens this folder; none of them opens a copy of the Aegis
+library.
 
 **Step 2 — install the skills into your product folder.** Follow the
 [starter package's install procedure](docs/consumer-starter-package.md#7-the-install-procedure)
