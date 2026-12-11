@@ -902,6 +902,12 @@ gate, no receipt row and no bound field, and where
 review-head budget or [the bound fields](#the-bound-fields) are stricter,
 they govern.
 
+**The review economy rule also carries three practices: a pre-publication
+independent review of the commit and the pull request body, a one-pass body,
+and a body-only correction path at an unchanged head.** They are stated once in
+`AGENTS.md` under "Review economy rule"; this paragraph points to them and
+states none of their conditions. That rule governs.
+
 Risk tiering and validation depth are decided here. Approval routing is not: it
 stays with `change-classification-gate` and `human-approval-boundary`.
 
