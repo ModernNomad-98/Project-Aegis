@@ -85,12 +85,18 @@ STARTER_DOC = REPO_ROOT / "docs" / "consumer-starter-package.md"
 ROUTE_B_CARD = REPO_ROOT / "docs" / "consumer-route-b-card.md"
 VALIDATOR_TESTS = TESTS_DIR / "test_validator.py"
 
-# The Route B card's P9 receipt values, and the install record line that must
-# repeat them exactly. The card is a checklist for a non-technical reader, so
-# its three numbers have to track the harness constants and the written record.
-CARD_RECEIPT = re.compile(
-    r"check `rows=(\d+)`,\s*`serialized_bytes=(\d+)` and the full aggregate\s*"
-    r"`([0-9a-f]{64})`", re.S)
+# The Route B card's three receipt representations and the install record line
+# they must all agree on: the console P9 line, the saved record line, and the
+# three read-only Select-String checks the card tells a reader to run against
+# that saved line. The card is a checklist for a non-technical reader, so its
+# numbers and its labels have to track the harness and the written record.
+CARD_P9_LINE = re.compile(
+    r"P9: rows=(\d+) serialized_bytes=(\d+) aggregate=([0-9a-f]{64})")
+CARD_RECORD_LINE = re.compile(
+    r"^[ \t]*`?- Rows: (\d+); serialized bytes: (\d+); aggregate: ([0-9a-f]{64})`?[ \t]*$",
+    re.M)
+CARD_RECORD_CHECKS = re.compile(
+    r"Select-String -LiteralPath \$record -SimpleMatch '([^']+)'")
 RECORD_RECEIPT = re.compile(
     r"^- Rows: (\d+); serialized bytes: (\d+); aggregate: ([0-9a-f]{64})$",
     re.M)
@@ -284,6 +290,35 @@ class TestStarterRefusals(unittest.TestCase):
             env=env, capture_output=True, text=True,
             encoding="utf-8", errors="replace", timeout=600,
         )
+
+    def _card_check_hits(self, pwsh: str, tmp: Path, checks, record: Path,
+                         tag: str) -> list[bool]:
+        """Run each Route B card check against one record; one hit flag each.
+
+        The check text is copied from the card verbatim, and the caller asserts
+        it equals the published field, so a drifted card fails here instead of
+        testing a private reimplementation of the reader's command.
+        """
+        hits = []
+        for index, check in enumerate(checks):
+            script = tmp / ("card-check-%s-%d.ps1" % (tag, index))
+            literal = str(record).replace("'", "''")
+            script.write_text(
+                "$record = '" + literal + "'\n"
+                "Select-String -LiteralPath $record -SimpleMatch '"
+                + check.replace("'", "''") + "'\n",
+                encoding="utf-8", newline="\n")
+            proc = subprocess.run(
+                [pwsh, "-NoProfile", "-File", str(script)],
+                capture_output=True, text=True, encoding="utf-8",
+                errors="replace", timeout=120,
+            )
+            self.assertEqual(
+                0, proc.returncode,
+                "the card's check %d exited %d\nstderr: %s"
+                % (index, proc.returncode, proc.stderr))
+            hits.append(bool(proc.stdout.strip()))
+        return hits
 
     def test_source_library_exits_40(self):
         """P1 (section 7, step 0): all four landmarks -> exit 40, no write."""
@@ -844,33 +879,92 @@ class TestStarterRefusals(unittest.TestCase):
                 _remove_pinned_worktree(source)
 
     def test_route_b_card_receipt_and_rejections(self):
-        """The card's P9 receipt is the install's; P8 rejects each wrong value.
+        """The card and page bind to a real receipt; P8 gates the bytes.
 
-        The Route B card tells a beginner to check three numbers in the install
-        record. If the card, the harness constants or the written record drift,
-        the checklist sends the reader to a false stop. This test binds the card
-        to the real record from a full install and then proves the P8 gate
-        rejects each of the three mismatches the card warns about: wrong rows,
-        wrong serialized bytes and a wrong aggregate. Verify mode is used for
-        the three refusals so the valid receipt is never replaced.
+        The Route B card tells a beginner to compare three fields of the saved
+        install record: `Rows:`, `serialized bytes:` and `aggregate:`. If the
+        card, the starter page, the harness or the written record drift, the
+        checklist sends the reader to a false stop, so this test binds the
+        card's console line, the page's saved record line and both sets of
+        three read-only checks to one full install. It then changes one field
+        of that saved record at a time (wrong rows, wrong serialized bytes,
+        wrong aggregate) and proves exactly one card check stops matching while
+        the other two still match. It also proves verify ignores a record that
+        says `Rows: 56`, printing no `P9:` line. Finally it proves the harness's
+        own gate: the aggregate comparison inside P8 exits 31 for each wrong
+        expectation, with no `P9:` line. Verify mode is used for those three
+        refusals so the valid record is never replaced; verify refuses
+        `-RecordPath` and never reads the saved record.
         """
         if not ROUTE_B_CARD.is_file():
             self.fail(f"the Route B card is missing: {ROUTE_B_CARD}")
+        if not STARTER_DOC.is_file():
+            self.fail(f"the starter page is missing: {STARTER_DOC}")
         card = ROUTE_B_CARD.read_text(encoding="utf-8")
-        match = CARD_RECEIPT.search(card)
-        self.assertIsNotNone(
-            match, "the Route B card does not state rows=, serialized_bytes= and "
-                   "the full aggregate in its P9 step")
-        card_receipt = (int(match.group(1)), int(match.group(2)), match.group(3))
+        page = STARTER_DOC.read_text(encoding="utf-8")
         published = (57, 7273,
                      "9982777ce54bdee2a2685437196333e7a4c9c2e56486c1163f236321616b2853")
-        self.assertEqual(published, card_receipt,
-                         "the Route B card receipt is not the published current one")
+        p9_line = CARD_P9_LINE.search(card)
+        self.assertIsNotNone(
+            p9_line, "the Route B card does not state the P9 console line")
+        self.assertEqual(
+            published,
+            (int(p9_line.group(1)), int(p9_line.group(2)), p9_line.group(3)),
+            "the Route B card's console P9 line is not the published one")
+        record_lines = CARD_RECORD_LINE.findall(card)
+        self.assertEqual(
+            1, len(record_lines),
+            "the Route B card must quote the saved record line exactly once")
+        self.assertEqual(
+            published,
+            (int(record_lines[0][0]), int(record_lines[0][1]),
+             record_lines[0][2]),
+            "the Route B card's saved record line is not the published one")
+        card_checks = CARD_RECORD_CHECKS.findall(card)
+        self.assertEqual(
+            ["- Rows: 57;", "serialized bytes: 7273;",
+             "aggregate: " + published[2]], card_checks,
+            "the Route B card must carry the three per-field read-only checks")
         for required in ("57 paths", "21 skills", "45 skill-directory",
                          "installed=57", "21/21", "36/36",
+                         "P8 is the check", "P9 is the receipt",
+                         "(matches the published value)",
+                         "prints a matching line only when its own field matches",
+                         "never opens the saved record",
                          "wrong rows, wrong serialized bytes or a wrong aggregate"):
             self.assertIn(required, card,
                           f"the Route B card no longer carries {required!r}")
+        self.assertNotIn("check `rows=", card,
+                         "the Route B card still carries the misleading rows= form")
+
+        # The starter page is the normative procedure, so it must carry the
+        # same record line, the same three checks and the same verify
+        # statement as the card. Binding only the card is how the page's false
+        # "-Verify output uses rows=" sentence passed the suite.
+        page_record_lines = CARD_RECORD_LINE.findall(page)
+        self.assertEqual(
+            1, len(page_record_lines),
+            "the starter page must quote the saved record line exactly once")
+        self.assertEqual(
+            published,
+            (int(page_record_lines[0][0]), int(page_record_lines[0][1]),
+             page_record_lines[0][2]),
+            "the starter page's saved record line is not the published one")
+        self.assertEqual(
+            card_checks, CARD_RECORD_CHECKS.findall(page),
+            "the starter page's per-field checks differ from the card's")
+        page_flat = " ".join(page.split())
+        for required in ("prints the five `P8:` lines and no `P9:` line",
+                         "no `rows=` or `serialized_bytes=` field",
+                         "prints a matching line only when its own field matches",
+                         "never opens a saved record"):
+            self.assertIn(required, page_flat,
+                          f"the starter page no longer carries {required!r}")
+        for stale in ("the `-Verify` output use `rows=`",
+                      "The harness console and the `-Verify` output write",
+                      "check `rows="):
+            self.assertNotIn(stale, page_flat,
+                             f"the starter page still carries {stale!r}")
 
         pwsh, sh = self._harness_host()
         with tempfile.TemporaryDirectory() as td:
@@ -900,13 +994,113 @@ class TestStarterRefusals(unittest.TestCase):
                 record_receipt = (int(written.group(1)), int(written.group(2)),
                                    written.group(3))
                 self.assertEqual(
-                    card_receipt, record_receipt,
-                    "the Route B card and the written install record disagree")
+                    published, record_receipt,
+                    "the written install record is not the published receipt")
+                self.assertEqual(
+                    card_checks[0], "- Rows: %d;" % record_receipt[0],
+                    "the card's Rows: check does not bind the saved record")
+                self.assertEqual(
+                    card_checks[1],
+                    "serialized bytes: %d;" % record_receipt[1],
+                    "the card's serialized-bytes check does not bind the saved record")
+                self.assertEqual(
+                    card_checks[2], "aggregate: " + record_receipt[2],
+                    "the card's aggregate check does not bind the saved record")
+                print(f"saved record line: {written.group(0)}", flush=True)
 
-                # Three refusal cases. Each mutation changes one published
-                # expectation; the installed tree and its record stay valid, so
-                # the only reason to stop is the mismatched receipt value.
+                # The card's three per-field checks, run against the saved
+                # record. One field changes at a time, so exactly one check must
+                # stop matching while the other two still match; verify is not
+                # involved, because verify never opens the record.
+                record_raw = record.read_bytes().decode("utf-8")
+                self.assertEqual(
+                    [True, True, True],
+                    self._card_check_hits(pwsh, tmp, card_checks, record, "valid"),
+                    "the card's checks do not accept the saved record")
+
+                # The page's central warning: a saved record that says Rows: 56
+                # still leaves verify at exit 0, because verify never opens it.
+                corrupted_text, count = re.subn(
+                    r"(?m)^- Rows: \d+;", "- Rows: 56;", record_raw)
+                self.assertEqual(
+                    1, count, "the saved record did not carry one Rows: field")
+                record.write_bytes(corrupted_text.encode("utf-8"))
+                corrupted_before = record.read_bytes()
+                try:
+                    corrupted_verify = subprocess.run(
+                        [pwsh, "-NoProfile", "-File", str(harness),
+                         "-Src", str(source), "-Tgt", str(target), "-Verify"],
+                        env=env, capture_output=True, text=True,
+                        encoding="utf-8", errors="replace", timeout=600,
+                    )
+                    corrupted_after = record.read_bytes()
+                finally:
+                    record.write_bytes(record_raw.encode("utf-8"))
+                self.assertEqual(
+                    0, corrupted_verify.returncode,
+                    "verify did not ignore a saved record that says Rows: 56\n"
+                    f"stdout: {corrupted_verify.stdout}\n"
+                    f"stderr: {corrupted_verify.stderr}")
+                corrupted_p8 = [
+                    line for line in corrupted_verify.stdout.splitlines()
+                    if line.startswith("P8: ")]
+                self.assertEqual(5, len(corrupted_p8), corrupted_verify.stdout)
+                self.assertNotIn("P9:", corrupted_verify.stdout,
+                                 corrupted_verify.stdout)
+                self.assertNotIn("rows=", corrupted_verify.stdout,
+                                 corrupted_verify.stdout)
+                self.assertNotIn("serialized_bytes=", corrupted_verify.stdout,
+                                 corrupted_verify.stdout)
+                self.assertEqual(
+                    corrupted_before, corrupted_after,
+                    "verify changed the saved record that says Rows: 56")
+
+                record_fields = (
+                    ("wrong rows", r"(?m)^- Rows: \d+;", "- Rows: 56;",
+                     (56, 7273, published[2]), [False, True, True]),
+                    ("wrong serialized bytes", r"serialized bytes: \d+;",
+                     "serialized bytes: 7272;", (57, 7272, published[2]),
+                     [True, False, True]),
+                    ("wrong aggregate", published[2], "0" * 64,
+                     (57, 7273, "0" * 64), [True, True, False]),
+                )
+                for index, (label, pattern, replacement, fields,
+                            expected_hits) in enumerate(record_fields):
+                    with self.subTest(record_case=label):
+                        mutated_text, count = re.subn(
+                            pattern, replacement, record_raw)
+                        self.assertEqual(
+                            1, count,
+                            f"the saved record did not carry exactly one {label} field")
+                        parsed = RECORD_RECEIPT.search(
+                            mutated_text.replace("\r\n", "\n"))
+                        self.assertIsNotNone(
+                            parsed, "the %s fixture lost its receipt line" % label)
+                        self.assertEqual(
+                            fields,
+                            (int(parsed.group(1)), int(parsed.group(2)),
+                             parsed.group(3)),
+                            f"the {label} fixture did not change exactly one field")
+                        mutated_record = tmp / ("saved-record-%d.md" % index)
+                        mutated_record.write_bytes(mutated_text.encode("utf-8"))
+                        self.assertEqual(
+                            expected_hits,
+                            self._card_check_hits(
+                                pwsh, tmp, card_checks, mutated_record,
+                                "mutated-%d" % index),
+                            f"the card's checks did not isolate {label}")
+                        print(
+                            "ok: saved record with %s matched %d of 3 card checks"
+                            % (label, sum(expected_hits)), flush=True)
+
+                # The harness's own gate. Each mutation changes one published
+                # expectation; the installed tree and its saved record stay
+                # valid, so the only reason to stop is the value the aggregate
+                # comparison inside P8 computes from the installed bytes.
                 harness_text = harness.read_text(encoding="utf-8")
+                self.assertIn(
+                    "-RecordPath is not allowed with -Verify", harness_text,
+                    "the harness no longer refuses -RecordPath with -Verify")
                 record_before = record.read_bytes()
                 target_before = _files(target)
                 cases = (
@@ -926,7 +1120,7 @@ class TestStarterRefusals(unittest.TestCase):
                 for index, (label, pattern, replacement, expected) in enumerate(cases):
                     with self.subTest(case=label):
                         mutated_text, count = re.subn(
-                            pattern, replacement, harness_text, count=1)
+                            pattern, replacement, harness_text)
                         self.assertEqual(
                             1, count,
                             f"the {label} fixture did not mutate exactly one constant")
@@ -945,15 +1139,16 @@ class TestStarterRefusals(unittest.TestCase):
                             f"stdout: {verify.stdout}\nstderr: {verify.stderr}")
                         self.assertIn("exit 31", verify.stderr, verify.stderr)
                         self.assertIn(expected, verify.stderr, verify.stderr)
+                        self.assertNotIn("P9:", verify.stdout, verify.stdout)
                         self.assertEqual(
                             record_before, record.read_bytes(),
-                            f"the {label} refusal changed the receipt")
+                            f"the {label} refusal changed the saved record")
                         self.assertEqual(
                             target_before, _files(target),
                             f"the {label} refusal changed the installed tree")
                         print(
-                            f"ok: {label} receipt refused at 31 ({expected})",
-                            flush=True)
+                            f"ok: {label} installed-byte mismatch refused at 31 "
+                            f"({expected})", flush=True)
             finally:
                 _remove_pinned_worktree(source)
 

@@ -518,7 +518,7 @@ The table below groups actions by `S` label; **it is not the execution order**. 
 | S3 Clone the pinned source | PowerShell 7 | P3: clone and check out the pinned commit as documented there, then verify HEAD, tree and clean status | HEAD = `7563dc15c8bceb473ab129c534e312b9cc684ea2`; tree = `a750ed95fee2011d51364894c0acdb8771dfe46c`; empty status | CP3 |
 | S4 Install-mode gate | PowerShell 7 | P2: save the published P2 block as `install-mode.ps1` in your helper folder outside the product repository; it validates your explicit `-Mode` and `-OwnerAuthorization` and the identity records | Exit 0 with the gate's acceptance line; nothing copied into the product (the helper `.ps1` is outside it) | CP4 |
 | S5 Install and verify | PowerShell 7 | P5–P9 / section 7.1: save the published harness as `install-starter.ps1` and run the documented invocation | Five `P8:` lines (`count_check=PASS installed=57 extra=0`, `manifest_pins=PASS 21/21`, `source_pins=PASS 36/36`, `siblings=PASS absent=0`, `forbidden=PASS none`), then the `P9: rows=57 serialized_bytes=7273 aggregate=9982777ce54bdee2a2685437196333e7a4c9c2e56486c1163f236321616b2853 (matches the published value)` line, exit 0, and the install record written | CP5 |
-| S6 Identify success (installation) | PowerShell 7 | Read the exit code, the five P8 lines, the P9 line and the record path; compare the aggregate with the published value; note the pinned clone and helper folder paths | Record at `docs/consumer-install-record.md` with `rows=57`, `serialized_bytes=7273`, aggregate `9982777ce54bdee2a2685437196333e7a4c9c2e56486c1163f236321616b2853`; no unexpected files; the clone and helper scripts remain outside the product repository | CP6 |
+| S6 Identify success (installation) | PowerShell 7 | Read the exit code, the five P8 lines, the P9 line and the record path; compare the record's `Rows:`, `serialized bytes:` and aggregate with the published values; note the pinned clone and helper folder paths | Record at `docs/consumer-install-record.md` with `Rows: 57`, `serialized bytes: 7273`, aggregate `9982777ce54bdee2a2685437196333e7a4c9c2e56486c1163f236321616b2853`; no unexpected files; the clone and helper scripts remain outside the product repository | CP6 |
 | S7 First useful task (CX-FT1) | A new **host-agent** session opened on your product folder (DeepSeek Harness reads `AGENTS.md`/`CLAUDE.md` but has **no proven tool gate**; instruction only) | Stage 1 requirements brief only, on a disposable repository or a dedicated branch (see the safety preconditions below) | `docs/requirements.md` and `docs/project-state.md` with the required sections; no code, commit or push | CP7 |
 | S8 Fresh-chat resumption | A new **host-agent** chat on the same product folder | Start a fresh chat and ask a **read-only** status question: "Where am I? Read `docs/project-state.md` and tell me the latest STATE SNAPSHOT and the next action; do not continue work yet." | The agent reports the latest STATE SNAPSHOT and next action without restarting; it makes no file changes during this check | CP8 |
 | S9 Refusal and recovery (failure-only) | PowerShell 7 and/or the product session | **Only when a step stops:** map the exact refusal to section 7.2; use its permitted next action; record what happened; resume at the failed step | A recorded refusal with its exact code and message plus the next action | CP9 (failure-only) |
@@ -549,7 +549,7 @@ Once installation is verified (CP6), the shared first useful task is a small **S
 
 **Safety preconditions (required).** Use a **disposable or empty product repository**, or a **dedicated branch** in your product repository created for this exercise (for example `git switch -c cx-ft1-exercise`). Before writing anything, check that `docs/requirements.md` and `docs/project-state.md` do **not** already exist in the folder you are using. If either file exists, **stop** — do not overwrite a real project file. This keeps the exercise away from real project records.
 
-**57-file pin and separate sessions (required).** Before S7, confirm the installation is the 57-file pin: the install record shows `rows=57`, `serialized_bytes=7273` and aggregate `9982777c…`, and CP6's five P8 lines matched. The November 14 42-row receipt is not evidence for this pin. Keep a private baseline inventory of the product folder outside the target. Run S7 and S8 in two genuinely separate sessions; S8 is read-only. Record CP7 and CP8 separately as OBSERVED, DEVIATED or UNRUN; they confer no J1 acceptance, readiness or human-usability credit.
+**57-file pin and separate sessions (required).** Before S7, confirm the installation is the 57-file pin: the install record shows `Rows: 57`, `serialized bytes: 7273` and aggregate `9982777c…`, and CP6's five P8 lines matched. The November 14 42-row receipt is not evidence for this pin. Keep a private baseline inventory of the product folder outside the target. Run S7 and S8 in two genuinely separate sessions; S8 is read-only. Record CP7 and CP8 separately as OBSERVED, DEVIATED or UNRUN; they confer no J1 acceptance, readiness or human-usability credit.
 
 **What Stage 1 is.** Stage 1 is requirements discovery only — the project-orchestrator's Understand-the-need stage, after Stage 0 startup and role recognition. The task stops after the Stage 1 summary: it does not start Stage 2 (product definition) and produces no code, tests, UI, spec, plan, commit or push.
 
@@ -1010,7 +1010,33 @@ commit needs the accepted non-owner identity, current authority and a DCO
 `Signed-off-by` trailer); the 57 rows (path, bytes, LF, SHA-256) in ordinal
 order; the aggregate with its row count and serialized byte length; the disclosed non-resolving source-repo citations (section 3: the scenario-a runbook and the two coverage-map links) and startup pointers; and the rule that a later
 mismatch is a stop. Without `-RecordPath` the harness still prints the three
-aggregate numbers. Then hand over to your host agent: the front door reads
+aggregate numbers.
+
+A record written by the harness carries one line with the three published values:
+
+    - Rows: 57; serialized bytes: 7273; aggregate: 9982777ce54bdee2a2685437196333e7a4c9c2e56486c1163f236321616b2853
+
+The saved record's labels are `Rows:` and `serialized bytes:` (with a colon); the
+install run's console P9 line uses `rows=` and `serialized_bytes=` for the same two
+numbers (section 9.2). The read-only `-Verify` run prints the five `P8:` lines and no
+`P9:` line, so it prints no `rows=` or `serialized_bytes=` field, and it never opens a
+saved record (section 7.2). Compare the record line, not the console labels. With
+`$record` set to the record path, each of these read-only commands prints a matching
+line only when its own field matches, so a command that prints nothing names the wrong
+field:
+
+    Select-String -LiteralPath $record -SimpleMatch '- Rows: 57;'
+    Select-String -LiteralPath $record -SimpleMatch 'serialized bytes: 7273;'
+    Select-String -LiteralPath $record -SimpleMatch 'aggregate: 9982777ce54bdee2a2685437196333e7a4c9c2e56486c1163f236321616b2853'
+
+No output is the stop signal: reject the receipt and compare the three fields with the
+published values to see which one differs. No automated step checks a saved record:
+`-Verify` refuses `-RecordPath` (section 7.2), re-reads the 57 installed files and
+compares the recomputed aggregate with its own built-in constants, so a record that says
+`Rows: 56` still leaves `-Verify` at exit 0. This comparison is the check that rejects
+it.
+
+Then hand over to your host agent: the front door reads
 `docs/project-state.md` first, finds none, proposes the cold-start document, and
 begins Stage 0.
 
@@ -1895,7 +1921,7 @@ Each code stops; none warns and continues.
 
 | Code | Meaning | What you see | Next permitted action |
 | --- | --- | --- | --- |
-| 1 | Prerequisite failure | `exit 1: no sh at <path>` from the published harness, or `STOP: no Git sh.exe found` from the prerequisite snippet; also a missing source/target clone, a `sh` that did not answer, a `-ModeGate` file whose SHA-256 is not the published `install-mode.ps1`, or, in verify mode, a junction, symbolic link or other reparse point on the target chain or a destination path (the install path refuses that same walk at 23). The source/target and gate checks run before any write. The published harness probes `sh` at the end of P8, so that path stops **after** the 57 files are written - the install is resumable from there and no record is written | Check that Git's `sh.exe` is found and the source/target paths exist, then re-run; the install is resumable from the post-copy stop. |
+| 1 | Prerequisite failure | `exit 1: no sh at <path>` from the published harness, or `STOP: no Git sh.exe found` from the prerequisite snippet; also a missing source/target clone, a `sh` that did not answer, a `-ModeGate` file whose SHA-256 is not the published `install-mode.ps1`, or, in verify mode, a `-RecordPath` (verify writes no record: `-RecordPath` is not allowed with `-Verify`), or a junction, symbolic link or other reparse point on the target chain or a destination path (the install path refuses that same walk at 23). The source/target and gate checks run before any write. The published harness probes `sh` at the end of P8, so that path stops **after** the 57 files are written - the install is resumable from there and no record is written | Check that Git's `sh.exe` is found and the source/target paths exist, or drop `-RecordPath` when using `-Verify`, then re-run; the install is resumable from the post-copy stop. |
 | 20 | Destination collision (skill file, guide or manifest) | The exact destination. P5 preflight collisions (foreign material in a skill directory, a differing or non-file guide/manifest leaf, or a regular file at a destination parent path) are refused **before any write**. A P6 copy-time collision (a file that appeared after P5 and differs) can occur **after earlier rows were copied**, so the target may be partially installed; nothing is overwritten. | Remove or rename the colliding destination, or choose a different target, then re-run. |
 | 21 | Unsafe or missing source path | The `..`/reparse-point segment or the missing file; nothing written | Supply the missing source file or remove the `..`/link path, then re-run; nothing was written. |
 | 22 | Startup-file conflict | The differing file; existing bytes unchanged | Move the existing startup file aside (after keeping a copy), then re-run; the installer never merges it in place. |
@@ -2384,6 +2410,13 @@ repository's evidence and does not replace the separate acceptance record.
   provenance rule for `agent-commit`).
 - The statement that a later mismatch is a stop.
 
+The record writes the aggregate on one line with its own labels: `- Rows: 57;
+serialized bytes: 7273; aggregate: <64-hex>`. The install run's console writes the
+same two numbers as `rows=` and `serialized_bytes=` (section 9.2); the read-only
+`-Verify` run prints the five `P8:` lines and no `P9:` line, so it has no `rows=` or
+`serialized_bytes=` field, and it never opens a saved record. Section 7 P9 gives the
+three read-only checks for that line, and states what `-Verify` does and does not check.
+
 The section 7.1 harness writes this file when given `-RecordPath`, so the record
 is produced by the same run that passed the checks; it is not retyped by hand.
 
@@ -2406,9 +2439,10 @@ reproduce it:
 5. **Encoding:** UTF-8 with no BOM. All paths are ASCII, so the serialization is
    stable.
 6. **Aggregate:** SHA-256 of the concatenated serialization, lowercase hex,
-   published with the row count and the serialization byte length
-   (`rows=57`, `serialized_bytes=7273` at the pin) so a mismatch is diagnosable by
-   inspection.
+   published with the row count and the serialization byte length so a mismatch is
+   diagnosable by inspection; the console labels are `rows=57` and
+   `serialized_bytes=7273` at the pin, while the saved record writes the same two
+   numbers as `Rows: 57` and `serialized bytes: 7273` (section 9.1).
 7. **Base value (commit `7563dc15c8bceb473ab129c534e312b9cc684ea2`):**
    `9982777ce54bdee2a2685437196333e7a4c9c2e56486c1163f236321616b2853` over
    **7,273** serialized bytes for **57** rows.

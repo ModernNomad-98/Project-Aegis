@@ -52,7 +52,7 @@ PowerShell 7 on your computer, except the product-work session in step 6. Start 
    and confirm the 57 paths the harness carries as `$package`: 21 skills carry 45 skill-directory
    files (21 `SKILL.md` + 24 references), plus the 2 startup files, the 9 path guides and the
    manifest. This is a definition step and writes nothing. Safe stop: yes.
-5. **P5-P9 — one harness run; expect five P8: lines and the P9: line.** Where: PowerShell 7, back in
+5. **P5-P9 — one harness run; P8 is the check and P9 is the receipt.** Where: PowerShell 7, back in
    your product folder. Save the published [harness (section 7.1)](consumer-starter-package.md#71-the-published-harness-p2-gate--p5-p9-runnable-as-written) as
    `C:\aegis-install\install-starter.ps1`. Define `$src = 'C:\aegis-install\Project-Aegis'`,
    run `Set-Location -LiteralPath $product`, define
@@ -61,18 +61,32 @@ PowerShell 7 on your computer, except the product-work session in step 6. Start 
    `pwsh -NoProfile -File 'C:\aegis-install\install-starter.ps1' -Src $src -Tgt $PWD -Sh $sh -Mode human-only
    -OwnerAuthorization '<your words>' -RecordPath $record`. The harness covers P5-P9: destination
    pre-checks, copy, eval refusal and verification, then the record (the record is optional for the
-   harness; this checklist passes it so CP6 can be checked). See: five `P8:` lines
-   (`count_check=PASS installed=57`, `manifest_pins=PASS 21/21`, the 36 source pins at
-   `source_pins=PASS 36/36`, `siblings=PASS absent=0`, `forbidden=PASS none`), the `P9:` line
-   (`rows=57`, `serialized_bytes=7273`), exit 0. If the harness exits non-zero, stop and use
+   harness; this checklist passes it so CP6 can be checked). **P8 is the check:** it prints
+   five `P8:` lines — `count_check=PASS installed=57 extra=0`, `manifest_pins=PASS 21/21`,
+   the 36 source pins at `source_pins=PASS 36/36`, `siblings=PASS absent=0`, and
+   `forbidden=PASS none` — and the aggregate comparison (57 rows, 7,273 serialized bytes, the
+   full aggregate) runs inside P8; a mismatch stops at exit 31 and prints no `P9:` line.
+   **P9 is the receipt:**
+   it prints `P9: rows=57 serialized_bytes=7273 aggregate=9982777ce54bdee2a2685437196333e7a4c9c2e56486c1163f236321616b2853 (matches the published value)`
+   and writes the record; those are console labels, with `=`. Exit 0. If the harness exits non-zero, stop and use
    [section 7.2](consumer-starter-package.md#72-exit-codes). Safe stop: yes — CP5.
-6. **P9 — read the install record, then start product work.** Where: PowerShell 7, then a new
-   host-agent session on your product folder. `notepad $record`; check `rows=57`,
-   `serialized_bytes=7273` and the full aggregate
-   `9982777ce54bdee2a2685437196333e7a4c9c2e56486c1163f236321616b2853` — expected for pin
-   `7563dc15` ([section 9.2](consumer-starter-package.md#92-the-aggregate-algorithm)). Reject the
-   receipt if any of the three differs: wrong rows, wrong serialized bytes or a wrong aggregate.
-   Then CP6, and CP7 in a new host-agent session: Stage 1 requirements only, no code yet.
+6. **P9 — read the saved record, then start product work.** Where: PowerShell 7, then a new
+   host-agent session on your product folder. `notepad $record`. The record does not use the console
+   labels; its receipt line is:
+   `- Rows: 57; serialized bytes: 7273; aggregate: 9982777ce54bdee2a2685437196333e7a4c9c2e56486c1163f236321616b2853`
+   (section 7 P9). Check `Rows: 57`, `serialized bytes: 7273` and the full aggregate `9982777c…` —
+   expected for pin `7563dc15` ([section 9.2](consumer-starter-package.md#92-the-aggregate-algorithm))
+   — and reject the receipt if any of the three differs:
+   wrong rows, wrong serialized bytes or a wrong aggregate. One read-only command per field checks
+   all three, and each prints a matching line only when its own field matches, so a command that
+   prints nothing names the wrong field:
+   `Select-String -LiteralPath $record -SimpleMatch '- Rows: 57;'`;
+   `Select-String -LiteralPath $record -SimpleMatch 'serialized bytes: 7273;'`;
+   `Select-String -LiteralPath $record -SimpleMatch 'aggregate: 9982777ce54bdee2a2685437196333e7a4c9c2e56486c1163f236321616b2853'`.
+   That comparison, not the harness, is what checks a saved receipt: `-Verify` re-reads the 57
+   installed files, prints the five `P8:` lines and exits 0, and it never opens the saved record
+   (`-RecordPath` is refused with `-Verify`, exit 1). Then CP6, and CP7 in a new host-agent session:
+   Stage 1 requirements only, no code yet.
 
 **This card restates commands from section 7; section 7 is the normative procedure. It adds no new command or claim.**
 
