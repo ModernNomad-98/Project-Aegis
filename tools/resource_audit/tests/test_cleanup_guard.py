@@ -49,6 +49,22 @@ def _blocked_urlopen(*args, **kwargs):
 _ORIGINAL_TEST_HOOKS = {}
 
 
+def _require_non_root_lane_fixture(case: str) -> None:
+    """Fail with an explicit UNRUN reason when uid 0 defeats the fixture.
+
+    POSIX fixtures are owned by the account running the tests. As uid 0 that
+    account is the coordinator, so the guard's lane-owned denial cannot be
+    exercised; the six owner/ACL cases must say that instead of failing with a
+    misleading assertion.
+    """
+    geteuid = getattr(os, "geteuid", None)
+    if geteuid is not None and geteuid() == 0:
+        raise AssertionError(
+            f"UNRUN: {case}: running as uid 0 makes POSIX fixtures "
+            "coordinator-owned, so the lane-owned denial cannot be exercised"
+        )
+
+
 def setUpModule():
     # Belt and braces: every test injects a fake issuer fetcher, and a test
     # that forgets one must not reach the network. The production-fetcher test
@@ -2211,6 +2227,7 @@ class ForwardIntegrityCases(unittest.TestCase):
             self.assertNotEqual(anchor.parent, ledger.parent)
 
     def test_state_root_security_is_checked(self):
+        _require_non_root_lane_fixture("state_root_security_is_checked")
         with tempfile.TemporaryDirectory() as tmp:
             parent = Path(tmp) / "parent"
             with windows_acl_support.lane_default_owner():
@@ -2325,6 +2342,7 @@ class ForwardIntegrityCases(unittest.TestCase):
         self.assertEqual(active.execute_calls, [])
 
     def test_lane_writable_anchor_directory_is_denied(self):
+        _require_non_root_lane_fixture("lane_writable_anchor_directory_is_denied")
         with tempfile.TemporaryDirectory() as tmp:
             parent = Path(tmp) / "parent"
             with windows_acl_support.lane_default_owner():
@@ -2591,6 +2609,7 @@ class ForwardIntegrityCases(unittest.TestCase):
             self.assertIn("already exists", str(raised.exception))
 
     def test_migration_refuses_a_lane_owned_state_root(self):
+        _require_non_root_lane_fixture("migration_refuses_a_lane_owned_state_root")
         with tempfile.TemporaryDirectory() as tmp:
             parent = Path(tmp) / "parent"
             with windows_acl_support.lane_default_owner():
@@ -2880,6 +2899,7 @@ class TrustAnchorCases(unittest.TestCase):
         )
 
     def test_lane_created_default_store_is_denied(self):
+        _require_non_root_lane_fixture("lane_created_default_store_is_denied")
         with tempfile.TemporaryDirectory() as tmp:
             parent = Path(tmp) / "parent"
             with windows_acl_support.lane_default_owner():
@@ -2993,6 +3013,7 @@ class TrustAnchorCases(unittest.TestCase):
         self.assertTrue(any("symlink" in item for item in errors), errors)
 
     def test_secure_path_rejects_a_lane_owned_store(self):
+        _require_non_root_lane_fixture("secure_path_rejects_a_lane_owned_store")
         with tempfile.TemporaryDirectory() as tmp:
             parent = Path(tmp) / "parent"
             with windows_acl_support.lane_default_owner():
@@ -3047,6 +3068,7 @@ class AnchorKeyCases(unittest.TestCase):
         self.assertFalse(key.exists())
 
     def test_lane_owned_anchor_key_is_denied(self):
+        _require_non_root_lane_fixture("lane_owned_anchor_key_is_denied")
         with tempfile.TemporaryDirectory() as tmp:
             parent = Path(tmp) / "parent"
             with windows_acl_support.lane_default_owner():
