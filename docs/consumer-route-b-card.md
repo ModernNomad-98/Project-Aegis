@@ -11,13 +11,13 @@ PowerShell 7 on your computer, except the product-work session in step 6. Start 
 
 1. **P0 + P1 — open your product folder and prove the role.** Where: PowerShell 7. Set
    `$ErrorActionPreference = 'Stop'`. If you already have a product folder, run
-   `$product = '<your product folder>'` and
-   `Set-Location -LiteralPath $product -ErrorAction Stop`; if not, run
-   `$product = Join-Path $HOME 'my-product'`,
-   `if (Test-Path -LiteralPath $product) { throw 'STOP: the new-product path already exists; choose a new folder' }`,
-   `New-Item -ItemType Directory -Path $product`, then
-   `Set-Location -LiteralPath $product -ErrorAction Stop` and
-   `if (-not (Test-Path -LiteralPath '.git')) { git init }`; check `$LASTEXITCODE` after it.
+   `$product = '<your product folder>'`,
+   `Set-Location -LiteralPath $product -ErrorAction Stop`, and
+   `if (-not (Test-Path -LiteralPath '.git')) { git init }`; if not, run one grouped
+   `if/else` so a rejected path cannot fall through:
+   `$product = Join-Path $HOME 'my-product'`;
+   `if (Test-Path -LiteralPath $product) { throw 'STOP: the new-product path already exists; choose a new folder' } else { New-Item -ItemType Directory -Path $product; Set-Location -LiteralPath $product -ErrorAction Stop; if (-not (Test-Path -LiteralPath '.git')) { git init } }`.
+   Check `$LASTEXITCODE` after the group.
    Prove the root:
    `$prefix = "$(git rev-parse --show-prefix)"`; if `$LASTEXITCODE` is not 0, run
    `git rev-parse --show-toplevel`, go there, or stop; if `$prefix.Trim()` is non-empty you are

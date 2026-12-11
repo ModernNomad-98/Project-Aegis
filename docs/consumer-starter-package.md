@@ -603,12 +603,12 @@ session instead of reporting a code.
 ### P0 — Record the host
 
 Record `$PSVersionTable.PSVersion.ToString()`, `git --version`, the resolved `sh`
-path and your host agent's version. If the host agent does not display a version, record `host-agent: unknown` and where you looked; do not invent a value. The install record stores only the PowerShell, Git and shell values, so keep the host-agent observation in your own run notes. Resolve the shell explicitly rather than
-trusting PATH: test `C:\Program Files\Git\bin\sh.exe`, then
-`C:\Program Files\Git\usr\bin\sh.exe`, and if neither exists derive it from
+path and your host agent's version. If the host agent does not display a version, record `host-agent: unknown` and where you looked; do not invent a value. The install record stores only the PowerShell, Git and shell values, so keep the host-agent observation in your own run notes. Resolve the shell from PATH first, then test
+`C:\Program Files\Git\bin\sh.exe` and `C:\Program Files\Git\usr\bin\sh.exe`, then derive it from
 `(Get-Command git).Source` (Git's `cmd\git.exe` sits beside a `bin` and a `usr\bin`
-that both carry `sh.exe`). Confirm the resolved path with `& <path> -c 'echo ok'`
-and stop if it does not print `ok`; a bare `sh` or `bash` is not a substitute.
+that both carry `sh.exe`), and on non-Windows fall back to `/bin/sh` or `/usr/bin/sh`.
+The resolved path must be absolute and must print `ok` when run as `& <path> -c 'echo ok'`;
+a bare `sh` or `bash` is accepted only if it resolves to such an absolute path.
 These version and shell values go into the install record (the host-agent observation
 stays in your own run notes); a run on a different build is a different environment,
 not a repeat.
@@ -637,6 +637,7 @@ if (-not $sh) {
   if ($PSCommandPath) { exit 1 } else { return }
 } else {
   $ok = & $sh -c 'echo ok'
+  Write-Output $ok
   if ($ok -ne 'ok') {
     [Console]::Error.WriteLine('STOP: sh did not print ok')
     if ($PSCommandPath) { exit 1 } else { return }
