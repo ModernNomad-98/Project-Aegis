@@ -14,7 +14,8 @@ PowerShell 7 on your computer, except the product-work session in step 6. Start 
    `$product = '<your product folder>'` and
    `Set-Location -LiteralPath $product -ErrorAction Stop`; if not, run
    `$product = Join-Path $HOME 'my-product'`,
-   `New-Item -ItemType Directory -Path $product -Force`, then
+   `if (Test-Path -LiteralPath $product) { throw 'STOP: the new-product path already exists; choose a new folder' }`,
+   `New-Item -ItemType Directory -Path $product`, then
    `Set-Location -LiteralPath $product -ErrorAction Stop` and
    `if (-not (Test-Path -LiteralPath '.git')) { git init }`; check `$LASTEXITCODE` after it.
    Prove the root:
@@ -29,14 +30,14 @@ PowerShell 7 on your computer, except the product-work session in step 6. Start 
    if the folder is the source library (exit 40) or the role is ambiguous, stop — move or choose a
    clean product folder, never delete files to fix it. Safe stop: no product or package files have
    changed (`git init` creates only `.git\`).
-2. **P2 — state the mode and the owner's words, then set both identities.** Where: PowerShell 7 in
-   your product folder. Create the helper folder with
-   `New-Item -ItemType Directory -Force 'C:\aegis-install'`, save the published P2 block there as
-   `install-mode.ps1`, and run it: `pwsh -NoProfile -File 'C:\aegis-install\install-mode.ps1' -Tgt $PWD -Mode human-only
-   -OwnerAuthorization '<your words>'`. Then set the owner record and the commit identity:
+2. **P2 — set both identities before the gate.** Where: PowerShell 7 in
+   your product folder. Set the owner record and the commit identity first:
    `git config --local aegis.ownerName "<name>"`, `git config --local aegis.ownerEmail "<email>"`,
    `git config --local user.name "<name>"`, `git config --local user.email "<email>"`; check
-   `$LASTEXITCODE` after each command. The `agent-commit` identity must differ from the owner;
+   `$LASTEXITCODE` after each command. Then create the helper folder with
+   `New-Item -ItemType Directory -Force 'C:\aegis-install'`, save the published P2 block there as
+   `install-mode.ps1`, and run it: `pwsh -NoProfile -File 'C:\aegis-install\install-mode.ps1' -Tgt $PWD -Mode human-only
+   -OwnerAuthorization '<your words>'`. The `agent-commit` identity must differ from the owner;
    `human-only` still needs a parsable identity. See
    [section 8](consumer-starter-package.md#8-the-two-identity-records). Safe stop: yes — only local
    Git config changes.
@@ -71,7 +72,7 @@ PowerShell 7 on your computer, except the product-work session in step 6. Start 
    and writes the record; those are console labels, with `=`. Exit 0. If the harness exits non-zero, stop and use
    [section 7.2](consumer-starter-package.md#72-exit-codes). Safe stop: yes — CP5.
 6. **P9 — read the saved record, then start product work.** Where: PowerShell 7, then a new
-   host-agent session on your product folder. `notepad $record`. The record does not use the console
+   host-agent session on your product folder. `Get-Content -LiteralPath $record`. The record does not use the console
    labels; its receipt line is:
    `- Rows: 57; serialized bytes: 7273; aggregate: 9982777ce54bdee2a2685437196333e7a4c9c2e56486c1163f236321616b2853`
    (section 7 P9). Check `Rows: 57`, `serialized bytes: 7273` and the full aggregate `9982777c…` —
