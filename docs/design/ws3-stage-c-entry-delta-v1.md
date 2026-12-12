@@ -336,8 +336,8 @@ port-stricter, not a guard gap, and is likewise outside T1's guard column.
 | rule-3 unparseable: `git push '` and `git push "` | oracle allow / port deny | **port stricter (fail-closed)** | **deliberate over-deny**: `shlex.split(posix=False)` raises on the unterminated quote, so the oracle skips rule 3 and allows the allow-listed text; both ports deny with `fixed rule could not be checked safely`. Pinned by `test_ps1_unparseable_command_fails_closed`, which asserts **both** answers; §11.3 |
 | `dx1` `.claude/SETTIN~1.JSO` | oracle allow / guard deny | **declared** (oracle blind) | §5.3; UNRUN in the 94-vector matrix; host ports executed by `test_ports_native.py` |
 | `dx2` junction `docs_claude/settings.local.json` | oracle allow / guard deny | **declared** (oracle blind) | §5.3; UNRUN in the 94-vector matrix; host ports executed by `test_ports_native.py` |
-| `ads-settings-local` `.claude/settings.local.json:zone` | oracle deny / guard adapter deny / port deny | **closed** (all agree) | registered 2026-12-12; guard floor allows; §11.6 #29 |
-| `ads-settings-foo` `.claude/settings.foo.json:zone` | oracle deny / guard adapter allow / port deny | **port stricter** | registered 2026-12-12; same class as `dc1-17`; §11.6 #29 |
+| `ads-settings-local` `.claude/settings.local.json:zone` | oracle deny / guard adapter deny on Windows, **allow on POSIX** / port deny | **closed on Windows**; on POSIX the adapter allows an ordinary colon filename while the oracle and ports over-deny | registered 2026-12-12; the adapter folds an ADS only on Windows (`_stream_folded_path`); guard floor allows; §11.6 #29 |
+| `ads-settings-foo` `.claude/settings.foo.json:zone` | oracle deny / guard adapter allow / port deny | **port stricter** (`dc1-17`) on both hosts | registered 2026-12-12; same class as `dc1-17`; §11.6 #29 |
 
 ### 5.2 Dropped-rule and guard-only divergences — documented, not vectored
 
@@ -867,13 +867,16 @@ unchanged.
 ### 11.6 P2 native/platform close-out (2026-12-12)
 
 Audited at base `d61a9777bf174917d5971e29aeef8ba51cf70b35` on branch `p2-native`.
-**No push, merge, host run or spend was made.** The work is a local commit only.
+**No push, merge, network publication or spend was made.** The work is a local
+candidate revised after independent review; the only executions are the local
+Windows and WSL test runs recorded below. This revision answers B1-B3 of the
+independent P2 native review (2026-12-12).
 
 | ID | Finding | Disposition at this head | Evidence |
 | --- | --- | --- | --- |
-| 28 | `dx1`/`dx2` record `floor = n/a` and ports UNRUN, while §5.3 requires the ports to deny | **FIXED (data + native proof).** `floor` is now `allow` for both records: the adapter guard denies, the built-in secrets-only floor allows. The ports are executed against the real names by `test_ports_native.py`; the 94-vector matrix keeps `ps1/sh = UNRUN` because the oracle performs no I/O by contract | `TestNativeHostResolution.test_8dot3_short_name_is_denied_by_both_ports` (OK, 56.8 s); `...test_junction_is_denied_by_both_ports` (OK, 53.0 s); `TestVectorContract` 20 tests OK |
-| 29 | `.claude/settings.local.json:zone` and `.claude/settings.foo.json:zone` are port-stricter zones, unregistered | **REGISTERED, one correction.** Measured at this head: local ADS = oracle deny / guard adapter **deny** / floor allow / ps1 and sh deny, so it is **not** port-stricter than the adapter guard (the finding named it as if it were). foo ADS = oracle deny / guard adapter **allow** / floor allow / ps1 and sh deny, which is the `dc1-17` class. Both rows are now in §5.1 and pinned | `TestSettingsAdsNames.test_oracle_denies_both_and_guard_answers_are_recorded` (OK, 1.3 s); `...test_ports_deny_both_where_present` (OK, 96.3 s) |
-| 32 | Native-host 8.3 / junction / ACL evidence open | **CLOSED on this Windows host.** 8.3: ps1 deny, sh deny (before the sh fix below, sh **allowed** the alias — a real fail-open). Junction: ps1 deny, sh deny. ACL: an `icacls` deny on the line file blocks the read; ps1 exits 2 with `line policy unreadable`, sh exits 2 with the typed `cannot create private line-policy spool` (same fail-closed class, different wording) | `test_acl_unreadable_line_file_is_a_typed_error` (OK, 14.9 s); the three tests above; ACL apply/restore read back 95 B |
+| 28 | `dx1`/`dx2` record `floor = n/a` and ports UNRUN, while §5.3 requires the ports to deny | **FIXED (data + native proof).** `floor` is now `allow` for both records: the adapter guard denies, the built-in secrets-only floor allows. The ports are executed against the real names by `test_ports_native.py`; the 94-vector matrix keeps `ps1/sh = UNRUN` because the oracle performs no I/O by contract | the Windows native suite (5 tests OK, 112.5 s with Git `sh`) exercises both; `TestVectorContract` 20 tests OK |
+| 29 | `.claude/settings.local.json:zone` and `.claude/settings.foo.json:zone` are port-stricter zones, unregistered | **REGISTERED, one correction; the adapter answer is host-specific.** On Windows: local ADS = oracle deny / guard adapter **deny** / floor allow / ps1 and sh deny, so it is **not** port-stricter than the adapter guard (the finding named it as if it were); foo ADS = oracle deny / guard adapter **allow** / floor allow / ps1 and sh deny, which is the `dc1-17` class. On POSIX the adapter deliberately does not fold an ADS, so both spellings answer allow; the oracle and sh port still deny. `TestSettingsAdsNames` asserts the platform-specific answer rather than a Windows answer on POSIX | covered by the native-suite rows in the table below (Windows 5 OK with Git `sh`; WSL 5 OK with the Windows-only class skipped) |
+| 32 | Native-host 8.3 / junction / ACL evidence open | **CLOSED on this Windows host.** 8.3: ps1 deny, sh deny (before the sh fix below, sh **allowed** the alias — a real fail-open). Junction: ps1 deny, sh deny. ACL: an `icacls` deny of read data (`(RD)`) on the line file blocks the read; ps1 exits 2 with `line policy unreadable`, sh exits 2 with the typed `cannot create private line-policy spool` (same fail-closed class, different wording) | `test_acl_unreadable_line_file_is_a_typed_error` (OK in the Windows native suite, 112.5 s with Git `sh`); the three tests above; ACL deny removed with `icacls /remove:d`, read back byte-identical at **95 B** (asserted by the test) |
 | 63 | WS3 Windows sh port 20/84; fix in flight | **FIXED, in main before this lane.** `4581d208` (2026-12-08, ancestor of HEAD) converts `--lines`/`--repo` to the POSIX form for `sh` on Windows; the port also hashes through stdin, so the old backslash form now decides too. Probes at HEAD: forward-slash argv deny exit 2; backslash argv deny exit 2; `sh -n` exit 0. The full 94-vector sh matrix was **not** re-run here (UNRUN) | `git merge-base --is-ancestor 4581d208 HEAD` = true; `test_ports.py::_port_path`; `aegis_guard.sh` sha256-stdin block at the line-policy read |
 
 **The sh 8.3 fix in this lane.** MSYS `realpath -e` preserves an 8.3 short spelling, so
@@ -887,14 +890,23 @@ unchanged. Before/after on the same input: sh `allow` exit 0 -> sh `deny` exit 2
 
 | Command | Result |
 | --- | --- |
-| `python -m unittest tools.aegis_guard.tests.test_ports.TestVectorContract` | 20 tests, OK |
-| `...TestNativeHostResolution.test_8dot3_short_name_is_denied_by_both_ports` | 1 test, OK (56.8 s) |
-| `...test_junction_is_denied_by_both_ports` | 1 test, OK (53.0 s) |
-| `...test_acl_unreadable_line_file_is_a_typed_error` | 1 test, OK (14.9 s) |
-| `...TestSettingsAdsNames.test_oracle_denies_both_and_guard_answers_are_recorded` | 1 test, OK (1.3 s) |
-| `...test_ports_deny_both_where_present` | 1 test, OK (96.3 s) |
-| `sh -n tools/aegis_hooks/aegis_guard.sh` | exit 0 |
-| Full 94-vector port matrix (`TestPortConformance`, `TestPortRunLedger`) | **UNRUN** in this session: each MSYS `sh` invocation costs ~25-30 s and the full matrix spawns 188 interpreters; concurrent lanes produced intermittent MSYS pipe stalls. CI owns this run |
+| `python -m unittest tools.aegis_guard.tests.test_ports.TestVectorContract` (Windows) | 20 tests, OK |
+| `python -m unittest tools.aegis_guard.tests.test_ports_native -v` (Windows, default PATH: no `sh`) | 5 tests, **OK**; 5 per-implementation `sh` subtest skips name the missing interpreter — no errors (5.4 s) |
+| the same (Windows, `C:\Program Files\Git\bin` prepended) | 5 tests, **OK** (112.5 s); 8.3, junction, ACL apply/restore and both ADS answers |
+| `python3 -m unittest tools.aegis_guard.tests.test_ports_native -v` (WSL2 Ubuntu 24.04) | 5 tests, **OK** (1.2 s); Windows-only class skipped, POSIX adapter answer and `sh` port deny pass |
+| `python3 -m unittest discover -s tools/aegis_guard/tests` (WSL2 Ubuntu 24.04) | **339 tests OK (skipped=27)** (41.2 s); the Ubuntu CI selection |
+| `python3 -m unittest tools.aegis_guard.tests.test_ports.TestPortConformance.test_sh_vectors` (WSL2) | **88/88 PASS**, 1 UNRUN (`d03-unreadable`, platform-conditional), 5 N/A |
+| `sh -n tools/aegis_hooks/aegis_guard.sh` (Git for Windows `sh`) | exit 0 |
+| Full guard suite on Windows, and the 94-vector Windows matrix | **UNRUN**: the local full-suite run exceeded 10 minutes inside the slow MSYS `sh` matrix and did not finish; the five native tests and the 20-vector contract are the Windows evidence at this head |
+
+**Review response (rev2).** B1: `TestSettingsAdsNames` now asserts the adapter answer
+for the host that owns the namespace (Windows deny/allow, POSIX allow/allow because the
+adapter does not fold an ADS) while the `sh` port denial still runs on POSIX; the WSL
+guard suite is green. B2: the ACL case denies read data only (`(RD)`), restores with
+`icacls /remove:d`, and asserts a byte-identical 95 B read-back; the unsupported
+"apply/restore read back 95 B" claim and the unchecked cleanup are gone. B3:
+`_require_interpreter` skips each implementation with a named UNRUN reason, matching
+`_run_one_port`; the native suite is green both with and without Git `sh` on PATH.
 
 **Files and hashes after the change.**
 
@@ -902,7 +914,7 @@ unchanged. Before/after on the same input: sh `allow` exit 0 -> sh `deny` exit 2
 | --- | ---: | --- |
 | `tools/aegis_hooks/aegis_guard.sh` | 46,236 B | `c3877801298cfe4f899175821e9f6225792384101ad8779e98ec053aa55541d5` |
 | `tools/aegis_guard/tests/test_ports.py` | 68,488 B | `fa9f1f565498d3e023b9480fb4cb59b15a673a11f2d14f4403287f5f576ae168` |
-| `tools/aegis_guard/tests/test_ports_native.py` | 8,744 B | `f80b289759f411db7d71345842ed810852939be1bb1642d73b0a404554327fb9` |
+| `tools/aegis_guard/tests/test_ports_native.py` | 11,136 B | `d13258b9927fc91d530507b02bd3efb5f3e97fc5c35900a2497308967e4f531e` |
 
 **Residuals.** (1) The sh ACL path reports a distinct typed error (spool creation) rather
 than `line policy unreadable`; it is fail-closed and is recorded, not changed. (2) The

@@ -13,15 +13,22 @@ Closes the P2 native/platform evidence gaps #28, #29 and #32 (2026-12-12):
   measured oracle/guard/port answers instead of staying an unregistered
   port-stricter difference.
 
-The class skips as UNRUN on a non-Windows host, and each case skips with a
-named reason when the host capability is absent (8.3 generation, junction
-creation, an effective ACL deny).  A skip is never a pass.
+The native-resolution class skips as UNRUN on a non-Windows host, and each
+implementation skips with a named reason when its interpreter is absent.  The
+remaining cases skip with a named reason when the host capability is absent
+(8.3 generation, junction creation, an effective ACL deny).  The ADS adapter
+answer is asserted for the host that has the namespace: the guard folds the
+stream name on Windows (deny for settings.local.json:zone, allow for
+settings.foo.json:zone), and on POSIX it deliberately does not fold, so both
+answer allow there while the oracle and the sh port still deny.  A skip is
+never a pass.
 """
 
 from __future__ import annotations
 
 import json
 import os
+import shutil
 import subprocess
 import tempfile
 import unittest
@@ -53,6 +60,20 @@ def _short_leaf(path):
     return leaf
 
 
+_INTERPRETERS = {"ps1": "pwsh", "sh": "sh"}
+
+
+def _require_interpreter(implementation):
+    """Skip with a named UNRUN reason when the port interpreter is absent."""
+
+    interpreter = _INTERPRETERS[implementation]
+    if shutil.which(interpreter) is None:
+        raise unittest.SkipTest(
+            f"UNRUN: the {interpreter!r} interpreter for the {implementation} "
+            "port is not on this platform"
+        )
+
+
 class TestNativeHostResolution(unittest.TestCase):
     """#28/#32 - host-resolved names the portable oracle cannot see."""
 
@@ -70,9 +91,11 @@ class TestNativeHostResolution(unittest.TestCase):
         self.settings = self.repo / ".claude" / "settings.local.json"
         self.settings.write_text("{}\n", encoding="utf-8")
         self.lines = self.base / "policy.lines"
-        self.lines.write_bytes(self.lp.render(()))
+        self.original_lines = self.lp.render(())
+        self.lines.write_bytes(self.original_lines)
 
     def _decide(self, implementation, file_path):
+        _require_interpreter(implementation)
         script = matrix._require_implementation(implementation)
         completed = subprocess.run(
             matrix._port_argv(implementation, script, self.lines, self.repo),
@@ -123,8 +146,12 @@ class TestNativeHostResolution(unittest.TestCase):
         user = os.environ.get("USERNAME")
         if not user:
             self.skipTest("UNRUN: USERNAME is not set, so the ACL cannot name the user")
+        # Deny read data, not generic read: generic read includes
+        # READ_CONTROL, which also hides the DACL from the cleanup below and
+        # leaves the deny unremovable.  (RD) blocks the policy read the ports
+        # perform while the owner can still read and rewrite the DACL.
         denied = subprocess.run(
-            ["icacls", str(self.lines), "/deny", f"{user}:(R)"],
+            ["icacls", str(self.lines), "/deny", f"{user}:(RD)"],
             capture_output=True,
             text=True,
         )
@@ -133,56 +160,79 @@ class TestNativeHostResolution(unittest.TestCase):
                 "UNRUN: icacls could not set the deny ACE: "
                 + (denied.stderr or denied.stdout).strip()
             )
-        self.addCleanup(
-            subprocess.run,
-            ["icacls", str(self.lines), "/remove:d", user],
-            capture_output=True,
-        )
         try:
-            self.lines.read_bytes()
-        except OSError:
-            pass
-        else:
-            self.skipTest(
-                "UNRUN: the ACL deny did not block this process (elevated?)"
+            try:
+                self.lines.read_bytes()
+            except OSError:
+                pass
+            else:
+                self.skipTest(
+                    "UNRUN: the ACL deny did not block this process (elevated?)"
+                )
+            for implementation in ("ps1", "sh"):
+                with self.subTest(implementation=implementation):
+                    _require_interpreter(implementation)
+                    script = matrix._require_implementation(implementation)
+                    completed = subprocess.run(
+                        matrix._port_argv(
+                            implementation, script, self.lines, self.repo
+                        ),
+                        input=_payload("Read", "README.md"),
+                        capture_output=True,
+                        timeout=180,
+                    )
+                    self.assertEqual(
+                        completed.returncode,
+                        2,
+                        f"{implementation}: exit={completed.returncode} "
+                        f"out={completed.stdout!r} err={completed.stderr!r}",
+                    )
+                    self.assertEqual(completed.stdout, b"")
+                    error = json.loads(completed.stderr.decode("utf-8"))["error"]
+                    self.assertTrue(error.startswith("aegis_guard:"))
+        finally:
+            restored = subprocess.run(
+                ["icacls", str(self.lines), "/remove:d", user],
+                capture_output=True,
+                text=True,
             )
-        for implementation in ("ps1", "sh"):
-            with self.subTest(implementation=implementation):
-                script = matrix._require_implementation(implementation)
-                completed = subprocess.run(
-                    matrix._port_argv(
-                        implementation, script, self.lines, self.repo
-                    ),
-                    input=_payload("Read", "README.md"),
-                    capture_output=True,
-                    timeout=180,
-                )
-                self.assertEqual(
-                    completed.returncode,
-                    2,
-                    f"{implementation}: exit={completed.returncode} "
-                    f"out={completed.stdout!r} err={completed.stderr!r}",
-                )
-                self.assertEqual(completed.stdout, b"")
-                error = json.loads(completed.stderr.decode("utf-8"))["error"]
-                self.assertTrue(error.startswith("aegis_guard:"))
+        self.assertEqual(
+            restored.returncode,
+            0,
+            "ACL cleanup failed: "
+            + (restored.stderr or restored.stdout).strip(),
+        )
+        readback = self.lines.read_bytes()
+        self.assertEqual(readback, self.original_lines)
+        self.assertEqual(len(readback), 95, "the line-policy fixture is 95 B")
 
 
 class TestSettingsAdsNames(unittest.TestCase):
-    """#29 - the two ADS settings spellings, registered with measured answers."""
+    """#29 - the two ADS settings spellings, registered with measured answers.
 
+    ADS is a Windows namespace.  On Windows the adapter guard folds the stream
+    name; on POSIX it deliberately does not (`_stream_folded_path` returns
+    None there), so `:zone` is an ordinary filename character and the adapter
+    allows.  The oracle and the sh port deny both spellings on either host.
+    """
+
+    # id, path, adapter answer on Windows, adapter answer on POSIX
     CASES = (
-        # id, path, adapter-guard answer
-        ("ads-settings-local", ".claude/settings.local.json:zone", "deny"),
-        ("ads-settings-foo", ".claude/settings.foo.json:zone", "allow"),
+        ("ads-settings-local", ".claude/settings.local.json:zone", "deny", "allow"),
+        ("ads-settings-foo", ".claude/settings.foo.json:zone", "allow", "allow"),
     )
 
     def setUp(self):  # noqa: N802
         self.lp = matrix._load_line_policy()
 
+    def _expected_adapter(self, case):
+        return case[2] if os.name == "nt" else case[3]
+
     def test_oracle_denies_both_and_guard_answers_are_recorded(self):
         policy = self.lp.parse(self.lp.render(()))
-        for case_id, path, adapter in self.CASES:
+        for case in self.CASES:
+            case_id, path = case[0], case[1]
+            expected_adapter = self._expected_adapter(case)
             with self.subTest(id=case_id):
                 decision = self.lp.decide(
                     policy, "Edit", {"file_path": path}, matrix.REPO_ROOT,
@@ -197,14 +247,15 @@ class TestSettingsAdsNames(unittest.TestCase):
                     "allow": [],
                 }
                 self.assertEqual(
-                    matrix._run_guard(vector, adapter=True), adapter
+                    matrix._run_guard(vector, adapter=True), expected_adapter
                 )
                 self.assertEqual(
                     matrix._run_guard(vector, adapter=False), "allow"
                 )
 
     def test_ports_deny_both_where_present(self):
-        for case_id, path, _adapter in self.CASES:
+        for case in self.CASES:
+            case_id, path = case[0], case[1]
             for implementation in ("ps1", "sh"):
                 if not matrix.PORT_PATHS[implementation].is_file():
                     continue
