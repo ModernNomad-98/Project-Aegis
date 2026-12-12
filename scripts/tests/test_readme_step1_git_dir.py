@@ -235,7 +235,7 @@ class TestReadmeStep1GitDir(unittest.TestCase):
         """AC-R1: plain folder + GIT_DIR -> the GIT_DIR stop, never OK."""
         pwsh = self._pwsh()
         self._git_available()
-        with tempfile.TemporaryDirectory() as td:
+        with tempfile.TemporaryDirectory(prefix="aegis-item62-") as td:
             root = Path(td)
             scripts = root / "scripts"
             scripts.mkdir()
@@ -261,7 +261,7 @@ class TestReadmeStep1GitDir(unittest.TestCase):
         """AC-R1/F3: with an unopenable target, the GIT_DIR stop still wins."""
         pwsh = self._pwsh()
         self._git_available()
-        with tempfile.TemporaryDirectory() as td:
+        with tempfile.TemporaryDirectory(prefix="aegis-item62-") as td:
             root = Path(td)
             scripts = root / "scripts"
             scripts.mkdir()
@@ -286,7 +286,7 @@ class TestReadmeStep1GitDir(unittest.TestCase):
         """AC-R2: a git that reports a root must not prove a folder with no .git."""
         pwsh = self._pwsh()
         self._git_available()
-        with tempfile.TemporaryDirectory() as td:
+        with tempfile.TemporaryDirectory(prefix="aegis-item62-") as td:
             root = Path(td)
             scripts = root / "scripts"
             scripts.mkdir()
@@ -320,7 +320,7 @@ class TestReadmeStep1GitDir(unittest.TestCase):
         """AC-R3: normal, linked-worktree and separate-git-dir roots print OK."""
         pwsh = self._pwsh()
         self._git_available()
-        with tempfile.TemporaryDirectory() as td:
+        with tempfile.TemporaryDirectory(prefix="aegis-item62-") as td:
             root = Path(td)
             scripts = root / "scripts"
             scripts.mkdir()

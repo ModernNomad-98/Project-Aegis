@@ -370,7 +370,7 @@ class TestStarterRefusals(unittest.TestCase):
         pwsh = self._pwsh()
         if shutil.which("git") is None:
             _skip("git is required to build the P2 gate fixture")
-        with tempfile.TemporaryDirectory() as td:
+        with tempfile.TemporaryDirectory(prefix="aegis-item62-") as td:
             tmp = Path(td)
             env = helper._install_mode_env(tmp)
             gate, harness = self._published_harness(tmp)
