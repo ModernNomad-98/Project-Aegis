@@ -214,7 +214,7 @@ Related readability context, not a backlog register: `docs/evidence/documentatio
 
 ## 10. Limits
 
-- The audited worktree is `ws3-tests` at HEAD `56e8dd58`; its upstream `origin/ws3/ci-guard-tests-dual-os` is 12 behind, while `HEAD..origin/main` `5974a952` is **83 commits** (17 first-parent). The audit did not fetch or modify the worktree.
+- The audited worktree is `ws3-tests` at HEAD `56e8dd58`; the worktree is 12 commits behind its upstream `origin/ws3/ci-guard-tests-dual-os`, while `HEAD..origin/main` `5974a952` is **83 commits** (17 first-parent). The audit did not fetch or modify tracked content; it wrote only the untracked audit-time register.
 - The legacy register is outside the repository (`_A`); a repo-only reader cannot see it.
 - Seven historical backlog documents were counted at register level only. Their thousands of historical bullets lack machine-readable status; marking them individually done would require their owning programmes' records, which are not present here.
 - No issue was closed or merged by this audit; PR #1355 is the register itself.
