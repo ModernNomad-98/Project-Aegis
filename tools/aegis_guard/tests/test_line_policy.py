@@ -405,6 +405,17 @@ class TestTotality(_NeedsModule, unittest.TestCase):
         parsed = self.lp.parse(self.lp.render((value,)))
         self.assertEqual(parsed.allow_bash, (value,))
 
+    def test_surrogate_entry_names_utf8_encodability(self):
+        """F20 - a lone surrogate is refused for encodability, not G11."""
+
+        with self.assertRaises(self.lp.ProjectionError) as caught:
+            self.lp.render(("\ud800",))
+        error = caught.exception
+        self.assertEqual(error.entry_index, 0)
+        self.assertEqual(error.codepoint, 0xD800)
+        self.assertIn("not UTF-8 encodable", str(error))
+        self.assertNotIn("forbidden code point", str(error))
+
 
 class TestGrammar(_NeedsModule, unittest.TestCase):
     """G1-G11, one focused test per rule.
@@ -825,6 +836,25 @@ class TestWindowsPathNormalization(_NeedsModule, unittest.TestCase):
         ):
             with self.subTest(path=path):
                 self.assertEqual(self._decide(path).decision, "deny")
+
+    def test_alternate_data_stream_survives_parent_collapse(self):
+        """F13 - the stream belongs to the final target after '..' collapse.
+
+        Stripping only the last raw component before the collapse left
+        '.env::$DATA/x/..' as '.env::$data' and allowed it; the resolved target
+        is '.env'.
+        """
+
+        for path in (
+            ".env::$DATA/x/..",
+            ".claude/settings.local.json::$DATA/x/..",
+            "nested/.env:stream/x/..",
+        ):
+            with self.subTest(path=path):
+                self.assertEqual(self._decide(path).decision, "deny")
+        for path in (".env::$DATA/x", "docs/README.md::$DATA/x/.."):
+            with self.subTest(path=path):
+                self.assertEqual(self._decide(path).decision, "allow")
 
     def test_unresolvable_names_stay_allowed_by_declared_divergence(self):
         """B1 residue: 8.3 names and junctions need host I/O; the oracle has none.

@@ -218,7 +218,14 @@ def render(bash_allowlist) -> bytes:
         try:
             entry.encode("utf-8")
         except UnicodeEncodeError as error:
-            raise ProjectionError(index, ord(entry[error.start])) from None
+            # F20: a lone surrogate is not a G11 control code point; name the
+            # actual problem (UTF-8 encodability) rather than reusing the
+            # forbidden-code-point diagnostic.
+            raise ProjectionError(
+                index,
+                ord(entry[error.start]),
+                "contains a lone surrogate, which is not UTF-8 encodable",
+            ) from None
         lines.append(f"allow-bash {entry}")
     return ("\n".join(lines) + "\n").encode("utf-8")
 
@@ -358,8 +365,8 @@ def _target_parts(raw: str, cwd, repo, key: str = "path") -> list[str]:
         relative = target
     text = relative.as_posix().replace("\\", "/")
     raw_parts = [part for part in text.split("/") if part not in ("", ".")]
-    parts: list[str] = []
-    for position, part in enumerate(raw_parts):
+    parts: list[tuple[str, str]] = []
+    for part in raw_parts:
         # B2/B3: only an exact '..' is parent navigation, as the guard's relpath
         # produces after resolution. A '..' that would escape the root is
         # dropped, not kept as a component that could defeat a parent test.
@@ -367,17 +374,27 @@ def _target_parts(raw: str, cwd, repo, key: str = "path") -> list[str]:
             if parts:
                 parts.pop()
             continue
-        if position == len(raw_parts) - 1:
-            part = _strip_alternate_data_stream(part)
         folded = part.rstrip(" .")
         # B3: a component that folds to nothing or to '..' but is not exactly
         # '..' is ambiguous, not harmless. Dropping it would let the next '..'
         # pop a component still in the path, and collapsing it would treat a
         # literal name as navigation. Fail closed instead.
         if folded == "" or folded == "..":
-            raise PathArgumentError(key, component=raw_parts[position])
-        parts.append(folded.casefold())
-    return parts
+            raise PathArgumentError(key, component=part)
+        parts.append((part, folded.casefold()))
+    # F13: the default stream belongs to the final target, and the final target
+    # is only known after '..' collapse. Stripping the last raw component before
+    # the collapse let '.env::$DATA/x/..' resolve to '.env::$data' and allow.
+    if parts:
+        raw_final, final = parts[-1]
+        final = _strip_alternate_data_stream(final).rstrip(" .")
+        # Stripping the stream exposes the base name, which must be folded and
+        # checked again: '.env ::$DATA' names '.env', and '::$DATA' names no
+        # safe comparison target at all.
+        if final == "" or final == "..":
+            raise PathArgumentError(key, component=raw_final)
+        parts[-1] = (raw_final, final)
+    return [folded for _raw, folded in parts]
 
 
 def _protected_pattern(parts: list[str], protected_paths) -> str | None:
