@@ -482,6 +482,9 @@ and candidate govern.
    repository's owner says where the backlog is. The reviewer or the owner
    decides the class, never the author of the change. Where the repository's
    own merge conditions ask more for a finding, they govern.
+   A current dated status register is
+   `docs/roadmaps/aegis-backlog-register-2026-12-11.md`; it records audit
+   status but does not replace the GitHub issue queue or grant any authority.
 3. **Keep the same reviewer.** The agent that reviewed a stage re-reviews the
    later rounds of that stage on the same change. A new reviewer is assigned,
    and the reason recorded, only when that agent is unavailable, has edited

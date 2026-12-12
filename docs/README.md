@@ -76,6 +76,9 @@ status; the dated proposals and evidence pages further down are history.
 - [Documentation readability backlog](roadmaps/aegis-documentation-readability-backlog.md):
   the plan to explain each component in plain language, define project shorthand,
   and review all repository documentation for human and agent readers.
+- [Registered backlog — 2026-12-11](roadmaps/aegis-backlog-register-2026-12-11.md):
+  the dated full audit of the legacy backlog, #1313, WS5 and AR-15 residuals;
+  a status register, not merge authority.
 - [Aegis Maturity Package program record](roadmaps/aegis-maturity-package.md): the program name and readable-item naming rule, the 11 readable items with plain-English descriptions, phases, authority/preservation boundaries and current status.
 
 **Run and read the current workflows.**
