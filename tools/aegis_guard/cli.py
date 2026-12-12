@@ -25,6 +25,7 @@ import json
 import os
 import re
 import shlex
+import stat
 import sys
 from dataclasses import dataclass
 from fnmatch import fnmatchcase
@@ -95,6 +96,9 @@ DEFAULT_DENIED_PATHS = (
 )
 PATH_ARG_KEYS = ("path", "file_path", "notebook_path")
 PATH_REQUIRED_TOOLS = frozenset({"Grep", "Glob"})
+# Tools whose path arguments can replace or modify file bytes. A hard link is
+# not a reparse point, so path resolution cannot tell it from an in-repo file.
+WRITE_TOOLS = frozenset({"Write", "Edit", "MultiEdit", "NotebookEdit"})
 REQUIRED_POLICY_FIELDS = (
     "schema",
     "allowed_tools",
@@ -770,6 +774,28 @@ def _file_identity(path: Path) -> tuple[int, int] | None:
     return (int(status.st_dev), int(status.st_ino))
 
 
+def _hard_link_problem(path: Path) -> str | None:
+    """Refuse a write target that is an existing hard-linked regular file.
+
+    A hard link is not a reparse point: Path.resolve() returns the in-repo
+    name, containment passes, and the write still lands on the inode the link
+    shares with a file outside the repository. Path containment alone cannot
+    see that. Refusing any existing write target with more than one link is
+    deliberately fail-closed; a legitimate hard-linked file inside the
+    repository must be replaced by a regular file before it can be edited.
+    """
+
+    try:
+        status = path.stat()
+    except (OSError, ValueError):
+        return None
+    if not stat.S_ISREG(status.st_mode):
+        return None
+    if status.st_nlink <= 1:
+        return None
+    return f"hard-linked file rejected for a write: {path}"
+
+
 def _path_problem(
     policy: Policy,
     repo: Path,
@@ -778,6 +804,8 @@ def _path_problem(
     key: str,
     protected_policy: Path,
     protected_identity: tuple[int, int] | None,
+    *,
+    write: bool = False,
 ) -> str | None:
     if NUL in raw:
         raise UsageError(f"argument '{key}' must not contain NUL")
@@ -809,6 +837,10 @@ def _path_problem(
     pattern = _denied_path_pattern(target, repo, patterns)
     if pattern is not None:
         return f"path denied by pattern {pattern!r} for {key}: {raw}"
+    if write:
+        hard_link = _hard_link_problem(target)
+        if hard_link is not None:
+            return f"{hard_link} (for {key}: {raw})"
     return None
 
 
@@ -869,6 +901,7 @@ def evaluate_check(
             key,
             protected_policy,
             protected_identity,
+            write=tool in WRITE_TOOLS,
         )
         if problem is not None:
             return Decision("deny", problem, policy.sha256)

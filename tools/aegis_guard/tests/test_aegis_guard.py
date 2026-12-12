@@ -307,6 +307,38 @@ class AegisGuardTests(unittest.TestCase):
                     "denied by pattern",
                 )
 
+    def test_hard_linked_write_target_is_denied(self) -> None:
+        outside = self.outside / "hard-target.txt"
+        outside.write_text("outside\n", encoding="utf-8")
+        link = self.repo / "hard-link.txt"
+        if os.name == "nt":
+            completed = subprocess.run(
+                ["cmd", "/c", "mklink", "/H", str(link), str(outside)],
+                capture_output=True, text=True, encoding="utf-8",
+                errors="replace", timeout=120,
+            )
+            if completed.returncode != 0:
+                self.skipTest(
+                    "could not create a hard link: "
+                    + (completed.stderr or completed.stdout)
+                )
+        else:
+            try:
+                os.link(outside, link)
+            except OSError as exc:
+                self.skipTest(f"could not create a hard link: {exc}")
+
+        # Reads are still allowed: the refusal is scoped to tools that write.
+        self.assert_allow(self.check("Read", {"file_path": "hard-link.txt"}))
+        self.assert_deny(
+            self.check("Write", {"file_path": "hard-link.txt"}),
+            "hard-linked file rejected for a write",
+        )
+        self.assertEqual(
+            outside.read_text(encoding="utf-8"), "outside\n",
+            "the guard or the test wrote through the hard link",
+        )
+
     @unittest.skipUnless(
         os.name == "nt", "NTFS alternate data streams are Windows-only"
     )

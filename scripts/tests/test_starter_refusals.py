@@ -878,6 +878,91 @@ class TestStarterRefusals(unittest.TestCase):
             finally:
                 _remove_pinned_worktree(source)
 
+    def test_dangling_symbolic_link_destination_is_refused(self):
+        """A dangling file symlink at a package leaf is a reparse refusal.
+
+        Backlog item 62 recorded the file-symlink leaf as UNRUN because this
+        host cannot create one without Administrator or Developer Mode. The
+        test is kept so a host with that privilege proves the same attribute
+        path the junction cases already prove; the refusal must be exit 23 in
+        install mode and exit 1 in verify mode, with the target unchanged.
+        """
+        pwsh, sh = self._harness_host()
+        with tempfile.TemporaryDirectory() as td:
+            tmp = Path(td)
+            env = helper._install_mode_env(tmp)
+            gate, harness = self._published_harness(tmp)
+            source = self._pinned_source(tmp)
+            try:
+                self._assert_pin(source, env)
+                target = helper._install_mode_repo(
+                    tmp / "target", env,
+                    owner=helper.STARTER_SOLO, ident=helper.STARTER_SOLO)
+                record = target / "docs" / "consumer-install-record.md"
+                first = self._run_harness(
+                    pwsh, sh, env, harness, gate, source, target, record)
+                self.assertEqual(
+                    0, first.returncode,
+                    "the install that the symlink case starts from failed\n"
+                    f"stdout: {first.stdout}\nstderr: {first.stderr}")
+
+                leaf = target / "docs" / "paths" / "get-audit-ready.md"
+                real_leaf = tmp / "real-leaf.md"
+                missing = tmp / "missing-symlink-target.md"
+                os.replace(leaf, real_leaf)
+                try:
+                    os.symlink(missing, leaf)
+                except (OSError, NotImplementedError) as exc:
+                    os.replace(real_leaf, leaf)
+                    _skip(
+                        "UNRUN: this host cannot create a file symlink: "
+                        + str(exc))
+                try:
+                    self.assertTrue(os.path.lexists(leaf))
+                    self.assertFalse(
+                        leaf.exists(), "the symlink target unexpectedly exists")
+                    before = _files(target)
+
+                    linked = self._run_harness(
+                        pwsh, sh, env, harness, gate, source, target,
+                        tmp / "linked-record.md")
+                    self.assertEqual(
+                        23, linked.returncode,
+                        "install did not refuse a dangling symlink at 23\n"
+                        f"stdout: {linked.stdout}\nstderr: {linked.stderr}")
+                    self.assertIn("reparse point", linked.stderr)
+                    self.assertIn(
+                        os.path.normcase(os.path.join("docs", "paths")),
+                        os.path.normcase(linked.stderr),
+                        f"stderr does not name the leaf: {linked.stderr!r}")
+                    self.assertEqual(
+                        before, _files(target),
+                        "the symlink refusal changed the target")
+                    self.assertFalse(
+                        (tmp / "linked-record.md").exists(),
+                        "the symlink refusal wrote a record")
+
+                    verify = subprocess.run(
+                        [pwsh, "-NoProfile", "-File", str(harness),
+                         "-Src", str(source), "-Tgt", str(target), "-Verify"],
+                        env=env, capture_output=True, text=True,
+                        encoding="utf-8", errors="replace", timeout=600,
+                    )
+                    self.assertEqual(
+                        1, verify.returncode,
+                        "verify did not refuse a dangling symlink at 1\n"
+                        f"stdout: {verify.stdout}\nstderr: {verify.stderr}")
+                    self.assertIn("reparse point", verify.stderr)
+                    self.assertEqual(
+                        before, _files(target),
+                        "verify changed the target through the symlink")
+                finally:
+                    if os.path.lexists(leaf):
+                        os.unlink(leaf)
+                    os.replace(real_leaf, leaf)
+            finally:
+                _remove_pinned_worktree(source)
+
     def test_route_b_card_receipt_and_rejections(self):
         """The card and page bind to a real receipt; P8 gates the bytes.
 
