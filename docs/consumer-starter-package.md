@@ -1184,7 +1184,7 @@ PowerShell 7.
 | File | Path in this repository | Bytes | LF | SHA-256 |
 | --- | --- | --- | --- | --- |
 | install-mode.ps1 | scripts/consumer-install/install-mode.ps1 | 6493 | 105 | fd01fce7806c74e92f0fdf877c1cb58ed7704e8f24a316cccbce91b1dd7398ea |
-| install-starter.ps1 | scripts/consumer-install/install-starter.ps1 | 40334 | 678 | 18b3954eb590c503b39ba8e8204a7f9fc66deaf3825a3ac0f1f91033c7e20598 |
+| install-starter.ps1 | scripts/consumer-install/install-starter.ps1 | 40896 | 687 | ca2e29e4bc9d6963da734611359d3ebd7cb96e9f1cc118316345c06729cda8a0 |
 
 The `install-mode.ps1` row is the identity the page already published and does not move; the `install-starter.ps1` row is the identity of the block below at this revision. Recompute the row from the file you hold (`(Get-FileHash -Algorithm SHA256 <path>).Hash`) and check this hash before you run the file; a mismatch means the bytes are not the published file, so stop.
 
@@ -1256,9 +1256,9 @@ param(
 # documented exit code into exit 1.
 $ErrorActionPreference = 'Stop'
 # State the native-argument mode explicitly (PowerShell 7.3+; inert at or below
-# 7.2). Every native call below - the P2 child pwsh, git and sh - receives a path
-# or owner text, and Standard is the quote-safe mode; the invocation guard stays
-# the only control at or below 7.2.
+# 7.2). Every native call below - the P2 child pwsh, git and sh - receives a path,
+# a fixed authorization marker or a repository argument, and Standard is the
+# quote-safe mode; the invocation guard stays the only control at or below 7.2.
 $PSNativeCommandArgumentPassing = 'Standard'
 $PinCommit = '7563dc15c8bceb473ab129c534e312b9cc684ea2'
 $PinTree   = 'a750ed95fee2011d51364894c0acdb8771dfe46c'
@@ -1380,7 +1380,16 @@ if ($Verify) {
   $pwshExe = (Get-Process -Id $PID).Path
   if (-not $pwshExe) { $pwshExe = Join-Path $PSHOME 'pwsh' }
   if (-not (Test-Path -LiteralPath $pwshExe)) { $pwshExe = Join-Path $PSHOME 'pwsh.exe' }
-  & $pwshExe -NoProfile -File $ModeGate -Tgt $Tgt -Mode $Mode -OwnerAuthorization $OwnerAuthorization
+  # P2 - the gate's own check is presence-only: it trims the value, refuses a
+  # blank one at exit 43, and never compares the words. The child therefore
+  # receives this fixed authorization marker instead of the owner's exact words,
+  # which stay on this harness's own invocation command line. A blank value
+  # keeps the empty string, so the gate still refuses at exit 43.
+  $GateAuthorization = ''
+  if ($OwnerAuthorization -and $OwnerAuthorization.Trim()) {
+    $GateAuthorization = 'owner-authorization-stated'
+  }
+  & $pwshExe -NoProfile -File $ModeGate -Tgt $Tgt -Mode $Mode -OwnerAuthorization $GateAuthorization
   $gateCode = $LASTEXITCODE
   if ($gateCode -ne 0) { Stop-Step $gateCode "the P2 install-mode gate refused; nothing was copied" }
   # The gate accepted this mode after trimming; use that same normalized value for

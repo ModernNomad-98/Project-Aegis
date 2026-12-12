@@ -39,6 +39,12 @@ HOW IT RUNS
     and the install record states both commits while a manifest revision that is
     not an ancestor of the pin is refused at 31.
 
+    The P2 child-argv hardening adds two methods: the P2 child process receives
+    a fixed authorization marker instead of the owner's exact words (a static
+    guard over both the committed file and its published block), and an empty or
+    whitespace-only authorization still refuses at exit 43 with no "P2:
+    accepted". Both are additive; no existing method or assertion is edited.
+
 UNRUN
     Interruption is UNRUN from this module, for this reason. Exit 32 is not
     executed either, but it is **proved unreachable** by corpus closure in
@@ -319,6 +325,82 @@ class TestStarterRefusals(unittest.TestCase):
                 % (index, proc.returncode, proc.stderr))
             hits.append(bool(proc.stdout.strip()))
         return hits
+
+    def test_child_authorization_is_a_fixed_marker(self):
+        """AC-I1: the P2 child receives a marker, never the owner's words."""
+        rel = "scripts/consumer-install/install-starter.ps1"
+        committed = (REPO_ROOT / rel).read_text(encoding="utf-8")
+        published = helper._starter_fenced_block(self.page, HARNESS_HEADING, 1)
+        for label, source in (
+                ("committed file", committed),
+                ("published block", published)):
+            with self.subTest(source=label):
+                spawns = [line for line in source.splitlines()
+                          if re.search(r"&\s*\$pwshExe", line)]
+                self.assertEqual(
+                    1, len(spawns),
+                    "the harness must have exactly one P2 child spawn: "
+                    + repr(spawns))
+                spawn = spawns[0]
+                self.assertIn(
+                    "-OwnerAuthorization $GateAuthorization", spawn,
+                    "the P2 child spawn does not pass the marker variable: "
+                    + spawn.strip())
+                self.assertNotRegex(
+                    source, r"-OwnerAuthorization\s+\$OwnerAuthorization",
+                    "the owner's words are still forwarded to the P2 child")
+                self.assertIn("'owner-authorization-stated'", source,
+                              "the fixed marker literal is missing")
+                marker_lines = [line for line in source.splitlines()
+                                if "'owner-authorization-stated'" in line]
+                self.assertEqual(
+                    1, len(marker_lines),
+                    "the marker literal must be assigned exactly once: "
+                    + repr(marker_lines))
+                self.assertIn("$GateAuthorization", marker_lines[0],
+                              "the marker literal is not assigned to the "
+                              "spawn's variable")
+                self.assertIn("$OwnerAuthorization.Trim()", source,
+                              "the marker is not guarded by the non-blank test")
+                self.assertIn("$GateAuthorization = ''", source,
+                              "a blank authorization must keep the empty value")
+
+    def test_blank_owner_authorization_still_exits_43(self):
+        """AC-I2: empty and whitespace-only authorizations still refuse at 43."""
+        pwsh = self._pwsh()
+        if shutil.which("git") is None:
+            _skip("git is required to build the P2 gate fixture")
+        with tempfile.TemporaryDirectory(prefix="aegis-item62-") as td:
+            tmp = Path(td)
+            env = helper._install_mode_env(tmp)
+            gate, harness = self._published_harness(tmp)
+            target = helper._install_mode_repo(
+                tmp / "target", env,
+                owner=helper.STARTER_SOLO, ident=helper.STARTER_SOLO)
+            source = tmp / "empty-source"
+            source.mkdir()
+            for label, value in (("empty", ""), ("blank", "   ")):
+                with self.subTest(authorization=label):
+                    proc = subprocess.run(
+                        [pwsh, "-NoProfile", "-File", str(harness),
+                         "-Src", str(source), "-Tgt", str(target),
+                         "-ModeGate", str(gate), "-Mode", "human-only",
+                         "-OwnerAuthorization", value],
+                        env=env, capture_output=True, text=True,
+                        encoding="utf-8", errors="replace", timeout=300,
+                    )
+                    self.assertEqual(
+                        43, proc.returncode,
+                        "a %s authorization did not reach exit 43\n"
+                        "stdout: %s\nstderr: %s"
+                        % (label, proc.stdout, proc.stderr))
+                    self.assertIn(
+                        "owner authorization missing", proc.stderr,
+                        "the gate did not name the missing authorization: "
+                        + proc.stderr)
+                    self.assertNotIn(
+                        "P2: accepted", proc.stdout,
+                        "a %s authorization was accepted" % label)
 
     def test_source_library_exits_40(self):
         """P1 (section 7, step 0): all four landmarks -> exit 40, no write."""

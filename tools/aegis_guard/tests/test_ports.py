@@ -331,8 +331,9 @@ T1_GROUP_B = [
     _decision("p1-unknown-tool", "2.1-protected-path", "UnknownTool",
               {"file_path": "src/app.py"}, ["npm run build"],
               "allow", "allow", "allow",
-              guard_reason="tool-list membership is DROPPED-006 (C-2)",
-              t1=False, note="guard denies via allowed_tools; ports have no list"),
+              python="deny", adapter="deny", floor="deny",
+              t1=False, note="executed deny: the guard denies via allowed_tools; "
+                             "the ports have no allowed_tools list, so they allow"),
 ]
 
 # --- Group C: rule 3 (fixed rules), 8 vectors --------------------------------
@@ -745,23 +746,16 @@ class TestVectorContract(unittest.TestCase):
                     )
 
     def test_every_decision_row_records_the_guard_answers(self):
-        """D4 - only the named C-2 exclusion may leave the guard columns n/a."""
+        """D4 - every decision row records allow or deny in the guard columns."""
 
-        excluded = {"p1-unknown-tool"}
         for vector in ALL_VECTORS:
             if vector["execution"] != "decision":
                 continue
             with self.subTest(id=vector["id"]):
-                if vector["id"] in excluded:
-                    for guard_column in ("python", "adapter", "floor"):
-                        self.assertEqual(
-                            vector["expect"][guard_column], "n/a"
-                        )
-                else:
-                    for guard_column in ("python", "adapter", "floor"):
-                        self.assertIn(
-                            vector["expect"][guard_column], {"allow", "deny"}
-                        )
+                for guard_column in ("python", "adapter", "floor"):
+                    self.assertIn(
+                        vector["expect"][guard_column], {"allow", "deny"}
+                    )
 
     def test_only_rule2_divergence_inside_t1(self):
         divergences = []
@@ -1455,9 +1449,17 @@ class TestPortRunLedger(unittest.TestCase):
 
 
 def _guard_policy(vector, adapter):
+    """The adapter-shaped policy on the vector's own allow list.
+
+    The allowed-tool list is the canonical four for every vector. Appending the
+    vector's own tool here is what masked the p1-unknown-tool denial (C-2): the
+    guard was handed a policy that allowed the tool it was asked about, so the
+    exclusion could never execute.
+    """
+
     policy = {
         "schema": "aegis.policy/1",
-        "allowed_tools": ["Read", "Write", "Edit", "Bash", vector["tool"]],
+        "allowed_tools": ["Read", "Write", "Edit", "Bash"],
         "denied_tools": [],
         "allowed_roots": ["."],
         "denied_paths": list(ADAPTER_DENIED_PATHS) if adapter else [],
@@ -1469,7 +1471,8 @@ def _guard_policy(vector, adapter):
     return policy
 
 
-def _run_guard(vector, adapter):
+def _run_guard_result(vector, adapter):
+    """Run the guard under the vector's policy and return its decision record."""
     with tempfile.TemporaryDirectory() as directory:
         base = Path(directory)
         repo = base / "repo"
@@ -1512,7 +1515,12 @@ def _run_guard(vector, adapter):
                 f"{vector['id']}: decision {decision['decision']} with exit "
                 f"{completed.returncode}"
             )
-        return decision["decision"]
+        return decision
+
+
+def _run_guard(vector, adapter):
+    """The decision only, for the column runners."""
+    return _run_guard_result(vector, adapter)["decision"]
 
 
 class TestGuardColumns(unittest.TestCase):
@@ -1538,7 +1546,7 @@ class TestGuardColumns(unittest.TestCase):
                     _run_guard(vector, adapter=True),
                     vector["expect"]["adapter"],
                 )
-        self.assertEqual(count, 63)
+        self.assertEqual(count, 64)
         self.assertEqual(t1_count, 58)
 
     def test_builtin_floor_column(self):
@@ -1552,13 +1560,38 @@ class TestGuardColumns(unittest.TestCase):
                     _run_guard(vector, adapter=False),
                     vector["expect"]["floor"],
                 )
-        self.assertEqual(count, 63)
+        self.assertEqual(count, 64)
 
-    def test_unknown_tool_excluded_from_guard_column(self):
+    def test_unknown_tool_is_denied_by_the_tool_list(self):
+        """C-2: p1-unknown-tool is an executed deny, and the reason is asserted.
+
+        The row used to record n/a with a guard_reason because _guard_policy
+        appended the vector's own tool, so the guard was handed a policy that
+        allowed the tool it was asked about. The three guard columns now record
+        the deny, and the reason check proves the deny comes from the
+        allowed-tools list rather than from some other deny path. The ports keep
+        allow: they have no allowed_tools list, and the row note records that
+        divergence.
+        """
+
         vector = _by_id()["p1-unknown-tool"]
-        self.assertEqual(vector["expect"]["adapter"], "n/a")
-        self.assertTrue(vector["guard_reason"])
+        for guard_column in ("python", "adapter", "floor"):
+            self.assertEqual(vector["expect"][guard_column], "deny")
         self.assertFalse(vector["t1"])
+        self.assertIsNone(
+            vector["guard_reason"],
+            "an executed deny must not keep the stale DROPPED-006 (C-2) reason",
+        )
+        self.assertIn("ports have no allowed_tools list", vector["note"])
+        for port_column in ("reference", "ps1", "sh"):
+            self.assertEqual(vector["expect"][port_column], "allow")
+        result = _run_guard_result(vector, adapter=True)
+        self.assertEqual(result["decision"], "deny")
+        self.assertIn(
+            "not in allowed_tools", result["reason"],
+            "the deny did not come from the allowed-tools list: "
+            + repr(result.get("reason")),
+        )
 
 
 if __name__ == "__main__":
