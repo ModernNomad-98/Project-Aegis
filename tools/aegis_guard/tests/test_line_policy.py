@@ -904,6 +904,93 @@ class TestTraversalCollapse(_NeedsModule, unittest.TestCase):
         )
 
 
+class TestStreamBaseAfterCollapse(_NeedsModule, unittest.TestCase):
+    """#67 - the surviving final component loses its stream after '..' collapse.
+
+    The comparison target is the component a trailing '..' pops back to, not the
+    raw final component.  Stripping the stream before the collapse left the
+    exposed base folded as '.env::$data', which the recorded four-pattern subset
+    does not match, while this host opens '.env' through the same spelling.  The
+    stream is stripped after the collapse, the exposed base is re-folded and
+    re-validated, and only then is it case-folded.
+    """
+
+    REPRODUCERS = (
+        (".env::$DATA/x/..", ".env"),
+        (".env::$DATA/./x/..", ".env"),
+        (".env::$DATA\\x\\..", ".env"),
+        (".ENV::$DATA/x/..", ".env"),
+        (".env::$DATA/x/../.", ".env"),
+        (".claude/settings.local.json::$DATA/x/..", ".claude/settings*.json"),
+        ("nested/.env:stream/x/..", ".env"),
+        ("a/../.env::$DATA/x/..", ".env"),
+    )
+
+    def setUp(self):  # noqa: N802
+        super().setUp()
+        self.policy = self.lp.parse(self.lp.render(()))
+
+    def _decide(self, path, *, key="file_path", tool="Read"):
+        return self.lp.decide(
+            self.policy, tool, {key: path}, REPO_ROOT, REPO_ROOT
+        )
+
+    def test_streamed_base_after_parent_collapse_denies(self):
+        for path, pattern in self.REPRODUCERS:
+            for key in self.lp.PATH_ARG_KEYS:
+                for tool in ("Read", "Write"):
+                    with self.subTest(path=path, key=key, tool=tool):
+                        decision = self._decide(path, key=key, tool=tool)
+                        self.assertEqual(decision.decision, "deny")
+                        self.assertIn("protected path", decision.reason)
+                        self.assertIn(pattern, decision.reason)
+
+    def test_streamed_base_after_collapse_parts(self):
+        cases = (
+            (".env::$DATA/x/..", [".env"]),
+            (
+                ".claude/settings.local.json::$DATA/x/..",
+                [".claude", "settings.local.json"],
+            ),
+            ("nested/.env:stream/x/..", ["nested", ".env"]),
+        )
+        for path, expected in cases:
+            with self.subTest(path=path):
+                self.assertEqual(
+                    self.lp._target_parts(path, REPO_ROOT, REPO_ROOT), expected
+                )
+
+    def test_streamed_base_is_refolded(self):
+        for path in (".env.::$DATA/x/..", ".env ::$DATA/x/.."):
+            with self.subTest(path=path):
+                self.assertEqual(
+                    self.lp._target_parts(path, REPO_ROOT, REPO_ROOT), [".env"]
+                )
+                decision = self._decide(path)
+                self.assertEqual(decision.decision, "deny")
+                self.assertIn("protected path", decision.reason)
+
+    def test_streamed_non_target_after_collapse_allows(self):
+        for path in (
+            ".env::$DATA/x",
+            "docs/README.md::$DATA/x/..",
+            ".env::$DATA/..",
+        ):
+            with self.subTest(path=path):
+                self.assertEqual(self._decide(path).decision, "allow")
+
+    def test_stream_with_no_safe_base_is_a_typed_refusal(self):
+        for path in ("::$DATA", "..::$DATA", "x/../::$DATA"):
+            with self.subTest(path=path):
+                with self.assertRaises(self.lp.PathArgumentError) as caught:
+                    self.lp._target_parts(path, REPO_ROOT, REPO_ROOT)
+                error = caught.exception
+                self.assertIsInstance(error, ValueError)
+                self.assertIsInstance(error.component, str)
+                self.assertTrue(error.component)
+                self.assertEqual(self._decide(path).decision, "deny")
+
+
 class TestAmbiguousComponentRejection(_NeedsModule, unittest.TestCase):
     """B3 - a component that folds empty or to '..' is rejected, never dropped.
 
@@ -1027,6 +1114,50 @@ class TestRenderDomain(_NeedsModule, unittest.TestCase):
                 self.assertEqual(error.entry_index, 1)
                 self.assertIsNone(error.codepoint)
                 self.assertIn("not a string", str(error))
+
+    def test_lone_surrogate_names_utf8_encodability(self):
+        """G1, not G11: a lone surrogate is not UTF-8 encodable (#36)."""
+
+        with self.assertRaises(self.lp.ProjectionError) as caught:
+            self.lp.render(("\ud800",))
+        error = caught.exception
+        self.assertEqual(error.entry_index, 0)
+        self.assertEqual(error.codepoint, 0xD800)
+        message = str(error).lower()
+        self.assertIn("surrogate", message)
+        self.assertIn("not utf-8 encodable", message)
+        self.assertNotIn("forbidden code point", message)
+
+    def test_surrogate_reports_its_entry_index(self):
+        with self.assertRaises(self.lp.ProjectionError) as caught:
+            self.lp.render(("ok", "x\ud800y"))
+        error = caught.exception
+        self.assertEqual(error.entry_index, 1)
+        self.assertEqual(error.codepoint, 0xD800)
+        message = str(error).lower()
+        self.assertIn("surrogate", message)
+        self.assertIn("not utf-8 encodable", message)
+        self.assertNotIn("forbidden code point", message)
+
+    def test_surrogate_codepoint_is_the_offending_one(self):
+        with self.assertRaises(self.lp.ProjectionError) as caught:
+            self.lp.render(("\udfff",))
+        self.assertEqual(caught.exception.entry_index, 0)
+        self.assertEqual(caught.exception.codepoint, 0xDFFF)
+        self.assertIn("not utf-8 encodable", str(caught.exception).lower())
+
+    def test_control_diagnostic_is_unchanged(self):
+        with self.assertRaises(self.lp.ProjectionError) as caught:
+            self.lp.render(("\x01",))
+        self.assertEqual(caught.exception.codepoint, 0x01)
+        self.assertIn(
+            "contains the forbidden code point U+0001", str(caught.exception)
+        )
+        # G11 stays first: a control and a surrogate report the control.
+        with self.assertRaises(self.lp.ProjectionError) as caught:
+            self.lp.render(("\x01\ud800",))
+        self.assertEqual(caught.exception.codepoint, 0x01)
+        self.assertIn("forbidden code point", str(caught.exception))
 
     def test_no_bytes_escape_from_a_refused_projection(self):
         with self.assertRaises(self.lp.ProjectionError):
