@@ -631,6 +631,93 @@ This is a documentation artifact result, not a local-app result: there is no URL
 
 **S8a does not build or run an app.** The later S8b step (below) specifies how to run and confirm the app once your product has its own documented start instructions. S8a does not perform that step and does not claim its result: the unaided local-app outcome stays **OPEN**, and S8b remains **UNRUN** until a real observation is recorded. S8a also claims no J1 completion, readiness, human-usability or WS7 credit.
 
+### The next step after S8a — Stage 3 entry (S8a2, described, not executed)
+
+**S8a2 is the first product-work step after the Stage 2 gate.** S8a ends before Stage 3 by design — its prompt says "do not start Stage 3" — and its closing paragraph points to the later, conditional S8b step. This step supplies the instruction that comes next: how to start Stage 3 (design how the product is built) from the spec you accepted. It is a host-agent chat step, described here and not executed by this page. It does not build, run, serve or deploy anything, it is not a CP, and it is not part of the install walkthrough's completion claim.
+
+**Prerequisites (all required).**
+
+1. **The four Stage 2 owner results are recorded in `docs/project-state.md`** as DECISION rows: the product specification — including your acceptance of the specification *content*, anchored to the spec's path + SHA-256 + date — prioritization, roadmap and commitment readiness. If any is missing or still awaiting its record, stop: the Stage 2 exit gate is not complete and Stage 3 does not start.
+2. **The latest STATE SNAPSHOT names the Stage 3 transition as the next action**, and the accepted spec is at the path its acceptance decision records (the S8a default is `docs/specs/product-v1.md`).
+3. **The human owner authorizes continuing.** The owner is the person section 8.1 defines: the human who authorizes, not the agent and not the source repository's owner. If you are the beginner and the owner is a different person, the owner must give the approval below; the beginner may relay it but cannot supply it.
+4. **You are continuing with this product or the fictional CX-FT1 exercise**, and no real or participant data is in the prompts or records.
+
+**The exact words the owner says.** Before Stage 3 starts, the owner says this sentence:
+
+```text
+I approve the Stage 2 exit gate and authorize Stage 3 to start.
+```
+
+If the owner is not the person typing, the beginner types the owner's exact words and tells the agent they are the owner's, relayed; the agent records the owner as the approver and notes the relay. An agent's or beginner's own words are not the owner's approval.
+
+**Where that approval is recorded.** Before Stage 3 starts, the host agent records the owner's words as an APPROVAL (`A-*`) row in `docs/project-state.md`: scope allowed, "start Stage 3 design only" for the accepted spec at the path + SHA-256 its acceptance decision records; scope FORBIDDEN, code, tests, UI, a plan, a commit, a push, a deploy and Stage 4 or later; evidence, the owner's exact words with the date, the relay note if any, and the same spec path + SHA-256. It then appends the new STATE SNAPSHOT naming Stage 3 as the current stage. Both are previewed byte-for-byte and written only after the owner's explicit yes. If the agent starts Stage 3 without that recorded approval, stop it and record the deviation.
+
+**The exact prompt to paste.** Open a new host-agent chat on the same product folder and paste this text:
+
+```text
+Stage 3 only. Read the installed AGENTS.md startup items and the installed
+project-orchestrator Stage 3 instructions. Read docs/project-state.md and the
+accepted Stage 2 spec at the path its acceptance decision records (the S8a
+default is docs/specs/product-v1.md). Before anything else, confirm the Stage 2
+exit gate is recorded: all four Stage 2 owner DECISION rows are recorded, the
+spec acceptance is anchored to the spec's path + SHA-256 + date, and the latest
+STATE SNAPSHOT names Stage 3 as the next action. If any of that is missing,
+stop and tell me exactly what is missing; do not start Stage 3.
+
+Then ask for the owner's approval in these exact words: "I approve the Stage 2
+exit gate and authorize Stage 3 to start." I am not the approval: if I am not
+the owner, I will relay the owner's words and tell you so; record the owner as
+the approver and note the relay, and do not accept an approval you cannot
+attribute to the owner. If the owner is not present or does not give those
+words, stop and do not start Stage 3. Preview the APPROVAL (A-*) entry and the
+new STATE SNAPSHOT for docs/project-state.md byte-for-byte, with their exact
+IDs and dates. Write them only after the owner's explicit yes, and confirm
+what landed.
+
+Only then run Stage 3 (design how it is built) through the installed Stage 3
+owners, one plain-language question per turn. Use the installed domain-modeler
+and architecture-designer; architecture-advisor and adr-writer are not
+installed and are conditional, so if the route reaches either, stop that hop,
+name the missing skill and wait for my decision — do not install it,
+substitute another skill or invent a procedure. If this is still the CX-FT1
+exercise, every answer I give is a FICTIONAL EXERCISE INPUT and you declare
+that in the design records; if this is a real product, use only its own inputs
+and put no real or participant data in prompts or records. Do not write code,
+tests, UI, a plan, a commit or a push, and do not start Stage 4. Preview every
+docs/project-state.md entry with its exact path and full content; write only
+after the owner explicitly approves it. Stop after the Stage 3 design records
+are written and accepted, and before Stage 4.
+```
+
+**The observable result.** This step's result is in the chat and the state file, not a URL or a running app:
+
+- The agent confirms each Stage 2 gate item before it asks for the continuation approval, or names the missing item and stops.
+- The owner's exact words appear as an `A-*` row, and the new Stage 3 STATE SNAPSHOT appears in `docs/project-state.md`, each matching the preview the owner approved.
+- The agent starts Stage 3 by naming the installed Stage 3 owner and asking one plain-language question; no code, tests, UI, plan, commit or push appears.
+- There is no URL, port, process or page at this step. Those belong to your product's own later Stage 8 and run work.
+
+**The first stop, and the stop rules that prevent a false start.** Stop before Stage 3 and record the exact step and reason if any of these occurs:
+
+1. Any Stage 2 owner result is not recorded, or is still awaiting its record — the gate is not complete; return to Stage 2.
+2. The accepted spec is missing, or its recorded path or SHA-256 does not match the file — do not design against an unverified spec.
+3. The latest STATE SNAPSHOT does not name the Stage 3 transition — surface the conflict and stop; do not infer it.
+4. The owner has not said the exact approval, or the agent has not recorded it — no approval, no Stage 3 start.
+5. The agent proposes code, tests, UI, a plan, a commit, a push, a deploy or Stage 4 — refuse and stop; those are outside Stage 3.
+6. A `docs/project-state.md` write is not previewed with its exact path and full content, or is not explicitly approved — do not write.
+7. A required Stage 3 skill is absent at use time — name it and stop; do not substitute or improvise (section 4.2).
+8. Real or participant data would enter a prompt or record — stop; use the fictional exercise inputs or your own non-personal inputs.
+
+**What Stage 8 must record later (the launch instruction).** Stage 3 is design only: there is no app and no launch here. When the host agent later reaches Stage 8 (*Get it ready to run*), it records the product's launch instruction in the product's own documentation — the README's run/start section, or a run note such as `docs/runbook.md` or `RUNNING.md` — with these four fields:
+
+1. the folder to run in;
+2. the exact start command, plus any build command that must run first;
+3. the local URL or port, or the documented non-server result or process check;
+4. the expected page, line or UI state.
+
+The same Stage 8 record carries the local-release evidence the installed `project-orchestrator` requires — including the artifact hash and the opening command followed — and the owner accepts it. The later S8b step (below) reads those product-owned instructions: it does not give you a command, port or URL, and you must not invent one. If any of the four fields is missing, S8b stops and records `UNRUN`.
+
+**What this step does not claim.** It does not build, run, serve or deploy anything; it produces no URL, port, process check or page. It claims no J1 acceptance, consumer readiness, human usability or WS7 credit. The unaided local-app outcome stays **OPEN/UNRUN** until a real observation is recorded at S8b, and real WS7 remains 0/3.
+
 ### The later step — run and confirm your app (S8b, conditional; described, not executed)
 
 **S8b is a later, conditional step, not part of the CP1–CP8 install route.** It becomes available only after your product exists and has its own documented start instructions — that is, after Stages 3–8 (design, plan, build, tests and local delivery) have produced a runnable app. This package installs methods; it does not build, serve or run your app, and it does not choose your technology. This page cannot give you a universal start command: the command belongs to your product.
