@@ -7,8 +7,11 @@ Closes the P2 native/platform evidence gaps #28, #29 and #32 (2026-12-12):
   no file I/O.  This file executes both hook ports against the real host names
   and requires a deny, so the *ports* are no longer proven only by declaration.
 * #32 - an ACL-unreadable line-policy file is generated on Windows (the portable
-  d03 case is skipped there because chmod(000) is a no-op on MSYS).  Both ports
-  must fail closed with a typed error.
+  d03 case is skipped there because chmod(000) is a no-op on MSYS).  Each port
+  must fail closed with a typed error when the deny actually blocks that
+  interpreter.  An elevated administrator token lets Cygwin/MSYS sh open the
+  denied file with SeBackupPrivilege, so that port records a named UNRUN rather
+  than a false pass; a native ps1 process still respects the DACL.
 * #29 - the two alternate-data-stream settings names are registered with their
   measured oracle/guard/port answers instead of staying an unregistered
   port-stricter difference.
@@ -16,12 +19,12 @@ Closes the P2 native/platform evidence gaps #28, #29 and #32 (2026-12-12):
 The native-resolution class skips as UNRUN on a non-Windows host, and each
 implementation skips with a named reason when its interpreter is absent.  The
 remaining cases skip with a named reason when the host capability is absent
-(8.3 generation, junction creation, an effective ACL deny).  The ADS adapter
-answer is asserted for the host that has the namespace: the guard folds the
-stream name on Windows (deny for settings.local.json:zone, allow for
-settings.foo.json:zone), and on POSIX it deliberately does not fold, so both
-answer allow there while the oracle and the sh port still deny.  A skip is
-never a pass.
+(8.3 generation, junction creation, an ACL deny that is effective for that
+port's interpreter).  The ADS adapter answer is asserted for the host that has
+the namespace: the guard folds the stream name on Windows (deny for
+settings.local.json:zone, allow for settings.foo.json:zone), and on POSIX it
+deliberately does not fold, so both answer allow there while the oracle and the
+sh port still deny.  A skip is never a pass.
 """
 
 from __future__ import annotations
@@ -72,6 +75,42 @@ def _require_interpreter(implementation):
             f"UNRUN: the {interpreter!r} interpreter for the {implementation} "
             "port is not on this platform"
         )
+
+
+def _acl_deny_blocks(implementation, lines_path):
+    """Return True when the ACL deny actually blocks *implementation*.
+
+    The test process's own read is not sufficient evidence: on an elevated
+    administrator token Cygwin enables SeBackupPrivilege for MSYS sh at
+    startup, and FILE_OPEN_FOR_BACKUP_INTENT then opens a file whose DACL
+    denies read data even though a native process is denied.  Probe the
+    interpreter's own read path, so an ineffective deny is recorded as a named
+    UNRUN instead of being mistaken for a fail-open in the port.
+    """
+
+    if implementation == "sh":
+        command = [
+            "sh",
+            "-c",
+            'cat < "$1" > /dev/null 2>/dev/null',
+            "sh",
+            matrix._port_path("sh", lines_path),
+        ]
+        env = None
+    else:
+        command = [
+            "pwsh",
+            "-NoProfile",
+            "-NonInteractive",
+            "-Command",
+            "try { [IO.File]::ReadAllBytes($env:AEGIS_ACL_PROBE) | Out-Null; "
+            "exit 0 } catch { exit 1 }",
+        ]
+        env = dict(os.environ, AEGIS_ACL_PROBE=str(lines_path))
+    completed = subprocess.run(
+        command, capture_output=True, env=env, timeout=180
+    )
+    return completed.returncode != 0
 
 
 class TestNativeHostResolution(unittest.TestCase):
@@ -167,12 +206,24 @@ class TestNativeHostResolution(unittest.TestCase):
                 pass
             else:
                 self.skipTest(
-                    "UNRUN: the ACL deny did not block this process (elevated?)"
+                    "UNRUN: the ACL deny did not block the test process"
                 )
             for implementation in ("ps1", "sh"):
                 with self.subTest(implementation=implementation):
                     _require_interpreter(implementation)
                     script = matrix._require_implementation(implementation)
+                    if not _acl_deny_blocks(implementation, self.lines):
+                        reason = (
+                            "UNRUN: the ACL deny does not block the "
+                            f"{implementation} interpreter on this host"
+                        )
+                        if implementation == "sh":
+                            reason += (
+                                "; an elevated administrator token lets "
+                                "Cygwin/MSYS sh read the line file with "
+                                "SeBackupPrivilege"
+                            )
+                        self.skipTest(reason)
                     completed = subprocess.run(
                         matrix._port_argv(
                             implementation, script, self.lines, self.repo
