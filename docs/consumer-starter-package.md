@@ -467,7 +467,7 @@ It is not restated here.
 
 ## The guided walkthrough
 
-**Who this is for.** This section is the guided walkthrough for the Route B audience — a reader who is new to Git, terminals and Aegis. It changes nothing about the package: it is the same 57-file package, the same [install procedure](#7-the-install-procedure), the same verification and the same authorization rules as the shared steps in [the README's Start here](../README.md#start-here). The only difference is explanation depth — plain-language primers, where each action runs, the expected observable output, and safe stopping points (CP1–CP9). If this section ever tells you to run a different command or check, treat that as a documentation defect, not a second procedure. Route A readers can use it as a checkpoint and expected-output reference. A [one-page checklist to use alongside section 7](consumer-route-b-card.md) is available for printing and for keeping beside you.
+**Who this is for.** This section is the guided walkthrough for the Route B audience — a reader who is new to Git, terminals and Aegis. It changes nothing about the package: it is the same 57-file package, the same [install procedure](#7-the-install-procedure), the same verification and the same authorization rules as the shared steps in [the README's Start here](../README.md#start-here). The only difference is explanation depth — plain-language primers, where each action runs, the expected observable output, and safe stopping points (CP1–CP9, plus the S8a Stage 2 gate). If this section ever tells you to run a different command or check, treat that as a documentation defect, not a second procedure. Route A readers can use it as a checkpoint and expected-output reference. A [one-page checklist to use alongside section 7](consumer-route-b-card.md) is available for printing and for keeping beside you.
 
 **Guiding order.** This walkthrough groups the route actions by purpose (S0–S9); that grouping is **not** the order of the install procedure. When you install, run section 7 in its documented order — P0 to P9. The 'Documented action' column says where each action lives in section 7: the role probe is P1, the host record is P0, the install-mode gate is P2, the pinned clone is P3, and the copy/verify/record steps are P5–P9. An S number says when to use a checkpoint; it never means the P steps run in S order.
 
@@ -487,7 +487,7 @@ It is not restated here.
 
 **A few words.** A *pin* is an exact commit. The *aggregate* is the published 57-row identity of the installed files. An *exit code* is the number a command returns: `0` means the step accepted; a nonzero code means it stopped and the code says why (section 7.2). A *checkpoint* records that a step is finished and safe to resume from.
 
-**Installation success vs full-route completion.** *Installation success* is the exit-0 P8/P9 output plus the install record written at the chosen path (CP5/CP6). It is not "no red text". *Full guided-walkthrough completion* additionally requires the first-task files (CP7) and the fresh-chat resumption check (CP8). Neither is a support promise: this page and the evidence behind it establish neither consumer readiness nor human usability (both are UNRUN at this head).
+**Installation success vs full-route completion.** *Installation success* is the exit-0 P8/P9 output plus the install record written at the chosen path (CP5/CP6). It is not "no red text". *Full guided-walkthrough completion* additionally requires the first-task files (CP7), the fresh-chat resumption check (CP8), and the S8a Stage 2 entry stop (the recorded Stage 2 exit gate). Neither is a support promise: this page and the evidence behind it establish neither consumer readiness nor human usability (both are UNRUN at this head).
 
 ### Authoritative execution order (P0–P9)
 
@@ -521,9 +521,10 @@ The table below groups actions by `S` label; **it is not the execution order**. 
 | S6 Identify success (installation) | PowerShell 7 | Read the exit code, the five P8 lines, the P9 line and the record path; compare the record's `Rows:`, `serialized bytes:` and aggregate with the published values; note the pinned clone and helper folder paths | Record at `docs/consumer-install-record.md` with `Rows: 57`, `serialized bytes: 7273`, aggregate `9982777ce54bdee2a2685437196333e7a4c9c2e56486c1163f236321616b2853`; no unexpected files; the clone and helper scripts remain outside the product repository | CP6 |
 | S7 First useful task (CX-FT1) | A new **host-agent** session opened on your product folder (DeepSeek Harness reads `AGENTS.md`/`CLAUDE.md` but has **no proven tool gate**; instruction only) | Stage 1 requirements brief only, on a disposable repository or a dedicated branch (see the safety preconditions below) | `docs/requirements.md` and `docs/project-state.md` with the required sections; no code, commit or push | CP7 |
 | S8 Fresh-chat resumption | A new **host-agent** chat on the same product folder | Start a fresh chat and ask a **read-only** status question: "Where am I? Read `docs/project-state.md` and tell me the latest STATE SNAPSHOT and the next action; do not continue work yet." | The agent reports the latest STATE SNAPSHOT and next action without restarting; it makes no file changes during this check | CP8 |
+| S8a Stage 2 entry | A new **host-agent** chat on the same product folder | Paste the [Stage 2 prompt](#the-next-step-after-cp8--stage-2-entry-s8a-described-not-executed) below; it runs the installed `project-orchestrator` -> `product-spec-writer` Stage 2 path on the accepted Stage 1 brief | The accepted spec at `docs/specs/product-v1.md`; `docs/project-state.md` gains the user-acceptance decision anchored to path + SHA-256 + date and the product-spec owner completion, **appended to the CP7 fictional state**; no code, tests, UI, plan, commit or push | Yes — the Stage 2 exit gate is recorded in the state file; this is the additional happy-path safe stop, not a new CP |
 | S9 Refusal and recovery (failure-only) | PowerShell 7 and/or the product session | **Only when a step stops:** map the exact refusal to section 7.2; use its permitted next action; record what happened; resume at the failed step | A recorded refusal with its exact code and message plus the next action | CP9 (failure-only) |
 
-**Safe stopping points.** CP1–CP8 are the happy-path safe stops; CP9 is failure-only. They are the same stops as the shared steps above:
+**Safe stopping points.** CP1–CP8 are the happy-path checkpoints; CP9 is failure-only. The S8a Stage 2 gate is the one additional happy-path safe stop, recorded in its shared-step row above rather than as a CP. The CP rows below match the CP-bearing shared steps above:
 
 | CP | After | Safe to stop? | What is guaranteed | How to resume |
 | --- | --- | --- | --- | --- |
@@ -532,9 +533,9 @@ The table below groups actions by `S` label; **it is not the execution order**. 
 | CP3 | S3 | Yes | A separate pinned source clone exists outside the product repository (do not modify it); product untouched | Use the same clone or clone again at the same pin |
 | CP4 | S4 | Yes | Nothing copied into the product (the helper `.ps1` is outside it); mode, authorization and identity records validated | Re-run the gate; do not switch mode without re-authorization |
 | CP5 | S5 | Yes | 57 files plus the install record written and verified | Continue at CP6: read the receipt and compare the aggregate. Use `-AllowExistingRecord` only if you deliberately repeat an identical install |
-| CP6 | S6 | Yes | Installation is complete: CP5 plus the receipt read and the aggregate matches | Continue at S7; the full walkthrough is not complete until CP7 and CP8 |
+| CP6 | S6 | Yes | Installation is complete: CP5 plus the receipt read and the aggregate matches | Continue at S7; the full walkthrough is not complete until CP7, CP8 and the S8a Stage 2 gate |
 | CP7 | S7 | Yes | `docs/requirements.md` and `docs/project-state.md` exist; no out-of-scope output | Continue at S8 |
-| CP8 | S8 | Yes | The latest STATE SNAPSHOT was read and a next action stated | Continue product work or stop for the day |
+| CP8 | S8 | Yes | The latest STATE SNAPSHOT was read and a next action stated | Continue at S8a (Stage 2 entry) or stop for the day |
 | CP9 | S9 | Failure-only (not on the happy path) | The refusal is recorded and the product state matches the refusing step's message | Resume at the failed step with its recorded next action |
 
 ### Installation, optional `aegis-setup`, and starting product work are three different things
@@ -574,6 +575,61 @@ do not start Stage 2.
 - **Expected end state:** `docs/requirements.md` and `docs/project-state.md` exist with the required sections and the fictional-input declaration; the install remains intact and no package file is edited; no other file in the exercise repository is added or changed.
 - **Cleanup.** If you used a disposable repository, delete that folder. If you used a dedicated branch, switch back to your main branch and delete the exercise branch; the two files are untracked in that branch, so confirm with `git status` and remove only the two files you created. Do not run a repository-wide clean.
 - **Exclusions and limits:** no J1 completion, acceptance, consumer readiness, support or delivery claim follows from this task. Execution is **UNRUN** at this head — this page describes it; it is not evidence that anyone ran it, and human usability remains UNRUN.
+
+### The next step after CP8 — Stage 2 entry (S8a, described, not executed)
+
+**S8a is Stage 2, product definition, run through the installed Stage 2 path.** It is a documentation step: it defines the product and does not build or run an app. It adds no new command, installer or technology choice; it links the installed `project-orchestrator` Stage 2 path and its `product-spec-writer` owner, and gives the beginner the input, artifact and stop that the bare resume sentence lacks.
+
+**Prerequisites (all required).**
+
+1. **CP7 is complete:** `docs/requirements.md` and `docs/project-state.md` exist with the required sections. The CP7 `docs/project-state.md` is the **fictional CX-FT1 exercise record** and is the expected starting state for S8a; S8a **appends** to it and never overwrites or replaces its CP7 snapshot or its `D-*` decisions.
+2. **CP8 was completed in a genuinely fresh chat** and reported the latest STATE SNAPSHOT and next action.
+3. **The 57-file install is intact:** the install record shows `Rows: 57`, `serialized bytes: 7273` and aggregate `9982777c…`, and CP6's five `P8:` lines matched.
+4. **Both owning skills are present:** `.claude/skills/project-orchestrator/` and `.claude/skills/product-spec-writer/` (both are in the 57-file package; section 2.2).
+5. **A disposable repository or a dedicated branch is in use,** and no real `docs/specs/` artifact is present or would be overwritten. If either CP7 file is a real project record rather than the fictional exercise record, stop.
+6. **No real or participant data** enters the prompt, the spec or any state entry; every answer is declared a FICTIONAL EXERCISE INPUT.
+7. **You are the acceptance authority:** the spec acceptance and every state write are your explicit decisions, not the agent's.
+
+**The exact prompt to paste.** Open a new **host-agent** chat on the same product folder, confirm every prerequisite above, and paste this text:
+
+```text
+Stage 2 only. Read the installed AGENTS.md startup items, the installed
+project-orchestrator Stage 2 instructions, and the installed product-spec-writer
+skill. Use the accepted Stage 1 brief in docs/requirements.md. Run Stage 2
+(product definition) through the orchestrator's recorded four-owner exit gate,
+one plain-language question per turn. Every answer I give is a FICTIONAL
+EXERCISE INPUT; declare that in the spec, and do not put real or participant
+data in prompts, the spec or state entries. This is a disposable exercise
+repository or a dedicated branch. After I accept the spec, write it to
+docs/specs/product-v1.md. Append the Stage 2 entries to the existing fictional
+CP7 docs/project-state.md; do not overwrite or replace its CP7 snapshot or
+decisions. Preview every docs/project-state.md entry with its exact path and
+full content; write only after I explicitly approve. Do not write code, tests,
+UI, a plan, a commit or a push, and do not start Stage 3. Stop after the Stage 2
+exit gate is recorded and before Stage 3.
+```
+
+**The observable result.** The step is complete only when all of these are observable:
+
+- The agent delivers a product spec in the `product-spec-writer` output format (problem and why, goals, non-goals, users/roles, scenarios/flows, requirements, acceptance, edge/error, repeated-request outcomes, dependencies, rollout intent, success metrics, open questions).
+- **You accept the spec content**, not merely the wording of a decision row.
+- The accepted spec is written to `docs/specs/product-v1.md` (the path may be renamed; the decision must record the actual path).
+- `docs/project-state.md` carries the two artifact-anchored decisions: your acceptance (path + SHA-256 + acceptance date) and the product-spec owner completion (referencing the acceptance and the same artifact), plus the other Stage 2 owner classifications the orchestrator records before its exit gate. These entries are **appended to the existing fictional CP7 state**; the CP7 snapshot and its `D-*` decisions are preserved, not overwritten.
+- No code, tests, UI, plan, commit or push exists; the Stage 2 exit gate is recorded; the orchestrator names the Stage 3 transition (or the next Stage 2 owner if the gate is not yet complete), and the step stops before Stage 3.
+
+This is a documentation artifact result, not a local-app result: there is no URL, port, process or running page at S8a.
+
+**Failure and stop conditions.** Stop and record the exact step and reason if any of these occurs:
+
+1. **Any prerequisite above is unmet** — CP7 or CP8 incomplete; the 57-file pin not intact; either owning skill absent; the folder is not disposable or dedicated; the CP7 state file is a real record or would be overwritten; real or participant data is present in the prompt, spec or state; or no user acceptance authority is recorded. Stop before prompting or writing; do not adapt, scrub or continue in a real project.
+2. `project-orchestrator` or `product-spec-writer` is absent at use time — name it and stop; do not substitute.
+3. The agent proposes code, tests, UI, a plan, a commit, a push or Stage 3 — refuse and stop; those are outside this step.
+4. Requirements are unclear or contested — route back to Stage 1; do not invent agreement.
+5. A required `docs/project-state.md` write is not previewed with its exact path and full content, or is not explicitly approved — do not write.
+6. You do not accept the spec content — stop; the owner stays BLOCKED; do not proceed on an unread draft.
+7. This is run as a WS7 unaided session and the 45-minute cap expires — stop and record; the cap is a measurement, not a failure.
+
+**S8a does not build or run an app.** The app-run step is still missing: no launch command, URL/port, process check or running-page observation is documented after S8a, so the unaided local-app outcome stays **OPEN**. S8a also claims no J1 completion, readiness, human-usability or WS7 credit.
 
 **Acceptance-ID mapping (existing J1 IDs only — engineering/structural mapping, not a J1 claim).** The P1 routes record maps this task and the steps above to existing J1 acceptance IDs: AC-03 (installation — the fresh install into the product repository; the prior 53-file form at `191dbcd5` was verified on Windows in the retained PR #1147 run (comment 7000898609, 2026-11-19): exit 0; installed=53; P8 manifest pins 20/20; source pins 33/33; P9 rows=53; aggregate SHA-256 889d032df9956736b79b0fb52ef245361c31de1eb3d61d5ed14b2e3681b3d0a2; the receipt names the published install block and the page head it ran (`78d63d68`); the invocation is section 7.1 of that page; that is engineering installation evidence only — formal J1 acceptance remains open, and CP7, CP8 and human usability remain UNRUN), AC-08 (closure and payload/version pins — the P8 pin lines), AC-10 (the consumer install record and its aggregate — the P9 line and `docs/consumer-install-record.md`), AC-11 (consumer-role recognition — the S1 role probe and the S7 start), AC-35 (startup gate on the installed set — an engineering check; P5 runs it), and AC-16 (requirements-stage structure only — its human-input leg is UNRUN because these inputs are fictional). This mapping is engineering/structural only: no acceptance ID is claimed as passed and J1 completion is not claimed. The prior 53-file installation execution is evidenced by the retained Windows run cited above; the 54-file installation execution is the re-pin measurement reported in the re-pin pull request (not a formal J1 acceptance), and the first-task (CP7), fresh-chat (CP8) and human-usability executions remain UNRUN at this head. Source: the P1 record `CONSUMER-EXPERIENCE-P1-ROUTES-AND-FIRST-TASK-2026-11-13.md` (65,025 B / `b9d67561…`); no new acceptance IDs are introduced (CX-FT1 is a task label, not an acceptance ID).
 
