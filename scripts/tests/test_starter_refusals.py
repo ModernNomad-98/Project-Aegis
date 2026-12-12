@@ -215,6 +215,16 @@ class TestShippedFiles(unittest.TestCase):
             self.assertEqual(hashlib.sha256(data).hexdigest(), cells[4],
                              f"{name} published sha256 does not match the file")
 
+    def test_harness_does_not_forward_owner_authorization(self):
+        """R3-3 / backlog #39: the owner's words stay in the harness process."""
+        text = (REPO_ROOT / "scripts" / "consumer-install" /
+                "install-starter.ps1").read_text(encoding="utf-8")
+        spawn = [line for line in text.splitlines() if "& $pwshExe" in line]
+        self.assertEqual(1, len(spawn), spawn)
+        self.assertIn("-OwnerAuthorization $gateAuthorization", spawn[0])
+        self.assertNotIn("-OwnerAuthorization $OwnerAuthorization", text)
+        self.assertIn("$gateAuthorization = 'owner-authorization-stated'", text)
+
 
 class TestStarterRefusals(unittest.TestCase):
     """Run the published starter blocks and assert the refusal they must reach."""
@@ -319,6 +329,36 @@ class TestStarterRefusals(unittest.TestCase):
                 % (index, proc.returncode, proc.stderr))
             hits.append(bool(proc.stdout.strip()))
         return hits
+
+    def test_blank_owner_authorization_still_exits_43(self):
+        """R3-3: the fixed marker never turns a missing authorization into a pass."""
+        pwsh, sh = self._harness_host()
+        with tempfile.TemporaryDirectory() as td:
+            tmp = Path(td)
+            env = helper._install_mode_env(tmp)
+            gate, harness = self._published_harness(tmp)
+            source = tmp / "source"
+            source.mkdir()
+            target = helper._install_mode_repo(
+                tmp / "target", env,
+                owner=helper.STARTER_SOLO, ident=helper.STARTER_SOLO)
+            for label, authorization in (("empty", ""), ("blank", "   ")):
+                with self.subTest(label=label):
+                    proc = subprocess.run(
+                        [pwsh, "-NoProfile", "-File", str(harness),
+                         "-Src", str(source), "-Tgt", str(target),
+                         "-ModeGate", str(gate), "-Sh", sh,
+                         "-Mode", "human-only",
+                         "-OwnerAuthorization", authorization],
+                        env=env, capture_output=True, text=True,
+                        encoding="utf-8", errors="replace", timeout=300,
+                    )
+                    self.assertEqual(
+                        43, proc.returncode,
+                        "a missing authorization did not reach 43\n"
+                        f"stdout: {proc.stdout}\nstderr: {proc.stderr}")
+                    self.assertIn("owner authorization missing", proc.stderr)
+                    self.assertNotIn("P2: accepted", proc.stdout)
 
     def test_source_library_exits_40(self):
         """P1 (section 7, step 0): all four landmarks -> exit 40, no write."""

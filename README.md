@@ -60,6 +60,11 @@ macOS and the evidence limits are recorded in the starter package's
        Write-Host 'Install Git from https://git-scm.com/downloads, close and reopen this PowerShell 7 window, then run this block again.'
        return
    }
+   if ($env:GIT_DIR -or $env:GIT_WORK_TREE) {
+       Write-Host 'STOP: GIT_DIR or GIT_WORK_TREE is set in this window.'
+       Write-Host 'These variables make Git use another repository. Remove them, open a new window, then run this block again. Nothing was changed.'
+       return
+   }
    try {
        Set-Location -LiteralPath 'C:\path\to\your-product' -ErrorAction Stop
        $null = Get-ChildItem -LiteralPath . -Force -ErrorAction Stop | Select-Object -First 1
@@ -102,6 +107,11 @@ macOS and the evidence limits are recorded in the starter package's
        Write-Host 'STOP: not at the repository root. Run git rev-parse --show-toplevel, go there, or stop.'
        return
    }
+   if (-not (Test-Path -LiteralPath '.git')) {
+       Write-Host 'STOP: this folder is the root Git reports, but it has no .git entry.'
+       Write-Host 'A parent repository or another Git setting is redirecting Git; open the folder that holds your repository''s .git entry, then run this block again.'
+       return
+   }
    Write-Host 'OK: this folder is the repository root.'
    ```
 
@@ -114,6 +124,12 @@ macOS and the evidence limits are recorded in the starter package's
    `STOP: this is the Project Aegis source-library checkout, not your product folder.`, you
    opened the library checkout, not a product folder: open your own product repository, or use the
    **If you are starting a new one** block below. If it prints
+   `STOP: GIT_DIR or GIT_WORK_TREE is set in this window.`, those variables are making Git use
+   another repository; remove them, open a new window, then run the block again. Nothing was
+   changed. If it prints
+   `STOP: this folder is the root Git reports, but it has no .git entry.`, a
+   parent repository or another Git setting is redirecting Git; open the folder that holds
+   your repository's `.git` entry, then run the block again. If it prints
    `STOP: this folder is a Git repository, but it has no working tree`, the folder is a bare
    repository (a Git repository with no working tree) or inside one. A bare repository has no
    working-tree folder to open, so clone it into a normal repository. If it prints
@@ -816,6 +832,11 @@ if (-not $gitOk) {
     Write-Host 'Install Git from https://git-scm.com/downloads, close and reopen this PowerShell 7 window, then run this block again.'
     return
 }
+if ($env:GIT_DIR -or $env:GIT_WORK_TREE) {
+    Write-Host 'STOP: GIT_DIR or GIT_WORK_TREE is set in this window.'
+    Write-Host 'These variables make Git use another repository. Remove them, open a new window, then run this block again. Nothing was changed.'
+    return
+}
 try {
     Set-Location -LiteralPath 'C:\path\to\your-product' -ErrorAction Stop
     $null = Get-ChildItem -LiteralPath . -Force -ErrorAction Stop | Select-Object -First 1
@@ -858,6 +879,11 @@ if ($prefix.Trim()) {
     Write-Host 'STOP: not at the repository root. Run git rev-parse --show-toplevel, go there, or stop.'
     return
 }
+if (-not (Test-Path -LiteralPath '.git')) {
+    Write-Host 'STOP: this folder is the root Git reports, but it has no .git entry.'
+    Write-Host 'A parent repository or another Git setting is redirecting Git; open the folder that holds your repository''s .git entry, then run this block again.'
+    return
+}
 Write-Host 'OK: this folder is the repository root.'
 ```
 
@@ -870,6 +896,12 @@ path, then run the block again. If it prints
 `STOP: this is the Project Aegis source-library checkout, not your product folder.`, you opened
 the library checkout, not a product folder: open your own product repository, or use the **If you
 are starting a new one** block below. If it prints
+`STOP: GIT_DIR or GIT_WORK_TREE is set in this window.`, those variables are making Git use
+another repository; remove them, open a new window, then run the block again. Nothing was
+changed. If it prints
+`STOP: this folder is the root Git reports, but it has no .git entry.`, a
+parent repository or another Git setting is redirecting Git; open the folder that holds
+your repository's `.git` entry, then run the block again. If it prints
 `STOP: this folder is a Git repository, but it has no working tree`, the folder is a bare
 repository (a Git repository with no working tree) or inside one. A bare repository has no
 working-tree folder to open, so clone it into a normal repository. If it prints
