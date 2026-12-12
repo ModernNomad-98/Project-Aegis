@@ -85,7 +85,26 @@ Class → validation floor (full matrix with examples:
 | qa-test-only | test run proving intent | no |
 | refactor | behavior-preservation proof (tests before/after) | broad/multi-module: **yes** |
 | bug-fix | failing case reproduced → passing | no |
-| release-deploy | full gate: CI green + evidence + rollback plan | **yes** |
+| release-deploy | full gate: CI green + evidence + rollback plan; when approved requirements establish local-only, the local-only variant below applies instead of CI | **yes** |
+
+## Hosting Applicability for Release-Deploy
+
+Classify hosting applicability from the **approved requirements and artifacts**,
+not from the agent's "local-only" label, a folder name or a stack label.
+
+- **Local-only variant:** allowed only when the approved requirements
+  explicitly establish that no hosted service, account or tenant backend, or
+  infrastructure applies (single operator, local artifact only). Record the
+  requirement IDs; the release gate's local-only evidence criteria then apply
+  instead of the hosted CI floor, and CI is recorded as
+  `not applicable: local-only (<requirement IDs>)`.
+- **Hosted floor:** when the requirements name a hosted service, accounts, a
+  tenant backend or infrastructure, the change stays release-deploy with the
+  full CI-green evidence floor. A missing CI run on the exact gated tree
+  remains blocking, so the release gate returns NO-GO.
+- **Unknown, silent or conflicting evidence:** do not choose the local-only
+  variant. Surface the conflict and ask the human to resolve host
+  applicability rather than guessing; until then apply the hosted floor.
 
 ## Output Format
 
@@ -107,11 +126,18 @@ Scope contract:  <expected files/dirs>
 - [ ] Approval-required classes routed to `human-approval-boundary` before work.
 - [ ] Scope contract stated with an explicit file set.
 - [ ] Validation plan meets every class floor, or the gap is escalated.
+- [ ] For release-deploy, hosting applicability is read from the approved
+      requirements and artifacts; the local-only variant is used only when
+      they explicitly establish it, and a conflicting claim is surfaced to the
+      human with the hosted floor kept.
 
 ## Gotchas
 
 - "Quick fix" prompts routinely hide schema or security surface — inspect the
   files before classifying, not after.
+- A "local-only" label is not a requirement: only approved requirement IDs
+  that establish no hosted surface can take the release-deploy local-only
+  variant.
 - A docs task that edits agent-instruction files (CLAUDE.md and kin) is NOT
   docs-only: instruction files steer future automated behavior. Treat as
   ai-agentic.
@@ -130,6 +156,10 @@ Scope contract:  <expected files/dirs>
   → stop and ask.
 - A class's validation floor cannot be met (e.g., no test runner available for
   a backend change) → stop and surface the gap instead of shipping below floor.
+- A release is claimed "local-only" while the approved requirements name a
+  hosted service, account or tenant backend → reject the local-only variant,
+  keep the hosted evidence floor (the missing CI remains blocking), and surface
+  the conflict for the human to resolve host applicability.
 
 ## Supporting Files
 

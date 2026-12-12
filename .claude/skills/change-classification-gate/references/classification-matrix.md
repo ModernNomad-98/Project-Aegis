@@ -22,7 +22,7 @@ names describe the changed behavior and required validation.
 | qa-test-only | Tests, fixtures, harnesses; production code untouched. | Run the suite; confirm snapshot/fixture changes are intended, not masking. |
 | refactor | Structure changes with behavior preserved. | Tests green before AND after on the same suite; no public contract change, or reclassify. |
 | bug-fix | Restoring intended behavior. | Reproduce the failure first; prove the fix flips it; regression test added. |
-| release-deploy | Version cuts, deploys, feature-flag flips in shared envs. | Full gate: CI green, evidence bundle, rollback rehearsed or at least written. |
+| release-deploy | Version cuts, deploys, feature-flag flips in shared envs; a local-only release when the approved requirements establish it. | Full gate: CI green, evidence bundle, rollback rehearsed or at least written. Local-only variant: approved requirement IDs naming no hosted service, account/tenant backend or infrastructure; the release gate's local-only evidence criteria replace required CI, recorded as `not applicable: local-only (<requirement IDs>)`. A hosted requirement, or unknown or conflicting applicability, keeps the full CI floor. |
 
 ## Classification rules of thumb
 
@@ -36,6 +36,10 @@ names describe the changed behavior and required validation.
   docs-only. A SQL file that only documents an example is not schema-migration.
 - **Generated files inherit the class of their generator input**, not their own
   extension.
+- **Hosting applicability comes from the approved requirements and artifacts**,
+  not from a "local-only" label or a folder name. When a claim conflicts with a
+  hosted requirement, keep the hosted floor and ask the human; the missing CI
+  stays blocking.
 
 ## Common misclassifications seen in practice
 
@@ -47,3 +51,4 @@ names describe the changed behavior and required validation.
 | dependency bump | backend-api or release-deploy | Behavior and supply-chain surface change; check changelogs, run the suite. |
 | "rename for clarity" sweep | refactor (broad) | Multi-module renames need behavior-preservation proof and approval. |
 | workflow YAML tweak | cloud-iac | CI is infrastructure; a bad edit can bypass merge gates. |
+| "local-only" label vs hosted requirement | release-deploy (hosted floor) | The requirements name a hosted service; the local-only variant is rejected and the missing CI remains blocking. |
