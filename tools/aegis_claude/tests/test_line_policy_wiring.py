@@ -4,7 +4,8 @@ These tests are the adapter-side companion to the C2 line-policy module:
 
 * install renders the line file beside the JSON policy, reads it back, parses
   it and compares the projection to the JSON (write/readback);
-* a valid policy with no line file is information for doctor, not a failure;
+* an absent line file is information only when the policy projects no bash
+  entries; a missing non-empty projection is a doctor failure;
 * an unprojectable or invalid policy warns, removes any stale line file,
   leaves the JSON and settings alone and exits 0, but a removal failure exits
   1 and leaves the stale file because it would keep old allow rules active;
@@ -73,6 +74,21 @@ class LinePolicyWiringTestCase(AdapterTestCase):
             original_unlink(path, *args, **kwargs)
 
         return mock.patch.object(Path, "unlink", deny)
+
+    def deny_line_replace(self):
+        """Patch os.replace to fail only for the generated line path."""
+
+        from unittest import mock
+
+        line_key = self.line_path().resolve()
+        original_replace = os.replace
+
+        def deny(source, destination) -> None:
+            if Path(destination).resolve() == line_key:
+                raise PermissionError(13, "Permission denied", str(destination))
+            original_replace(source, destination)
+
+        return mock.patch("tools.aegis_claude.cli.os.replace", deny)
 
 
 class InstallLinePolicyTests(LinePolicyWiringTestCase):
@@ -187,6 +203,84 @@ class InstallLinePolicyTests(LinePolicyWiringTestCase):
         )
         self.assertEqual(self.policy.read_bytes(), policy_before)
         self.assertEqual(self.settings.read_bytes(), settings_before)
+
+    def test_line_write_failure_keeps_the_previous_line_file(self) -> None:
+        self.assertEqual(self.install_policy(("ls",))[0], 0)
+        line_path = self.line_path()
+        line_before = line_path.read_bytes()
+        # The new policy projects a different allow list. A failed write must
+        # not delete the last known good projection; the pair is then visibly
+        # drifted, so doctor cannot report a green install afterwards.
+        write_json(self.policy, self.custom_policy(("ls", "pwd")))
+
+        with self.deny_line_replace():
+            code, _out, err = self.install()
+        self.assertEqual(code, 1, err)
+        # Read the previous projection before checking the message: the old
+        # behaviour deleted this file, so this assertion is the data-loss pin.
+        self.assertEqual(line_path.read_bytes(), line_before)
+        self.assertIn("previous line file was left unchanged", err)
+        self.assertEqual(
+            list(line_path.parent.glob(line_path.name + ".*.tmp")), []
+        )
+
+        code, out, _err = self.doctor()
+        self.assertEqual(code, 1, out)
+        self.assertIn("line policy: pair drift", out)
+        self.assertIn("entries only in the JSON: 'pwd'", out)
+
+    def test_line_readback_failure_keeps_the_previous_line_file(self) -> None:
+        from unittest import mock
+
+        self.assertEqual(self.install_policy(("ls",))[0], 0)
+        line_path = self.line_path()
+        line_before = line_path.read_bytes()
+        write_json(self.policy, self.custom_policy(("ls", "pwd")))
+
+        original_read_bytes = Path.read_bytes
+
+        def corrupt_temporary(path: Path) -> bytes:
+            data = original_read_bytes(path)
+            if path.name.startswith(line_path.name + ".") and path.name.endswith(
+                ".tmp"
+            ):
+                return data + b"# read-back mismatch\n"
+            return data
+
+        with mock.patch.object(Path, "read_bytes", corrupt_temporary):
+            code, _out, err = self.install()
+        self.assertEqual(code, 1, err)
+        # The previous projection is the last known good file; a read-back
+        # failure must not replace or delete it before doctor sees the pair.
+        self.assertEqual(line_path.read_bytes(), line_before)
+        self.assertIn("read-back bytes differ", err)
+        self.assertIn("any previous line file was left unchanged", err)
+        self.assertEqual(
+            list(line_path.parent.glob(line_path.name + ".*.tmp")), []
+        )
+
+    def test_line_parse_failure_keeps_the_previous_line_file(self) -> None:
+        from unittest import mock
+
+        self.assertEqual(self.install_policy(("ls",))[0], 0)
+        line_path = self.line_path()
+        line_before = line_path.read_bytes()
+        write_json(self.policy, self.custom_policy(("ls", "pwd")))
+        failure = line_policy.LinePolicyError(
+            "G1", "forced parse failure", 1
+        )
+
+        with mock.patch.object(
+            cli.line_policy, "parse", side_effect=failure
+        ):
+            code, _out, err = self.install()
+        self.assertEqual(code, 1, err)
+        self.assertEqual(line_path.read_bytes(), line_before)
+        self.assertIn("read-back is not a valid line file", err)
+        self.assertIn("any previous line file was left unchanged", err)
+        self.assertEqual(
+            list(line_path.parent.glob(line_path.name + ".*.tmp")), []
+        )
 
     def test_install_does_not_apply_the_guard_only_checks(self) -> None:
         # V9 (denied_paths glob compilation) and V10 (required_session_files
@@ -577,15 +671,26 @@ class InstallLinePolicyCollisionTests(LinePolicyWiringTestCase):
 
 
 class DoctorLinePolicyTests(LinePolicyWiringTestCase):
-    def test_absent_line_file_is_information_not_failure(self) -> None:
+    def test_absent_line_file_for_an_empty_allow_list_is_information(self) -> None:
         self.adopt()
-        self.assertEqual(self.install_policy(("ls",))[0], 0)
+        self.assertEqual(self.install_policy(())[0], 0)
         self.line_path().unlink()
 
         code, out, err = self.doctor()
         self.assertEqual(code, 0, out + err)
         self.assertIn("line policy not installed", out)
         self.assertNotIn("OK   line policy", out)
+        self.assertFalse(self.line_path().exists(), "doctor wrote a line file")
+
+    def test_absent_line_file_for_a_non_empty_allow_list_is_a_failure(self) -> None:
+        self.adopt()
+        self.assertEqual(self.install_policy(("ls",))[0], 0)
+        self.line_path().unlink()
+
+        code, out, err = self.doctor()
+        self.assertEqual(code, 1, out + err)
+        self.assertIn("line policy: missing for a non-empty allow list", out)
+        self.assertNotIn("line policy not installed", out)
         self.assertFalse(self.line_path().exists(), "doctor wrote a line file")
 
     def test_dangling_line_symlink_is_a_failure_not_absent(self) -> None:

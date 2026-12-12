@@ -218,9 +218,11 @@ the file is stale. A policy that fails the adapter's own validation is still
 handled as above. A transitive import failure inside that module is not masked
 this way: it stops <code>install</code> with the import error instead of
 silently disabling line support. A failure while writing or validating the
-generated file itself removes that file and exits <code>1</code>. The line file
-is settled before <code>install</code> reads the settings file, so a malformed
-settings file cannot leave a stale projection behind. After editing the
+generated file itself leaves the previous line file unchanged and exits
+<code>1</code>: the write is validated in its temporary file before the atomic
+replace, so a failed write cannot delete the last known good projection. The
+line file is settled before <code>install</code> reads the settings file, so a
+malformed settings file cannot leave a stale projection behind. After editing the
 policy, run <code>install</code> to regenerate the pair; the hooks and
 <code>uninstall</code> do not read it.
 
@@ -370,9 +372,11 @@ refused without a write.
   <code>bash_allowlist</code>. Pair drift is a distinct failure naming entries
   only in the line file (a removal the file still allows) and entries only in
   the JSON (an addition the file does not yet allow). An absent line file is
-  information, not a failure; a dangling symlink at that path is a failure,
-  not an absent file; an unprojectable policy is information when no line file
-  exists and a failure when one does (that file is stale).
+  information when <code>bash_allowlist</code> is empty, and a failure when it
+  projects a non-empty list: the ports cannot apply a projection that is
+  missing. A dangling symlink at that path is a failure, not an absent file;
+  an unprojectable policy is information when no line file exists and a
+  failure when one does (that file is stale).
 
 After the configuration checks, doctor runs the same read-only Guard session
 command as the hook, once, with the trusted running checkout and policy — only

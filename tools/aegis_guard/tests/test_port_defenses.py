@@ -826,6 +826,19 @@ class TestJsonStructuralLastWins(unittest.TestCase):
             f"observed {result.describe()}",
         )
 
+    def test_one_element_array_command_is_a_type_error(self):
+        result = self._run("Bash", {"command": ["git status"]})
+        context = (
+            "one-element array command: the array must not be unwrapped to "
+            "the string 'git status' and allowed"
+        )
+        self._assert_typed_deny(result, "Bash command", context)
+        self.assertIn(
+            "must be a string", result.reason or "",
+            f"{context}: the deny must be the command type check; "
+            f"observed {result.describe()}",
+        )
+
     def test_later_array_replaces_earlier_command_string(self):
         result = self._run_raw(
             b'{"hook_event_name":"PreToolUse","tool_name":"Bash",'
@@ -1542,6 +1555,32 @@ class TestPortContracts(unittest.TestCase):
                     )
         if exercised == 0:
             self.skipTest("UNRUN: no selected port is available")
+
+    def test_ps1_one_element_array_command_is_a_type_error(self):
+        """A one-element array must not be unwrapped into an allowed string.
+
+        Backlog item 74: `$command = if (...) { $toolInput['command'] }`
+        enumerated a one-element System.Object[] through the if-expression
+        pipeline, so ["git status"] became the string "git status" and passed
+        the exact allow-list. The sh port denies the array; ps1 must too.
+        """
+        _require_port(self, "ps1")
+        workspace = _Workspace(self, "aegis-p1-array-command-")
+        (workspace.path("repo") / "src").mkdir(parents=True)
+        workspace.path("policy.lines").write_bytes(_policy_bytes("git status"))
+        result = _run_port(
+            "ps1", workspace, "policy.lines",
+            _payload("Bash", {"command": ["git status"]}),
+        )
+        context = (
+            "ps1 one-element array command: the array must deny as a type"
+            " error, never unwrap to the allow-listed string"
+        )
+        _assert_deny(self, result, context)
+        self.assertIn(
+            "must be a string", result.reason or "",
+            f"{context}; observed {result.describe()}",
+        )
 
     def test_ps1_file_identity_never_degrades_into_an_allow(self):
         """R5/R8: identity must never degrade into an ALLOW.
