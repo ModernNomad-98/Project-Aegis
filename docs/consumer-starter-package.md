@@ -603,12 +603,12 @@ session instead of reporting a code.
 ### P0 — Record the host
 
 Record `$PSVersionTable.PSVersion.ToString()`, `git --version`, the resolved `sh`
-path and your host agent's version. If the host agent does not display a version, record `host-agent: unknown` and where you looked; do not invent a value. The install record stores only the PowerShell, Git and shell values, so keep the host-agent observation in your own run notes. Resolve the shell explicitly rather than
-trusting PATH: test `C:\Program Files\Git\bin\sh.exe`, then
-`C:\Program Files\Git\usr\bin\sh.exe`, and if neither exists derive it from
+path and your host agent's version. If the host agent does not display a version, record `host-agent: unknown` and where you looked; do not invent a value. The install record stores only the PowerShell, Git and shell values, so keep the host-agent observation in your own run notes. Resolve the shell from PATH first, then test
+`C:\Program Files\Git\bin\sh.exe` and `C:\Program Files\Git\usr\bin\sh.exe`, then derive it from
 `(Get-Command git).Source` (Git's `cmd\git.exe` sits beside a `bin` and a `usr\bin`
-that both carry `sh.exe`). Confirm the resolved path with `& <path> -c 'echo ok'`
-and stop if it does not print `ok`; a bare `sh` or `bash` is not a substitute.
+that both carry `sh.exe`), and on non-Windows fall back to `/bin/sh` or `/usr/bin/sh`.
+The resolved path must be absolute and must print `ok` when run as `& <path> -c 'echo ok'`;
+a bare `sh` or `bash` is accepted only if it resolves to such an absolute path.
 These version and shell values go into the install record (the host-agent observation
 stays in your own run notes); a run on a different build is a different environment,
 not a repeat.
@@ -616,15 +616,33 @@ not a repeat.
 ```powershell
 $PSVersionTable.PSVersion.ToString()
 git --version
-$shCandidates = @('C:\Program Files\Git\bin\sh.exe', 'C:\Program Files\Git\usr\bin\sh.exe')
-$sh = $shCandidates | Where-Object { Test-Path -LiteralPath $_ } | Select-Object -First 1
+$sh = (Get-Command sh -ErrorAction SilentlyContinue).Source
+if (-not $sh) {
+  $shCandidates = @('C:\Program Files\Git\bin\sh.exe', 'C:\Program Files\Git\usr\bin\sh.exe')
+  $sh = $shCandidates | Where-Object { Test-Path -LiteralPath $_ } | Select-Object -First 1
+}
 if (-not $sh) {
   $gitDir = Split-Path -Parent (Split-Path -Parent (Get-Command git).Source)
   $sh = @((Join-Path $gitDir 'bin\sh.exe'), (Join-Path $gitDir 'usr\bin\sh.exe')) |
         Where-Object { Test-Path -LiteralPath $_ } | Select-Object -First 1
 }
-if (-not $sh) { [Console]::Error.WriteLine('STOP: no Git sh.exe found'); exit 1 }
-& $sh -c 'echo ok'
+if (-not $sh -and -not $IsWindows) {
+  $sh = @('/bin/sh', '/usr/bin/sh') | Where-Object { Test-Path -LiteralPath $_ } | Select-Object -First 1
+}
+if (-not $sh) {
+  [Console]::Error.WriteLine('STOP: no Git sh.exe found')
+  if ($PSCommandPath) { exit 1 } else { return }
+} elseif (-not [System.IO.Path]::IsPathRooted($sh)) {
+  [Console]::Error.WriteLine('STOP: sh must be an absolute path')
+  if ($PSCommandPath) { exit 1 } else { return }
+} else {
+  $ok = & $sh -c 'echo ok'
+  Write-Output $ok
+  if ($ok -ne 'ok') {
+    [Console]::Error.WriteLine('STOP: sh did not print ok')
+    if ($PSCommandPath) { exit 1 } else { return }
+  }
+}
 ```
 
 ### P1 — Prove the target is a consumer repository, not the library
@@ -646,7 +664,7 @@ $count = @($landmarks | Where-Object { $_ }).Count
 Write-Host "P1: $count of 4 Aegis source landmarks found."
 if ($count -eq 4) {
   Write-Host 'P1: source library or fork -> STOP (exit 40); write nothing.'
-  exit 40
+  if ($PSCommandPath) { exit 40 } else { return }
 } elseif ($count -ge 1) {
   Write-Host 'P1: ambiguous (1-3 landmarks) -> ask exactly one role/location question; write nothing.'
 } else {
