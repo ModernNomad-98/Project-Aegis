@@ -238,3 +238,272 @@ What happened: each merged PR carries a Stage F verdict naming the exact head an
 Effect: each of these merges carries a receipt that can be re-checked; example called out above.
 Idea for Aegis: keep this as the default.
 Status: working.
+
+## Part B — continued: end-to-end consumer test (2026-12-10)
+
+Added 2026-12-10 by a test session acting as a non-technical business owner's host agent (install of the consumer starter at pin `7563dc15`, a full J1 journey for a small fictional app, and the library's own test suites at `5974a952`). The owner's instruction for these writes, verbatim: "Track all issues, bugs, misguided instructions, defecting from harness or plans into the Aegis Feedback Logs."
+
+Numbering note: this section starts at B-026 because B-019 and B-025 are already cited by README.md and docs/consumer-starter-package.md but do not exist in this log (see B-044). Worked-well entries continue the W-00N series. Each entry below was mirrored to the anonymized copy in the same step; the 'Anonymized as' line follows each entry.
+
+### B-026 — The beginner front door is a 2,888-line README with 256-line scripts before any plain-language guidance (2026-12-10)
+In the owner's words: not recorded (noticed by the test session; the owner's instruction to track is quoted at the top of this section).
+What happened: README.md is 37,093 words; the Start here section is 27.4 KB, 55% code. The 'If you are starting a new one' PowerShell block is 256 lines and appears twice, byte-identical (README.md:145-402 and :898-1155); the 54-line existing-folder block also appears twice (:51-106 and :807-862). The plain-language 'From idea to shipped: the no-experience path' starts at README.md:670. Start here also carries owner-private operating detail (README.md:534, the owner's Google Drive reporting channel). The starter page adds 32,656 words (docs/consumer-starter-package.md). Measured with wc and an extraction script in this run.
+Effect: A non-technical reader meets ~470 lines of defensive PowerShell before learning what Aegis will do for them; about 70,000 words sit between them and a first product question. Not measured in user time.
+Idea for Aegis: Put a one-screen 'Start here' first (what you get, what you need, one command, what success looks like). Move the guarded scripts into a downloadable, signed installer script and keep one copy. Move owner-private pilot detail out of the consumer front door.
+Status: open for Aegis; not fixed in this test. Severity: high.
+
+Anonymized as A-10 (2026-12-10).
+
+### B-027 — The Route B card runs the P2 gate before the owner record exists, so the first run fails with exit 41 (2026-12-10)
+In the owner's words: not recorded (noticed by the test session; the owner's instruction to track is quoted at the top of this section).
+What happened: docs/consumer-route-b-card.md:35-36 says to run install-mode.ps1 and 'Then set the owner record and the commit identity'. The gate checks the owner record first. Running it in the card's order on a fresh repository returned exit 41 ('No owner record exists in this repository's local Git configuration'). The guided walkthrough's S2 row sets the keys before P2, so the card and the walkthrough disagree.
+Effect: One guaranteed failure on the Route B audience's first install; the message is clear, so the cost is one extra cycle and lost confidence.
+Idea for Aegis: Reorder card step 2: set aegis.ownerName/ownerEmail and user.name/user.email first, then run the gate. Add a docs check that card steps match the walkthrough order.
+Status: open for Aegis; not fixed in this test. Severity: medium.
+
+Anonymized as A-11 (2026-12-10).
+
+### B-028 — The Route B card reuses an existing folder, contradicting the README's never-reuse rule (2026-12-10)
+In the owner's words: not recorded (noticed by the test session; the owner's instruction to track is quoted at the top of this section).
+What happened: docs/consumer-route-b-card.md:17 creates the product folder with 'New-Item -ItemType Directory -Path $product -Force' and runs git init only if .git is missing. README.md:141 says the README block 'never reuses or initialises an existing path' and stops if my-product exists (confirmed in this run: re-running the README block printed 'STOP: ... already exists. Nothing was created or changed'). The card says it restates section 7 and adds no new command.
+Effect: Two beginner routes behave differently on the same input; the card can silently adopt a folder the README would refuse. Not measured.
+Idea for Aegis: Make the card call the same guarded block (or a shared script) as the README; add a docs test that diffs the commands each route runs.
+Status: open for Aegis; not fixed in this test. Severity: medium.
+
+Anonymized as A-12 (2026-12-10).
+
+### B-029 — The published P0 snippet only finds a Windows sh.exe, so a Linux user stops at P0 although the harness works there (2026-12-10)
+In the owner's words: not recorded (noticed by the test session; the owner's instruction to track is quoted at the top of this section).
+What happened: The P0 block (docs/consumer-starter-package.md:616-628) tests only 'C:\Program Files\Git\...\sh.exe' and ends 'STOP: no Git sh.exe found; exit 1'. On Ubuntu 24.04 with PowerShell 7.6.6 it stopped. The section 7.1 harness itself discovers /bin/sh and, given -Sh /bin/sh, installed unchanged with exit 0 and the published P9 aggregate (this run). The card also opens the record with 'notepad $record' (docs/consumer-route-b-card.md:74). The docs still describe the scripted install as Windows-only and macOS readers are told to stop at the top of the README (README.md:26).
+Effect: Linux and macOS business users are turned away or stopped at P0 by the snippet, not by the harness. Not measured.
+Idea for Aegis: Make P0 call the same sh discovery as the harness; replace notepad with Get-Content; record this run's Linux pass as evidence and run the harness once on macOS.
+Status: open for Aegis; not fixed in this test. Severity: medium.
+
+Anonymized as A-13 (2026-12-10).
+
+### B-030 — Pasting the P0 or P1 snippet into the PowerShell 7 window closes the window on a STOP (2026-12-10)
+In the owner's words: not recorded (noticed by the test session; the owner's instruction to track is quoted at the top of this section).
+What happened: The card says 'Run every step in the same PowerShell 7 window' (docs/consumer-route-b-card.md:6). The P0 snippet ends in 'exit 1' (docs/consumer-starter-package.md:626) and P1 in 'exit 40' (:649). In an interactive PowerShell 7.6.6 session in this run, pasting the P1 STOP branch ended the session with code 40 and the next pasted line never ran. The page warns about this only for Windows PowerShell 5.1 and only for the harness.
+Effect: On a STOP the beginner loses the window and the message that explains the stop, the exact case the snippets exist for. Not measured.
+Idea for Aegis: Use 'return' (or Write-Host + return) in pasteable snippets; keep 'exit' only in saved .ps1 files.
+Status: open for Aegis; not fixed in this test. Severity: medium.
+
+Anonymized as A-14 (2026-12-10).
+
+### B-031 — -OwnerAuthorization accepts any text, such as 'x', and is never recorded, so it proves nothing (2026-12-10)
+In the owner's words: not recorded (noticed by the test session; the owner's instruction to track is quoted at the top of this section).
+What happened: install-mode.ps1 only checks that -OwnerAuthorization is non-empty after Trim (docs/consumer-starter-package.md:725-730) and, by design, never writes it. In this run '-Mode human-only -OwnerAuthorization x' was accepted with exit 0. An agent can type the owner's 'words' itself.
+Effect: The install looks owner-authorized but there is no evidence to check later; a false sense of control. Not measured.
+Idea for Aegis: Either drop the parameter and say plainly that the human typing the command is the authorization, or record a hash of the words with a timestamp in the install record so the claim can be checked.
+Status: open for Aegis; not fixed in this test. Severity: medium.
+
+Anonymized as A-15 (2026-12-10).
+
+### B-032 — The exit-41 message tells a human-only owner their own commits will be refused (2026-12-10)
+In the owner's words: not recorded (noticed by the test session; the owner's instruction to track is quoted at the top of this section).
+What happened: The P2 message (docs/consumer-starter-package.md:749) says 'the gate refuses a commit whose identity matches the owner on either name or email'. For -Mode human-only the owner commits under their own identity and the gate accepts owner_match=yes (observed in this run). The card tells the owner to set user.name to their own name.
+Effect: A beginner reading the message is told to do something the next line forbids. Not measured.
+Idea for Aegis: Make the message mode-aware: in human-only, say 'you will commit as yourself; this is allowed'.
+Status: open for Aegis; not fixed in this test. Severity: low.
+
+Anonymized as A-16 (2026-12-10).
+
+### B-033 — Skills added on demand are invisible to the install receipt and to -Verify (2026-12-10)
+In the owner's words: not recorded (noticed by the test session; the owner's instruction to track is quoted at the top of this section).
+What happened: After copying threat-modeler with the README allow-list block (it worked unchanged on Linux: 'assembled by allow-list; 2 file(s); no eval material'), the harness -Verify still printed 'installed=57 extra=0' and exit 0 (this run). The install record lists only the 57 starter rows.
+Effect: The project's evidence says 57 verified files while 59 skill files are in use; an on-demand skill has no pin or provenance. Not measured.
+Idea for Aegis: Have the copy block append a row to the install record (source pin + SHA-256), and have -Verify report unlisted skill directories as 'extra'.
+Status: open for Aegis; not fixed in this test. Severity: medium.
+
+Anonymized as A-17 (2026-12-10).
+
+### B-034 — The README promises idea-to-shipped with security and deployment; the starter delivers a local-only journey with no security skill (2026-12-10)
+In the owner's words: not recorded (noticed by the test session; the owner's instruction to track is quoted at the top of this section).
+What happened: README.md:670-760 promises nine stages including 'Design the security' and 'Prepare to deploy'. The starter installs 21 skills (docs/consumer-starter-package.md section 2); project-orchestrator names 54 skills that the starter does not install (counted in this run), including every Stage 4 security skill and every Stage 8 hosted-deploy skill. J1 excludes hosted deployment (docs/consumer-starter-package.md:92-107). In this run Stage 4 stopped until threat-modeler was copied in by hand; 'deployment' meant a local folder on the same laptop.
+Effect: A business user following the one-prompt promise reaches Stage 4 and Stage 8 and must learn the copy-on-demand route mid-journey. Not measured.
+Idea for Aegis: Either install threat-modeler (and the local-release owners) in the starter, or state on the front door that the starter ends at a local release and needs add-ons for security design and hosting.
+Status: open for Aegis; not fixed in this test. Severity: high.
+
+Anonymized as A-18 (2026-12-10).
+
+### B-035 — The independent plan audit and code review cannot be met on a single-agent host, and the stage cannot close (2026-12-10)
+In the owner's words: not recorded (noticed by the test session; the owner's instruction to track is quoted at the top of this section).
+What happened: project-orchestrator Stage 5 requires plan-audit-reviewer to run as 'a separate agent/instance on a different model' and forbids '"say it is not independent and continue"' (.claude/skills/project-orchestrator/SKILL.md:252-255); the stage stays open for a human. J1 step 7 needs an independent code-reviewer verdict. In this run only one agent was available, so both were self-reviews; the run deviated from the harness to reach later stages (recorded DV-002 and DV-003 in the test product's docs/project-state.md).
+Effect: On a single-model host a business user cannot finish J1 by the rules, and nothing tells them how to get a second reviewer. Not measured.
+Idea for Aegis: Name the minimum acceptable independent reviewer for J1 (a second session, a second model, or a named human with a checklist), give the beginner a copy-paste prompt for it, and record which one was used.
+Status: open for Aegis; not fixed in this test. Severity: high.
+
+Anonymized as A-19 (2026-12-10).
+
+### B-036 — The release reviewer has no local-only branch, so J1's own release step can only return NO-GO (2026-12-10)
+In the owner's words: not recorded (noticed by the test session; the owner's instruction to track is quoted at the top of this section).
+What happened: release-readiness-reviewer says 'Unknown on a blocking dimension is No-Go' (.claude/skills/release-readiness-reviewer/SKILL.md:108) and requires CI evidence on the exact shipping commit. change-classification-gate's release-deploy floor is 'CI green + evidence + rollback plan' (.claude/skills/change-classification-gate/SKILL.md:88). J1 is local-only with no CI, and under human-only the agent makes no commit. In this run every functional check passed (18 tests, release smoke, restart persistence, rollback rehearsal) and the literal verdict was still NO-GO. The orchestrator and README offer GO / CONDITIONAL GO / NO-GO (README.md:741); the reviewer outputs GO / NO-GO only.
+Effect: The journey's final gate cannot pass by design; the owner must accept a 'risk' that is really a missing rule. Not measured.
+Idea for Aegis: Add a local-only release profile to release-readiness-reviewer and the classification matrix (artifact hash + test run + smoke + rollback rehearsal = pass), and align the verdict vocabulary.
+Status: open for Aegis; not fixed in this test. Severity: high.
+
+Anonymized as A-20 (2026-12-10).
+
+### B-037 — Human-only mode leaves the beginner with zero commits and no instruction on how to commit (2026-12-10)
+In the owner's words: not recorded (noticed by the test session; the owner's instruction to track is quoted at the top of this section).
+What happened: In human-only mode the agent makes no commit and changes no Git identity (agent-startup-context-gate SKILL.md:117-118). No consumer page tells the owner how to commit: 'git add' and 'git commit' do not appear in README.md, docs/consumer-starter-package.md or docs/consumer-route-b-card.md as owner instructions (searched in this run). At the end of this run the product repository still had zero commits, so the release could not be tied to a commit. No .gitignore is suggested, so a beginner's 'git add .' would also commit dist/, __pycache__/ and the data file. README.md:502-532 meanwhile teaches a branch/push/pull-request approval flow that J1 never uses.
+Effect: All work exists only as untracked files; one mistaken clean deletes it. Not measured.
+Idea for Aegis: Add a short 'Save your work' step after each stage for human-only owners (exact commands plus a starter .gitignore), or offer agent-commit as the default for non-technical owners with the identity set up by the installer.
+Status: open for Aegis; not fixed in this test. Severity: high.
+
+Anonymized as A-21 (2026-12-10).
+
+### B-038 — About 270 KB of instructions load before the first product question, including library-only owner rules (2026-12-10)
+In the owner's words: not recorded (noticed by the test session; the owner's instruction to track is quoted at the top of this section).
+What happened: Before Stage 1 the host agent must read AGENTS.md (58,377 B in the installed copy), CLAUDE.md, project-orchestrator SKILL.md (48,685 B), the project-state template (30,457 B), the startup gate, the feedback tracker and its references, the requirements skill and the routing policy: about 271 KB, roughly 68k tokens by a 4-bytes-per-token estimate (measured with wc in this run). The installed AGENTS.md still carries source-library-only owner rules (for example the 'Aegis Maturity Package naming' rule at installed AGENTS.md:624); main moved them out in commit 2381da29 after the consumer pin 7563dc15 was cut.
+Effect: Higher token cost and slower first answer on every new session; small-context hosts may truncate the rules. Not measured beyond file sizes.
+Idea for Aegis: Ship a consumer AGENTS.md without Role A rules, and load stage skills on demand; re-pin the starter after 2381da29.
+Status: open for Aegis; not fixed in this test. Severity: medium.
+
+Anonymized as A-22 (2026-12-10).
+
+### B-039 — About 19 owner turns and a 7-file plan package for a 4-file app (2026-12-10)
+In the owner's words: not recorded (noticed by the test session; the owner's instruction to track is quoted at the top of this section).
+What happened: In this run the simulated owner answered 6 interview questions and gave 13 approvals or 'continue' turns (Stage 2 alone needs 5: spec acceptance by path + SHA-256 and three one-per-turn owner classifications). Stage 5 produced PLAN.md, A-ROWS.json, IMPACT.md, INDEX.md, plan-binding.json, final-verification.txt and captures/ under _A/evidence/slice-1/ for four source files. Counts in the test product's run journal.
+Effect: Ceremony grows faster than the product; a beginner is asked to approve hashes and ledger states they cannot evaluate. Not measured in time.
+Idea for Aegis: A 'small product' profile: batch Stage 2 classifications into one turn, one plan file for changes under N files, and hide hash anchoring behind a plain 'Accept this spec?'.
+Status: open for Aegis; not fixed in this test. Severity: medium.
+
+Anonymized as A-23 (2026-12-10).
+
+### B-040 — Installed instructions point to tools and pages the starter does not install (2026-12-10)
+In the owner's words: not recorded (noticed by the test session; the owner's instruction to track is quoted at the top of this section).
+What happened: The project-state template names tools/resource_audit/cleanup_guard.py as 'the only permitted path' for destructive cleanup (.claude/skills/project-orchestrator/references/project-state-template.md:303); the starter installs only tools/skills-manifest.json. The feedback tracker defines its write authority by docs/skill-generation-standard.md (aegis-feedback-tracker SKILL.md:8), not installed. Every state write must probe .aegis/bin/aegis-run, aegis-run and tools.aegis_run; none exist in a starter install, so each write ends 'RUN-RECORD SYNC: UNRUN (tool unavailable)' (observed in this run). The install record discloses some, not these.
+Effect: The agent is told to use tools it cannot reach; the owner sees repeated UNRUN lines. Not measured.
+Idea for Aegis: Run a link-and-path check over the 57 installed files at the pin, and either install the targets or mark them 'source library only' in the consumer copy.
+Status: open for Aegis; not fixed in this test. Severity: medium.
+
+Anonymized as A-24 (2026-12-10).
+
+### B-041 — The project-state template leaves a placeholder row and a 14-column cleanup-permit ledger in a beginner's file (2026-12-10)
+In the owner's words: not recorded (noticed by the test session; the owner's instruction to track is quoted at the top of this section).
+What happened: Template rule 9 keeps the SS-001 '<YYYY-MM-DD>' scaffolding row above the first real snapshot (project-state-template.md:82-90), so the owner's file permanently shows a junk row. The Local resources section requires cleanup permits with a GitHub login and an immutable comment record (project-state-template.md:278-370) for a local single-user product that may have no GitHub at all.
+Effect: The owner's main status file is harder to read on day one. Not measured.
+Idea for Aegis: Drop scaffolding rows at creation; make the Local resources ledger optional until a container or scratch resource is actually created.
+Status: open for Aegis; not fixed in this test. Severity: low.
+
+Anonymized as A-25 (2026-12-10).
+
+### B-042 — The plan binding pins final-verification.txt, which must change after implementation (2026-12-10)
+In the owner's words: not recorded (noticed by the test session; the owner's instruction to track is quoted at the top of this section).
+What happened: plan-of-record-author binds final-verification.txt in plan-binding.json at plan time; the same file is where implementation results are recorded, so the audited hash goes stale as soon as the build runs (observed in this run). The binding rules require re-freezing all pins after any edit (plan-of-record-package.md, 'Binding rules').
+Effect: Either a re-audit after every build or a stale binding. Not measured.
+Idea for Aegis: Split plan-time verification from implementation-time results, or exclude final-verification.txt from the audited binding.
+Status: open for Aegis; not fixed in this test. Severity: low.
+
+Anonymized as A-26 (2026-12-10).
+
+### B-043 — A business user's product gets no enforced gates: every 'you approve' step is instruction-only (2026-12-10)
+In the owner's words: not recorded (noticed by the test session; the owner's instruction to track is quoted at the top of this section).
+What happened: The README host table (README.md:487-500) states that only Claude Code CLI 2.1.311 has a proven tool gate, and 'No claim that a hook is installed in your product folder'. The starter installs no hook or guard; in this run nothing stopped the agent from writing files, starting servers or (had it chosen to) committing. The measured starter run used DeepSeek Harness, which the same table lists as 'loading unverified' (docs/consumer-starter-package.md:444). This is the B-013 pattern seen from the consumer side.
+Effect: The README's 'you approve anything irreversible' depends on the agent's goodwill. Not measured.
+Idea for Aegis: State this in one plain sentence on the front door, and offer the Claude Code adapter as an optional install step with a two-line verification.
+Status: open for Aegis; not fixed in this test. Severity: high.
+
+Anonymized as A-27 (2026-12-10).
+
+### B-044 — Feedback IDs B-019 and B-025 are cited but do not exist in the log (2026-12-10)
+In the owner's words: not recorded (noticed by the test session; the owner's instruction to track is quoted at the top of this section).
+What happened: README.md:500 cites 'B-025' and docs/consumer-starter-package.md:44 and :173 cite 'B-019'; docs/aegis-feedback-log.md ends at B-014 (searched in this run). No B-015 to B-025 entry exists anywhere in the repository.
+Effect: Readers cannot trace the decisions those IDs justify, and a new entry could reuse a cited ID. This test session started its entries at B-026 to avoid a collision.
+Idea for Aegis: Add the missing entries (or a register of IDs used elsewhere), and have the docs link check resolve every B-0NN citation against the log.
+Status: open for Aegis; not fixed in this test. Severity: medium.
+
+Anonymized as A-28 (2026-12-10).
+
+### B-045 — The anonymized copy is out of step with the full log (2026-12-10)
+In the owner's words: not recorded (noticed by the test session; the owner's instruction to track is quoted at the top of this section).
+What happened: docs/aegis-feedback-anonymized.md mirrors U-1..U-7, nine Part B entries (A-1..A-9) and W-1..W-2. B-008, B-009, B-010, B-011 and B-014 have no anonymized entry, and the full log carries no 'Anonymized as' lines, although the tracker rules require the copy to change in the same step (tracker-file-formats.md, 'The anonymized copy').
+Effect: The copy intended for sharing omits five entries, including the B-014 security incident. Not measured.
+Idea for Aegis: Mirror the five entries and add 'Anonymized as' lines; add a count check between the two files.
+Status: open for Aegis; not fixed in this test. Severity: low.
+
+Anonymized as A-29 (2026-12-10).
+
+### B-046 — The maintainer's full name and Windows user-profile path appear in 115 tracked files, including consumer docs (2026-12-10)
+In the owner's words: not recorded (noticed by the test session; the owner's instruction to track is quoted at the top of this section).
+What happened: A case-sensitive search in this run found the maintainer's full name or user-profile path in 115 tracked files, 6 of them with a full 'C:\Users\<name>' path, including the consumer-facing prerequisite table (docs/consumer-starter-package.md:444) and committed CI logs under docs/evidence/. The CP-09 prohibited-identifier checker scans commit metadata only, not file contents (scripts/README-prohibited-identifiers.md). The tracker's own privacy rule forbids computer user names in tracker files.
+Effect: Personal data is published in a public repository and copied into evidence logs. Not measured.
+Idea for Aegis: Replace user-profile paths with placeholders in docs and committed logs, and extend CP-09 (or a pre-commit check) to scan file contents for the owner's configured identifiers.
+Status: open for Aegis; not fixed in this test. Severity: medium.
+
+Anonymized as A-30 (2026-12-10).
+
+### B-047 — Any public pull request can trigger a paid LLM review (2026-12-10)
+In the owner's words: not recorded (noticed by the test session; the owner's instruction to track is quoted at the top of this section).
+What happened: .github/workflows/deepseek-code-review.yml:17-45 runs on pull_request_target for every non-draft PR to main, passing secrets.CHAT_TOKEN to ModernNomad-98/ci-workflows. The called workflow checks out only its pinned tool with persist-credentials: false (ci-workflows deepseek-review.yml:107-113 at 65752598), so the token is not exposed to PR code. Fork PRs still trigger automatic paid reviews and can steer the review comment through the diff text.
+Effect: Cost abuse and prompt-injected review comments are possible; no secret exposure was found. Not measured.
+Idea for Aegis: Run automatic reviews only for OWNER/MEMBER/COLLABORATOR authors (as the mention path already does) and label LLM review comments as advisory.
+Status: open for Aegis; not fixed in this test. Severity: low.
+
+Anonymized as A-31 (2026-12-10).
+
+### B-048 — Some maintainer test suites fail in common environments without saying why (2026-12-10)
+In the owner's words: not recorded (noticed by the test session; the owner's instruction to track is quoted at the top of this section).
+What happened: Run on Python 3.14.6 in this run: 6 tools/resource_audit tests fail as root (all 301 pass as a non-root user), unlike scripts/tests/test_validator.py, which reports root as an explicit UNRUN. tools/behavioral_eval_runner test_live_preflight_cli_reports_synthetic_only fails when ANTHROPIC_BASE_URL or CA-bundle variables are set, because the test's _scrubbed_env leaves them and the preflight then refuses with TRANSPORT_ENV_REFUSED. Two process-group cleanup tests fail in a container without an init process.
+Effect: Contributors on containers or proxied networks see red suites that are not product defects. Not measured.
+Idea for Aegis: Detect root and container conditions and report UNRUN like the validator does; scrub transport variables in _scrubbed_env.
+Status: open for Aegis; not fixed in this test. Severity: low.
+
+Anonymized as A-32 (2026-12-10).
+
+### B-049 — A user cannot tell which Aegis version they have or what changed (2026-12-10)
+In the owner's words: not recorded (noticed by the test session; the owner's instruction to track is quoted at the top of this section).
+What happened: CHANGELOG.md is headed 'Historical delivery highlights through 2026-09-13'; the only release tags are v0.1.0 and v0.2.0; main took 1,007 commits from 2026-11-10 to 2026-12-10 (git log). The consumer starter was re-pinned at least four times (revision notes 2026-10-28, 11-13, 11-18, 12-09 at the top of docs/consumer-starter-package.md), and its pin 7563dc15 was already 13 merge commits behind main during this run. Consumer readiness is 'runtime/render UNRUN / NOT DELIVERED / NO SUPPORTED PROFILE CLAIMED' (docs/consumer-readiness/consumer-guide-v1.md:3); human usability is UNRUN (docs/consumer-starter-package.md:576).
+Effect: No way for an adopter to know whether to update, or what an update changes. Not measured.
+Idea for Aegis: Tag each consumer pin as a release with a short plain-language note, and keep a current CHANGELOG section for consumers.
+Status: open for Aegis; not fixed in this test. Severity: medium.
+
+Anonymized as A-33 (2026-12-10).
+
+## Worked well — continued (2026-12-10)
+
+### W-003 — Worked well: the published install harness is deterministic and fails closed (2026-12-10)
+In the owner's words: not recorded (noticed by the test session; the owner's instruction to track is quoted at the top of this section).
+What happened: On Linux, PowerShell 7.6.6, the section 7.1 harness ran unchanged with -Sh /bin/sh: five P8 PASS lines, 'P9: rows=57 serialized_bytes=7273 aggregate=9982777c... (matches the published value)', exit 0. A repeat run stopped at exit 24 without writing; the source checkout was refused at exit 40; -Verify re-checked all 57 files read-only. The README new-folder block refused an existing folder and the existing-folder block refused the library checkout. Logs: this run.
+Effect: Install integrity was verifiable end to end with no manual comparison.
+Idea for Aegis: Keep the harness as the single install path and make the snippets call it.
+Status: working; keep as a default.
+
+Anonymized as W-3 (2026-12-10).
+
+### W-004 — Worked well: the fail-closed missing-skill rule and the threat model caught real risks (2026-12-10)
+In the owner's words: not recorded (noticed by the test session; the owner's instruction to track is quoted at the top of this section).
+What happened: When Stage 4 needed threat-modeler, the rule stopped the hop and named the copy route instead of improvising; the copied skill produced a threat model that ranked binding to all interfaces (T3) and stored cross-site scripting (T2) HIGH. Both controls were built and tested (test_binds_loopback_only, test_html_is_escaped) and verified live (Host evil.example -> 400; cross-site POST -> 403). Records: the test product's docs/threat-model.md and tests/.
+Effect: Two common beginner web-app vulnerabilities were designed out before code was written.
+Idea for Aegis: Install threat-modeler in the starter (see B-034).
+Status: working; keep as a default.
+
+Anonymized as W-4 (2026-12-10).
+
+### W-005 — Worked well: test-first, review and release-smoke steps caught four real defects before use (2026-12-10)
+In the owner's words: not recorded (noticed by the test session; the owner's instruction to track is quoted at the top of this section).
+What happened: The code-review step, probing a live server, found that a negative Content-Length hung a server thread and a non-numeric one crashed the request; both were fixed with a regression test (18/18 pass). The Stage 8 local-release evidence (smoke check after deploy) caught a packaging defect: the first release zip flattened the package and the service failed to start. A rollback rehearsal (1.0.1 -> 1.0.0) kept the data intact. Records: the test product's _A/evidence/slice-1/captures/ and docs/release-readiness.md.
+Effect: Defects were found before the owner used the app.
+Idea for Aegis: Keep the minimum local release evidence list; it is the most useful part of Stage 8 for beginners.
+Status: working; keep as a default.
+
+Anonymized as W-5 (2026-12-10).
+
+### W-006 — Worked well: docs/project-state.md made the project resumable (2026-12-10)
+In the owner's words: not recorded (noticed by the test session; the owner's instruction to track is quoted at the top of this section).
+What happened: After nine stages the latest STATE SNAPSHOT (SS-007) states the stage, the open risks and one next action, and every decision carries its 'chosen over ... because ...' clause. Record: the test product's docs/project-state.md.
+Effect: A fresh session can resume without re-asking the owner (mechanical read only; a genuine second session was UNRUN).
+Idea for Aegis: Keep it; simplify the template (B-041).
+Status: working; keep as a default.
+
+Anonymized as W-6 (2026-12-10).
+
+### W-007 — Worked well: the maintainer test suites are broad and pass on Linux (2026-12-10)
+In the owner's words: not recorded (noticed by the test session; the owner's instruction to track is quoted at the top of this section).
+What happened: On Python 3.14.6 with the hash-locked requirements-ci.txt: validate-skills 'OK: 264 skill(s) valid, 0 warning(s)'; about 4,500 tests and assertions (4,535 counted) across scripts/tests, 13 tool suites, the Behavioral Eval Runner (1,541), the Scenario A acceptance tests (106/106 under pwsh) and the bridge tests (14/14). Every failure seen was environmental (B-048). Logs: this run.
+Effect: High confidence in the library tooling itself.
+Idea for Aegis: Add a Linux lane note to docs/offline-ci.md with this result.
+Status: working; keep as a default.
+
+Anonymized as W-7 (2026-12-10).
