@@ -631,12 +631,12 @@ DECLARED_DIVERGENCE_VECTORS = [
         "expect": {
             "python": "deny",
             "adapter": "deny",
-            "floor": "n/a",
+            "floor": "allow",
             "reference": "allow",
             "ps1": "UNRUN",
             "sh": "UNRUN",
         },
-        "guard_reason": "adapter guard denies; the floor was not run for this record",
+        "guard_reason": "adapter guard denies; the built-in secrets-only floor allows",
         "t1": False,
         "divergence": "declared-short-name-unresolvable-without-io",
         "note": (
@@ -659,12 +659,12 @@ DECLARED_DIVERGENCE_VECTORS = [
         "expect": {
             "python": "deny",
             "adapter": "deny",
-            "floor": "n/a",
+            "floor": "allow",
             "reference": "allow",
             "ps1": "UNRUN",
             "sh": "UNRUN",
         },
-        "guard_reason": "adapter guard denies; the floor was not run for this record",
+        "guard_reason": "adapter guard denies; the built-in secrets-only floor allows",
         "t1": False,
         "divergence": "declared-junction-unresolvable-without-io",
         "note": (
@@ -943,7 +943,7 @@ class TestVectorContract(unittest.TestCase):
                 self.assertEqual(vector["expect"]["reference"], "allow")
                 self.assertEqual(vector["expect"]["python"], "deny")
                 self.assertEqual(vector["expect"]["adapter"], "deny")
-                self.assertEqual(vector["expect"]["floor"], "n/a")
+                self.assertEqual(vector["expect"]["floor"], "allow")
                 self.assertTrue(vector["guard_reason"])
                 self.assertFalse(vector["t1"])
                 self.assertTrue(vector["unrun_reason"].startswith("UNRUN:"))

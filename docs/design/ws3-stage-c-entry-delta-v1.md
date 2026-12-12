@@ -334,8 +334,10 @@ port-stricter, not a guard gap, and is likewise outside T1's guard column.
 | B3 `.claude/..../../settings.json` (and the four sibling reproducers) | oracle deny = guard deny since B3 | **closed** | ambiguous components are rejected, not dropped/collapsed, in `_target_parts`; T1 vector `p1-ambiguous-component` (six columns deny) and `TestAmbiguousComponentRejection` |
 | F8 invalid UTF-8: obsolete five-byte `F8 88 80 80 80`, overlong `E0 80 80`, surrogate `ED A0 80` | oracle deny = ps1 deny; sh was an allow when `iconv` was absent or lax | **sh fail-open, now closed** | strict `utf8_valid()` byte state machine over `od` replaces the optional, non-strict `iconv` gate; T3 vectors `d23`–`d25`, payload test `h18`, and `TestUtf8Validation` pin valid and invalid forms |
 | rule-3 unparseable: `git push '` and `git push "` | oracle allow / port deny | **port stricter (fail-closed)** | **deliberate over-deny**: `shlex.split(posix=False)` raises on the unterminated quote, so the oracle skips rule 3 and allows the allow-listed text; both ports deny with `fixed rule could not be checked safely`. Pinned by `test_ps1_unparseable_command_fails_closed`, which asserts **both** answers; §11.3 |
-| `dx1` `.claude/SETTIN~1.JSO` | oracle allow / guard deny | **declared** (oracle blind) | §5.3; UNRUN for both ports |
-| `dx2` junction `docs_claude/settings.local.json` | oracle allow / guard deny | **declared** (oracle blind) | §5.3; UNRUN for both ports |
+| `dx1` `.claude/SETTIN~1.JSO` | oracle allow / guard deny | **declared** (oracle blind) | §5.3; UNRUN in the 94-vector matrix; host ports executed by `test_ports_native.py` |
+| `dx2` junction `docs_claude/settings.local.json` | oracle allow / guard deny | **declared** (oracle blind) | §5.3; UNRUN in the 94-vector matrix; host ports executed by `test_ports_native.py` |
+| `ads-settings-local` `.claude/settings.local.json:zone` | oracle deny / guard adapter deny / port deny | **closed** (all agree) | registered 2026-12-12; guard floor allows; §11.6 #29 |
+| `ads-settings-foo` `.claude/settings.foo.json:zone` | oracle deny / guard adapter allow / port deny | **port stricter** | registered 2026-12-12; same class as `dc1-17`; §11.6 #29 |
 
 ### 5.2 Dropped-rule and guard-only divergences — documented, not vectored
 
@@ -380,6 +382,13 @@ vectors, with `execution = "unrun"` and the reason string; both are excluded fro
 **Binding note for the ports.** The ports must rely on the host shell's resolution
 (realpath/stat) and deny these themselves: a port certified against this oracle alone would
 allow both.
+
+**Native execution (2026-12-12).** `tools/aegis_guard/tests/test_ports_native.py` now
+executes both ports against the real NTFS names on Windows: the 8.3 alias and the
+junction each deny with the protected-path reason. The sh port additionally
+expands an 8.3 spelling through `cygpath -w -l` before `realpath`, because MSYS
+`realpath` preserves the short spelling; the matrix records stay UNRUN because the
+oracle performs no I/O by contract (§11.6).
 
 ---
 
@@ -854,3 +863,50 @@ The §11.4 `test_ports.py` row is the pre-correction measurement at `8be528da`
 (68,479 B, `517d7d62...`); the row above is the committed file. The final LF is
 outside the vector region, so that region's 22,900 B / `e7e0c8c3...` is
 unchanged.
+
+### 11.6 P2 native/platform close-out (2026-12-12)
+
+Audited at base `d61a9777bf174917d5971e29aeef8ba51cf70b35` on branch `p2-native`.
+**No push, merge, host run or spend was made.** The work is a local commit only.
+
+| ID | Finding | Disposition at this head | Evidence |
+| --- | --- | --- | --- |
+| 28 | `dx1`/`dx2` record `floor = n/a` and ports UNRUN, while §5.3 requires the ports to deny | **FIXED (data + native proof).** `floor` is now `allow` for both records: the adapter guard denies, the built-in secrets-only floor allows. The ports are executed against the real names by `test_ports_native.py`; the 94-vector matrix keeps `ps1/sh = UNRUN` because the oracle performs no I/O by contract | `TestNativeHostResolution.test_8dot3_short_name_is_denied_by_both_ports` (OK, 56.8 s); `...test_junction_is_denied_by_both_ports` (OK, 53.0 s); `TestVectorContract` 20 tests OK |
+| 29 | `.claude/settings.local.json:zone` and `.claude/settings.foo.json:zone` are port-stricter zones, unregistered | **REGISTERED, one correction.** Measured at this head: local ADS = oracle deny / guard adapter **deny** / floor allow / ps1 and sh deny, so it is **not** port-stricter than the adapter guard (the finding named it as if it were). foo ADS = oracle deny / guard adapter **allow** / floor allow / ps1 and sh deny, which is the `dc1-17` class. Both rows are now in §5.1 and pinned | `TestSettingsAdsNames.test_oracle_denies_both_and_guard_answers_are_recorded` (OK, 1.3 s); `...test_ports_deny_both_where_present` (OK, 96.3 s) |
+| 32 | Native-host 8.3 / junction / ACL evidence open | **CLOSED on this Windows host.** 8.3: ps1 deny, sh deny (before the sh fix below, sh **allowed** the alias — a real fail-open). Junction: ps1 deny, sh deny. ACL: an `icacls` deny on the line file blocks the read; ps1 exits 2 with `line policy unreadable`, sh exits 2 with the typed `cannot create private line-policy spool` (same fail-closed class, different wording) | `test_acl_unreadable_line_file_is_a_typed_error` (OK, 14.9 s); the three tests above; ACL apply/restore read back 95 B |
+| 63 | WS3 Windows sh port 20/84; fix in flight | **FIXED, in main before this lane.** `4581d208` (2026-12-08, ancestor of HEAD) converts `--lines`/`--repo` to the POSIX form for `sh` on Windows; the port also hashes through stdin, so the old backslash form now decides too. Probes at HEAD: forward-slash argv deny exit 2; backslash argv deny exit 2; `sh -n` exit 0. The full 94-vector sh matrix was **not** re-run here (UNRUN) | `git merge-base --is-ancestor 4581d208 HEAD` = true; `test_ports.py::_port_path`; `aegis_guard.sh` sha256-stdin block at the line-policy read |
+
+**The sh 8.3 fix in this lane.** MSYS `realpath -e` preserves an 8.3 short spelling, so
+`.claude/SETTIN~1.JSO` was compared literally and allowed. `resolve_path` now detects an
+8.3-shaped component (`*~[0-9]*`) and, where `cygpath` exists, expands it with
+`cygpath -w -l` and converts the result back with `cygpath -u` before the physical
+resolution. POSIX hosts have neither `cygpath` nor 8.3 names, so their behaviour is
+unchanged. Before/after on the same input: sh `allow` exit 0 -> sh `deny` exit 2.
+
+**Tests run (measured in this lane).**
+
+| Command | Result |
+| --- | --- |
+| `python -m unittest tools.aegis_guard.tests.test_ports.TestVectorContract` | 20 tests, OK |
+| `...TestNativeHostResolution.test_8dot3_short_name_is_denied_by_both_ports` | 1 test, OK (56.8 s) |
+| `...test_junction_is_denied_by_both_ports` | 1 test, OK (53.0 s) |
+| `...test_acl_unreadable_line_file_is_a_typed_error` | 1 test, OK (14.9 s) |
+| `...TestSettingsAdsNames.test_oracle_denies_both_and_guard_answers_are_recorded` | 1 test, OK (1.3 s) |
+| `...test_ports_deny_both_where_present` | 1 test, OK (96.3 s) |
+| `sh -n tools/aegis_hooks/aegis_guard.sh` | exit 0 |
+| Full 94-vector port matrix (`TestPortConformance`, `TestPortRunLedger`) | **UNRUN** in this session: each MSYS `sh` invocation costs ~25-30 s and the full matrix spawns 188 interpreters; concurrent lanes produced intermittent MSYS pipe stalls. CI owns this run |
+
+**Files and hashes after the change.**
+
+| File | Size | sha256 |
+| --- | ---: | --- |
+| `tools/aegis_hooks/aegis_guard.sh` | 46,236 B | `c3877801298cfe4f899175821e9f6225792384101ad8779e98ec053aa55541d5` |
+| `tools/aegis_guard/tests/test_ports.py` | 68,488 B | `fa9f1f565498d3e023b9480fb4cb59b15a673a11f2d14f4403287f5f576ae168` |
+| `tools/aegis_guard/tests/test_ports_native.py` | 8,744 B | `f80b289759f411db7d71345842ed810852939be1bb1642d73b0a404554327fb9` |
+
+**Residuals.** (1) The sh ACL path reports a distinct typed error (spool creation) rather
+than `line policy unreadable`; it is fail-closed and is recorded, not changed. (2) The
+94-vector matrix is UNRUN locally as stated. (3) The sh 8.3 expansion depends on
+`cygpath`; a host without it has no 8.3 namespace to expand (pure POSIX) or is WSL on
+NTFS, where 8.3 aliases are not exposed as names. (4) No issue was created for the
+corrected #29 row; the owner's issue-creation permission is not recorded.

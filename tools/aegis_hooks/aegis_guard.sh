@@ -669,6 +669,21 @@ fi
 RP_RESOLVED=''
 resolve_path() {
     RP_RESOLVED=''
+    # Windows 8.3 short names: MSYS realpath preserves the short spelling, so
+    # ".claude/SETTIN~1.JSO" would be compared literally and the protected
+    # file's alias would be allowed.  cygpath -l prints the long Windows name;
+    # convert it back to a POSIX path and resolve that.  POSIX hosts have no
+    # cygpath (and no 8.3 names), so their argv and behaviour are unchanged.
+    case "$1" in
+        *~[0-9]*)
+            if command -v cygpath >/dev/null 2>&1; then
+                if rp_long_win=$(cygpath -w -l -- "$1" 2>/dev/null) &&
+                    rp_long_unix=$(cygpath -u -- "$rp_long_win" 2>/dev/null); then
+                    set -- "$rp_long_unix"
+                fi
+            fi
+            ;;
+    esac
     if ! command -v realpath >/dev/null 2>&1; then
         return 1
     fi
