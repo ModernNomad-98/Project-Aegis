@@ -6,10 +6,12 @@ H2 (index/worktree repair), H4 (byte-preserving stage-install), H5 (rollback
 restore), H6 (NUL-safe stage-diff set) and H7 (literal pathspecs). Twelve are
 executable probes in disposable repositories under the OS temp root with an
 aegis-ws5- prefix; seven are document checks (six page-substring checks and
-one page-exists check). The rollback probe includes the holder-record crash
-windows (intent before the revert, derivation of an existing commit after it,
-and the partial/empty record refusal). They do not implement an installer, a
-lifecycle verb or a capability and they never write the checkout.
+one page link/section check). The rollback probe includes the holder-record
+crash windows for the first and later steps (intent before each revert,
+derivation of an existing commit after it, the pending-intent step index and
+the initial no-intent start) and the partial/schema-incomplete record refusal,
+including acquire-on-partial. They do not implement an installer, a lifecycle
+verb or a capability and they never write the checkout.
 
 Run:
     python -m unittest discover -s tools/distributed_payload/tests -p "test_ws5*.py" -v
@@ -19,6 +21,7 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import re
 import shutil
 import subprocess
 import tempfile
@@ -93,6 +96,26 @@ class RepositoryLock:
     """
 
     REQUIRED_KEYS = ("record_version", "operation", "phase", "host", "pid", "utc")
+    ROLLBACK_KEYS = (
+        "live_ref",
+        "live_ref_commit",
+        "old_receipt_hash",
+        "stage_head",
+        "range",
+        "steps",
+        "rule",
+        "last_revert",
+        "step",
+        "intent",
+    )
+    ROLLBACK_PHASES = (
+        "clean-tree",
+        "ref",
+        "index",
+        "worktree",
+        "verification",
+        "revert",
+    )
 
     def __init__(self, path: Path) -> None:
         self.path = path
@@ -107,7 +130,92 @@ class RepositoryLock:
         )
         return fd, Path(name)
 
+    @classmethod
+    def validate(cls, record: dict) -> dict:
+        """Page section 5.8: a complete generic record, and a complete
+        rollback record when the operation is a rollback.  A valid-JSON
+        record missing any required field, or carrying a wrong-typed one,
+        is partial - not a holder to act on."""
+        if not isinstance(record, dict):
+            raise PartialHolderRecord("holder record is not an object")
+        for key in cls.REQUIRED_KEYS:
+            if key not in record:
+                raise PartialHolderRecord("holder record missing %s" % key)
+        if type(record["record_version"]) is not int or record["record_version"] != 1:
+            raise PartialHolderRecord("holder record has unsupported record_version")
+        for key in ("operation", "phase", "host", "utc"):
+            if not isinstance(record[key], str) or not record[key]:
+                raise PartialHolderRecord("holder record has invalid %s" % key)
+        if type(record["pid"]) is not int or record["pid"] <= 0:
+            raise PartialHolderRecord("holder record has invalid pid")
+        if record["operation"] == "rollback":
+            for key in cls.ROLLBACK_KEYS:
+                if key not in record:
+                    raise PartialHolderRecord("rollback record missing %s" % key)
+            for key in (
+                "live_ref",
+                "live_ref_commit",
+                "old_receipt_hash",
+                "stage_head",
+                "rule",
+            ):
+                if not isinstance(record[key], str) or not record[key]:
+                    raise PartialHolderRecord(
+                        "rollback record has invalid %s" % key
+                    )
+            if record["phase"] not in cls.ROLLBACK_PHASES:
+                raise PartialHolderRecord("rollback record has invalid phase")
+            if record["phase"] == "verification":
+                expected = record.get("expected_post_rollback_head")
+                if not isinstance(expected, str) or not expected:
+                    raise PartialHolderRecord(
+                        "rollback verification record has no "
+                        "expected_post_rollback_head"
+                    )
+            span = record["range"]
+            if (
+                not isinstance(span, (list, tuple))
+                or len(span) != 2
+                or any(not isinstance(item, str) or not item for item in span)
+            ):
+                raise PartialHolderRecord("rollback record has invalid range")
+            steps = record["steps"]
+            if not isinstance(steps, (list, tuple)) or any(
+                not isinstance(item, str) or not item for item in steps
+            ):
+                raise PartialHolderRecord("rollback record has invalid steps")
+            if type(record["step"]) is not int or not 0 <= record["step"] <= len(steps):
+                raise PartialHolderRecord("rollback record has invalid step")
+            last = record["last_revert"]
+            if last is not None and (not isinstance(last, str) or not last):
+                raise PartialHolderRecord(
+                    "rollback record has invalid last_revert"
+                )
+            intent = record["intent"]
+            if intent is not None:
+                if not isinstance(intent, dict):
+                    raise PartialHolderRecord("rollback record has invalid intent")
+                for key in ("step", "source", "pre_revert_head"):
+                    if key not in intent:
+                        raise PartialHolderRecord(
+                            "rollback intent missing %s" % key
+                        )
+                if (
+                    type(intent["step"]) is not int
+                    or intent["step"] != record["step"]
+                ):
+                    raise PartialHolderRecord(
+                        "rollback intent step does not match the record step"
+                    )
+                for key in ("source", "pre_revert_head"):
+                    if not isinstance(intent[key], str) or not intent[key]:
+                        raise PartialHolderRecord(
+                            "rollback intent has invalid %s" % key
+                        )
+        return record
+
     def acquire(self, holder: dict) -> None:
+        self.validate(holder)
         data = self._encode(holder)
         fd, temporary = self._temporary()
         try:
@@ -118,6 +226,14 @@ class RepositoryLock:
             try:
                 os.link(str(temporary), str(self.path))
             except FileExistsError as exc:
+                # A partial file is named as partial, never overwritten by
+                # the create; a complete record is a held lock.
+                try:
+                    self.holder()
+                except PartialHolderRecord as partial:
+                    raise PartialHolderRecord(
+                        "repository lock record is partial: %s" % self.path
+                    ) from partial
                 raise LockHeld(
                     "repository lock already held: %s" % self.path
                 ) from exc
@@ -131,8 +247,10 @@ class RepositoryLock:
     def update(self, holder: dict) -> None:
         if not self.path.exists():
             raise LockHeld("cannot update a lock that is not held")
-        # A partial record is a stopped state, not an invitation to write
+        # Validate the record this update publishes before touching the
+        # lock, and stop on a partial current record rather than writing
         # over the evidence.
+        self.validate(holder)
         self.holder()
         data = self._encode(holder)
         fd, temporary = self._temporary()
@@ -160,19 +278,7 @@ class RepositoryLock:
             raise PartialHolderRecord(
                 "invalid holder record JSON: %s" % self.path
             ) from exc
-        if not isinstance(record, dict):
-            raise PartialHolderRecord("holder record is not an object")
-        for key in self.REQUIRED_KEYS:
-            if key not in record:
-                raise PartialHolderRecord("holder record missing %s" % key)
-        for key in ("operation", "phase", "host", "utc"):
-            if not isinstance(record[key], str) or not record[key]:
-                raise PartialHolderRecord("holder record has invalid %s" % key)
-        if not isinstance(record["record_version"], int):
-            raise PartialHolderRecord("holder record has invalid record_version")
-        if not isinstance(record["pid"], int):
-            raise PartialHolderRecord("holder record has invalid pid")
-        return record
+        return self.validate(record)
 
 
 @unittest.skipUnless(GIT, "git is required for the WS5 scratch probes")
@@ -381,24 +487,57 @@ class GitFixture(unittest.TestCase):
             forms[rel] = self.materialize_stage(info, rel)
         return forms
 
-    def assert_no_revert_state(self) -> None:
+    def assert_no_revert_state(self, cwd=None) -> None:
         git_dir = Path(
-            self.git("rev-parse", "--path-format=absolute", "--git-dir")
-            .stdout.strip().decode()
+            self.git(
+                "rev-parse", "--path-format=absolute", "--git-dir", cwd=cwd
+            ).stdout.strip().decode()
         )
         for name in ("REVERT_HEAD", "CHERRY_PICK_HEAD"):
             if (git_dir / name).exists():
                 raise RevertStatePresent(name)
-        if self.git("ls-files", "-u").stdout:
+        if self.git("ls-files", "-u", cwd=cwd).stdout:
             raise RevertStatePresent("unmerged index")
 
-    def assert_revert_precondition(self) -> None:
-        self.assert_no_revert_state()
-        dirty = self.git(
-            "status", "--porcelain=v1", "-z", "--untracked-files=all"
+    def assert_revert_precondition(self, revert_paths, cwd=None) -> None:
+        """Page section 5.6: clean is the index tree equal to the live HEAD
+        tree, both quiet diffs and no untracked or ignored path in the
+        revert write set.  A normal converting checkout passes; a tracked
+        dirty path anywhere stops; an ignored file at a path the revert
+        writes stops, which a plain status would miss."""
+        self.assert_no_revert_state(cwd=cwd)
+        index_tree = self.git(
+            "write-tree", cwd=cwd
+        ).stdout.strip().decode("ascii")
+        if index_tree != self.rev_parse("HEAD^{tree}", cwd=cwd):
+            raise WriteRefused("the index tree is not the live HEAD tree")
+        for args in (
+            ("diff", "--quiet", "HEAD"),
+            ("diff", "--cached", "--quiet", "HEAD"),
+        ):
+            proc = self.git(*args, cwd=cwd, check=False)
+            if proc.returncode != 0:
+                raise WriteRefused(
+                    "dirty revert path (%s): %s"
+                    % (" ".join(args), proc.stderr.decode("utf-8", "replace"))
+                )
+        raw = self.git(
+            "status", "--porcelain=v1", "-z", "--untracked-files=all",
+            "--ignored", cwd=cwd,
         ).stdout
-        if dirty:
-            raise WriteRefused("dirty revert path: %r" % dirty)
+        for record in raw.split(b"\0"):
+            if not record:
+                continue
+            status = record[:2]
+            path = record[3:].decode("utf-8", "surrogateescape")
+            if status in (b"??", b"!!"):
+                if path in revert_paths:
+                    raise WriteRefused(
+                        "untracked or ignored path in the revert write set: %s"
+                        % path
+                    )
+            else:
+                raise WriteRefused("dirty tracked path: %s" % path)
 
 
 class DesignContractTests(unittest.TestCase):
@@ -464,6 +603,31 @@ class DesignContractTests(unittest.TestCase):
         # converted stage bytes, not only the section 6.2 restore.
         self.assertIn("Clean-tree operator step for a revert path", self.text)
         self.assertIn("converted stage bytes", self.text)
+        # B1: the intent branch takes precedence, so a later step whose
+        # commit exists but whose update was not recorded is derived.
+        self.assertIn(
+            "check the recorded `intent` before `last_revert`", self.text
+        )
+        self.assertIn("this branch applies to every revert step", self.text)
+        # M1: the final last_revert and expected head are one record change.
+        self.assertIn("one atomic holder update", self.text)
+        # B2: the clean-tree inventory includes ignored content and the
+        # revert write set decides which ignored paths stop the step.
+        self.assertIn(
+            "--ignored` is required because a plain status omits ignored content",
+            self.text,
+        )
+        self.assertIn("revert write set", self.text)
+        # B4: the clean-tree verdict is git's clean test plus a scoped
+        # raw-byte check, not a whole-tree raw-byte test.
+        self.assertIn("it is not a whole-tree raw-byte test", self.text)
+        # B3/N2/N3: the rollback schema is validated, including the live
+        # ref, committed head, old receipt hash, stage head and version.
+        self.assertIn("when `operation` is `rollback`", self.text)
+        self.assertIn("record_version` is the integer 1", self.text)
+        self.assertIn(
+            "validates the complete record before publication", self.text
+        )
 
     def test_h6_stage_diff_is_nul_delimited(self) -> None:
         self.assertIn(
@@ -715,53 +879,90 @@ class RollbackTests(GitFixture):
 
     def _record_intent(self, lock, holder, step, source):
         record = dict(holder)
+        head = self.rev_parse("HEAD")
         record.update(
             {
                 "step": step,
+                "live_ref_commit": head,
                 "intent": {
                     "step": step,
                     "source": source,
-                    "pre_revert_head": self.rev_parse("HEAD"),
+                    "pre_revert_head": head,
                 },
             }
         )
         lock.update(record)
         return record
 
-    def _derive_revert_commit(self, holder):
-        """Page section 5.6: derive an existing revert commit, never re-create."""
+    def _derive_revert_commit(self, holder, start_head=None):
+        """Page section 5.6: check the recorded intent before last_revert.
+
+        The intent branch applies to every step, including a later step
+        whose last_revert still names the previous commit.  A dirty index
+        or worktree stops before any branch is taken.  With neither
+        marker, the live ref must still be the revert path's start."""
         self.assert_no_revert_state()
+        for args in (
+            ("diff", "--quiet", "HEAD"),
+            ("diff", "--cached", "--quiet", "HEAD"),
+        ):
+            proc = self.git(*args, check=False)
+            if proc.returncode != 0:
+                raise WriteRefused(
+                    "dirty index or worktree stops the revert resume"
+                )
         head = self.rev_parse("HEAD")
+        intent = holder.get("intent")
+        if intent is not None:
+            pre_revert_head = intent["pre_revert_head"]
+            source = intent["source"]
+            if head == pre_revert_head:
+                return None, "not-created"
+            count = int(
+                self.git(
+                    "rev-list", "--count",
+                    "%s..%s" % (pre_revert_head, head),
+                ).stdout
+            )
+            message = self.git(
+                "log", "-1", "--format=%B"
+            ).stdout.decode("utf-8", "replace")
+            if (
+                count != 1
+                or self.rev_parse("HEAD^") != pre_revert_head
+                or ("This reverts commit %s." % source) not in message
+            ):
+                raise WriteRefused(
+                    "live ref is not the intent's revert commit; refusing to guess"
+                )
+            return head, "derived"
         last = holder.get("last_revert")
         if last:
             if head != last:
                 raise WriteRefused("live ref is not the recorded last revert commit")
             return last, "recorded"
-        intent = holder.get("intent")
-        if not intent:
-            raise WriteRefused("no last_revert and no intent to resolve")
-        pre_revert_head = intent["pre_revert_head"]
-        source = intent["source"]
-        if head == pre_revert_head:
-            return None, "not-created"
-        count = int(
-            self.git(
-                "rev-list", "--count",
-                "%s..%s" % (pre_revert_head, head),
-            ).stdout
-        )
-        message = self.git(
-            "log", "-1", "--format=%B"
-        ).stdout.decode("utf-8", "replace")
-        if (
-            count != 1
-            or self.rev_parse("HEAD^") != pre_revert_head
-            or ("This reverts commit %s." % source) not in message
-        ):
+        if start_head is None:
             raise WriteRefused(
-                "live ref is not the intent's revert commit; refusing to guess"
+                "no intent and no last_revert; the revert path's start is required"
             )
-        return head, "derived"
+        if head != start_head:
+            raise WriteRefused("live ref is not the revert path start")
+        return None, "start"
+
+    def _backup_paths(self, rels, repo_root=None, label="revert"):
+        """Record a byte-preserving backup of each existing path, as the
+        clean-tree operator step does before it stops on user content."""
+        root = Path(repo_root or self.repo)
+        directory = self.root / ("backup-" + label)
+        directory.mkdir(exist_ok=True)
+        manifest = {}
+        for rel in sorted(rels):
+            target = root / rel
+            if target.is_file():
+                data = target.read_bytes()
+                (directory / rel.replace("/", "__")).write_bytes(data)
+                manifest[rel] = sha256_bytes(data)
+        return manifest
 
     def test_revert_range_expected_head_is_last_revert_and_restores_converted_path(self) -> None:
         self.write(".gitattributes", b"*.md text eol=crlf\n")
@@ -779,15 +980,20 @@ class RollbackTests(GitFixture):
         self.write("consumer.txt", b"consumer later\n")
         self.commit_all("later consumer commit")
 
-        # Record the range, rule and ordered steps before the first revert;
-        # update the holder record only through the atomic update of section
-        # 5.8. A crash between a revert commit and its record update is
-        # recovered by deriving the existing commit, never by re-creating it.
+        # Record the complete rollback record before the first revert: the
+        # live ref and its resolved commit, the old receipt hash, the stage
+        # head, the linear range, the ordered steps, the rule, last_revert,
+        # the step index and intent.  Update it only through the atomic
+        # update of section 5.8.
         lock = RepositoryLock(self.root / "ws5-upgrade.lock")
         holder = {
             "record_version": 1,
             "operation": "rollback",
             "phase": "revert",
+            "live_ref": "refs/heads/main",
+            "live_ref_commit": self.rev_parse("HEAD"),
+            "old_receipt_hash": sha256_bytes(self.read("records/old.json")),
+            "stage_head": info["stage"],
             "range": [info["pre"], info["stage"]],
             "steps": [info["stage"], info["clear"]],
             "rule": "last completed revert commit",
@@ -800,8 +1006,32 @@ class RollbackTests(GitFixture):
         }
         lock.acquire(holder)
 
-        # B1 crash window 1: intent recorded, revert commit not created.
+        # M2: with neither marker, the live ref must still be the recorded
+        # revert path start - here the later consumer commit, which is the
+        # commit the revert path starts from; a wrong start refuses.
+        start = self.rev_parse("HEAD")
+        self.assertEqual(
+            self._derive_revert_commit(lock.holder(), start_head=start),
+            (None, "start"),
+        )
+        with self.assertRaises(WriteRefused):
+            self._derive_revert_commit(lock.holder(), start_head=info["stage"])
+
+        # B1/M2 crash window 1: intent recorded, revert commit not created.
         holder = self._record_intent(lock, holder, 0, info["stage"])
+        pending = lock.holder()
+        self.assertEqual((pending["step"], pending["intent"]["step"]), (0, 0))
+        # M2: a dirty worktree and a dirty index both stop the resume.
+        self.write("consumer.txt", b"dirty consumer\n")
+        with self.assertRaises(WriteRefused):
+            self._derive_revert_commit(pending)
+        self.write("consumer.txt", b"staged consumer\n")
+        self.git("add", "consumer.txt")
+        with self.assertRaises(WriteRefused):
+            self._derive_revert_commit(pending)
+        self.git("reset", "-q", "--", "consumer.txt")
+        self.write("consumer.txt", b"consumer later\n")
+        self.assertEqual(self.read("consumer.txt"), b"consumer later\n")
         self.assertEqual(
             self._derive_revert_commit(lock.holder()), (None, "not-created")
         )
@@ -817,7 +1047,14 @@ class RollbackTests(GitFixture):
         self.assertEqual((derived, how), (first, "derived"))
         self.assertNotEqual(first, info["pre"])
         holder = dict(after_commit)
-        holder.update({"last_revert": derived, "intent": None, "step": 1})
+        holder.update(
+            {
+                "last_revert": derived,
+                "live_ref_commit": first,
+                "intent": None,
+                "step": 1,
+            }
+        )
         lock.update(holder)
         self.assertEqual(lock.holder()["last_revert"], first)
 
@@ -828,52 +1065,119 @@ class RollbackTests(GitFixture):
         self.assertNotEqual(duplicate.returncode, 0)
         self.assertEqual(self.rev_parse("HEAD"), first)
 
-        # Resume from the holder record: only the remaining revert commit.
+        # M2: step 1 intent before its commit.  last_revert names the first
+        # commit; the pending intent must still resolve to "not-created" for
+        # step 1, not be read as "recorded" and skipped.
         holder = self._record_intent(lock, holder, 1, info["clear"])
+        pending = lock.holder()
+        self.assertEqual((pending["last_revert"], pending["step"]), (first, 1))
+        self.assertEqual(
+            self._derive_revert_commit(pending), (None, "not-created")
+        )
+
+        # B1 later-step crash window: the second revert commit exists, but
+        # the record still names the previous last_revert and carries the
+        # step-1 intent.  The intent branch derives the existing commit; the
+        # pre-fix last_revert-first branch refused this state.
         self.git("revert", "--no-edit", info["clear"])
         final = self.rev_parse("HEAD")
-        holder = dict(holder)
-        holder.update(
+        after_later = lock.holder()
+        self.assertEqual(after_later["last_revert"], first)
+        self.assertEqual(after_later["intent"]["step"], 1)
+        derived, how = self._derive_revert_commit(after_later)
+        self.assertEqual((derived, how), (final, "derived"))
+        self.assertNotEqual(final, first)
+
+        # M1: the final last_revert and EXPECTED_POST_ROLLBACK_HEAD are one
+        # atomic record change.  A crash before it leaves the intent above,
+        # so the derived commit is recorded by this single update.
+        final_holder = dict(after_later)
+        final_holder.update(
             {
-                "last_revert": final,
+                "last_revert": derived,
+                "live_ref_commit": final,
                 "intent": None,
                 "step": 2,
                 "phase": "verification",
                 "expected_post_rollback_head": final,
             }
         )
-        lock.update(holder)
-        expected = lock.holder()["last_revert"]
-        self.assertEqual(expected, final)
+        lock.update(final_holder)
+        recorded = lock.holder()
+        self.assertEqual(recorded["last_revert"], final)
+        self.assertEqual(recorded["expected_post_rollback_head"], final)
+        expected = recorded["last_revert"]
         self.assertNotEqual(expected, info["pre"])
         self.assertNotEqual(expected, first)
         lock.release()
 
-        # B1 partial/empty record: a zero-byte or truncated lock record is a
-        # defined stopped state; the reader refuses it and an update never
-        # overwrites the evidence.
+        # B3/N1/N2: a valid-JSON record that is not a complete rollback
+        # record is partial; the reader, an update and an acquire all refuse
+        # it and never overwrite its bytes.  record_version is value-checked
+        # (1 only) and a boolean is not accepted as an int.
         partial_path = self.root / "ws5-upgrade.partial.lock"
         partial = RepositoryLock(partial_path)
-        for raw in (
-            b"",
-            b'{"operation":"rollback","phase":"revert","last_revert":',
-        ):
+        generic = {
+            "record_version": 1,
+            "operation": "rollback",
+            "phase": "verification",
+            "host": "ws5-probe",
+            "pid": os.getpid(),
+            "utc": "2026-12-12T00:00:00Z",
+        }
+        missing_generic = dict(generic)
+        missing_generic.pop("utc")
+        cases = {
+            "empty": b"",
+            "truncated": b'{"operation":"rollback","phase":"revert","last_revert":',
+            "not-object": b"[]",
+            "invalid-utf8": b"\xff\xfe\x00",
+            "missing-generic": json.dumps(missing_generic, sort_keys=True).encode(),
+            "missing-rollback-fields": json.dumps(generic, sort_keys=True).encode(),
+            "wrong-version": json.dumps(
+                dict(generic, record_version=2), sort_keys=True
+            ).encode(),
+            "boolean-version": json.dumps(
+                dict(generic, record_version=True), sort_keys=True
+            ).encode(),
+            "wrong-type-steps": json.dumps(
+                dict(final_holder, steps="not-a-list"), sort_keys=True
+            ).encode(),
+            "missing-expected-head": json.dumps(
+                {
+                    key: value
+                    for key, value in final_holder.items()
+                    if key != "expected_post_rollback_head"
+                },
+                sort_keys=True,
+            ).encode(),
+        }
+        for label, raw in cases.items():
             partial_path.write_bytes(raw)
-            with self.assertRaises(PartialHolderRecord):
+            with self.assertRaises(PartialHolderRecord, msg=label):
                 partial.holder()
-            with self.assertRaises(PartialHolderRecord):
-                partial.update(
-                    {
-                        "record_version": 1,
-                        "operation": "rollback",
-                        "phase": "verification",
-                        "host": "ws5-probe",
-                        "pid": os.getpid(),
-                        "utc": "2026-12-12T00:00:00Z",
-                    }
-                )
-            self.assertEqual(partial_path.read_bytes(), raw)
+            with self.assertRaises(PartialHolderRecord, msg=label):
+                partial.update(final_holder)
+            self.assertEqual(partial_path.read_bytes(), raw, label)
+            with self.assertRaises(PartialHolderRecord, msg=label):
+                partial.acquire(final_holder)
+            self.assertEqual(partial_path.read_bytes(), raw, label)
         partial_path.unlink()
+
+        # B3: a complete record validates before publish, so an update with
+        # an incomplete new record leaves the current bytes unchanged.
+        valid_path = self.root / "ws5-upgrade.valid.lock"
+        valid = RepositoryLock(valid_path)
+        valid.acquire(final_holder)
+        before = valid_path.read_bytes()
+        incomplete_new = dict(final_holder)
+        incomplete_new.pop("last_revert")
+        with self.assertRaises(PartialHolderRecord):
+            valid.update(incomplete_new)
+        self.assertEqual(valid_path.read_bytes(), before)
+        valid.update(dict(final_holder))
+        self.assertEqual(valid.holder()["expected_post_rollback_head"], final)
+        valid.release()
 
         # The later consumer commit is retained: PRE differs, the recorded
         # expected head matches. This is R1's two-commit range assertion.
@@ -907,12 +1211,114 @@ class RollbackTests(GitFixture):
     def test_compare_and_swap_interrupted_revert_conflict_lock_and_precondition(self) -> None:
         info = self._setup()
 
-        # R5: a dirty revert path stops before any revert.
+        # M3/B4: the precondition is the page's test - index tree equality,
+        # the two quiet diffs and the --ignored status - not status alone.
+        revert_paths = {"skills/a.md", "records/new.json"}
         self.write("consumer.txt", b"dirty consumer\n")
         with self.assertRaises(WriteRefused):
-            self.assert_revert_precondition()
+            self.assert_revert_precondition(revert_paths)
         self.write("consumer.txt", b"consumer\n")
-        self.assert_revert_precondition()
+        self.assert_revert_precondition(revert_paths)
+
+        # B4: a normal clean converting checkout has CRLF worktree bytes and
+        # LF blob bytes; status and both diffs are clean, so the page's test
+        # passes and the converted bytes are preserved.  A whole-tree
+        # raw-byte test could never pass here.
+        conv_repo = self.root / "converting-repo"
+        conv_repo.mkdir()
+        self.git("init", "-q", cwd=conv_repo)
+        self.git("symbolic-ref", "HEAD", "refs/heads/main", cwd=conv_repo)
+        for key, value in (
+            ("user.name", "WS5 Probe"),
+            ("user.email", "ws5@example.invalid"),
+            ("core.autocrlf", "false"),
+            ("commit.gpgsign", "false"),
+        ):
+            self.git("config", key, value, cwd=conv_repo)
+        (conv_repo / ".gitattributes").write_bytes(b"*.md text eol=crlf\n")
+        (conv_repo / "conv.md").write_bytes(b"clean\n")
+        self.git("add", "-A", cwd=conv_repo)
+        self.git("commit", "-q", "-m", "converting clean", cwd=conv_repo)
+        (conv_repo / "conv.md").unlink()
+        self.git("checkout", "--", "conv.md", cwd=conv_repo)
+        self.assertEqual((conv_repo / "conv.md").read_bytes(), b"clean\r\n")
+        self.assertEqual(
+            self.git(
+                "status", "--porcelain=v1", "-z", "--untracked-files=all",
+                "--ignored", cwd=conv_repo,
+            ).stdout,
+            b"",
+        )
+        self.assertEqual(
+            self.git(
+                "diff", "--quiet", "HEAD", cwd=conv_repo, check=False
+            ).returncode,
+            0,
+        )
+        self.assert_revert_precondition({"conv.md"}, cwd=conv_repo)
+
+        # B2: an ignored consumer file at a path the revert writes is
+        # invisible to a plain status, and git revert overwrites it
+        # silently.  The --ignored inventory and the recorded revert write
+        # set stop the step before any write, with the backup kept.
+        ignored_repo = self.root / "ignored-repo"
+        ignored_repo.mkdir()
+        self.git("init", "-q", cwd=ignored_repo)
+        self.git("symbolic-ref", "HEAD", "refs/heads/main", cwd=ignored_repo)
+        for key, value in (
+            ("user.name", "WS5 Probe"),
+            ("user.email", "ws5@example.invalid"),
+            ("core.autocrlf", "false"),
+            ("commit.gpgsign", "false"),
+        ):
+            self.git("config", key, value, cwd=ignored_repo)
+        (ignored_repo / ".gitignore").write_text("*.txt\n", encoding="utf-8")
+        self.git("add", "-A", cwd=ignored_repo)
+        self.git("commit", "-q", "-m", "ignore rule", cwd=ignored_repo)
+        (ignored_repo / "ignored.txt").write_bytes(b"tracked new\n")
+        self.git("add", "-f", "ignored.txt", cwd=ignored_repo)
+        self.git("commit", "-q", "-m", "adds ignored path", cwd=ignored_repo)
+        add_commit = self.rev_parse("HEAD", cwd=ignored_repo)
+        (ignored_repo / "ignored.txt").unlink()
+        self.git("add", "-A", cwd=ignored_repo)
+        self.git("commit", "-q", "-m", "removes ignored path", cwd=ignored_repo)
+        (ignored_repo / "ignored.txt").write_bytes(b"user ignored\n")
+        self.assertEqual(
+            self.git(
+                "status", "--porcelain=v1", "-z", "--untracked-files=all",
+                cwd=ignored_repo,
+            ).stdout,
+            b"",
+        )
+        ignored_rows = self.git(
+            "status", "--porcelain=v1", "-z", "--untracked-files=all",
+            "--ignored", cwd=ignored_repo,
+        ).stdout
+        self.assertIn(b"!! ignored.txt", ignored_rows)
+        write_set = {
+            item.decode("utf-8", "surrogateescape")
+            for item in self.git(
+                "diff-tree", "-r", "--no-commit-id", "--name-only", "-z",
+                add_commit, cwd=ignored_repo,
+            ).stdout.split(b"\0")
+            if item
+        }
+        self.assertEqual(write_set, {"ignored.txt"})
+        backup = self._backup_paths(write_set, ignored_repo, "ignored")
+        self.assertEqual(backup["ignored.txt"], sha256_bytes(b"user ignored\n"))
+        with self.assertRaises(WriteRefused):
+            self.assert_revert_precondition(write_set, cwd=ignored_repo)
+        self.assertEqual(
+            (ignored_repo / "ignored.txt").read_bytes(), b"user ignored\n"
+        )
+        # An ignored path outside the revert write set is preserved content,
+        # not a stop.
+        (ignored_repo / "ignored.txt").unlink()
+        (ignored_repo / "other-ignored.txt").write_bytes(b"other\n")
+        self.assert_revert_precondition({"ignored.txt"}, cwd=ignored_repo)
+        self.assertEqual(
+            (ignored_repo / "other-ignored.txt").read_bytes(), b"other\n"
+        )
 
         # Compare-and-swap path: the expected head is the pre-upgrade commit.
         self.git("update-ref", "refs/heads/main", info["pre"], info["stage"])
@@ -928,7 +1334,16 @@ class RollbackTests(GitFixture):
             "record_version": 1,
             "operation": "rollback",
             "phase": "worktree",
-            "live_ref": expected,
+            "live_ref": "refs/heads/main",
+            "live_ref_commit": expected,
+            "old_receipt_hash": sha256_bytes(self.read("records/old.json")),
+            "stage_head": info["stage"],
+            "range": [info["pre"], info["stage"]],
+            "steps": [],
+            "rule": "pre-upgrade commit (compare-and-swap)",
+            "last_revert": None,
+            "step": 0,
+            "intent": None,
             "host": "ws5-probe",
             "pid": os.getpid(),
             "utc": "2026-12-12T00:00:00Z",
@@ -1095,9 +1510,28 @@ class LiteralPathspecTests(GitFixture):
 
 
 class PageLinkTests(unittest.TestCase):
-    def test_page_exists_and_is_non_empty(self) -> None:
+    def test_page_exists_and_its_links_and_sections_resolve(self) -> None:
         self.assertTrue(PAGE.is_file())
-        self.assertGreater(PAGE.stat().st_size, 1000)
+        text = PAGE.read_text(encoding="utf-8")
+        self.assertGreater(len(text), 1000)
+        # N5: the page check is more than existence and size - the sections
+        # the probes cite are present and every relative link resolves.
+        for heading in (
+            "## 5. The staged upgrade contract (OP-4)",
+            "### 5.6 Verify after activation, or recover",
+            "### 5.7 Interruption and recovery states",
+            "### 5.8 The repository lock",
+        ):
+            self.assertIn(heading, text)
+        relative = [
+            target
+            for target in re.findall(r"\]\(([^)\s]+)\)", text)
+            if not target.startswith(("http://", "https://", "#"))
+        ]
+        self.assertTrue(relative)
+        for target in relative:
+            path = (PAGE.parent / target.split("#", 1)[0]).resolve()
+            self.assertTrue(path.is_file(), "missing page link: %s" % target)
 
 
 if __name__ == "__main__":
