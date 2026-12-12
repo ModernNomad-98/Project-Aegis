@@ -1,12 +1,13 @@
-"""Scratch-repository acceptance probes for the WS5 staged-upgrade design.
+"""Scratch-repository probes for the WS5 staged-upgrade design.
 
-Companion to docs/design/consumer-native-install-v1.md (WS5). These tests
-exercise the git procedures the page specifies for H1 (record path),
+Companion to docs/design/consumer-native-install-v1.md (WS5). These test
+methods exercise the git procedures the page specifies for H1 (record path),
 H2 (index/worktree repair), H4 (byte-preserving stage-install), H5 (rollback
-restore), H6 (NUL-safe stage-diff set) and H7 (literal pathspecs). They do not
-implement an installer, a lifecycle verb or a capability: each test builds a
-disposable repository under the OS temp root with an aegis-ws5- prefix and
-never writes the checkout.
+restore), H6 (NUL-safe stage-diff set) and H7 (literal pathspecs). Twelve are
+executable probes in disposable repositories under the OS temp root with an
+aegis-ws5- prefix; seven are document checks (six page-substring checks and
+one page-exists check). They do not implement an installer, a lifecycle verb or
+a capability and they never write the checkout.
 
 Run:
     python -m unittest discover -s tools/distributed_payload/tests -p "test_ws5*.py" -v
@@ -14,6 +15,7 @@ Run:
 from __future__ import annotations
 
 import hashlib
+import json
 import os
 import shutil
 import subprocess
@@ -53,6 +55,53 @@ def parse_name_status_z(raw: bytes) -> list:
             raise ValueError("empty path")
         result.append((status.decode("ascii"), path))
     return result
+
+
+ACCEPTED_STAGE_MODES = ("100644", "100755")
+
+
+class WriteRefused(RuntimeError):
+    """A raw-byte write form refused; the target's bytes were preserved."""
+
+
+class StageModeRefused(ValueError):
+    """The stage tree contains a mode the activation write forms cannot write."""
+
+
+class RevertStatePresent(RuntimeError):
+    """REVERT_HEAD/CHERRY_PICK_HEAD or an unmerged index blocks a write."""
+
+
+class LockHeld(RuntimeError):
+    """The repository lock file already exists; the holder is named."""
+
+
+class RepositoryLock:
+    """Exclusive-create lock file with a holder record (page section 5.8)."""
+
+    def __init__(self, path: Path) -> None:
+        self.path = path
+
+    def acquire(self, holder: dict) -> None:
+        try:
+            fd = os.open(str(self.path), os.O_CREAT | os.O_EXCL | os.O_WRONLY)
+        except FileExistsError as exc:
+            raise LockHeld("repository lock already held: %s" % self.path) from exc
+        with os.fdopen(fd, "w", encoding="utf-8") as handle:
+            json.dump(holder, handle, sort_keys=True)
+
+    def release(self) -> None:
+        self.path.unlink()
+
+    def update(self, holder: dict) -> None:
+        if not self.path.exists():
+            raise LockHeld("cannot update a lock that is not held")
+        self.path.write_text(
+            json.dumps(holder, sort_keys=True), encoding="utf-8"
+        )
+
+    def holder(self) -> dict:
+        return json.loads(self.path.read_text(encoding="utf-8"))
 
 
 @unittest.skipUnless(GIT, "git is required for the WS5 scratch probes")
@@ -164,6 +213,12 @@ class GitFixture(unittest.TestCase):
         ).stdout.strip().decode("ascii")
 
     def build_stage(self, old_paths, files, modes=None, message="stage-install"):
+        for rel, mode in (modes or {}).items():
+            if mode not in ACCEPTED_STAGE_MODES:
+                raise StageModeRefused(
+                    "mode %s at %s is not a regular file; refuse before the commit"
+                    % (mode, rel)
+                )
         pre = self.rev_parse("main")
         clear = self.build_stage_clear(pre, old_paths)
         index = self.root / "stage-index"
@@ -193,12 +248,86 @@ class GitFixture(unittest.TestCase):
             "files": files,
         }
 
-    def activate(self, info) -> None:
+    def atomic_create(self, rel: str, data: bytes) -> None:
+        target = self.repo / rel
+        target.parent.mkdir(parents=True, exist_ok=True)
+        temporary = target.with_name(target.name + ".ws5-tmp")
+        try:
+            temporary.write_bytes(data)
+            if sha256_bytes(temporary.read_bytes()) != sha256_bytes(data):
+                raise WriteRefused("temporary bytes differ for %s" % rel)
+            os.replace(temporary, target)
+            if sha256_bytes(target.read_bytes()) != sha256_bytes(data):
+                raise WriteRefused("post-rename bytes differ for %s" % rel)
+        finally:
+            if temporary.exists():
+                temporary.unlink()
+
+    def atomic_replace(self, rel, data, expected_old, expected_new_sha=None):
+        target = self.repo / rel
+        current = target.read_bytes()
+        if current != expected_old:
+            raise WriteRefused(
+                "pre-rename target is not the recorded bytes for %s" % rel
+            )
+        if expected_new_sha is None:
+            expected_new_sha = sha256_bytes(data)
+        retained = target.with_name(target.name + ".ws5-retained")
+        retained.write_bytes(current)
+        temporary = target.with_name(target.name + ".ws5-tmp")
+        try:
+            temporary.write_bytes(data)
+            if sha256_bytes(temporary.read_bytes()) != expected_new_sha:
+                raise WriteRefused("temporary bytes differ for %s" % rel)
+            if target.read_bytes() != expected_old:
+                raise WriteRefused("target changed before the rename for %s" % rel)
+            os.replace(temporary, target)
+            if sha256_bytes(target.read_bytes()) != expected_new_sha:
+                raise WriteRefused("post-rename bytes differ for %s" % rel)
+        finally:
+            if temporary.exists():
+                temporary.unlink()
+        retained.unlink()
+
+    def materialize_stage(self, info, rel):
+        pre_entry = self.tree_entry(info["pre"], rel)
+        stage_bytes = self.cat_file("%s:%s" % (info["stage"], rel))
+        target = self.repo / rel
+        if pre_entry is None:
+            self.atomic_create(rel, stage_bytes)
+            return "created"
+        old_bytes = self.cat_file("%s:%s" % (info["pre"], rel))
+        if target.exists() and target.read_bytes() == stage_bytes:
+            return "already-stage"
+        self.atomic_replace(rel, stage_bytes, old_bytes, sha256_bytes(stage_bytes))
+        return "replaced"
+
+    def activate(self, info) -> dict:
         self.git("update-ref", "refs/heads/main", info["stage"], info["pre"])
         self.git("read-tree", info["stage"])
+        forms = {}
         for rel in info["files"]:
-            data = self.cat_file("%s:%s" % (info["stage"], rel))
-            self.write(rel, data)
+            forms[rel] = self.materialize_stage(info, rel)
+        return forms
+
+    def assert_no_revert_state(self) -> None:
+        git_dir = Path(
+            self.git("rev-parse", "--path-format=absolute", "--git-dir")
+            .stdout.strip().decode()
+        )
+        for name in ("REVERT_HEAD", "CHERRY_PICK_HEAD"):
+            if (git_dir / name).exists():
+                raise RevertStatePresent(name)
+        if self.git("ls-files", "-u").stdout:
+            raise RevertStatePresent("unmerged index")
+
+    def assert_revert_precondition(self) -> None:
+        self.assert_no_revert_state()
+        dirty = self.git(
+            "status", "--porcelain=v1", "-z", "--untracked-files=all"
+        ).stdout
+        if dirty:
+            raise WriteRefused("dirty revert path: %r" % dirty)
 
 
 class DesignContractTests(unittest.TestCase):
@@ -226,9 +355,18 @@ class DesignContractTests(unittest.TestCase):
         self.assertIn("a 120000 symlink entry", self.text)
 
     def test_h5_rollback_uses_expected_head_and_later_commits_survive(self) -> None:
+        self.assertIn("rollback range and rule", self.text)
+        self.assertIn("last completed revert commit", self.text)
         self.assertIn("EXPECTED_POST_ROLLBACK_HEAD", self.text)
-        self.assertIn("recorded last revert commit", self.text)
         self.assertIn("non-affected later commits are retained", self.text)
+        self.assertIn("bytes the revert actually wrote", self.text)
+        self.assertIn("no row in the net stage diff", self.text)
+        self.assertIn(
+            "recorded expected pre-rename value supplied by the caller", self.text
+        )
+        self.assertNotIn(
+            "the recorded stage blob for a rollback replacement", self.text
+        )
         self.assertNotIn(
             "HEAD is the pre-upgrade commit, or after a revert the reverted tree "
             "equals the pre-upgrade tree",
@@ -316,33 +454,50 @@ class BytePreservingStageCommitTests(GitFixture):
         self.assertEqual(self.cat_file(raw_oid), b"stage\r\n")
         self.assertNotEqual(self.cat_file(clean_oid), b"stage\r\n")
 
-    def test_stage_commit_records_a_symlink_mode_for_the_policy_check(self) -> None:
+    def test_stage_commit_refuses_a_symlink_mode_before_the_commit(self) -> None:
         self.write("skills/a.md", b"a\n")
         self.commit_all("pre")
-        info = self.build_stage(
-            ["skills/a.md"], {"skills/link": b"a.md"},
-            modes={"skills/link": "120000"},
+        with self.assertRaises(StageModeRefused):
+            self.build_stage(
+                ["skills/a.md"], {"skills/link": b"a.md"},
+                modes={"skills/link": "120000"},
+            )
+        self.assertNotEqual(
+            self.git(
+                "rev-parse", "--verify", "refs/heads/stage", check=False
+            ).returncode,
+            0,
         )
-        entry = self.tree_entry(info["stage"], "skills/link")
-        self.assertEqual(entry[0], "120000")
         self.assertIn("a 120000 symlink entry", PAGE.read_text(encoding="utf-8"))
+        accepted = self.build_stage(
+            ["skills/a.md"], {"skills/a.md": b"a\n"},
+            modes={"skills/a.md": "100755"},
+        )
+        self.assertEqual(
+            self.tree_entry(accepted["stage"], "skills/a.md")[0], "100755"
+        )
 
 
 class RecordPathActivationTests(GitFixture):
     def test_new_record_path_is_written_indexed_and_verified(self) -> None:
         self.write("skills/a.md", b"pre a\n")
+        self.write("skills/same.md", b"same\n")
         self.write("records/old.json", b"old receipt\n")
         self.write("consumer.txt", b"consumer\n")
         self.commit_all("pre")
         old_receipt = self.read("records/old.json")
         info = self.build_stage(
-            ["skills/a.md"],
+            ["skills/a.md", "skills/same.md"],
             {
                 "skills/a.md": b"stage a\n",
+                "skills/same.md": b"same\n",
                 "records/new.json": b"new receipt\n",
             },
         )
-        self.activate(info)
+        forms = self.activate(info)
+        self.assertEqual(forms["skills/a.md"], "replaced")
+        self.assertEqual(forms["skills/same.md"], "already-stage")
+        self.assertEqual(forms["records/new.json"], "created")
         self.assertTrue((self.repo / "records/new.json").is_file())
         self.assertEqual(
             self.read("records/new.json"),
@@ -354,6 +509,23 @@ class RecordPathActivationTests(GitFixture):
         self.assertEqual(
             self.git("diff", "--cached", "--quiet", info["stage"]).returncode, 0
         )
+        # R3: an unchanged declared path is in the stage write set but has no
+        # net stage-diff row. It is classified by existence at PRE, verified,
+        # and a post-gate edit to it refuses without being overwritten.
+        diff = parse_name_status_z(
+            self.git(
+                *STAGE_DIFF, "%s..%s" % (info["pre"], info["stage"])
+            ).stdout
+        )
+        self.assertNotIn(b"skills/same.md", [path for _, path in diff])
+        self.assertIn("skills/same.md", info["files"])
+        self.assertEqual(
+            self.materialize_stage(info, "skills/same.md"), "already-stage"
+        )
+        self.write("skills/same.md", b"user edit\n")
+        with self.assertRaises(WriteRefused):
+            self.materialize_stage(info, "skills/same.md")
+        self.assertEqual(self.read("skills/same.md"), b"user edit\n")
 
 
 class IndexWorktreeRepairTests(GitFixture):
@@ -382,10 +554,14 @@ class IndexWorktreeRepairTests(GitFixture):
                 self.cat_file("%s:%s" % (info["pre"], rel)) if pre_entry else None
             )
             if current is None:
-                self.write(rel, stage_bytes)
+                self.atomic_create(rel, stage_bytes)
+            elif current == stage_bytes:
+                continue
             elif pre_bytes is not None and current == pre_bytes:
-                self.write(rel, stage_bytes)
-            elif current != stage_bytes:
+                self.atomic_replace(
+                    rel, stage_bytes, pre_bytes, sha256_bytes(stage_bytes)
+                )
+            else:
                 return False
         return True
 
@@ -439,13 +615,68 @@ class RollbackTests(GitFixture):
         self.activate(info)
         return info
 
-    def test_revert_path_keeps_later_commits_and_checks_expected_head(self) -> None:
-        info = self._setup()
+    def test_revert_range_expected_head_is_last_revert_and_restores_converted_path(self) -> None:
+        self.write(".gitattributes", b"*.md text eol=crlf\n")
+        self.write("skills/a.md", b"pre\n")
+        self.write("records/old.json", b"old receipt\n")
+        self.write("consumer.txt", b"consumer\n")
+        self.commit_all("pre")
+        # The section 5.1 restore leaves the old receipt bytes in the worktree.
+        self.write("skills/a.md", b"pre\n")
+        info = self.build_stage(
+            ["skills/a.md"],
+            {"skills/a.md": b"stage\n", "records/new.json": b"new receipt\n"},
+        )
+        self.activate(info)
         self.write("consumer.txt", b"consumer later\n")
-        self.commit_all("later")
-        self.git("revert", "--no-commit", "%s..%s" % (info["pre"], info["stage"]))
-        self.git("commit", "-q", "-m", "rollback")
-        expected = self.rev_parse("HEAD")
+        self.commit_all("later consumer commit")
+
+        # Record the range and rule before the first revert. The holder record
+        # carries the last completed revert commit, not a head that cannot
+        # exist before the range is reverted.
+        lock = RepositoryLock(self.root / "ws5-upgrade.lock")
+        lock.acquire(
+            {
+                "operation": "rollback",
+                "phase": "revert",
+                "range": [info["pre"], info["stage"]],
+                "rule": "last completed revert commit",
+                "last_revert": None,
+            }
+        )
+        self.git("revert", "--no-edit", info["stage"])
+        first = self.rev_parse("HEAD")
+        lock.update(
+            {
+                "operation": "rollback",
+                "phase": "revert",
+                "range": [info["pre"], info["stage"]],
+                "rule": "last completed revert commit",
+                "last_revert": first,
+            }
+        )
+        self.assertEqual(lock.holder()["last_revert"], first)
+        self.assertNotEqual(first, info["pre"])
+        # Resume from the holder record: only the remaining revert commit.
+        self.git("revert", "--no-edit", info["clear"])
+        final = self.rev_parse("HEAD")
+        lock.update(
+            {
+                "operation": "rollback",
+                "phase": "verification",
+                "range": [info["pre"], info["stage"]],
+                "rule": "last completed revert commit",
+                "last_revert": final,
+            }
+        )
+        expected = lock.holder()["last_revert"]
+        self.assertEqual(expected, final)
+        self.assertNotEqual(expected, info["pre"])
+        self.assertNotEqual(expected, first)
+        lock.release()
+
+        # The later consumer commit is retained: PRE differs, the recorded
+        # expected head matches. This is R1's two-commit range assertion.
         self.assertNotEqual(
             self.git("diff", "--quiet", info["pre"], check=False).returncode, 0
         )
@@ -453,23 +684,87 @@ class RollbackTests(GitFixture):
         self.assertEqual(
             self.git("diff", "--cached", "--quiet", expected).returncode, 0
         )
-        self.assertEqual(self.read("skills/a.md"), b"pre a\n")
-        self.assertFalse((self.repo / "records/new.json").exists())
         self.assertEqual(self.read("consumer.txt"), b"consumer later\n")
 
-    def test_compare_and_swap_path_expected_head_is_pre_upgrade(self) -> None:
+        # R2: the revert wrote converted bytes. The stage blob is the wrong
+        # pre-rename expected value and is refused without a write; the
+        # recorded revert-written bytes are the correct value.
+        self.assertEqual(self.read("skills/a.md"), b"pre\r\n")
+        self.assertEqual(self.cat_file("%s:skills/a.md" % expected), b"pre\n")
+        with self.assertRaises(WriteRefused):
+            self.atomic_replace(
+                "skills/a.md", b"pre\n", b"stage\n", sha256_bytes(b"pre\n")
+            )
+        self.assertEqual(self.read("skills/a.md"), b"pre\r\n")
+        self.atomic_replace(
+            "skills/a.md", b"pre\n", b"pre\r\n", sha256_bytes(b"pre\n")
+        )
+        self.assertEqual(self.read("skills/a.md"), b"pre\n")
+        self.assertEqual(
+            sha256_bytes(self.read("skills/a.md")), sha256_bytes(b"pre\n")
+        )
+
+    def test_compare_and_swap_interrupted_revert_conflict_lock_and_precondition(self) -> None:
         info = self._setup()
+
+        # R5: a dirty revert path stops before any revert.
+        self.write("consumer.txt", b"dirty consumer\n")
+        with self.assertRaises(WriteRefused):
+            self.assert_revert_precondition()
+        self.write("consumer.txt", b"consumer\n")
+        self.assert_revert_precondition()
+
+        # Compare-and-swap path: the expected head is the pre-upgrade commit.
         self.git("update-ref", "refs/heads/main", info["pre"], info["stage"])
         self.git("read-tree", info["pre"])
-        self.write("skills/a.md", b"pre a\n")
-        (self.repo / "records/new.json").unlink()
         expected = self.rev_parse("HEAD")
         self.assertEqual(expected, info["pre"])
+
+        # Deliberate-stop lock release: exclusive create, refusal while held,
+        # release, and re-acquire with the holder record readable.
+        lock_path = self.root / "ws5-upgrade.lock"
+        lock = RepositoryLock(lock_path)
+        holder = {"operation": "rollback", "phase": "worktree", "live_ref": expected}
+        lock.acquire(holder)
+        self.assertEqual(lock.holder()["phase"], "worktree")
+        with self.assertRaises(LockHeld):
+            RepositoryLock(lock_path).acquire({"operation": "activation"})
+        lock.release()
+        lock.acquire(holder)
+        lock.release()
+
+        # Interrupted rollback after the ref moved back: finish the worktree
+        # leg from the stage bytes, then verify the expected head.
+        for rel in info["files"]:
+            pre_entry = self.tree_entry(info["pre"], rel)
+            if pre_entry is None:
+                (self.repo / rel).unlink()
+            else:
+                pre_bytes = self.cat_file("%s:%s" % (info["pre"], rel))
+                stage_bytes = self.cat_file("%s:%s" % (info["stage"], rel))
+                self.atomic_replace(
+                    rel, pre_bytes, stage_bytes, sha256_bytes(pre_bytes)
+                )
         self.assertEqual(self.git("diff", "--quiet", expected).returncode, 0)
         self.assertEqual(
             self.git("diff", "--cached", "--quiet", expected).returncode, 0
         )
 
+        # R7 and a real revert conflict: a later edit collides with the
+        # revert; REVERT_HEAD refuses the next write until the operator aborts.
+        self.git("update-ref", "refs/heads/main", info["stage"], info["pre"])
+        self.git("read-tree", info["stage"])
+        for rel in info["files"]:
+            self.materialize_stage(info, rel)
+        self.write("skills/a.md", b"user later\n")
+        self.commit_all("later edit")
+        conflict = self.git("revert", "--no-commit", info["stage"], check=False)
+        self.assertNotEqual(conflict.returncode, 0)
+        with self.assertRaises(RevertStatePresent):
+            self.assert_no_revert_state()
+        self.git("revert", "--abort")
+        self.assert_no_revert_state()
+        self.assertEqual(self.read("skills/a.md"), b"user later\n")
 
 class NulStageDiffTests(GitFixture):
     def _tree(self, entries) -> str:
