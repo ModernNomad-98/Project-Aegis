@@ -26,7 +26,9 @@ adapter answer is asserted for the host that has
 the namespace: the guard folds the stream name on Windows (deny for
 settings.local.json:zone, allow for settings.foo.json:zone), and on POSIX it
 deliberately does not fold, so both answer allow there while the oracle and the
-sh port still deny.  A skip is never a pass.
+sh port still deny.  A skip is never a pass, and the ACL fixture's restoration
+status and byte-identical read-back are asserted inside a `finally` block, so a
+skip or an error path cannot hide a failed restoration.
 """
 
 from __future__ import annotations
@@ -289,15 +291,24 @@ class TestNativeHostResolution(unittest.TestCase):
                 capture_output=True,
                 text=True,
             )
-        self.assertEqual(
-            restored.returncode,
-            0,
-            "ACL cleanup failed: "
-            + (restored.stderr or restored.stdout).strip(),
-        )
-        readback = self.lines.read_bytes()
-        self.assertEqual(readback, self.original_lines)
-        self.assertEqual(len(readback), 95, "the line-policy fixture is 95 B")
+            # The restoration status and the byte-identical read-back are
+            # asserted here, inside the finally block, and not after it.  A
+            # SkipTest raised by the body (the ineffective-deny UNRUN precheck)
+            # or any other exception stays pending until the finally block
+            # finishes, so an assertion placed after the block never runs and
+            # a failed restoration would be reported as an ordinary skip.  An
+            # assertion that fails here replaces the pending exception with a
+            # failure, which is the intended report; a passing one lets the
+            # skip or the error propagate unchanged.
+            self.assertEqual(
+                restored.returncode,
+                0,
+                "ACL cleanup failed: "
+                + (restored.stderr or restored.stdout).strip(),
+            )
+            readback = self.lines.read_bytes()
+            self.assertEqual(readback, self.original_lines)
+            self.assertEqual(len(readback), 95, "the line-policy fixture is 95 B")
 
 
 class TestSettingsAdsNames(unittest.TestCase):
