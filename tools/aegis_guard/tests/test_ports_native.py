@@ -20,7 +20,9 @@ The native-resolution class skips as UNRUN on a non-Windows host, and each
 implementation skips with a named reason when its interpreter is absent.  The
 remaining cases skip with a named reason when the host capability is absent
 (8.3 generation, junction creation, an ACL deny that is effective for that
-port's interpreter).  The ADS adapter answer is asserted for the host that has
+port's interpreter).  The sh ACL probe gates on `command -v cat`: a missing
+probe utility is a named `UNRUN`, never evidence of a denial.  The ADS
+adapter answer is asserted for the host that has
 the namespace: the guard folds the stream name on Windows (deny for
 settings.local.json:zone, allow for settings.foo.json:zone), and on POSIX it
 deliberately does not fold, so both answer allow there while the oracle and the
@@ -77,8 +79,28 @@ def _require_interpreter(implementation):
         )
 
 
+_ACL_DENY = "deny"
+_ACL_UNRUN = "unrun"
+_SH_CAT_MISSING_REASON = (
+    "UNRUN: 'cat' is not available to the sh interpreter, so the ACL deny "
+    "probe cannot separate a denied read from a missing utility; a missing "
+    "probe utility is never evidence that the ACL deny blocks sh"
+)
+
+
+def _sh_has_cat():
+    """Return True when the sh interpreter can resolve the cat utility."""
+
+    completed = subprocess.run(
+        ["sh", "-c", "command -v cat >/dev/null 2>&1"],
+        capture_output=True,
+        timeout=180,
+    )
+    return completed.returncode == 0
+
+
 def _acl_deny_blocks(implementation, lines_path):
-    """Return True when the ACL deny actually blocks *implementation*.
+    """Return ``_ACL_DENY`` when the deny actually blocks *implementation*.
 
     The test process's own read is not sufficient evidence: on an elevated
     administrator token Cygwin enables SeBackupPrivilege for MSYS sh at
@@ -86,9 +108,15 @@ def _acl_deny_blocks(implementation, lines_path):
     denies read data even though a native process is denied.  Probe the
     interpreter's own read path, so an ineffective deny is recorded as a named
     UNRUN instead of being mistaken for a fail-open in the port.
+
+    A missing probe utility is a named UNRUN, never a denial: the sh branch
+    gates on `command -v cat` and also treats exit 127 distinctly, because a
+    non-zero probe exit alone cannot tell a denied read from a missing utility.
     """
 
     if implementation == "sh":
+        if not _sh_has_cat():
+            raise unittest.SkipTest(_SH_CAT_MISSING_REASON)
         command = [
             "sh",
             "-c",
@@ -110,7 +138,14 @@ def _acl_deny_blocks(implementation, lines_path):
     completed = subprocess.run(
         command, capture_output=True, env=env, timeout=180
     )
-    return completed.returncode != 0
+    if implementation == "sh" and completed.returncode == 127:
+        raise unittest.SkipTest(
+            "UNRUN: the sh ACL probe exited 127 after `command -v cat` "
+            "reported cat available, so the ACL deny is unproven on this host"
+        )
+    if completed.returncode != 0:
+        return _ACL_DENY
+    return _ACL_UNRUN
 
 
 class TestNativeHostResolution(unittest.TestCase):
@@ -212,7 +247,8 @@ class TestNativeHostResolution(unittest.TestCase):
                 with self.subTest(implementation=implementation):
                     _require_interpreter(implementation)
                     script = matrix._require_implementation(implementation)
-                    if not _acl_deny_blocks(implementation, self.lines):
+                    acl_outcome = _acl_deny_blocks(implementation, self.lines)
+                    if acl_outcome == _ACL_UNRUN:
                         reason = (
                             "UNRUN: the ACL deny does not block the "
                             f"{implementation} interpreter on this host"
@@ -224,6 +260,12 @@ class TestNativeHostResolution(unittest.TestCase):
                                 "SeBackupPrivilege"
                             )
                         self.skipTest(reason)
+                    self.assertEqual(
+                        acl_outcome,
+                        _ACL_DENY,
+                        f"{implementation}: unexpected ACL probe outcome "
+                        f"{acl_outcome!r}",
+                    )
                     completed = subprocess.run(
                         matrix._port_argv(
                             implementation, script, self.lines, self.repo
