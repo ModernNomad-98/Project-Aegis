@@ -34,7 +34,9 @@ Rules used:
 
 **Legacy completion:** 8/75 = **10.7%** explicitly done. This is not a release percentage.
 
-## 2. Canonical source identities
+## 2. Canonical source identities (at audit capture)
+
+These are audit-time identities. Four `_A` sources were annotated after the 2026-12-11 21:40 register; the pre-correction queue identity was separately reproduced as 857 B / `876ced75…`. Current file bytes may differ.
 
 | Source | Bytes | SHA-256 |
 |---|---:|---|
@@ -205,17 +207,17 @@ Related readability context, not a backlog register: `docs/evidence/documentatio
 ## 9. Audit conclusions
 
 1. **Only eight legacy items are explicitly done.** No later evidence was located for the other 66 open/unrun entries; none was marked done by inference.
-2. **The ledger is split and incomplete as a register:** the canonical `_A` status is not mirrored in tracked docs; the seven standing docs have no Dec-2026 entries.
-3. **#1313, WS5 and AR-15 residuals remain open.** No GitHub issues were created for them; owner permission is not recorded.
+2. **The ledger is split and incomplete as a register:** the seven standing historical docs do not mirror the `_A` status and have no Dec-2026 entries.
+3. **#1313, WS5 and AR-15 residuals remain open.** No GitHub issue was created for #1313 or AR-15; WS5 is tracked by open issue #1324 under MONITOR 7486023367.
 4. **Current workstream is held, not complete.** #1353/#1354 are draft; #1349/#1351/BUR-10/BUR-12/#1345/WS7/AR-15 publication are blocked or held.
 5. **No merge, signature, host run or new spend was made by this audit.**
 
 ## 10. Limits
 
-- The audited worktree HEAD `56e8dd58` is **12 commits behind** `origin/main` `5974a952`; the audit did not fetch or modify the worktree. Tracked counts are for that tree.
+- The audited worktree is `ws3-tests` at HEAD `56e8dd58`; its upstream `origin/ws3/ci-guard-tests-dual-os` is 12 behind, while `HEAD..origin/main` `5974a952` is **83 commits** (17 first-parent). The audit did not fetch or modify the worktree.
 - The legacy register is outside the repository (`_A`); a repo-only reader cannot see it.
 - Seven historical backlog documents were counted at register level only. Their thousands of historical bullets lack machine-readable status; marking them individually done would require their owning programmes' records, which are not present here.
-- No GitHub issue/PR was created, closed or merged by this audit.
+- No issue was closed or merged by this audit; PR #1355 is the register itself.
 
 ---
 *Generated 2026-12-11 21:40 PST. Supersedes the status layer of `BACKLOG-LEDGER-2026-12-08.md` for this date; the legacy text remains unchanged.*
