@@ -204,12 +204,14 @@ does not change the policy.
    regardless of where it lives and regardless of `allowed_tools`,
    `allowed_roots` or `denied_paths`.
 5. Reject a built-in secret path or a `denied_paths` match. For `Write`,
-   `Edit`, `MultiEdit` and `NotebookEdit`, also deny an existing regular-file
-   target whose link count is greater than one: a hard link is not a reparse
-   point, so path containment cannot see that a write through it also changes
-   the file outside the repository. This is deliberately fail-closed; a
-   legitimate in-repo hard link must be replaced with a regular file before it
-   can be written.
+   `Edit`, `MultiEdit` and `NotebookEdit`, also deny a target whose regular
+   file, or whose Windows alternate-data-stream base, has a link count greater
+   than one: a hard link is not a reparse point, so path containment cannot
+   see that a write through it also changes the file outside the repository.
+   The stream spelling is folded to its base first, so `name:newstream` and
+   `name::$DATA` are refused on a hard-linked base even when the stream does
+   not exist yet. This is deliberately fail-closed; a legitimate in-repo hard
+   link must be replaced with a regular file before it can be written.
 6. For a `command` argument, first deny shell syntax: `;`,
    `&`, `|`, `<`, `>`, `(`,
    `)`, `$(`, backtick or newline. Then deny backslash,
@@ -266,8 +268,9 @@ containment. It is one policy layer, useful only when an adapter invokes it and
 blocks on 10, 3, 2 and every other non-zero result. Policy-file protection uses
 the resolved case-folded path and the file's st_dev/st_ino identity; a
 pre-existing hard link at a different path is denied. Write, Edit, MultiEdit
-and NotebookEdit also refuse an existing write target with more than one hard
-link, so an in-repo hard link cannot carry a write to an outside inode. A
+and NotebookEdit also refuse a write target with more than one hard link,
+including a Windows stream spelling whose folded base is hard-linked, so an
+in-repo hard link cannot carry a write to an outside inode. A
 legitimate hard-linked file inside the repository is therefore refused for
 writes and must be replaced with a regular file. Residual short-name/path
 alias risks require the external sandbox. Host status and evidence

@@ -229,6 +229,59 @@ class InstallLinePolicyTests(LinePolicyWiringTestCase):
         self.assertIn("line policy: pair drift", out)
         self.assertIn("entries only in the JSON: 'pwd'", out)
 
+    def test_line_readback_failure_keeps_the_previous_line_file(self) -> None:
+        from unittest import mock
+
+        self.assertEqual(self.install_policy(("ls",))[0], 0)
+        line_path = self.line_path()
+        line_before = line_path.read_bytes()
+        write_json(self.policy, self.custom_policy(("ls", "pwd")))
+
+        original_read_bytes = Path.read_bytes
+
+        def corrupt_temporary(path: Path) -> bytes:
+            data = original_read_bytes(path)
+            if path.name.startswith(line_path.name + ".") and path.name.endswith(
+                ".tmp"
+            ):
+                return data + b"# read-back mismatch\n"
+            return data
+
+        with mock.patch.object(Path, "read_bytes", corrupt_temporary):
+            code, _out, err = self.install()
+        self.assertEqual(code, 1, err)
+        # The previous projection is the last known good file; a read-back
+        # failure must not replace or delete it before doctor sees the pair.
+        self.assertEqual(line_path.read_bytes(), line_before)
+        self.assertIn("read-back bytes differ", err)
+        self.assertIn("any previous line file was left unchanged", err)
+        self.assertEqual(
+            list(line_path.parent.glob(line_path.name + ".*.tmp")), []
+        )
+
+    def test_line_parse_failure_keeps_the_previous_line_file(self) -> None:
+        from unittest import mock
+
+        self.assertEqual(self.install_policy(("ls",))[0], 0)
+        line_path = self.line_path()
+        line_before = line_path.read_bytes()
+        write_json(self.policy, self.custom_policy(("ls", "pwd")))
+        failure = line_policy.LinePolicyError(
+            "G1", "forced parse failure", 1
+        )
+
+        with mock.patch.object(
+            cli.line_policy, "parse", side_effect=failure
+        ):
+            code, _out, err = self.install()
+        self.assertEqual(code, 1, err)
+        self.assertEqual(line_path.read_bytes(), line_before)
+        self.assertIn("read-back is not a valid line file", err)
+        self.assertIn("any previous line file was left unchanged", err)
+        self.assertEqual(
+            list(line_path.parent.glob(line_path.name + ".*.tmp")), []
+        )
+
     def test_install_does_not_apply_the_guard_only_checks(self) -> None:
         # V9 (denied_paths glob compilation) and V10 (required_session_files
         # normalisation) are guard loader checks. A policy the guard would

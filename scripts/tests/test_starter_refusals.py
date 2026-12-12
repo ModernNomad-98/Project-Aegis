@@ -909,7 +909,11 @@ class TestStarterRefusals(unittest.TestCase):
                 leaf = target / "docs" / "paths" / "get-audit-ready.md"
                 real_leaf = tmp / "real-leaf.md"
                 missing = tmp / "missing-symlink-target.md"
+                self.assertFalse(
+                    missing.exists(),
+                    "the dangling symlink target already exists")
                 os.replace(leaf, real_leaf)
+                real_leaf_bytes = real_leaf.read_bytes()
                 try:
                     os.symlink(missing, leaf)
                 except (OSError, NotImplementedError) as exc:
@@ -941,6 +945,9 @@ class TestStarterRefusals(unittest.TestCase):
                     self.assertFalse(
                         (tmp / "linked-record.md").exists(),
                         "the symlink refusal wrote a record")
+                    self.assertFalse(
+                        missing.exists(),
+                        "the symlink refusal created the dangling target")
 
                     verify = subprocess.run(
                         [pwsh, "-NoProfile", "-File", str(harness),
@@ -956,6 +963,12 @@ class TestStarterRefusals(unittest.TestCase):
                     self.assertEqual(
                         before, _files(target),
                         "verify changed the target through the symlink")
+                    self.assertFalse(
+                        missing.exists(),
+                        "verify created the dangling target")
+                    self.assertEqual(
+                        real_leaf_bytes, real_leaf.read_bytes(),
+                        "the refusal changed the real leaf behind the symlink")
                 finally:
                     if os.path.lexists(leaf):
                         os.unlink(leaf)

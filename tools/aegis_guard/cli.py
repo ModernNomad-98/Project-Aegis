@@ -775,25 +775,39 @@ def _file_identity(path: Path) -> tuple[int, int] | None:
 
 
 def _hard_link_problem(path: Path) -> str | None:
-    """Refuse a write target that is an existing hard-linked regular file.
+    """Refuse a write target whose inode is shared with another name.
 
     A hard link is not a reparse point: Path.resolve() returns the in-repo
     name, containment passes, and the write still lands on the inode the link
     shares with a file outside the repository. Path containment alone cannot
-    see that. Refusing any existing write target with more than one link is
+    see that. A Windows alternate-data-stream spelling is the same inode as
+    its base, and a new stream does not exist at the literal path yet, so the
+    stream-folded base is checked as well. Refusing every such target is
     deliberately fail-closed; a legitimate hard-linked file inside the
     repository must be replaced by a regular file before it can be edited.
     """
 
-    try:
-        status = path.stat()
-    except (OSError, ValueError):
-        return None
-    if not stat.S_ISREG(status.st_mode):
-        return None
-    if status.st_nlink <= 1:
-        return None
-    return f"hard-linked file rejected for a write: {path}"
+    candidates: list[Path] = []
+    folded = _stream_folded_path(path)
+    if folded is not None:
+        candidates.append(folded)
+    candidates.append(path)
+    for candidate in candidates:
+        try:
+            status = candidate.stat()
+        except (OSError, ValueError):
+            continue
+        if not stat.S_ISREG(status.st_mode):
+            continue
+        if status.st_nlink <= 1:
+            continue
+        if candidate == path:
+            return f"hard-linked file rejected for a write: {path}"
+        return (
+            f"hard-linked file rejected for a write: {candidate} "
+            f"(stream base of {path})"
+        )
+    return None
 
 
 def _path_problem(

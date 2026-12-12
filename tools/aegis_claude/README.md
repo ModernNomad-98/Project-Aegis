@@ -373,10 +373,10 @@ refused without a write.
   only in the line file (a removal the file still allows) and entries only in
   the JSON (an addition the file does not yet allow). An absent line file is
   information when <code>bash_allowlist</code> is empty, and a failure when it
-  is not: the ports cannot apply a projection that is missing. A dangling
-  symlink at that path is a failure, not an absent file; an unprojectable
-  policy is information when no line file exists and a failure when one does
-  (that file is stale).
+  projects a non-empty list: the ports cannot apply a projection that is
+  missing. A dangling symlink at that path is a failure, not an absent file;
+  an unprojectable policy is information when no line file exists and a
+  failure when one does (that file is stale).
 
 After the configuration checks, doctor runs the same read-only Guard session
 command as the hook, once, with the trusted running checkout and policy — only

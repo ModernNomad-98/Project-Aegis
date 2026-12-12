@@ -211,10 +211,10 @@ jobs:
   # (tools/aegis_guard/tests/test_aegis_guard.py:892) skips in the Ubuntu job,
   # and the symlink/junction escape case (:903-930) creates a file symlink
   # first, so on a runner that can create symlinks its junction branch is never
-  # reached. This job is bounded to the two suites whose behaviour is
-  # host-dependent; it does not widen the local tooling.
+  # reached. This job is bounded to the suites whose behaviour is host-dependent
+  # plus the item-62 file-symlink leaf test; it does not widen the local tooling.
   # Advisory only: not registered as a required check, no secret, no pip
-  # install (both suites import only the standard library), no
+  # install (these suites import only the standard library), no
   # `continue-on-error`, and it shares no runner, environment file or PATH with
   # a gate. It is selected by the same `local_tools` output as
   # `local-tool-tests`, and the `changes` filter now also selects on a change
@@ -233,10 +233,14 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
           persist-credentials: false
+          # The item-62 starter-refusal test materialises its pinned source
+          # commit as a worktree, so this job needs the same history the other
+          # suite checkouts fetch.
+          fetch-depth: 0
 
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
         with:
-          # The same pinned minor as every other job (decision D60). Both
+          # The same pinned minor as every other job (decision D60). These
           # suites import only the standard library, so nothing is installed.
           python-version: '3.14'
 
@@ -247,6 +251,7 @@ jobs:
       # Read-only: the link is created under the runner temp directory and
       # removed again; nothing in the checkout is touched.
       - name: Record symlink privilege for the escape case
+        id: symlink
         run: |
           $probe = Join-Path $env:RUNNER_TEMP "aegis-symlink-probe"
           New-Item -ItemType Directory -Force -Path $probe | Out-Null
@@ -261,11 +266,21 @@ jobs:
           }
           Write-Output "symlink_creation=$state"
           if ($state -eq "available") {
+            "available=true" >> $env:GITHUB_OUTPUT
             Write-Output "escape_case_branch=symlink; junction_untaken=true"
           } else {
+            "available=false" >> $env:GITHUB_OUTPUT
             Write-Output "escape_case_branch=junction; junction_untaken=false"
           }
           Remove-Item -LiteralPath $probe -Recurse -Force -ErrorAction SilentlyContinue
+
+      # Item 62: the file-symlink leaf refusal only runs on a host that can
+      # create a symlink. The probe above decides; a host without the privilege
+      # records the skip instead of the job claiming a pass. This test also
+      # asserts that the refusal does not create the dangling target.
+      - name: Run the dangling-symlink destination refusal test
+        if: steps.symlink.outputs.available == 'true'
+        run: python -P -B scripts/tests/test_starter_refusals.py TestStarterRefusals.test_dangling_symbolic_link_destination_is_refused
 
       # -m unittest needs the checkout root on sys.path, so these runs take no
       # leading -P, exactly like the same two steps in `local-tool-tests`.

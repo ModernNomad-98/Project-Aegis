@@ -342,6 +342,68 @@ class AegisGuardTests(unittest.TestCase):
     @unittest.skipUnless(
         os.name == "nt", "NTFS alternate data streams are Windows-only"
     )
+    def test_hard_linked_stream_write_targets_are_denied(self) -> None:
+        """Every stream spelling of a hard link writes the outside inode.
+
+        A new stream does not exist at the literal path, so the stream-folded
+        base's link count is the only evidence. All four write tools must fold
+        to that base; a single-link stream stays allowed as the control.
+        """
+        outside = self.outside / "hard-stream-target.txt"
+        outside.write_text("outside\n", encoding="utf-8")
+        try:
+            os.link(outside, self.repo / "hard-stream.txt")
+        except OSError as exc:
+            self.skipTest(f"could not create a hard link: {exc}")
+        self.write_policy(
+            allowed_tools=[
+                "Read", "Write", "Edit", "MultiEdit", "NotebookEdit"
+            ]
+        )
+        (self.repo / "plain.txt").write_text("plain\n", encoding="utf-8")
+
+        for tool in ("Write", "Edit", "MultiEdit", "NotebookEdit"):
+            key = "notebook_path" if tool == "NotebookEdit" else "file_path"
+            for stream in ("", ":newstream", ":secret", "::$DATA"):
+                with self.subTest(tool=tool, stream=stream):
+                    self.assert_deny(
+                        self.check(tool, {key: "hard-stream.txt" + stream}),
+                        "hard-linked file rejected for a write",
+                    )
+            with self.subTest(tool=tool, benign_stream=True):
+                self.assert_allow(
+                    self.check(tool, {key: "plain.txt:newstream"})
+                )
+
+        # The stream now exists, so the literal stat also reports the base's
+        # link count; this pins the present-stream spelling as well.
+        with open(str(outside) + ":secret", "w", encoding="utf-8") as handle:
+            handle.write("kept\n")
+        for tool in ("Write", "Edit", "MultiEdit", "NotebookEdit"):
+            key = "notebook_path" if tool == "NotebookEdit" else "file_path"
+            with self.subTest(tool=tool, stream=":secret-present"):
+                self.assert_deny(
+                    self.check(tool, {key: "hard-stream.txt:secret"}),
+                    "hard-linked file rejected for a write",
+                )
+
+        self.assertEqual(
+            outside.read_text(encoding="utf-8"), "outside\n",
+            "the guard or the test wrote the outside default stream",
+        )
+        self.assertEqual(
+            Path(str(outside) + ":secret").read_text(encoding="utf-8"),
+            "kept\n",
+            "the guard or the test changed the existing outside stream",
+        )
+        self.assertFalse(
+            os.path.exists(str(outside) + ":newstream"),
+            "the guard or the test created a stream on the outside file",
+        )
+
+    @unittest.skipUnless(
+        os.name == "nt", "NTFS alternate data streams are Windows-only"
+    )
     def test_deny_stream_spelling_of_protected_policy(self) -> None:
         # The ports fold the stream for the active-policy identity check too.
         inner = self.repo / "inner-policy.json"
