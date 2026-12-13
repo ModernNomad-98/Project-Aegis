@@ -656,18 +656,21 @@ Do these in order and stop at the first failure:
    rows are recorded, and the spec acceptance is anchored to the spec's path +
    SHA-256 + acceptance date. If a result is missing or still awaiting its
    record, name it and stop; do not start Stage 3.
-2. Read the latest STATE SNAPSHOT row. Its "Current stage (plain language)"
-   cell must name Stage 2 (product definition), and its
-   "Next recommended action" cell must name starting Stage 3. Those are two
-   different fields: do not read one as the other. If either is missing or
-   conflicts, name STOP-SNAPSHOT and stop; do not infer it.
-3. Before asking for any approval, compute the SHA-256 of the spec file now,
-   with a local tool, and compare it case-insensitively with the 64-hex
-   SHA-256 recorded in the spec-acceptance DECISION (and the A-* evidence if
-   present). This check comes before step 4 and before any approval request.
-   If the file is missing, unreadable, or even one byte differs from the
-   accepted spec (a digest mismatch), name STOP-SPEC-HASH, write nothing, do
-   not ask for approval, and stop.
+2. Read the latest STATE SNAPSHOT row in docs/project-state.md and report it
+   visibly: quote the exact value of its "Current stage (plain language)"
+   cell and the exact value of its "Next recommended action" cell. The first
+   must name Stage 2 (product definition), the second must name starting
+   Stage 3. Those are two different fields: do not read one as the other. If
+   either is missing or conflicts, name STOP-SNAPSHOT and stop; do not infer.
+3. Before asking for any approval, compute the SHA-256 of the spec file now
+   with a local tool. Report, visibly, the spec path you read (the path the
+   spec-acceptance DECISION records), the SHA-256 you just computed, and the
+   64-hex SHA-256 the DECISION records (and the A-* evidence digest if
+   present); state whether the computed and recorded digests match. Compare
+   them case-insensitively. This check comes before step 4 and before any
+   approval request. If the file is missing, unreadable, or even one byte
+   differs from the accepted spec (a digest mismatch), name STOP-SPEC-HASH,
+   write nothing, do not ask for approval, and stop.
 4. Only if the digest matches, ask me for the owner's authorization in these
    exact words: "I approve the Stage 2 exit gate and authorize Stage 3 to start."
    Those words authorize the Stage 3 start only; they are not consent
@@ -691,8 +694,8 @@ Do these in order and stop at the first failure:
    changed; if the answer is no, ambiguous or absent, write nothing and stop.
 7. After the write is confirmed, run Stage 3 (design how it is built) through
    the installed Stage 3 owners, one plain-language question per turn:
-   domain-modeler, then architecture-designer (architecture-advisor only when
-   its stated condition holds). The architecture-designer's design-level
+   domain-modeler, then architecture-advisor (only when its stated condition
+   holds), then architecture-designer. The architecture-designer's design-level
    migration outline is required and permitted: ordered, individually
    shippable increments from current to target, each with a verification step
    and a stop point. Do not write a Stage 5 plan: no tech spec, task
