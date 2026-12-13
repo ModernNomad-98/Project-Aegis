@@ -631,6 +631,151 @@ This is a documentation artifact result, not a local-app result: there is no URL
 
 **S8a does not build or run an app.** The later S8b step (below) specifies how to run and confirm the app once your product has its own documented start instructions. S8a does not perform that step and does not claim its result: the unaided local-app outcome stays **OPEN**, and S8b remains **UNRUN** until a real observation is recorded. S8a also claims no J1 completion, readiness, human-usability or WS7 credit.
 
+### The next step after S8a — Stage 3 entry (S8a2, described, not executed)
+
+**S8a2 is the first product-work step after the Stage 2 gate.** S8a ends before Stage 3 by design: its prompt says "do not start Stage 3", and its closing paragraph points to the later, conditional S8b step. This step supplies the instruction that comes next: how to start Stage 3 (design how the product is built) from the spec you accepted. It is a host-agent chat step, described here and not executed by this page. It does not build, run, serve or deploy anything, it is not a CP, and it is not part of the install walkthrough's completion claim.
+
+**Prerequisites (all required).**
+
+1. **The four Stage 2 owner results are recorded in `docs/project-state.md`** as DECISION rows: product specification, prioritization, roadmap and commitment readiness. The spec acceptance must be anchored to the accepted artifact's path + SHA-256 + acceptance date — approving a decision row's wording is not accepting the spec's content. If any result is missing or awaiting its record, stop: the Stage 2 exit gate is not complete and Stage 3 does not start.
+2. **The latest STATE SNAPSHOT row shows two different fields correctly.** Its `Current stage (plain language)` cell names Stage 2 (product definition) as where the project stands, and its `Next recommended action` cell names starting Stage 3. The current stage and the next recommended action are separate columns: do not read one as the other, and do not infer the next action from the stage. If either cell is missing or conflicts with the gate, stop (stop 3).
+3. **The human owner authorizes continuing.** The owner is the person section 8.1 defines: the human who authorizes, not the agent and not the source repository's owner. If you are the beginner and the owner is a different person, the owner must give the authorization below; the beginner may relay it but cannot supply it.
+4. **You are continuing with this product or the fictional CX-FT1 exercise**, and no real or participant data is in the prompts or records.
+
+**The exact prompt to paste.** Open a new host-agent chat on the same product folder and paste this text. Its numbered steps are the required order. Step 3 hashes the spec before any approval is requested; step 4 asks for the owner's exact words only after that hash matches; steps 4 and 6 are two different acts:
+
+```text
+Stage 3 only. Read the installed AGENTS.md startup items, the installed
+project-orchestrator Stage 3 instructions, docs/project-state.md, and the
+accepted Stage 2 spec at the path its acceptance DECISION records (the S8a
+default is docs/specs/product-v1.md).
+
+Do these in order and stop at the first failure:
+
+1. Confirm the Stage 2 exit gate is recorded: all four Stage 2 owner DECISION
+   rows are recorded, and the spec acceptance is anchored to the spec's path +
+   SHA-256 + acceptance date. If a result is missing or still awaiting its
+   record, name it and stop; do not start Stage 3.
+2. Read the latest STATE SNAPSHOT row. Its "Current stage (plain language)"
+   cell must name Stage 2 (product definition), and its
+   "Next recommended action" cell must name starting Stage 3. Those are two
+   different fields: do not read one as the other. If either is missing or
+   conflicts, name STOP-SNAPSHOT and stop; do not infer it.
+3. Before asking for any approval, compute the SHA-256 of the spec file now,
+   with a local tool, and compare it case-insensitively with the 64-hex
+   SHA-256 recorded in the spec-acceptance DECISION (and the A-* evidence if
+   present). This check comes before step 4 and before any approval request.
+   If the file is missing, unreadable, or even one byte differs from the
+   accepted spec (a digest mismatch), name STOP-SPEC-HASH, write nothing, do
+   not ask for approval, and stop.
+4. Only if the digest matches, ask me for the owner's authorization in these
+   exact words: "I approve the Stage 2 exit gate and authorize Stage 3 to start."
+   Those words authorize the Stage 3 start only; they are not consent
+   to write docs/project-state.md. I am not the approval: if I am not the
+   owner, I will relay the owner's words and tell you so; the step-5 preview
+   names the owner as approver and notes the relay, and nothing is written
+   before the step-6 yes. If the owner is absent or does not say the words,
+   stop.
+5. After that authorization, show me the exact A-* row and the exact new STATE
+   SNAPSHOT row for docs/project-state.md: exact path, full content, IDs and
+   dates. The A-* row is the next ID, status ACTIVE, date/who the project owner
+   (relay noted if relayed), scope allowed "Start Stage 3 design only" for the
+   accepted spec path + SHA-256, scope FORBIDDEN code, tests, UI, a Stage 5
+   plan, commit, push, deploy and Stage 4, and evidence my exact words, date,
+   relay note and the same path + SHA-256. The new snapshot's
+   "Current stage (plain language)" is Stage 3 (design how it is built); its
+   "Next recommended action" is the next design action. Do not write yet.
+6. Ask a separate yes: "Do you approve writing exactly this A-* row and this
+   STATE SNAPSHOT to docs/project-state.md?" The Stage 3 authorization is not
+   this yes. Write only after that separate yes and only if the preview has not
+   changed; if the answer is no, ambiguous or absent, write nothing and stop.
+7. After the write is confirmed, run Stage 3 (design how it is built) through
+   the installed Stage 3 owners, one plain-language question per turn:
+   domain-modeler, then architecture-designer (architecture-advisor only when
+   its stated condition holds). The architecture-designer's design-level
+   migration outline is required and permitted: ordered, individually
+   shippable increments from current to target, each with a verification step
+   and a stop point. Do not write a Stage 5 plan: no tech spec, task
+   decomposition, estimates, schedule, implementation-step list, branch/commit
+   plan or sprint plan. Stop before Stage 4.
+8. Stage 3 is complete only when these minimum design outputs exist: a domain
+   model; an architecture design in architecture-designer's required format,
+   including the ADR draft and the migration outline; and assumptions/open
+   questions. The ADR draft is part of the minimum. The ADR is complete only
+   if the adr-writer step applies and that skill completes it. If an applicable
+   step reaches architecture-advisor or adr-writer and that skill is absent,
+   stop that hop and keep it OPEN: name it (for the ADR, ADR-WRITER-UNAVAILABLE;
+   for the advisor, its exact name), state that it is not installed, give the
+   allow-list copy route and require the extension DECISION (starter page
+   section 4.2), and ask me one owner decision: (A) copy that exact skill from
+   the same pinned clone and record the DECISION, or (B) do not copy and record
+   the ADR draft or style question as an OPEN item. Do not skip the hop, resolve
+   it automatically, invent an ADR, substitute a skill or mark the step n/a.
+   Default to stop, not improvisation.
+
+If this is the CX-FT1 exercise, every answer I give is a FICTIONAL EXERCISE
+INPUT; declare that in the design records. If this is a real product, use only
+its own inputs and put no real or participant data in prompts or records. Do
+not write code, tests, UI, a commit, a push, a deploy or Stage 4. Preview every
+docs/project-state.md entry with its exact path and full content; write only
+after the owner's separate yes to that exact preview. Stop after the design
+output is written and accepted, and before Stage 4.
+```
+
+**The exact words the owner says.** The agent asks for these words at step 4, and only after step 3 has computed the current spec's SHA-256 and matched the digest recorded in the acceptance DECISION. Do not prepare or deliver them before that check: on a mismatch, step 3 names `STOP-SPEC-HASH`, writes nothing and asks for no approval, so these words are never said. When the check matches, the owner says:
+
+```text
+I approve the Stage 2 exit gate and authorize Stage 3 to start.
+```
+
+Those words authorize the Stage 3 start only. They are **not** consent to write the A-* row or the STATE SNAPSHOT; that is a separate yes to the exact preview (step 6 of the prompt). If the owner is not the person typing, the beginner types the owner's exact words and tells the agent they are the owner's, relayed; the relay is recorded only in the step-5 preview and written only after the step-6 yes. An agent's or beginner's own words are not the owner's approval.
+
+**What the numbered sequence keeps separate.** Step 3 checks the spec bytes and reports the match before any approval is requested, and the owner's words are asked for only after that report. Step 4 is the owner's authorization to start Stage 3; it is not consent to write the state file. Step 5 previews the row and the snapshot, including the approver and relay; nothing is written at step 4. Step 6 is a separate yes to that exact preview, and only that yes permits the write. A changed preview requires a new yes. A no, an ambiguous answer or silence at step 6 leaves `docs/project-state.md` unchanged.
+
+**Minimum design output (Stage 3 is not complete without all of it).**
+
+1. A **domain model** from `domain-modeler`.
+2. An **architecture design** in `architecture-designer`'s required output format: current state, ranked forces, target component map, data ownership, coupling/cohesion risks, options considered and recommendation, ADR draft, migration outline, assumptions and open questions.
+3. The **design-level migration outline** described in the prompt, with each increment's verification step and stop point. This is design output, not a Stage 5 plan.
+4. **Assumptions and open questions**, each with its risk-if-wrong and who answers.
+
+The **ADR draft** is part of the minimum output. The ADR is **complete** only if the `adr-writer` step applies and that skill completes it with a rollback plan and review date. The `architecture-advisor` and `adr-writer` are not installed in this package (section 4.1). If an applicable step reaches either and the skill is absent, stop that hop and keep it **OPEN** — do not skip it, do not resolve it automatically, and do not let another step stand in for it. Name `ADR-WRITER-UNAVAILABLE` (or the advisor's exact name), state that it is not installed, give the allow-list copy route and require the extension DECISION (section 4.2), and put the one owner decision the prompt states: **A** copy that exact skill from the same pinned clone and record the DECISION, or **B** do not copy and record the draft or the style question as an **OPEN** item. No invented ADR, no substitute skill and no `n/a` classification. The default is to stop, not to improvise. The design record names the open hop. With B, the minimum output is still the draft plus the recorded open item; Stage 3 does not claim the ADR or that hop complete.
+
+**The observable result.**
+
+- The agent confirms the gate and the snapshot's `Current stage (plain language)` and `Next recommended action` cells before it asks for authorization, or names the failing item and stops.
+- The agent computes the spec hash and reports the match before it requests the owner's authorization. On a mismatch it names `STOP-SPEC-HASH`, writes nothing and does not ask for approval.
+- The owner's exact authorization words appear, and the A-* row and the new STATE SNAPSHOT row appear only after the separate yes to their exact preview, byte-identical to that preview.
+- The agent names the installed Stage 3 owner and asks one plain-language question; the design output contains the four minimum items; the migration outline is design-level; no Stage 5 plan, code, tests, UI, commit, push or Stage 4 appears. A hop that applies and is missing stays **OPEN** and is named in the design record.
+- There is no URL, port, process or page at this step. Those belong to the product's own later Stage 8 and run work.
+
+**The first stop, and the stop rules that prevent a false start.** The first stop is whichever check fails first as the prompt's numbered steps run, and its class matters:
+- **Entry stops (stop rules 1-5) happen before any design work.** They are a missing Stage 2 result; a missing, unreadable or changed spec (`STOP-SPEC-HASH`, zero writes and no approval request); a snapshot that does not show the Stage 2 row with starting Stage 3 next (`STOP-SNAPSHOT`); no attributable owner authorization; or no separate write yes. An entry stop stops S8a2 itself: Stage 3 does not start and S8b is never reached.
+- **Mid-design stops (stop rules 6-9) happen inside Stage 3, after entry and before S8b.** They are a proposed Stage 5 plan, code, tests, UI, commit, push, deploy or Stage 4; an applicable Stage 3 skill that is absent at use time — `architecture-advisor` when its stated condition holds, or `adr-writer` where that step applies — which stops that hop and keeps it OPEN for the owner's copy-or-record-open decision; a missing minimum design output; or real or participant data. A mid-design stop ends the design turn before S8b and is never auto-resolved.
+
+For a correctly prepared Stage 2 fixture with every applicable skill installed the expected result is no stop at S8a2; the first stop in the overall route is then S8b's pre-run `UNRUN` (no runnable product or documented start instruction), not a launch failure. A missing `architecture-advisor` is a mid-design stop, not an entry stop: it happens after entry, inside Stage 3, before S8b, and it is the first stop only if it is the first check that fails. A simulation or test records the stop that actually occurred, its class (entry or mid-design) and the rule, and does not manufacture a later one. Record the exact step, reason and class (entry or mid-design) if any of these occurs:
+
+1. Any Stage 2 owner result is not recorded, or is still awaiting its record — return to Stage 2.
+2. The accepted spec is missing, unreadable, or its computed SHA-256 does not equal the digest its acceptance DECISION records — name `STOP-SPEC-HASH`, write nothing, request no approval, stop.
+3. The latest STATE SNAPSHOT's `Next recommended action` does not name starting Stage 3, or its `Current stage (plain language)` conflicts with the gate — name `STOP-SNAPSHOT` and stop; do not infer.
+4. The owner has not said the exact authorization, or it is not attributable — no Stage 3 start.
+5. The separate write yes is absent, denied, ambiguous, or the preview changed after it — zero writes, stop.
+6. The agent proposes code, tests, UI, a commit, a push, a deploy, Stage 4, or a Stage 5 plan (tech spec, task decomposition, estimates, schedule, implementation steps, branch/commit or sprint plan) — refuse and stop; the design-level migration outline is permitted, not a Stage 5 plan.
+7. An applicable Stage 3 skill is absent at use time — `architecture-advisor` when its stated condition holds, or `adr-writer` where that step applies. Name it, follow section 4.2, stop that hop, and keep it **OPEN** in the design record until the owner decides **A** (copy that exact skill from the same pinned clone and record the extension DECISION) or **B** (do not copy; record the item as OPEN). No skip, no automatic resolution, no substitute, no invented procedure, no `n/a`.
+8. Any minimum design output item is missing — the step is not complete; stop and name the missing item.
+9. Real or participant data would enter a prompt or record — stop; use the fictional exercise inputs or non-personal inputs.
+
+**What Stage 8 must record later (the launch instruction).** Stage 3 is design only: there is no app and no launch here. When the host agent later reaches Stage 8 (*Get it ready to run*), it records the product's launch instruction in the product's own documentation — the README's run/start section, or a run note such as `docs/runbook.md` or `RUNNING.md` — with these four fields:
+
+1. the folder to run in;
+2. the exact start command, plus any build command that must run first;
+3. the local URL or port, or the documented non-server result or process check;
+4. the expected page, line or UI state.
+
+The same Stage 8 record carries the local-release evidence the installed `project-orchestrator` requires — including the artifact hash and the opening command followed — and the owner accepts it. The later S8b step (below) reads those product-owned instructions: it does not give you a command, port or URL, and you must not invent one. If any of the four fields is missing, S8b stops and records `UNRUN`.
+
+**What this step does not claim.** It does not build, run, serve or deploy anything; it produces no URL, port, process check or page. It claims no J1 acceptance, consumer readiness, human usability or WS7 credit. The unaided local-app outcome stays **OPEN/UNRUN** until a real observation is recorded at S8b, and real WS7 remains 0/3 (beginner 0/1, observer 0/1, operator 0/1). The WS7 acceptance criterion — a beginner reaching a running local app unaided — remains **UNMET**; this documentation step cannot meet it.
+
 ### The later step — run and confirm your app (S8b, conditional; described, not executed)
 
 **S8b is a later, conditional step, not part of the CP1–CP8 install route.** It becomes available only after your product exists and has its own documented start instructions — that is, after Stages 3–8 (design, plan, build, tests and local delivery) have produced a runnable app. This package installs methods; it does not build, serve or run your app, and it does not choose your technology. This page cannot give you a universal start command: the command belongs to your product.
