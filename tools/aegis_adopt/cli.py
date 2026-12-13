@@ -572,16 +572,17 @@ def _read_starter_receipt(repo: Path, relative: str) -> dict[str, Any] | None:
     generation = STARTER_RECEIPT_HEADERS.get(lines[0])
     if generation is None:
         return None
-    rows = [
+    rows = _starter_receipt_table_rows(text)
+    counted = [
         cells
-        for cells in _starter_receipt_table_rows(text)
+        for cells in rows
         if len(cells) >= 4
         and any(STARTER_RECEIPT_SHA256.match(cell) for cell in cells)
     ]
     return {
         "relative": relative,
         "generation": generation,
-        "rows": len(rows),
+        "rows": len(counted),
         "pins": _starter_receipt_pins(rows),
     }
 

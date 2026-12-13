@@ -22,6 +22,8 @@ COVERAGE
     F5 documented two-receipt upgrade layout (v1 + v2): exit 1, zero changes.
     F6 ordinary unpinned adoption: still succeeds and writes the block.
     F7 the fixtures are the real bytes, not a synthetic table.
+    F8 the Stage D probe D-P1: a startup row trimmed to three cells still
+       pins its file and still refuses.
 """
 
 from __future__ import annotations
@@ -54,10 +56,32 @@ V1_SHA256 = "31005b7b8b128ee4b800fb05d8e628056b44be460af4fc33a687b74846503f9a"
 AGENTS_SHA256 = "02628bd7a224ec8dbb1534baccbc18fe1f805b225f644d49b0003b1d42d862fc"
 CLAUDE_SHA256 = "760afd104f1b058cfe08dac6cf2648c5391eace1db5e7cd86ee7ed6cd8cafb6c"
 V2_ROWS = 41
+PROBE_BYTES = 6399
+PROBE_SHA256 = "c9fbf9b1c402a2eb34daa4106e77bca5376cab7600053ee28d7cdf5875068eb0"
+PIN_CELLS = 3
 
 
 def sha256_bytes(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
+
+
+def three_cell_pin_probe() -> bytes:
+    """The v2 record with the CLAUDE row deleted and the AGENTS row cut to 3 cells.
+
+    The AGENTS.md row keeps the file name and the 64-hex SHA-256 but loses its
+    fourth cell ("| AGENTS.md | 25228 | <sha256> |"). That is the Stage D probe
+    D-P1 input, 6,399 B / c9fbf9b1...8eb0.
+    """
+    kept: list[str] = []
+    for line in (V2 / "consumer-install-record-v2.md.fixture").read_bytes(
+    ).decode("utf-8").splitlines(keepends=True):
+        if line.startswith("| CLAUDE.md |"):
+            continue
+        if line.startswith("| AGENTS.md |"):
+            kept.append("| AGENTS.md | 25228 | %s |\n" % AGENTS_SHA256)
+            continue
+        kept.append(line)
+    return "".join(kept).encode("utf-8")
 
 
 def decode_base64_fixture(path: Path) -> bytes:
@@ -255,6 +279,37 @@ class RealStarterReceiptGateTest(unittest.TestCase):
             "(v2; 41 rows)",
             "AGENTS.md: receipt sha256 " + AGENTS_SHA256,
             "CLAUDE.md: receipt sha256 " + CLAUDE_SHA256,
+        ])
+
+    # -- F8: the three-cell startup row still pins -----------------------
+
+    def test_three_cell_startup_row_still_pins_and_refuses(self) -> None:
+        """F8: a <4-cell AGENTS.md row still pins, so adopt refuses.
+
+        Stage D finding D-R1: the ">=4 cells and a 64-hex cell" row filter was
+        applied before the pins map was built, not only before the reported
+        row count. A receipt at a documented path, under a recognised header,
+        naming AGENTS.md with its SHA-256 in a three-cell row therefore
+        adopted (exit 0, six writes, .aegis created) where the parent refused.
+        Only the reported count may be filtered; pin detection must read every
+        table row.
+        """
+        probe = three_cell_pin_probe()
+        self.assertEqual(PROBE_BYTES, len(probe))
+        self.assertEqual(PROBE_SHA256, sha256_bytes(probe))
+        agent_rows = [
+            line for line in probe.decode("utf-8").splitlines()
+            if line.startswith("| AGENTS.md |")
+        ]
+        self.assertEqual(1, len(agent_rows))
+        self.assertEqual(PIN_CELLS, len(agent_rows[0].strip().strip("|").split("|")))
+
+        self.install_startup(receipt=probe)
+        before = tree_snapshot(self.repo)
+        self.assert_refused(self.repo, before, [
+            "(v2; 39 rows)",
+            "AGENTS.md: receipt sha256 " + AGENTS_SHA256,
+            "CLAUDE.md: receipt sha256 absent",
         ])
 
     # -- F6: ordinary unpinned adoption still succeeds ------------------
