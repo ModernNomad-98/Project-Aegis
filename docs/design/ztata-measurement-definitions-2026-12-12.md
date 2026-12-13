@@ -7,11 +7,11 @@ instrument or telemetry, proposes no threshold, and authorizes nothing.
 
 | Field | Value |
 | --- | --- |
-| Item name | ZTAA measurement definitions reusing the controlled pilot (the work-package label `WP5` appears beside the name only) |
+| Item name | Zero Trust Agent Architecture (ZTAA) measurement definitions reusing the controlled pilot (the work-package label `WP5` appears beside the name only) |
 | Date | 2026-12-12 (America/Los_Angeles) |
 | Author and model | DeepSeek V4 Flash — DeepSeek Harness subagent; configured route `deepseek-flash`; serving model not independently observable |
 | Base revision | `37df3d7e3cb44f63a1f4028ea87b06232d511a05` (`origin/main`) |
-| Pinned sibling record | `SA-ZTAA-2026-12-12-R3.md` — 104,610 B, sha256 `dfaf85eddbca4652dfaa09ca08716a37908ed10efdaebc8e2553057a8d53e473` (read this turn; not edited) |
+| Pinned sibling record | `SA-ZTAA-2026-12-12-R3.md` — 104,610 B, sha256 `dfaf85eddbca4652dfaa09ca08716a37908ed10efdaebc8e2553057a8d53e473` (re-read 2026-12-13T22:48Z; not edited) |
 | Authority taken | None. Documentation record only: no host run, no spend, no ledger change, no gate, no protected edit, no merge |
 
 **Reading key.** M1–M6 are the controlled pilot's six measure slots, numbered M1 to M6 by the pilot
@@ -37,13 +37,13 @@ means the ZTAA design reconciliation that ends at `SA-ZTAA-2026-12-12-R3.md`: de
 
 | Source | Identity | What this page takes from it |
 | --- | --- | --- |
-| Issue #1345, body item 5 | `https://github.com/ModernNomad-98/Project-Aegis/issues/1345`; created `2026-12-10T16:34:47Z`; fetched live this turn | The pilot's own six measure names (quoted in §8) |
-| #910 comment, Part 5 | `https://github.com/ModernNomad-98/Project-Aegis/issues/910#issuecomment-7641170147`, `2026-12-12T01:23:45Z`; fetched live this turn | The pilot's Part 5.1 operational definitions and Part 5.2 statuses |
-| Pilot evidence file | `C:/src/Project Aegis/_A/evidence/status/PILOT-R2-2026-12-11.md` — 118,700 B, sha256 `32c427f4919f67e730e1af28110021988d76dc51c868eed6b8819f0175ed7813`; Part 5.1 at lines 376–385, Part 5.2 at lines 389–396, Part 5.6 at lines 441–446 | The same definitions and statuses in the pilot's own file, with line references |
-| Owner directive, later-change measures | `https://github.com/ModernNomad-98/Project-Aegis/issues/1352#issuecomment-7666243940`, `2026-12-13T04:52:46Z`; fetched live this turn | The six measures the owner named for any later approved change |
-| Owner directive, 5%/10% qualifier | `https://github.com/ModernNomad-98/Project-Aegis/issues/1352#issuecomment-7664302185` item 4, `2026-12-13T02:20:26Z`; fetched live this turn | The statement that the 5%/10% figures are pilot proposals, not policy |
-| Work-package brief and Stage C authorization | `https://github.com/ModernNomad-98/Project-Aegis/issues/1352#issuecomment-7667920916` (WP5: "Definitions only, each with an owner. No new pilot, no run, no new telemetry.") and `https://github.com/ModernNomad-98/Project-Aegis/issues/1352#issuecomment-7667918419` ("No host runs, ledger changes, or measurement runs are authorized."); both fetched live this turn | The scope this page must meet: one definition and one owner for every measure, and no run |
-| Pinned ZTAA record | `C:/src/Project Aegis/_A/status/SA-ZTAA-2026-12-12-R3.md` — 104,610 B, sha256 `dfaf85ed…`; §7.3 at lines 723–768 | The corrected mapping already recorded there; this page does not edit that file |
+| Issue #1345, body item 5 | `https://github.com/ModernNomad-98/Project-Aegis/issues/1345`; created `2026-12-10T16:34:47Z`; re-read 2026-12-13T22:48Z | The pilot's own six measure names (quoted in §8) |
+| #910 comment, Part 5 | `https://github.com/ModernNomad-98/Project-Aegis/issues/910#issuecomment-7641170147`, `2026-12-12T01:23:45Z`; re-read 2026-12-13T22:48Z | The pilot's Part 5.1 operational definitions and Part 5.2 statuses |
+| Pilot evidence file | `_A/evidence/status/PILOT-R2-2026-12-11.md` — 118,700 B, sha256 `32c427f4919f67e730e1af28110021988d76dc51c868eed6b8819f0175ed7813`; Part 5.1 at lines 376–385, Part 5.2 at lines 389–396, Part 5.6 at lines 441–446 | The same definitions and statuses in the pilot's own file, with line references |
+| Owner directive, later-change measures | `https://github.com/ModernNomad-98/Project-Aegis/issues/1352#issuecomment-7666243940`, `2026-12-13T04:52:46Z`; re-read 2026-12-13T22:48Z | The six measures the owner named for any later approved change |
+| Owner directive, 5%/10% qualifier | `https://github.com/ModernNomad-98/Project-Aegis/issues/1352#issuecomment-7664302185` item 4, `2026-12-13T02:20:26Z`; re-read 2026-12-13T22:48Z | The statement that the 5%/10% figures are pilot proposals, not policy |
+| Work-package brief and Stage C authorization | `https://github.com/ModernNomad-98/Project-Aegis/issues/1352#issuecomment-7667920916` (WP5: "Definitions only, each with an owner. No new pilot, no run, no new telemetry.") and `https://github.com/ModernNomad-98/Project-Aegis/issues/1352#issuecomment-7667918419` ("No host runs, ledger changes, or measurement runs are authorized."); both re-read 2026-12-13T22:48Z | The scope this page must meet: one definition and one owner for every measure, and no run |
+| Pinned ZTAA record | `_A/status/SA-ZTAA-2026-12-12-R3.md` — 104,610 B, sha256 `dfaf85ed…`; §7.3 at lines 723–768 | The corrected mapping already recorded there; this page does not edit that file |
 
 **Timestamps are UTC.** `2026-12-13T02:20:26Z` and `2026-12-13T04:52:46Z` are 2026-12-12 18:20 and 20:52
 America/Los_Angeles.
@@ -108,7 +108,11 @@ The log records the resulting interval and a "Merged at UTC" time, not the raw p
 present. One observation is one
 merged change's recorded interval. Report each recorded interval in hours and minutes; then, over a
 stated observation window whose start and end are named, report the count `n`, the median, and the 90th
-percentile by nearest rank (`ceil(0.90 × n)` over the ascending list). The interval includes review, CI,
+percentile by nearest rank (`ceil(0.90 × n)` over the ascending list). The median is the middle interval
+of an odd `n` and, for an even `n`, the mean of the two middle recorded intervals; compute the median and
+the 90th percentile in seconds from the recorded intervals and round each to the nearest minute. Beside
+`n`, report the excluded counts by reason: merges with no pull request, records with no recorded "open to
+merge" interval, and pull requests still open when the window closed. The interval includes review, CI,
 queueing and waiting: it is not active labor, not a throughput rate, and not a model, host or
 request-response latency. Denominator: every change merged to the default branch inside the window whose
 "open to merge" interval is recorded. A merge with no pull request, or a record without a recorded
@@ -119,46 +123,54 @@ never 0 and never a zero-length median. Basis: the log's own definition and data
 from PR creation to merge; it includes review, CI, queue and waiting and is not active labor"
 (L138–139), recorded per merge, e.g. L155: "#475 … open to merge 15m18s".
 **Owner: Project Aegis maintainers**, holding the delivery measurement log in which those intervals are
-recorded; the coordinator of each change writes the entry, as `AGENTS.md` requires for the work-item
-measurement log.
+recorded; the coordinator of each change writes the entry, as `AGENTS.md` L419–421 requires for the
+work-item measurement log.
 
 **False denials.** For one revision of one change, a *denial* is a recorded refusal: a failed required
 check, a blocked gate, a `REVISE` or request-changes review verdict, or a scan `FAIL`, recorded against
 that revision. A denial is **false** when the condition the refusing check or review names as its reason
 was not present at the revision it denied, or the rule it cites did not apply to that revision, and the
 only change needed to reach a pass is a change to the check, its configuration or its evidence — not to
-the change's content. A denial is **correct** when that condition was present at that revision, or when
-the check could not evaluate and the missing input was the author's to supply. A denial is
+the change's content. A denial is **correct** when the condition was present at that revision and the
+rule it cites applied to that revision, or when the check could not evaluate and the missing input was
+the author's to supply. The two classes are exclusive: where the cited rule did not apply, the denial is
+**false** even if the named condition was present — a maintainer pull request refused for lacking the
+outside-contributor security review is false, because that review "is required for OUTSIDE contributions
+only and is not extended to the maintainer's or other agents' own PRs" (`AGENTS.md` L342–345). A denial
+is **transient** when it failed on a condition that did not persist and a rerun of the same check passed
+with no change to the revision, the check, its configuration or its evidence; a transient denial is
+excluded from the false-denial rate, and its count is reported beside the other counts. A denial is
 **indeterminate** when it was not adjudicated, or the record does not establish which case holds. The
 distinguishing record is an adjudication entry naming the denial, the revision denied, the rule cited,
 what the check observed, what was actually present, who decided and the outcome; a denial with no such
 entry is indeterminate, never false. Measure: **false-denial rate = false ÷ (false + correct)**, reported
-with the counts of false, correct and indeterminate and the total number of denial events. A denial event
-is counted once per check-or-review identity, denied revision and rule cited; a second run of the same
-check on the same revision for the same rule is the same event, not a new one. A window with no
-adjudicated denial is **MISSING**, never 0% and never 100%.
+with the counts of false, correct, transient and indeterminate and the total number of denial events. A
+denial event is counted once per check-or-review identity, denied revision and rule cited; a second run
+of the same check on the same revision for the same rule is the same event, not a new one. A window with
+no adjudicated denial is **MISSING**, never 0% and never 100%.
 **Owner: Project Aegis maintainers.** No adjudication record exists today (§8's search finds none), so no
 existing record-holder can carry this measure yet: the record and its named holder are an owner decision
 (§9 item 1). Until then the definition stands and the measure is UNRUN.
 
 **Compatibility.** Of one released Aegis revision `R` with each adoption path documented for `R`, as one
-matrix row per path. Rows are the paths `docs/aegis-adopt/README.md` documents: `adopt` with no host file,
-`adopt --cursor`, `adopt --copilot`, `adopt --gemini`, and `unadopt`; a release record may add a row, and
-removing one takes a new version of this definition. A row is **PASS** when that path's documented
+matrix row per path. Rows are exactly the paths `docs/aegis-adopt/README.md` documents at `R`: `adopt`
+with no host file, `adopt --cursor`, `adopt --copilot`, `adopt --gemini`, and `unadopt`. A release record
+adds no row: a path enters the row set only when that README documents it at `R`, and any change to the
+row set takes a new version of this definition. A row is **PASS** when that path's documented
 commands complete successfully from a clean copy at `R` and the path's read-only verification reports
 PASS — for every adopt path, `doctor` PASS on the adopted copy; for `unadopt`, the sequence is
 `adopt` -> `doctor` PASS -> `unadopt` -> the known files and blocks are absent and a second `unadopt`
 exits 0 as the documented no-op (`docs/aegis-adopt/README.md` L184–214), with no `doctor` after unadopt
-because its condition is the adopted state. **FAIL**, naming the failing step and quoting its output;
-**UNRUN** when the row was not executed; or **NOT APPLICABLE** only with the clause of the path's
-definition that excludes `R`.
+because its condition is the adopted state. **FAIL**, naming the failing step and quoting its output; or
+**UNRUN** when the row was not executed. This definition has no NOT APPLICABLE state: the adopt README
+states no path-exclusion clause (§8), so a row is never excused that way.
 Compatibility is the pass count over the rows executed, always reported with the full row list, every
 row's state, and `R`. An unrun row is never a pass; a matrix with no executed row is **UNRUN**, never 0%
 and never 100%. A PASS is a result at `R`, not a support or delivery claim.
 **Owner: Project Aegis maintainers**, recorded as owner of the consumer-readiness programme record in
 `docs/consumer-readiness/compatibility-matrix-v1.md` L9. That matrix answers a different question — which
-consumer profiles and modes hold qualification evidence — and it has 0 qualified cells; this measure does
-not reuse its cells and does not qualify them.
+consumer profiles and modes hold qualification evidence — and it has 0 qualified cells (L71); this
+measure does not reuse its cells and does not qualify them.
 
 ## 5. Per-measure record: definition, data source or owner, state
 
@@ -169,9 +181,9 @@ Nothing in this table has been measured. The state column says so for all six.
 | Accepted work | M1, quoted in §3 (Part 5.1, L380) | A Stage B ACCEPT receipt bound to a captured revision, counted over the requirements proposed for the run. The pilot custodian holds the search and the receipts: "lead holds custody" (#1345 comment 7642317241, `2026-12-12T02:25:15Z`). For a later change the independent accepting stage would hold the receipt, and none exists. | **UNRUN.** The pilot's only recorded string is the search-bounded "0 of 5 acceptance receipts located in the searched sources" (Part 5.2), which is not a rate and is not a measurement this page may use. |
 | Latency | Written on this page at **§4.1** — change latency, open to merge: the recorded "open to merge" interval (pull-request `created_at` to merge, including the no-merge-commit case), reported as the count, the median and the p90 by nearest rank over a named window. No pilot slot is borrowed. | The "open to merge" interval recorded per merge in `docs/roadmaps/aegis-execution-metrics.md` — definition at L138–139; the interval rows begin at L155, e.g. L155 records #475 at "open to merge 15m18s". The raw pull-request `created_at` is not recorded per merge, and this measure does not require it. **Owner: Project Aegis maintainers**, who hold that log; the coordinator writes each entry. No instrument is added. | **UNRUN — defined, not run.** Not one interval has been read for this measure. |
 | Token / rework cost | M5, quoted in §3 (Part 5.1, L384) | **NONE today.** The pilot records M5 as "MISSING for tokens, active time and rework" (Part 5.2, L395). `docs/roadmaps/aegis-execution-metrics.md` L103–105 records wall time and says to "mark the split unavailable" when the runtime does not expose it; that is a wall-clock record, not a token or rework instrument. Custodian (the pilot's named holder): the pilot lead — `PILOT-R2` §8.5, L573: "**Custodian:** the lead (DeepSeek lead agent) for this pilot, through review and disposition." | **UNRUN.** |
-| False denials | Written on this page at **§4.1** — a denial is false when the condition its check or review names was absent at the denied revision (or the rule did not apply) and only the check, its configuration or its evidence needed to change; correct when the condition was present; indeterminate otherwise. Rate: false ÷ (false + correct). No pilot slot is borrowed; M2 defines the opposite failure and is not inverted. | An adjudication entry per denial, naming the revision, the rule cited, what was observed, what was present, the decision-maker and the outcome. **No such record exists today** (§8's search finds none), so no existing record-holder can carry it yet: **Owner: Project Aegis maintainers**, and the record and its named holder are an owner decision (§9 item 1). | **UNRUN — defined, not run.** No denial has been adjudicated. |
+| False denials | Written on this page at **§4.1** — a denial is false when the condition its check or review names was absent at the denied revision (or the rule did not apply) and only the check, its configuration or its evidence needed to change; correct when the condition was present and the rule it cites applied; transient when a rerun with no change passed; indeterminate otherwise. Rate: false ÷ (false + correct). No pilot slot is borrowed; M2 defines the opposite failure and is not inverted. | An adjudication entry per denial, naming the revision, the rule cited, what was observed, what was present, the decision-maker and the outcome. **No such record exists today** (§8's search finds none), so no existing record-holder can carry it yet: **Owner: Project Aegis maintainers**, and the record and its named holder are an owner decision (§9 item 1). | **UNRUN — defined, not run.** No denial has been adjudicated. |
 | User interventions | M6, quoted in §3 (Part 5.1, L385) | **NONE today.** The pilot records M6 as "MISSING" with "No intervention log" (Part 5.2, L396), and states that the approval register records authority events, not interventions. M6 counts owner or coordinator actions only; any other user's action is outside it. Custodian (the pilot's named holder): the pilot lead — `PILOT-R2` §8.5, L573: "**Custodian:** the lead (DeepSeek lead agent) for this pilot, through review and disposition." | **UNRUN.** |
-| Compatibility | Written on this page at **§4.1** — of one released revision with each adoption path documented for it, one row per path, PASS / FAIL / UNRUN / NOT APPLICABLE, reported with the full row list and the revision. No pilot slot is borrowed. | The adoption paths and their commands in `docs/aegis-adopt/README.md` (adopt with no host file, `--cursor`, `--copilot`, `--gemini`, unadopt), with `doctor` PASS as the pass condition. **Owner: Project Aegis maintainers**, recorded as owner of the consumer-readiness programme record in `docs/consumer-readiness/compatibility-matrix-v1.md` L9. That matrix is not this measure and its 0 qualified cells are not reused. | **UNRUN — defined, not run.** No row has been executed. |
+| Compatibility | Written on this page at **§4.1** — of one released revision with each adoption path documented for it, one row per path, PASS / FAIL / UNRUN, reported with the full row list and the revision. No pilot slot is borrowed. | The adoption paths and their commands in `docs/aegis-adopt/README.md` (adopt with no host file, `--cursor`, `--copilot`, `--gemini`, unadopt), with `doctor` PASS as the pass condition. **Owner: Project Aegis maintainers**, recorded as owner of the consumer-readiness programme record in `docs/consumer-readiness/compatibility-matrix-v1.md` L9. That matrix is not this measure and its 0 qualified cells are not reused. | **UNRUN — defined, not run.** No row has been executed. |
 
 **What the state column means, plainly.** All six measures now have a definition. Three have a pilot
 definition but no value: the pilot's M5 and M6 are MISSING, and its M1 is a bounded search result. Three
@@ -204,8 +216,8 @@ here for the first time and no observation exists for any of them. A definition 
 ## 7. Relationship to the pinned r3 record
 
 `SA-ZTAA-2026-12-12-R3.md` is pinned at 104,610 B / sha256
-`dfaf85eddbca4652dfaa09ca08716a37908ed10efdaebc8e2553057a8d53e473`. It was read this turn and **not
-edited**; nothing on this page changes it.
+`dfaf85eddbca4652dfaa09ca08716a37908ed10efdaebc8e2553057a8d53e473`. It was re-read 2026-12-13T22:48Z
+and **not edited**; nothing on this page changes it.
 
 - **What r3 §7.3 already records.** At that revision §7.3 carries the corrected mapping — M1 for
   accepted work, M5 for token/rework, M6 for interventions, and latency, false denials and compatibility
@@ -218,32 +230,32 @@ edited**; nothing on this page changes it.
 - **What this page does not do.** It does not correct r3 by editing it, does not reopen the pilot, and
   does not change any stage, gate, threshold or bound field.
 
-## 8. Verification performed this turn
+## 8. Verification performed for this revision
 
 Each factual claim above is backed by one of these commands, or by the exact line of the named file
 that the claim cites. Output is quoted as observed; where an excerpt is labelled "first of four
 matches" or "four relevant of 18", it is that subset, not the command's complete output.
 
 ```
-# commands run from the worktree C:/src/Project Aegis/Project-Aegis/.worktrees/zt-wp5-measurements;
-# repository paths below are relative to it, _A/ paths are absolute
-git rev-parse HEAD^
-  -> 37e7374d115a97bd6a6b037dca6796ab4cd08771   # parent of the commit carrying this page
-git rev-parse HEAD^^
-  -> a3405ff3e262027bf987c9b707b1dadf6a5c5197   # the record's first commit
-git rev-parse HEAD^^^
+# commands run from a clone of ModernNomad-98/Project-Aegis; repository paths are relative
+# to its root, and _A/ is the untracked evidence tree beside the checkout
+git log --reverse --format='%H' 37df3d7e..48a3c3c8
+  -> 2201843f110b10e3cc2bed361afd110f6343ce31   # the record's first commit
+     be9d2f20ed1b020908410d47390428ffb8caaa30   # the definitions this page writes
+     48a3c3c81c685b24e7f153618b4008079939bb4c   # the head they were reviewed at
+git rev-parse 37df3d7e
   -> 37df3d7e3cb44f63a1f4028ea87b06232d511a05   # base, origin/main
 
 # pinned ZTAA record
-(Get-Item 'C:/src/Project Aegis/_A/status/SA-ZTAA-2026-12-12-R3.md').Length -> 104610
-Get-FileHash 'C:/src/Project Aegis/_A/status/SA-ZTAA-2026-12-12-R3.md' -Algorithm SHA256
+(Get-Item '_A/status/SA-ZTAA-2026-12-12-R3.md').Length -> 104610
+Get-FileHash '_A/status/SA-ZTAA-2026-12-12-R3.md' -Algorithm SHA256
   -> dfaf85eddbca4652dfaa09ca08716a37908ed10efdaebc8e2553057a8d53e473
 
 # pilot evidence file
-(Get-Item 'C:/src/Project Aegis/_A/evidence/status/PILOT-R2-2026-12-11.md').Length -> 118700
-Get-FileHash 'C:/src/Project Aegis/_A/evidence/status/PILOT-R2-2026-12-11.md' -Algorithm SHA256
+(Get-Item '_A/evidence/status/PILOT-R2-2026-12-11.md').Length -> 118700
+Get-FileHash '_A/evidence/status/PILOT-R2-2026-12-11.md' -Algorithm SHA256
   -> 32c427f4919f67e730e1af28110021988d76dc51c868eed6b8819f0175ed7813
-Select-String 'C:/src/Project Aegis/_A/evidence/status/PILOT-R2-2026-12-11.md' -Pattern 'Custodian'
+Select-String '_A/evidence/status/PILOT-R2-2026-12-11.md' -Pattern 'Custodian'
   -> 18 matches; four relevant of 18: L540 and L552 (table headers), L545 (the A-4 action row), and
      L573, the sentence shown: "- **Custodian:** the lead (DeepSeek lead agent) for this pilot, through
      review and disposition."
@@ -288,25 +300,29 @@ gh api repos/ModernNomad-98/Project-Aegis/issues/comments/7642317241 --jq .body 
 gh api repos/ModernNomad-98/Project-Aegis/issues/comments/7638965624 --jq .body  -> "M1 0 accepted/5 proposed", "M2–M6 missing"
 
 # no false-denial adjudication record exists
-git grep -il -E 'false[- ]denial' -- docs ':!docs/design/ztata-measurement-definitions-2026-12-12.md'
-  -> no output, exit 1: this page is the only tracked page that discusses false denials
-Get-ChildItem 'C:/src/Project Aegis/_A/status' -File | Where-Object Name -match 'adjud'
-  -> 0 files named as an adjudication record
+git grep -il -E 'false[- ]denial' 48a3c3c8
+  -> docs/design/ztata-measurement-definitions-2026-12-12.md: of every tracked path, one matches and
+     it is this page, so no tracked file is an adjudication record
+Get-ChildItem '_A/status' -File | Where-Object Name -match 'adjud'
+  -> 0 files named as an adjudication record (a filename match only: _A/ is untracked, and no file
+     content there was searched)
 
 # the three no-slot definitions' own bases
 Select-String 'docs/aegis-adopt/README.md' -Pattern 'prints `PASS` only when'
   -> line 150: "`doctor` writes nothing. It exits 0 and prints `PASS` only when all of these"
+git grep -n -E 'exclud|not applicable|applies only' 48a3c3c8 -- docs/aegis-adopt/README.md
+  -> no output, exit 1: the README states no path-exclusion clause, so no row is NOT APPLICABLE
 Select-String 'docs/consumer-readiness/compatibility-matrix-v1.md' -Pattern 'Owner of the programme record'
   -> line 9: "**Owner of the programme record:** Project Aegis maintainers."
 
 # r3 section 7.3, read not edited
-Select-String 'C:/src/Project Aegis/_A/status/SA-ZTAA-2026-12-12-R3.md' -Pattern '### 7\.3'
+Select-String '_A/status/SA-ZTAA-2026-12-12-R3.md' -Pattern '### 7\.3'
   -> line 723: "### 7.3 The measurement baseline for any later approved change — named, and currently UNRUN"
-Select-String 'C:/src/Project Aegis/_A/status/SA-ZTAA-2026-12-12-R3.md' -Pattern 'mapping was false'
+Select-String '_A/status/SA-ZTAA-2026-12-12-R3.md' -Pattern 'mapping was false'
   -> line 728: "that mapping was false, and Stage B finding **B1** is correct."
 
 # the earlier position-based table that r3 corrects
-Get-Content 'C:/src/Project Aegis/_A/ztaa-sa-20261212/part3.md' | Select-Object -Skip 32 -First 8
+Get-Content '_A/ztaa-sa-20261212/part3.md' | Select-Object -Skip 32 -First 8
   -> lines 33-40: the "Measure (owner's name) | Pilot slot" table with Latency | M2, Token / rework
      cost | M3, False denials | M4, User interventions | M5, Compatibility | M6
 ```
@@ -323,13 +339,25 @@ was changed. The GitHub reads above are read-only API calls, not host runs. The 
    adjudication entries, and no such record exists today (§8's search finds none); the measure's owner
    is Project Aegis maintainers, and the named holder of that record is still open. No default is set:
    until the owner names a holder and a record path, the measure stays defined and UNRUN. Consequence
-   of naming one: denial events can be adjudicated and the rate computed under §4.1. The equivalent
-   records for latency (the delivery measurement log) and compatibility (the adoption paths and
-   `doctor`) already exist.
+   of naming one: denial events can be adjudicated and the rate computed under §4.1. For latency the
+   equivalent record already exists — the delivery measurement log. For compatibility only the source and
+   the tooling exist — the adoption paths and `doctor` — and no results record does, because no row has
+   been executed.
 2. **Whether any later measurement run is authorized at all.** No run is authorized in this phase (Stage
    C authorization, comment 7667918419); whether a later run is authorized is an owner decision.
    Consequence: the six measures stay UNRUN past this phase, and a later change cannot cite a
    measurement it does not have.
+3. **Whether "user interventions" means owner or coordinator actions only.** §4 maps the owner's measure
+   to the pilot's M6, which counts owner or coordinator actions that approve, change scope, correct a
+   claim or unblock. An action by a consumer, an outside contributor or a host operator is outside M6 and
+   outside every other measure on this page. Consequence: if the owner means all user interventions, the
+   six measures do not cover them and a further definition would be needed; this page writes none.
+4. **Whether the three written definitions' scope choices are the intended ones.** §4.1 defines latency as
+   change latency only — not model, host or request-response latency; compatibility over the adoption
+   paths only — not every consumer profile or mode; and a denial as a check, gate, `REVISE` or scan
+   refusal only — not every review remark. Each choice fixes a population. Consequence: the owner
+   confirms or changes each before any run; no run is authorized here, and none of the three is decided
+   here.
 
-Neither decision is taken here. This page records the gap rather than filling it, and it does not
+None of these decisions is taken here. This page records the gap rather than filling it, and it does not
 convert an unanswered question into an omitted measure.
