@@ -70,8 +70,10 @@ unchanged.
 | `gate-guard` on Ubuntu | Detect changes to the merge gate and its enforcement surfaces | Existing required check; PR only | 5 minutes |
 | `tools-tests-linux` on Ubuntu | Host-bridge Node callback tests, setup routing-contract suite, delivery-control suite, readability-acceptance suite, usage-contract suite, skill-reachability suite, skill-preservation suite, plan-preservation suite and context-map suite | Isolated from the gates; not registered as required | 15 minutes |
 | `tools-tests-windows` on Windows | The same nine suite groups, plus a read-only ownership diagnostic (token user, default owner, elevation, temp-root owners) recorded before the delivery-control suite | Isolated from the gates; not registered as required | 20 minutes |
-| `local-tool-tests` on Ubuntu | The seven local-tool self-test suites — manifest ancestry (13 tests), evidence pack (16), scaffold (19), run-record (72), adopt (61), guard (93) and Claude adapter (104) — 378 in total. The first three run directly with `python -P -B`; the four Aegis tool suites run `python -m unittest discover` and need `python` on `PATH` and the runner's `git` binary, not a Git work tree | Advisory: path-filtered to a change under `scripts/`, `tools/` or `.github/workflows/validate-skills.yml`; a pull request touching only other `.github/` paths cannot run it, so there the post-merge push run is the binding proof; not registered as required | 10 minutes |
+| `local-tool-tests` on Ubuntu | The seven local-tool self-test suites — manifest ancestry (13 tests), evidence pack (16), scaffold (19), run-record (72), adopt (87 on the published head `23991c45`), guard (93) and Claude adapter (104) — 404 on that head in total. The first three run directly with `python -P -B`; the four Aegis tool suites run `python -m unittest discover` and need `python` on `PATH` and the runner's `git` binary, not a Git work tree | Advisory: path-filtered to a change under `scripts/`, `tools/` or `.github/workflows/validate-skills.yml`; a pull request touching only other `.github/` paths cannot run it, so there the post-merge push run is the binding proof; not registered as required | 10 minutes |
 | `local-tool-tests-windows` on Windows | The two host-dependent local-tool suites — guard (93 tests) and Claude adapter (104), 197 in total — plus a read-only record of whether the runner can create a file symlink, so the log states which branch of the escape case ran | Advisory: the same `local_tools` selection as `local-tool-tests`, including a change to `.github/workflows/validate-skills.yml`; not registered as required | 10 minutes |
+
+**Adopt-count tree (2026-12-13).** The adopt count and the two totals on this page are measured on the published head of the Adopt change, `23991c45a485963534161421fddae69c8b789683`: 87 adopt tests, 404 in the seven-suite job, and 356 across the four Aegis tool suites. Current `main` runs 61 adopt tests (378 / 330) until that head lands; the numbers are not interchangeable between trees.
 
 **Update (2026-10-15):** the two `tools-tests-*` rows above now additionally run the readability-acceptance suite (`tools/readability_acceptance/tests`), matching the workflow's `readability-tests` record-check step.
 
@@ -97,8 +99,9 @@ secret and no `permissions` block, and is not a required check: it is
 advisory, so a skipped run is recorded as skipped, never as passed.
 
 **Update (2026-11-24):** `local-tool-tests` now also runs the run-record (72),
-adopt (61), guard (93) and Claude adapter (104) suites — **330** tests — as four
-`python -m unittest discover` steps, for **378** in the job. The adapter is
+adopt (87 on the published head `23991c45`), guard (93) and Claude adapter (104)
+suites — **356** tests on that head — as four `python -m unittest discover` steps,
+for **404** on that head in the job. The adapter is
 included because PR #1215 merged at `626d304`; there is no deferred increment.
 The job remains path-filtered to a change under `scripts/` or `tools/`, so a
 pull request that changes only `.github/` and documentation does not run it at
@@ -693,7 +696,7 @@ All 48 passed locally on `main` at `1a871a48` (2026-11-20). The job is advisory 
 Four Aegis tool suites also run in `local-tool-tests`:
 
 - `python -m unittest discover -s tools/aegis_run/tests -v` — 72 tests for the run record.
-- `python -m unittest discover -s tools/aegis_adopt/tests -v` — 61 tests for adopt.
+- `python -m unittest discover -s tools/aegis_adopt/tests -v` — 87 tests for adopt on the published head `23991c45`.
 - `python -m unittest discover -s tools/aegis_guard/tests -v` — 93 tests for the guard.
 - `python -m unittest discover -s tools/aegis_claude/tests -v` — 104 tests for the Claude adapter.
 
