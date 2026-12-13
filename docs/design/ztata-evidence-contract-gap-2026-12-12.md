@@ -1,0 +1,516 @@
+# ZTAA consequential-action evidence contract — gap analysis (WP3)
+
+**Record:** WP3 gap analysis · **Work item:** "Evidence contract gap proof for the ZTAA
+consequential-action record" (WP3, the third package of the ZTAA programme) · **Disposition:**
+analysis only; the result is **no contract needed** (§7).
+**No ZTAA compliance is claimed.** This record is not a certification, a compliance statement, an
+implementation, or a claim that anything is enforced at runtime.
+
+| Field | Value |
+| --- | --- |
+| Base revision | `origin/main` `37df3d7e3cb44f63a1f4028ea87b06232d511a05` (2026-12-12 18:50:45 -0800); every quotation below is read from a blob at that revision |
+| Branch | `docs/ztata-wp3-gap-20261212`, cut from `origin/main` |
+| Pinned input | `SA-ZTAA-2026-12-12-R3.md` (r3, sha256 `dfaf85ed…`), §3.2's five field groups. **r3 was not edited**; the corrections this analysis makes to it are in §8 |
+| Authored by | DeepSeek V4 Flash — DeepSeek Harness subagent, agent name `zt-wp3`, configured route `deepseek-flash`; the serving model is **not independently observable** from inside this session |
+| Written | 2026-12-12, America/Los_Angeles (timing in §11) |
+| Output path | `docs/design/ztata-evidence-contract-gap-2026-12-12.md` (this file, in the repository) |
+| Scope | Read-only analysis of existing owners; one documentation file added. No schema, register, gate, tool, skill, spec or measurement was written. No host run, ledger change, paid call, merge or push to `main` |
+
+**What this record is.** The bounded answer to one question the directive makes decisive: *does the
+evidence contract r3 §3.2 proposes fill a proven gap, or do the existing owners already carry every
+field?* The directive forbids a new register, gate or schema without a proven gap and makes "no
+contract needed" an allowed outcome, so this record tests each field against the artifact that would
+own it, quotes that artifact and line, and then states one conclusion.
+
+**What this record is not.** It is not the contract, a draft of it, or a substitute for one. It
+writes no field list, no schema, no template and no spec. If it had found a gap, the instruction was
+to stop and return the gap for the owner's decision — §7 records why that did not happen and what
+would have made it happen.
+
+## 0. The test, and the vocabulary
+
+**Test applied to each field.** r3 §3.2 says what a consequential-action record "must carry". For
+each such item this record asks: **is that item recorded by an owner that exists at
+`origin/main` and is in force for this repository's work?** A field is covered when at least one
+owner records it, even if the owner is procedural or text-based, because a contract's only job here
+would be to *route* a field to the owner that records it. Ownership is decided by the artifact's own
+text, not by a listing that mentions the same names.
+
+**Status vocabulary (closed, so a reviewer can test it):**
+
+- **ALREADY RECORDED** — an existing owner has a defined field, record shape, event or rule that
+  carries this item, and §3 quotes it.
+- **PARTIALLY** — an existing owner carries part of the item, or carries it only for a named subset
+  of actions; §4 states the subset and whether the remainder is material.
+- **NOT RECORDED** — no owner at `origin/main` carries the item anywhere.
+
+**What "material" means here.** A field is material if, without it, a reader cannot answer the
+question the contract exists to answer: *who did what, under which authority, and did an independent
+check confirm the result?* A field that is not machine-enforced but is recorded by rule or in text is
+**not** a missing field — enforcement is a different question, and r3 already separates "not
+enforced at runtime" from "not documented" (§2.5, N1–N7 vs D1–D6).
+
+**Consequence of the test.** A gap exists only if an item is **NOT RECORDED** anywhere. "Scattered
+across four owners with no index" is the cross-reference absence r3 records as **D3**, and an index
+is not evidence: adding one records no field.
+
+## 1. Read set and byte identity
+
+The checkout the session started in is **not** the revision analysed: `git rev-parse HEAD` there
+returned `370bc8db75faf251b28ad0e328e559cbcd320866` with 500 dirty paths, all pre-existing. The
+analysis therefore ran in a clean worktree of `origin/main` (`37df3d7e`), and every artifact below
+was identified by its blob id at that revision (`git rev-parse origin/main:<path>`,
+`git cat-file -s`), which is the byte-identity check for this read set.
+
+| Artifact (the owner) | Blob (SHA-1) at `origin/main` | Bytes |
+| --- | --- | --- |
+| `AGENTS.md` | `3cf287e51e7eaa02081c7b3c66767cbeeccc3035` | 46,471 |
+| `docs/delivery-workflow.md` | `4f2e6f97909f2cee1cad189aa0191a2c73b60a08` | 109,713 |
+| `docs/role-a-source-library-rules.md` | `eec19191e8a1a42af9187720e88103d8ee3d67af` | 17,038 |
+| `docs/aegis-enforcement/README.md` | `b2e852f46759fb2de2d8f02b7b7c936e197a5e7b` | 28,037 |
+| `tools/aegis_guard/README.md` | `e6e6b47ea324a1506dbfa73ea821adabcebe88fe` | 14,631 |
+| `tools/aegis_guard/cli.py` | `cf8f5e70066e462793e4034474e4f31f59fed47e` | 37,170 |
+| `docs/approvals/APPROVAL_REGISTER.md` | `794582855f9a9da3eda818b587fce882ef694e3a` | 709,329 |
+| `docs/approval-lifecycle-grading.md` | `156351ccd3431ea57e6338be106135be3f2e5634` | 6,751 |
+| `tools/aegis_delivery_control/README.md` | `d7df8aaaf466f8196495fcbdc7d41bea7cb63cfc` | 51,114 |
+| `tools/aegis_delivery_control/contracts.py` | `65c119b0724c287d9866c38648234e3f51710a30` | 116,673 |
+| `tools/aegis_delivery_control/cnc/cnc-evidence-contract-v2.json` | `25dc3c0a4e1af61644c6a3da008e5503eb6e5de4` | 4,690 |
+| `.claude/skills/audit-log-architect/SKILL.md` | `cf76e9f6041230d8cfaa5d302339a55acece0637` | 12,137 |
+| `.claude/skills/observability-operator/SKILL.md` | `26d3a992bafd5cd1f752d40a32185aee016644c6` | 11,094 |
+| `.claude/skills/usage-metering-and-cost-attribution-pipeline-designer/SKILL.md` | `ead530e651111931fb9e8845ea5defa8733ec1fa` | 14,103 |
+| `docs/conformance/evidence-binding-v1.json` | `f2dc2cb567365432441f984e704d9ff7cca53f82` | 1,303 |
+
+Seven of these blob ids reproduce r3's own read set exactly (`4f2e6f97…`, `eec19191…`,
+`b2e852f4…`, `79458285…`, `156351cc…`, `d7df8aaa…`, `f2dc2cb5…`), so this analysis reads the same
+bytes r3 quoted. §2.5's negative claims were not re-run; this record cites them as r3's and adds no
+absence claim of its own.
+
+## 2. The per-field table
+
+r3 §3.2's five groups are split here into 18 atomic items, so a reviewer can test one verdict at a
+time. The "Owner" column names the artifact that records the item; the "Where" column gives the exact
+lines quoted in §3.
+
+| # | Field (r3 §3.2 wording, split into atomic items) | Verdict | Owner that records it | Where |
+| --- | --- | --- | --- | --- |
+| 1.1 | task / work item | ALREADY RECORDED | approval register entry (each grant names its work); delivery workflow plan-of-record and `SD-C` head/tree/base; delivery-control `item_id`/`plan_id`; AGENTS.md "name and time every work item" | register L153–167; workflow L197; contracts.py L394–406; AGENTS.md L409–421 |
+| 1.2 | acting agent | PARTIALLY (§4.1) | role-a rule naming the AI in PR/commit/comment text; cleanup ledger "by whom"; git commit author | role-a L40–43; AGENTS.md L156 |
+| 1.3 | human principal | ALREADY RECORDED | approval register `Date / Grantor` | register L155 |
+| 1.4 | granted scope (allowed and forbidden) | ALREADY RECORDED | approval register `Scope allowed` / `Scope FORBIDDEN`; grant `target` | register L158–162; approval-lifecycle L53–59 |
+| 1.5 | source / context references | ALREADY RECORDED | evidence-binding record (`source_revision`, per-record `bytes`+`sha256`); role-a skills table (source revision or SKILL.md sha256); model-context-designer (reconstructibility, designed exclusions) | evidence-binding L2–8, L22–25; role-a L77; model-context-designer L27–31 |
+| 2.1 | the exact proposed operation | PARTIALLY (§4.2) | the change record fixes it (`SD-C`: commit SHA + tree + base); delivery-control intent records the effect's digest; the guard's decision object does **not** carry it | workflow L197; delivery-control L323–330; contracts.py L286–301; guard README L48–51 |
+| 2.2 | policy identity / version | ALREADY RECORDED | guard `policy_sha256` over the exact policy bytes and schema `aegis.policy/1`; delivery-control `budget_policy_digest`, `plan_schema_version` | aegis-enforcement L72–79, L88–90; guard README L48–51; contracts.py L394–411 |
+| 2.3 | the decision and its reason | ALREADY RECORDED | guard `decision`+`reason`; register GRANT / POLICY DECISION / EXPIRED events; stage verdicts `SD-A`–`SD-G` | guard cli.py L156–169; register L30–33; workflow L185–211 |
+| 3.1 | applicable grant, its terms and expiry | ALREADY RECORDED | grant terms `usage`, nullable `expires_at`, immutable `approval_id`; register `Expiry / use limit` | approval-lifecycle L51–59; register L167 |
+| 3.2 | expiry / revocation / consumption state, at an effective time | ALREADY RECORDED | approval-lifecycle events with `event_id`, `approval_id`, `target`, effective `at`, `successor_id`; register append-only lifecycle events; delivery-control authority-lifecycle fact | approval-lifecycle L61–71; register L8–11; contracts.py L161–183 |
+| 3.3 | "or the fact that none applies" | PARTIALLY (§4.3) | a deny decision records that no policy allowed the call; escalation records absent authority; no owner has an affirmative "no grant applies" field | guard README L36–46; AGENTS.md L368–371 |
+| 4.1 | execution receipt | ALREADY RECORDED | delivery-control receipt ledgers (target and validator kept separately); merge receipt at `SD-G` | delivery-control L331–334, L371; workflow L274–312 |
+| 4.2 | independently verified result | ALREADY RECORDED | delivery-control's separate validator ledger; "no agent performs two stages"; `SD-F`/`MG2` posted verdict by a non-author | delivery-control L331–334; AGENTS.md L359–367; workflow L374 |
+| 4.3 | verification bound to the exact operation, not a later one | ALREADY RECORDED | `dispatch.py` compares the receipt with the exact committed operation before intake; `MG2` binds the verdict to the exact head and a bound-fields hash | delivery-control L372; workflow L374 |
+| 5.1 | correlation key | ALREADY RECORDED | delivery-control id set (`repository_id`, `run_id`, `item_id`, `logical_effect_id`, `attempt_id`, `event_id`); PR number + head SHA; audit taxonomy's `correlation/request id` field | contracts.py L286–301; audit-log-architect L83–87 |
+| 5.2 | errors and unknowns, stated as such | ALREADY RECORDED | "Report the gap, never fill it"; `SD-E`'s "`UNRUN` is never `PASS`"; delivery-control `UNKNOWN` never upgraded, `not_recorded` token; evidence-binding `classification: "UNRUN"`; cnc evidence labels | AGENTS.md L60; workflow L211; delivery-control L493, L730–757; evidence-binding L38–43; cnc contract L13–21 |
+| 5.3 | time | ALREADY RECORDED | audit taxonomy `timestamp`; `recorded_at_utc`/`effective_at_utc`; register date + expiry; AGENTS.md start/finish timing; CI job durations | audit-log-architect L83–87; contracts.py L182–183; register L155, L167; AGENTS.md L409–421 |
+| 5.4 | cost | PARTIALLY (§4.4) | register spend and token **ceilings**, and the uncertain-billing stop rule; delivery-control budget units (reserved / worst-case / cap / actual, held / charged); cnc `cost_provenance` and its "unknown is null with a reason" rule | register L4004–4016, L5630, L5642–5644; contracts.py L286–301, L3155–3167; cnc contract L63–79, L81 |
+
+**Counts (18 items): ALREADY RECORDED 14 · PARTIALLY 4 · NOT RECORDED 0.**
+
+## 3. The evidence, field group by field group
+
+Quotations are exact and line-numbered at the blobs in §1. "…" marks an elision inside a quote; no
+elision changes a meaning.
+
+### 3.1 Group 1 — task / actor / scope; source and context references
+
+**1.1 task.** The approval register is not an anonymous list of permissions: each entry names the
+work it authorises ("PR #91", "five paths", a PR number), and the delivery workflow fixes a
+change's exact identity. The register entry shape (L153–155, L167):
+
+> - **Event:** GRANT … - **Date / Grantor:** Peter Nguyen; … - **Expiry / use limit:** None stated;
+>   recurring use, not a one-use grant.
+
+and the change record (`SD-C`, workflow L197):
+
+> **COMPLETE** or **INCOMPLETE**. **COMPLETE requires an immutable head: the commit SHA, the tree it
+> resolves to (`git rev-parse <head>^{tree}`), and the base commit the change is against, all recorded**
+
+The delivery-control operation carries `repository_id`, `run_id`, `item_id`, `plan_id`,
+`revision_digest` (contracts.py L394–406), and AGENTS.md makes naming and timing the work item a rule
+(L409–411):
+
+> **Source-library owner preference: name and time every work item.** In Role A, before each agent or
+> delegated subagent starts an item, tell the owner the item's name and estimated active-work duration
+> (ETA), and record its start timestamp.
+
+**1.2 acting agent.** There is a rule that records it, in the text a reader actually reads
+(role-a L40–42):
+
+> any text an agent publishes under the owner account — a pull-request comment, a review, a PR body,
+> or a commit message — states which AI model produced it. **If the work was not done by DeepSeek, the
+> text names the model that did it**
+
+and, for a destructive action, the ledger itself (AGENTS.md L156):
+
+> the ledger MUST record what was deleted, when, by whom, and that audit result.
+
+**1.3 human principal.** The register names the grantor in every entry (L155: "**Date / Grantor:** Peter
+Nguyen"). The register preamble states the consequence (L8–11):
+
+> Grant entries are immutable. Append later revocation, expiry, consumption or supersession events with
+> unique IDs and the affected grant ID; do not edit old entries. An action is covered only by an
+> effectively ACTIVE human grant whose scope includes it, after considering the full history and any
+> actual limits.
+
+**1.4 scope.** Every entry carries both halves (register L158–162):
+
+> - **Scope allowed:** … Read-only agents for Project Aegis may be used without asking again.
+> - **Scope FORBIDDEN:** None additionally stated. This is a read-only-agent grant; authority for other
+>   actions comes from their applicable task instructions.
+
+and the grader's grant terms bind the exact target (approval-lifecycle L58–59): "Match the exact
+`target`; interpreting broader real-world scope is outside this grader."
+
+**1.5 source and context references.** The conformance evidence record already uses pointers and
+hashes rather than bodies (evidence-binding L2–6, L22–25):
+
+> `"schema": "aegis.evidence-binding/1"`, `"catalog": {"path": …, "bytes": 32101, "sha256": …}`,
+> `"source_revision": "5158a973…"` … `"stdout_path": "evidence/validate-skills.stdout.txt",
+> "stdout_bytes": 842, "stdout_sha256": "9dee03ca…"`
+
+The PR's skills table requires the same shape for skill sources (role-a L77: "the sha256 of the exact
+SKILL.md bytes read"), and the context owner requires that what a model saw be reconstructible and
+that exclusions be designed (model-context-designer L28–31: "reconstructibility — what the model saw on
+any past call can be established afterward; and (6) designed exclusions … so absence is a decision
+rather than an accident").
+
+### 3.2 Group 2 — proposed action and policy version / decision
+
+**The guard's decision object is three keys, and that is the whole shape** (guard README L48–51):
+
+> A deny or allow decision is printed as one JSON object with keys `decision`, `reason` and
+> `policy_sha256`; the SHA-256 is over the exact policy bytes.
+
+The code is the same statement (cli.py L156–169): the frozen `Decision` dataclass has exactly
+`decision`, `reason`, `policy_sha256`, and `as_dict` emits those three. The policy's identity is
+therefore recorded twice over — a hash of the exact bytes and a schema version
+(aegis-enforcement L88–90: "`schema` | string | Must be `aegis.policy/1`"; L78–79: "The SHA-256
+covers the exact policy bytes").
+
+**The proposed operation is recorded, but not by the guard.** It is fixed by the change record
+(`SD-C` above: head + tree + base determine the diff) and, for an effect, by the delivery-control
+intent (README L323–330):
+
+> 1. **Accept an exact plan.** The kernel binds a repository, source revision, item, policy and
+>    validation checks to one immutable operation identity. … 3. **Commit intent before contact.** A
+>    transaction records permission use, budget liability, the operation intent and its expected target
+>    identity.
+
+The intent's operative field is `effect_descriptor_digest` (contracts.py L286–301), alongside
+`permission_scope_digest` and `budget_policy_digest` — so the action's identity, the scope and the
+policy are all bound before contact.
+
+**2.3 the decision.** The guard records allow/deny and the reason it fired (guard README L53–54:
+"`{"decision": "deny", "reason": "path denied by pattern '**/.env' for file_path: .env", "policy_sha256": …}`").
+The register separately records authority decisions as events (L30–33): "Event types are GRANT, POLICY
+DECISION (selects a policy target, grants no work), CONSUMED … and EXPIRED", and every stage verdict in
+the workflow is a recorded decision (`SD-A`–`SD-G`, workflow L185–211).
+
+### 3.3 Group 3 — applicable grant and expiry
+
+**3.1 terms.** The grant fields are explicit and immutable (approval-lifecycle L53–59):
+
+> A grant adds `usage: "STANDING" | "SINGLE_USE"` and an explicitly nullable UTC `expires_at`. Expiry
+> cannot precede the grant's `at`; an equal timestamp is a valid interval that is already inactive. Its
+> `approval_id` and terms are immutable.
+
+and the register records the per-entry limit in its own field (L167: "**Expiry / use limit:** None
+stated; recurring use, not a one-use grant").
+
+**3.2 change to the grant.** The lifecycle events carry identity, target and an effective time
+(approval-lifecycle L63–68):
+
+> Lifecycle events use `APPROVAL_REVOKED` (withdrawn), `APPROVAL_CONSUMED` (single use spent),
+> `APPROVAL_EXPIRED` (time limit reached), or `APPROVAL_SUPERSEDED` (replaced by a later grant). Each
+> carries a unique `event_id`, the target grant's `approval_id`, its exact target, and its effective `at`.
+
+The register's preamble is the same rule in prose (L8–9), and the delivery-control authority fact
+records `grant_id`, `action`, `scope_digest`, `fact_kind` and both `recorded_at_utc` and
+`effective_at_utc` (contracts.py L161–183) — the worst case the lifecycle page warns about (a
+late-transcribed invalidation) is a recorded distinction, not a lost one.
+
+### 3.4 Group 4 — execution receipt and independently verified result
+
+**4.1–4.2.** The receipt model is explicit about separation (delivery-control README L331–334):
+
+> 4. **Record receipts and validation.** The synthetic target and validator keep separate durable
+>    ledgers. A receipt or validator result is checked against the exact operation, then applied once.
+>    An uncertain result retains the slot and worst-case liability until authoritative reconciliation.
+
+and the file table names the mechanism (L371–373): "`adapters.py` | Provide the synthetic execution and
+validator targets with **separate** durable receipt ledgers"; "`dispatch.py` | … compare a returned
+receipt with the exact committed operation before intake"; "`evidence.py` | Canonicalize a synthetic
+evidence record, create a new evidence file and return its SHA-256 hash".
+
+For real work, the same property is a repository rule, not a tool (AGENTS.md L359–361):
+
+> **No agent performs two stages on the same change:** the author never reviews or merges its own work,
+> no reviewer — code or security — merges it, and a separate agent holding the applicable authority
+> performs the merge only after every required review has passed at the exact head being merged
+
+and `MG2` binds the verdict to that head (workflow L374): "The final PR review is **posted as a PR
+issue comment and accepted**, and the posted comment names that exact head and the bound-fields hash."
+
+**4.3 freshness.** The receipt is compared to the *committed* operation, and the verdict to the
+*exact* head (delivery-control L372; workflow L374 quoted above; workflow L319–323: "A result at a
+superseded head does not satisfy the condition that cites it").
+
+### 3.5 Group 5 — correlation, errors / unknowns, time and cost
+
+**5.1 correlation.** The audit record schema names the field (audit-log-architect L83–87):
+
+> **Define the record schema**: actor (user/service/support-grant id, never just "admin"),
+> on-behalf-of for impersonation, tenant id, action (from the taxonomy), target (type + id), outcome
+> (success/denied/failed), timestamp, correlation/request id, origin …, and a redacted details payload.
+> Schema versioned from day one.
+
+The delivery-control id set is the machine correlation key for an operation (contracts.py L286–301:
+`repository_id`, `run_id`, `item_id`, `command_id`, `event_id`, `logical_effect_id`, `attempt_id`),
+and the repository's own actions correlate on PR number + head SHA.
+
+**5.2 errors and unknowns.** Three owners state the same discipline from different sides:
+AGENTS.md L60 ("**Report the gap, never fill it.** … `unsure`, `unknown`, or `not derivable` is a
+required and acceptable answer"); the workflow's `SD-E` (L211: "**`UNRUN` is never `PASS`.** A check
+that did not run is named, not absorbed"); and delivery-control (L730–733, L749–753):
+
+> The checkpoint status is `SAVED` or `FAILED`. The execution status vocabulary is `STOPPED`, `ACTIVE`,
+> `UNKNOWN` and `PAUSE INCOMPLETE` … An empty operation list is therefore never `STOPPED`: it reports
+> `UNKNOWN` with a reason naming the missing operation report. … An operation reported `UNKNOWN` keeps
+> `UNKNOWN` and is never upgraded
+
+A literal token for "no value" exists too (L493: "an unrecorded value is the literal token
+`not_recorded`"), and the conformance record carries an unrun item as data (evidence-binding L38–43:
+`"evidence_id": "L4-U-01" … "classification": "UNRUN"`).
+
+**5.3 time.** The audit schema requires `timestamp` (L87). The register dates every entry and every
+limit (L155, L167). AGENTS.md requires start and finish times and forbids inventing them (L409–421).
+Delivery-control records `recorded_at_utc` and `effective_at_utc` on an authority fact
+(contracts.py L182–183), and bound evidence reads `authoritative_queried_at_utc` (L1808). CI job
+durations are read by `ci-durations` with honest `not_recorded`/`not_applicable` tokens
+(delivery-control L376, L523–536).
+
+**5.4 cost.** Cost is recorded in two shapes and one rule. The register records **ceilings** —
+L4004–4006: "**220 actual provider requests** · **US$50 total API spend** …", L4015–4016: "**US$50 is a
+LIMIT, not a target, and not evidence of affordability.**"; L5630: "Spend ceiling: **USD $0 external
+spend**" — and a billing-uncertainty **stop rule** (L5642–5644):
+
+> **Uncertain claim or uncertain billing**: any charge, any cost estimate that is not derivable from
+> the account's own billing evidence, or a billing surface the grant did not name. **Unknown amount
+> keeps worst-case liability and the slot; no assumed zero charge or refund.**
+
+The kernel records budget **units** — `reserved_units`, `worst_case_units`, `cap_units`
+(contracts.py L298–301) and settlement `held_units`/`charged_units` (L3227–3236) — and the local
+evidence contract records cost **provenance** with an explicit no-inference rule (cnc contract L78,
+L81):
+
+> `"cost_provenance"` … `"missing": "Unknown is null with a reason, never inferred zero. Quotes,
+> reservations, reported usage, estimated price and invoices remain separate."`
+
+## 4. The four PARTIAL cells, examined
+
+A partial verdict is only worth recording if it is tested, so each is tested here in both directions:
+what is carried, what is not, and whether the missing part is material under §0's definition.
+
+**4.1 Acting agent — recorded in text and metadata, not as a machine field.** The rules record *who*
+(role-a L40–43; AGENTS.md L156), and a change's author is in git metadata. What does not exist is a
+machine actor field in the two machine records: `git grep -nE '\bactor\b|\bprincipal\b|\bagent_id\b'
+origin/main -- tools/aegis_delivery_control/contracts.py` returns **0** matches, and the guard's
+decision object has no actor key (cli.py L156–169). **Is that material?** For the contract's question —
+who did what — no: the published text that carries the action also carries the model, by rule, and the
+delivery-control operation is explicitly synthetic and offline, so its missing actor field records no
+real action. **Limit stated:** actor identity is *textual and procedural*; no machine actor field
+exists in either machine record, and this record does not claim otherwise.
+
+**4.2 The exact proposed operation — not in the guard's decision object.** An allow decision reads
+`{"decision": "allow", "reason": "allowed by policy", "policy_sha256": …}` (aegis-enforcement L74–76);
+it does not echo the tool or arguments, so a host that logs only guard output cannot reconstruct what
+was allowed. **Is that material?** No, because the guard is a policy check, not a logger, and the
+operation is recorded by another owner for every action class: a file change is fixed by head + tree +
+base (`SD-C`), and an effect is fixed by the intent's `effect_descriptor_digest` before contact. The
+residual gap is a property of the guard's output shape, and r3's own N6 already records the deeper
+runtime absence (no caller identity at the point of action). It does not leave "what was proposed"
+unrecorded anywhere.
+
+**4.3 "The fact that none applies."** For the guard path a denial *is* the record that no policy
+allowed the call (guard README L36–46: "`10` | deny | Block"). For the grant path, an action with no
+applicable grant cannot proceed: `MG4` requires the merge agent to confirm its own authority, with
+absence escalating ("doubt escalates to the owner", AGENTS.md L368–371). **Is that material?** Only if
+an action could proceed with no recorded authority — which the register's coverage rule forbids
+("An action is covered only by an effectively ACTIVE human grant", L8–11) and a direct owner
+instruction supplies textually before transcription (L12–13). No owner has an affirmative "no grant
+applies" field; the *negative outcome* is recorded as a deny or a refusal. That is a missing
+affirmative form, not a missing record of the action.
+
+**4.4 Cost — limits and provenance, not a per-action invoice.** Nothing operated by Aegis meters
+money per action: the delivery-control kernel is "**offline synthetic**" and its own README says
+"billing policy remain[s an] open work-package 003 gate" (L26–27), while the usage/metering skill is a
+*design* method for a product's billing pipeline, not an operating meter
+(usage-metering L82–90 designs the usage-event table). What exists is the ceiling (register), the
+budget units and settlement (kernel), and the provenance rule with "unknown is null with a reason"
+(cnc contract). **Is that material?** The contract asks the record to carry cost; it does not require
+Aegis to buy metering it does not operate. A cost that is unknown is recorded *as unknown with a
+reason*, which is the discipline field 5.2 already requires, and the spend ceiling makes the
+authorised bound a recorded fact. **Limit stated:** no per-action monetary actual is recorded for
+Aegis's own work; that is a metering gap, not an evidence-contract gap, and §7 names it as one of the
+two things that would change the conclusion if the owner judged money-actuals material.
+
+## 5. What already exists that a new contract would duplicate
+
+The repository already contains a file named for this concept:
+`tools/aegis_delivery_control/cnc/cnc-evidence-contract-v2.json` (4,690 bytes, blob
+`25dc3c0a…`). Its own scope line is the honest limit (L3–5):
+
+> `"status": "Local evidence/coordination contract; not repository policy"`, `"scope": "Common
+> vocabulary and evidence bookkeeping only. Each project owns all workflow, approval, model,
+> concurrency, review, merge and production rules."`
+
+Its `recordFields` (L22–41) already include `project`, `task`, `source`, `sourceSHA256`,
+`retrievedAt`, `firstObservedAt_or_unknown`, `responsibleActor`, `scope`,
+`authority_original_locator`, `authority_confidence`, `candidate_identity`,
+`dependencies_and_holds`, `execution_evidence`, `accepted_completion_scope`, `next_action` and
+`next_check_or_due_reason`; its `evidenceLabels` (L13–21) are `Observed`, `Reported`, `Inferred`,
+`Planned`, `UNRUN`, `Unknown`, `Historical`; and its metrics event fields (L65–79) include
+`source_and_hash`, `first_observed`, `last_observed`, `acceptance_and_scope`,
+`wall_window_basis`, `active_effort_or_unknown` and `cost_provenance`.
+
+So the field vocabulary r3 §3.2 would define **already exists** in a bounded artifact that the
+delivery-control README states is byte-pinned (L56–58: "byte-pins both: the contract to the SHA-256
+below and the adapter to …"), and that artifact explicitly refuses to be repository policy. A second contract would either duplicate this one's fields or contradict its
+"not policy" scope. Neither outcome is a gap being filled.
+
+## 6. The five necessity questions, answered against this finding
+
+The workflow's Stage A owes five answers (workflow L136–154); this analysis owes them because it is
+what decides whether new machinery is warranted.
+
+1. **Necessity** — the need would be a field no owner records. Measured: **0 of 18**. No need is
+   demonstrated.
+2. **Reuse** — every field already routes to an owner (§2), and a vocabulary for the same fields
+   exists in `cnc-evidence-contract-v2.json` (§5). Reuse is available and is what the conclusion
+   takes.
+3. **Ownership** — each field's owner is named with its line (§3). No ownerless surface was found.
+4. **Minimum-safe action** — nothing new is required. If the cross-reference r3 calls **D3** is
+   wanted, the smallest thing is a table of pointers, which is not a contract, schema, register or
+   gate and removes no control.
+5. **Complexity justification** — a new contract would add a fifth representation, its own version
+   and its validation burden, with no unrecorded field to justify either. That is the case the
+   directive forbids.
+
+## 7. Conclusion
+
+**No contract needed — the existing owners cover the fields.**
+
+The five field groups r3 §3.2 proposes are carried by owners that already exist at `origin/main`:
+the approval register (task, grantor, scope, expiry/use limit, spend ceiling), the grant-lifecycle
+terms and events (identity, usage, nullable expiry, revocation/consumption/supersession with an
+effective time), the guard's decision object (decision, reason, `policy_sha256` over the exact policy
+bytes, schema `aegis.policy/1`), the delivery-control receipt model (separate target and validator
+ledgers, receipt compared to the committed operation), the audit taxonomy (actor, action, target,
+outcome, timestamp, correlation id), the change record and `MG2` (exact head, tree, base; a posted,
+non-author verdict), the local evidence contract (record fields, evidence labels, cost provenance),
+and AGENTS.md's rules (name the AI, name and time the item, report the gap). Four items are partially
+carried; **none of the 18 is NOT RECORDED**, and §4 tests each partial in both directions rather than
+waving it through.
+
+What is genuinely absent is **not a field but an index**: r3's **D3**, "which owner supplies each field
+of a consequential-action record", with no cross-reference. An index is not evidence. Recording a
+pointer does not record a fact, and the repository's own rule for derived lists already says a derived
+list "may carry IDs, statuses and pointers. It may not carry a condition's requirement text"
+(workflow L301–306). If the owner wants that index, it is a pointer table and needs no schema,
+register, gate or new contract; this record does not write it, because writing it was not the
+package and because it records no field that is missing.
+
+**What would have changed this conclusion** — each is a test a reviewer can re-run:
+
+- a field in §2 marked **NOT RECORDED**, which did not occur;
+- an action class whose record is not kept at all (none was found: changes have `SD-C`, merges have
+  the `MG` receipt, guard calls have the decision object, cleanup has its ledger);
+- an owner whose record is not durable (the register is append-only, the change and verdict records
+  are bound to an exact head, and the evidence binding pins a catalog and source revision; the
+  kernel's records are synthetic, and §4.4 says so);
+- an owner that exists only as a design method for *someone else's* product, with no operating
+  record, for an item that Aegis's own actions require. §4.1–4.4 name the two places closest to
+  that — actor and money-actuals — and both have a textual or limit-shaped record that keeps the
+  item answerable.
+
+**Therefore no schema, register, gate, tool or spec is proposed, and none is written.** If the owner
+judges either §4.1 (a machine actor field) or §4.4 (per-action money actuals) material, that is a
+different, named gap for the owner to decide — it is not the five-group contract, and this record
+returns it rather than filling it.
+
+## 8. Corrections to r3 §3.2 (r3 is pinned; corrections live here)
+
+r3 `SA-ZTAA-2026-12-12-R3.md` (hash `dfaf85ed…`) was **not edited**. Four of its §3.2 cells and one
+sentence are corrected here, because this analysis read the same blobs and found the cell attributed
+the field to a different kind of artifact than the one that records it.
+
+1. **Row 1's owner cell names design skills, not records.** `agent-identity-privilege-reviewer` and
+   `model-context-designer` carry the *method* (attribution to both principals; reconstructibility and
+   designed exclusions). The *record* is carried by the register's `Date / Grantor`, `Scope
+   allowed`/`Scope FORBIDDEN` fields, by `evidence-binding-v1.json`'s `source_revision` +
+   `bytes`+`sha256` pointers, and by the role-a skills table's source-revision requirement. The same
+   correction applies to row 5's `observability-operator`, which is MANUAL-ONLY and diagnostic and
+   explicitly hands audit back ("audit events stay with `audit-log-architect`", frontmatter).
+2. **Row 2's owner cell overstates the guard's decision object.** It says the guard supplies "the exact
+   proposed operation and the policy that judged it". The object supplies the policy's identity and the
+   decision; it does not carry the operation — an allow reads `"reason": "allowed by policy"` with no
+   tool or arguments. The operation is fixed by the change record (`SD-C`) and, for an effect, by the
+   delivery-control intent's `effect_descriptor_digest`.
+3. **Row 3's "or the fact that none applies" has no affirmative owner.** A denial or a refusal records
+   the negative outcome; no owner has a field that says "no grant applies". §4.3 states why that is not
+   material for an action that proceeds.
+4. **D6's "no such artifact exists" needs a qualifier.** A *repository-policy* consequential-action
+   evidence contract does not exist; an evidence/coordination contract **does** —
+   `cnc-evidence-contract-v2.json`, which records its own status as "Local evidence/coordination
+   contract; not repository policy" and whose `recordFields` already carry `responsibleActor`,
+   `sourceSHA256`, `retrievedAt`, `scope`, `execution_evidence`, `accepted_completion_scope` and
+   `cost_provenance`.
+5. **§3.2's closing sentence, "Four of the five groups already emit a machine shape somewhere", is
+   true for groups 2, 3 and 4 but not for group 5.** Group 5's machine shapes are delivery-control's
+   `not_recorded`/`not_applicable` tokens and the cnc contract's labels and `cost_provenance`; the
+   audit taxonomy is a design method and Aegis operates no audit store (r3's own ZT-7 says so). The
+   correction does not change the conclusion: the field is still recorded, as a token that names its
+   own absence.
+
+## 9. What is not claimed, and what was not done
+
+- **No ZTAA compliance is claimed**, and no maturity stage is claimed for any control, product or host.
+- No schema, register, gate, tool, skill, template, field list or spec was written. This file is the
+  only added file.
+- No host run, ledger change, measurement run, paid external call, merge or push to `main`. Commands
+  run were read-only: `git rev-parse`, `git cat-file`, `git grep`, and file reads, plus the write of
+  this file on its own branch.
+- r3 was not edited; its corrections are §8 here.
+- This is not a Stage B audit and claims **no ACCEPT**; the independent reviewer's verdict is theirs to
+  give.
+
+## 10. Acceptance criteria (for the implementation audit)
+
+- **AC1** — §2's table has one row per atomic item, and every row names an owner and a location.
+- **AC2** — every quoted line in §3 exists at the cited `origin/main` blob and line (the blob ids are
+  in §1).
+- **AC3** — the counts line states 18 items: 14 ALREADY RECORDED, 4 PARTIALLY, 0 NOT RECORDED.
+- **AC4** — §7 states exactly one allowed outcome, "no contract needed", and lists what would have
+  changed it.
+- **AC5** — no new artifact other than this file is added; the diff is documentation only.
+- **AC6** — `SA-ZTAA-2026-12-12-R3.md` is byte-unchanged (it is outside this repository, in
+  `C:\src\Project Aegis\_A\status\`, and this change does not touch it).
+
+## 11. Timing
+
+| Item | Value |
+| --- | --- |
+| Work item | "Evidence contract gap proof for the ZTAA consequential-action record" (WP3) — a read-only field-by-field test of r3 §3.2 against existing owners |
+| Start | 2026-12-12 23:30:44 America/Los_Angeles (session's first time sample) |
+| Finish (this file) | 2026-12-12 23:53 America/Los_Angeles — first complete draft; editorial corrections followed before the commit, whose time is in the work record |
+| Measured wall time (to the first complete draft) | ≈ 23 minutes from the start above; wall time includes waiting, and no active/wait split was measured |
+| Commit and PR | Made after this file's last write; the exact commit, push and PR timestamps are recorded in the work record under `C:\src\Project Aegis\_A\status\`, not predicted here |
+| Active time | **Not measured.** No timer was run, so no active/wait split is claimed and no comparison with an ETA is made |
