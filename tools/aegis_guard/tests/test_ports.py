@@ -949,6 +949,15 @@ class TestVectorContract(unittest.TestCase):
                 self.assertTrue(vector["unrun_reason"].startswith("UNRUN:"))
                 self.assertTrue(vector["divergence"].startswith("declared-"))
 
+    def test_declared_divergence_floor_column_is_measured(self):
+        """The dx records' floor=allow is executed, not inferred from the data."""
+
+        for vector in DECLARED_DIVERGENCE_VECTORS:
+            with self.subTest(id=vector["id"]):
+                self.assertEqual(
+                    _run_guard(vector, adapter=False), vector["expect"]["floor"]
+                )
+
     def test_declared_divergences_are_not_in_the_conformance_set(self):
         declared = {vector["id"] for vector in DECLARED_DIVERGENCE_VECTORS}
         self.assertEqual(declared & {vector["id"] for vector in ALL_VECTORS}, set())

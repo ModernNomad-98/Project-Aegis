@@ -667,23 +667,83 @@ if command -v realpath >/dev/null 2>&1; then
     fi
 fi
 RP_RESOLVED=''
+# Windows 8.3 short names: MSYS realpath preserves the short spelling, so
+# ".claude/SETTIN~1.JSO" would be compared literally and the protected file's
+# alias would be allowed.  cygpath -l prints the long Windows name; convert it
+# back to a POSIX path and resolve that.  The detection is a spelling test, so a
+# POSIX host that genuinely has a name like "a~1" keeps its old behaviour.  On a
+# Windows/MSYS host, however, the expansion is mandatory: a missing, failing or
+# non-expanding cygpath is a resolution failure and resolve_path fails closed.
+# A guard that has already seen an 8.3-shaped component must never fall through
+# to the literal comparison.
+RP_WINDOWS_HOST=0
+case "$(uname -s 2>/dev/null || :)" in
+    MINGW*|MSYS*|CYGWIN*) RP_WINDOWS_HOST=1 ;;
+esac
+# The Windows environment marker is independent of uname and cygpath, so a
+# minimal MSYS shell whose PATH lacks both still fails closed rather than open.
+if [ "${OS:-}" = "Windows_NT" ]; then
+    RP_WINDOWS_HOST=1
+fi
+if [ "$RP_WINDOWS_HOST" -eq 0 ] && command -v cygpath >/dev/null 2>&1; then
+    # A POSIX-layer shell that ships cygpath is a Windows environment too.
+    RP_WINDOWS_HOST=1
+fi
+# An 8.3 component is a 1-6 character base, "~", the collision number and an
+# optional extension of at most 3 characters.  The earlier *~[0-9]* test also
+# matched ordinary long names such as "archive~2024.txt"; those never take the
+# cygpath branch now.  A component is compared after the normalisation Windows
+# applies to the same file: a trailing dot or space is ignored and an alternate
+# data stream suffix (`:name`) does not change the file the spelling names.
+rp_has_83_component() {
+    case "$1" in
+        *~*) ;;
+        *) return 1 ;;
+    esac
+    printf '%s\n' "$1" | tr '\\' '/' | awk -F/ '
+        {
+            for (i = 1; i <= NF; i++) {
+                name = $i
+                sub(/[ .]+$/, "", name)
+                sub(/:.*$/, "", name)
+                sub(/[ .]+$/, "", name)
+                if (name ~ /^[^~.:]{1,6}~[0-9]+(\.[^~.:]{1,3})?$/) exit 0
+            }
+            exit 1
+        }
+    '
+}
+# rp_expand_83 sets RP_EXPANDED from cygpath, and fails when any step cannot
+# prove an expansion.  The caller re-checks the result, so a cygpath that
+# returns the unresolved short spelling is also a failure.
+rp_expand_83() {
+    RP_EXPANDED=''
+    command -v cygpath >/dev/null 2>&1 || return 1
+    rp_win=$(cygpath -w -l -- "$1" 2>/dev/null) || return 1
+    [ -n "$rp_win" ] || return 1
+    rp_unix=$(cygpath -u -- "$rp_win" 2>/dev/null) || return 1
+    [ -n "$rp_unix" ] || return 1
+    RP_EXPANDED=$rp_unix
+    return 0
+}
 resolve_path() {
     RP_RESOLVED=''
-    # Windows 8.3 short names: MSYS realpath preserves the short spelling, so
-    # ".claude/SETTIN~1.JSO" would be compared literally and the protected
-    # file's alias would be allowed.  cygpath -l prints the long Windows name;
-    # convert it back to a POSIX path and resolve that.  POSIX hosts have no
-    # cygpath (and no 8.3 names), so their argv and behaviour are unchanged.
-    case "$1" in
-        *~[0-9]*)
-            if command -v cygpath >/dev/null 2>&1; then
-                if rp_long_win=$(cygpath -w -l -- "$1" 2>/dev/null) &&
-                    rp_long_unix=$(cygpath -u -- "$rp_long_win" 2>/dev/null); then
-                    set -- "$rp_long_unix"
-                fi
-            fi
-            ;;
-    esac
+    if [ "$#" -ne 1 ]; then
+        # The callers pass exactly one path; silently dropping extra arguments
+        # could hide the path that is actually resolved.
+        return 1
+    fi
+    rp_input=$1
+    if rp_has_83_component "$rp_input" && [ "$RP_WINDOWS_HOST" -eq 1 ]; then
+        if ! rp_expand_83 "$rp_input"; then
+            return 1
+        fi
+        if rp_has_83_component "$RP_EXPANDED"; then
+            return 1
+        fi
+        rp_input=$RP_EXPANDED
+    fi
+    set -- "$rp_input"
     if ! command -v realpath >/dev/null 2>&1; then
         return 1
     fi

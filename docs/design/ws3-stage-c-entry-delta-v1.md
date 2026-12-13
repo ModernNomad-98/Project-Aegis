@@ -388,7 +388,17 @@ executes both ports against the real NTFS names on Windows: the 8.3 alias and th
 junction each deny with the protected-path reason. The sh port additionally
 expands an 8.3 spelling through `cygpath -w -l` before `realpath`, because MSYS
 `realpath` preserves the short spelling; the matrix records stay UNRUN because the
-oracle performs no I/O by contract (§11.6).
+oracle performs no I/O by contract (§11.6). **Fail-closed correction (review
+6317025295 finding 1).** That expansion is no longer best-effort. On a detected
+Windows/MSYS host an 8.3-shaped component requires a successful `cygpath`
+expansion whose result no longer contains an 8.3-shaped component; a missing,
+failing or non-expanding `cygpath` is a typed resolve error (fail closed), never
+the literal allow path. The matcher is component-shaped (1-6 character base,
+`~`, digits, optional extension of at most 3 characters), so ordinary long
+names such as `archive~2024.txt` no longer take the branch.
+`test_8dot3_expansion_failure_fails_closed` executes both simulated failure
+modes and `test_8dot3_expansion_success_still_denies` keeps the correctly
+expanded alias denying.
 
 ---
 
@@ -874,17 +884,21 @@ independent P2 native review (2026-12-12).
 
 | ID | Finding | Disposition at this head | Evidence |
 | --- | --- | --- | --- |
-| 28 | `dx1`/`dx2` record `floor = n/a` and ports UNRUN, while §5.3 requires the ports to deny | **FIXED (data + native proof).** `floor` is now `allow` for both records: the adapter guard denies, the built-in secrets-only floor allows. The ports are executed against the real names by `test_ports_native.py`; the 94-vector matrix keeps `ps1/sh = UNRUN` because the oracle performs no I/O by contract | the Windows native suite (5 tests OK, 112.5 s with Git `sh`) exercises both; `TestVectorContract` 20 tests OK |
-| 29 | `.claude/settings.local.json:zone` and `.claude/settings.foo.json:zone` are port-stricter zones, unregistered | **REGISTERED, one correction; the adapter answer is host-specific.** On Windows: local ADS = oracle deny / guard adapter **deny** / floor allow / ps1 and sh deny, so it is **not** port-stricter than the adapter guard (the finding named it as if it were); foo ADS = oracle deny / guard adapter **allow** / floor allow / ps1 and sh deny, which is the `dc1-17` class. On POSIX the adapter deliberately does not fold an ADS, so both spellings answer allow; the oracle and sh port still deny. `TestSettingsAdsNames` asserts the platform-specific answer rather than a Windows answer on POSIX | covered by the native-suite rows in the table below (Windows 5 OK with Git `sh`; WSL 5 OK with the Windows-only class skipped) |
-| 32 | Native-host 8.3 / junction / ACL evidence open | **CLOSED on a non-elevated Windows host; qualified on an elevated administrator token.** 8.3: ps1 deny, sh deny (before the sh fix below, sh **allowed** the alias — a real fail-open). Junction: ps1 deny, sh deny. ACL: on a non-elevated token an `icacls` deny of read data (`(RD)`) on the line file blocks the read; ps1 exits 2 with `line policy unreadable`, sh exits 2 with the typed `cannot create private line-policy spool` (same fail-closed class, different wording). On an elevated administrator token — the GitHub `windows-latest` runner — Cygwin enables `SeBackupPrivilege` at sh startup, and `FILE_OPEN_FOR_BACKUP_INTENT` opens the denied line file, so the sh read succeeds; the test probes each interpreter's own read path and records that port as a named UNRUN there, while ps1 still asserts the deny because .NET does not use backup intent | `test_acl_unreadable_line_file_is_a_typed_error`; the local Windows native suite with Git `sh` is 5 OK on a non-elevated token, and CI run 48991459795 job 150686821821 is the before state (sh exit 0 / allow); ACL deny removed with `icacls /remove:d`, read back byte-identical at **95 B** (asserted by the test) |
+| 28 | `dx1`/`dx2` record `floor = n/a` and ports UNRUN, while §5.3 requires the ports to deny | **FIXED (data + native proof).** `floor` is now `allow` for both records: the adapter guard denies, the built-in secrets-only floor allows. The ports are executed against the real names by `test_ports_native.py`; the 94-vector matrix keeps `ps1/sh = UNRUN` because the oracle performs no I/O by contract. Review 6317025295 finding 4 (the floor value was data-only) is answered by `TestVectorContract::test_declared_divergence_floor_column_is_measured`, which executes `_run_guard(adapter=False)` for both dx records and asserts the recorded `allow` | the Windows native suite (9 tests OK with Git `sh`) exercises both; `TestVectorContract` 21 tests OK |
+| 29 | `.claude/settings.local.json:zone` and `.claude/settings.foo.json:zone` are port-stricter zones, unregistered | **REGISTERED, one correction; the adapter answer is host-specific.** On Windows: local ADS = oracle deny / guard adapter **deny** / floor allow / ps1 and sh deny, so it is **not** port-stricter than the adapter guard (the finding named it as if it were); foo ADS = oracle deny / guard adapter **allow** / floor allow / ps1 and sh deny, which is the `dc1-17` class. On POSIX the adapter deliberately does not fold an ADS, so both spellings answer allow; the oracle and sh port still deny. `TestSettingsAdsNames` asserts the platform-specific answer rather than a Windows answer on POSIX | covered by the native-suite rows in the table below (Windows 9 OK with Git `sh`; WSL full guard suite 343 tests OK, skipped=30, includes the POSIX ADS assertions) |
+| 32 | Native-host 8.3 / junction / ACL evidence open | **CLOSED on a non-elevated Windows host; qualified on an elevated administrator token.** 8.3: ps1 deny, sh deny (before the sh fix below, sh **allowed** the alias — a real fail-open). Junction: ps1 deny, sh deny. ACL: on a non-elevated token an `icacls` deny of read data (`(RD)`) on the line file blocks the read; ps1 exits 2 with `line policy unreadable`, sh exits 2 with the typed `cannot create private line-policy spool` (same fail-closed class, different wording). On an elevated administrator token — the GitHub `windows-latest` runner — Cygwin enables `SeBackupPrivilege` at sh startup, and `FILE_OPEN_FOR_BACKUP_INTENT` opens the denied line file, so the sh read succeeds; the test probes each interpreter's own read path and records that port as a named UNRUN there, while ps1 still asserts the deny because .NET does not use backup intent | `test_acl_unreadable_line_file_is_a_typed_error`; the local Windows native suite with Git `sh` is 9 OK on a non-elevated token, and CI run 48991459795 job 150686821821 is the before state (sh exit 0 / allow); ACL deny removed with `icacls /remove:d`, read back byte-identical to the rendered fixture with the length compared to `len(self.original_lines)` (review 6317025295 finding 5) |
 | 63 | WS3 Windows sh port 20/84; fix in flight | **FIXED, in main before this lane.** `4581d208` (2026-12-08, ancestor of HEAD) converts `--lines`/`--repo` to the POSIX form for `sh` on Windows; the port also hashes through stdin, so the old backslash form now decides too. Probes at HEAD: forward-slash argv deny exit 2; backslash argv deny exit 2; `sh -n` exit 0. The full 94-vector sh matrix was **not** re-run here (UNRUN) | `git merge-base --is-ancestor 4581d208 HEAD` = true; `test_ports.py::_port_path`; `aegis_guard.sh` sha256-stdin block at the line-policy read |
 
 **The sh 8.3 fix in this lane.** MSYS `realpath -e` preserves an 8.3 short spelling, so
 `.claude/SETTIN~1.JSO` was compared literally and allowed. `resolve_path` now detects an
-8.3-shaped component (`*~[0-9]*`) and, where `cygpath` exists, expands it with
-`cygpath -w -l` and converts the result back with `cygpath -u` before the physical
-resolution. POSIX hosts have neither `cygpath` nor 8.3 names, so their behaviour is
-unchanged. Before/after on the same input: sh `allow` exit 0 -> sh `deny` exit 2.
+8.3-shaped component and, on a Windows/MSYS host, requires `cygpath -w -l` plus
+`cygpath -u` to expand it before the physical resolution; a missing, failing or
+non-expanding `cygpath` is a typed resolve error, not a fall-through. The expanded
+result is re-checked for an 8.3-shaped component, so a `cygpath` that returns the
+short spelling still denies. POSIX hosts have neither `cygpath` nor 8.3 names, so
+their behaviour is unchanged. Before/after on the same input: sh `allow` exit 0 ->
+sh `deny` exit 2; with a simulated expansion failure: sh `allow` exit 0 ->
+sh `deny` exit 2 (review 6317025295 finding 1).
 
 **Tests run (measured in this lane).**
 
@@ -935,13 +949,16 @@ ps1 still asserts) and by the CI red it answers.
 
 | File | Size | sha256 |
 | --- | ---: | --- |
-| `tools/aegis_hooks/aegis_guard.sh` | 46,236 B | `c3877801298cfe4f899175821e9f6225792384101ad8779e98ec053aa55541d5` |
-| `tools/aegis_guard/tests/test_ports.py` | 68,488 B | `fa9f1f565498d3e023b9480fb4cb59b15a673a11f2d14f4403287f5f576ae168` |
-| `tools/aegis_guard/tests/test_ports_native.py` | 13,327 B | `579cd193f9b253edc518ed9fbe59898a8d9d6eab04e4638ac45a42be74cb3810` |
+| `tools/aegis_hooks/aegis_guard.sh` | 48,622 B | `d2db0affd3fc3e8b0c48e8df42f9817ae13af1089ffa268dbefec492c5d6a622` |
+| `tools/aegis_guard/tests/test_ports.py` | 68,870 B | `edf309c6c61d10c9269291b2009c5d9a3e859d7bd366dac42f27f106ecfd1080` |
+| `tools/aegis_guard/tests/test_ports_native.py` | 28,801 B | `dad0434e32badd1d657f55764454cc98e79efdd5bf10a0c245e7a7657f3f61d4` |
 
 **Residuals.** (1) The sh ACL path reports a distinct typed error (spool creation) rather
 than `line policy unreadable`; it is fail-closed and is recorded, not changed. (2) The
-94-vector matrix is UNRUN locally as stated. (3) The sh 8.3 expansion depends on
-`cygpath`; a host without it has no 8.3 namespace to expand (pure POSIX) or is WSL on
-NTFS, where 8.3 aliases are not exposed as names. (4) No issue was created for the
+94-vector matrix is UNRUN locally as stated. (3) The sh 8.3 expansion is mandatory
+on a Windows/MSYS host: `cygpath` missing, failing or returning the unresolved
+spelling fails closed with the typed resolve error, and the expanded result is
+re-checked for an 8.3-shaped component. A pure POSIX host has no 8.3 namespace, and
+WSL on NTFS does not expose 8.3 aliases as names, so neither takes the branch.
+(4) No issue was created for the
 corrected #29 row; the owner's issue-creation permission is not recorded.

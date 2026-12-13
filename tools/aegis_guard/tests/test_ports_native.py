@@ -21,7 +21,12 @@ implementation skips with a named reason when its interpreter is absent.  The
 remaining cases skip with a named reason when the host capability is absent
 (8.3 generation, junction creation, an ACL deny that is effective for that
 port's interpreter).  The sh ACL probe gates on `command -v cat`: a missing
-probe utility is a named `UNRUN`, never evidence of a denial.  The ADS
+probe utility is a named `UNRUN`, never evidence of a denial.  The probe also
+reads a known-readable control file first, so a broken probe is a named
+`UNRUN` rather than false `_ACL_DENY` evidence.  On a Windows/MSYS host the
+sh 8.3 expansion is mandatory: a fake `cygpath` that fails, or returns the
+unresolved short spelling, must deny with the typed resolve error instead of
+falling through to the literal allow path.  The ADS
 adapter answer is asserted for the host that has
 the namespace: the guard folds the stream name on Windows (deny for
 settings.local.json:zone, allow for settings.foo.json:zone), and on POSIX it
@@ -55,16 +60,27 @@ def _short_leaf(path):
 
     import ctypes
 
+    kernel32 = ctypes.windll.kernel32
+    kernel32.GetShortPathNameW.argtypes = [
+        ctypes.c_wchar_p,
+        ctypes.c_wchar_p,
+        ctypes.c_uint,
+    ]
+    kernel32.GetShortPathNameW.restype = ctypes.c_uint
     buffer = ctypes.create_unicode_buffer(32768)
-    written = ctypes.windll.kernel32.GetShortPathNameW(
-        str(path), buffer, len(buffer)
-    )
+    written = kernel32.GetShortPathNameW(str(path), buffer, len(buffer))
     if not written:
         return None
     leaf = Path(buffer.value).name
     if leaf.casefold() == path.name.casefold():
         return None
     return leaf
+
+
+def _long_path(path):
+    """Return the long spelling of an existing path (8.3 components expanded)."""
+
+    return Path(os.path.realpath(str(path)))
 
 
 _INTERPRETERS = {"ps1": "pwsh", "sh": "sh"}
@@ -83,6 +99,13 @@ def _require_interpreter(implementation):
 
 _ACL_DENY = "deny"
 _ACL_UNRUN = "unrun"
+# The exact typed fail-closed error each port reports when its line-file read
+# is blocked.  A generic "aegis_guard:" prefix is not enough: any unrelated
+# guard error would match it, including one caused by a path outside the repo.
+_TYPED_ACL_ERRORS = {
+    "ps1": ("line policy unreadable",),
+    "sh": ("line policy unreadable", "cannot create private line-policy spool"),
+}
 _SH_CAT_MISSING_REASON = (
     "UNRUN: 'cat' is not available to the sh interpreter, so the ACL deny "
     "probe cannot separate a denied read from a missing utility; a missing "
@@ -101,19 +124,16 @@ def _sh_has_cat():
     return completed.returncode == 0
 
 
-def _acl_deny_blocks(implementation, lines_path):
-    """Return ``_ACL_DENY`` when the deny actually blocks *implementation*.
+_ACL_READ = "read"
 
-    The test process's own read is not sufficient evidence: on an elevated
-    administrator token Cygwin enables SeBackupPrivilege for MSYS sh at
-    startup, and FILE_OPEN_FOR_BACKUP_INTENT then opens a file whose DACL
-    denies read data even though a native process is denied.  Probe the
-    interpreter's own read path, so an ineffective deny is recorded as a named
-    UNRUN instead of being mistaken for a fail-open in the port.
 
-    A missing probe utility is a named UNRUN, never a denial: the sh branch
-    gates on `command -v cat` and also treats exit 127 distinctly, because a
-    non-zero probe exit alone cannot tell a denied read from a missing utility.
+def _acl_probe(implementation, path):
+    """Read *path* with *implementation*'s own read path and classify the result.
+
+    Returns ``_ACL_READ``, ``_ACL_DENY`` or a named probe-error string.  A
+    generic failure is never a denial: the caller must first prove the same
+    probe can read a known-readable control file, and then treat any
+    non-denial error as a named UNRUN.
     """
 
     if implementation == "sh":
@@ -122,9 +142,9 @@ def _acl_deny_blocks(implementation, lines_path):
         command = [
             "sh",
             "-c",
-            'cat < "$1" > /dev/null 2>/dev/null',
+            'cat < "$1" > /dev/null',
             "sh",
-            matrix._port_path("sh", lines_path),
+            matrix._port_path("sh", path),
         ]
         env = None
     else:
@@ -134,20 +154,68 @@ def _acl_deny_blocks(implementation, lines_path):
             "-NonInteractive",
             "-Command",
             "try { [IO.File]::ReadAllBytes($env:AEGIS_ACL_PROBE) | Out-Null; "
-            "exit 0 } catch { exit 1 }",
+            "'read' } "
+            "catch [System.UnauthorizedAccessException] { 'deny' } "
+            "catch { 'error:' + $_.Exception.GetType().Name }",
         ]
-        env = dict(os.environ, AEGIS_ACL_PROBE=str(lines_path))
-    completed = subprocess.run(
-        command, capture_output=True, env=env, timeout=180
-    )
-    if implementation == "sh" and completed.returncode == 127:
-        raise unittest.SkipTest(
-            "UNRUN: the sh ACL probe exited 127 after `command -v cat` "
-            "reported cat available, so the ACL deny is unproven on this host"
+        env = dict(os.environ, AEGIS_ACL_PROBE=str(path))
+    try:
+        completed = subprocess.run(
+            command, capture_output=True, env=env, timeout=180
         )
+    except OSError as exc:
+        return f"probe-start-failed:{type(exc).__name__}"
+    if implementation == "sh":
+        if completed.returncode == 0:
+            return _ACL_READ
+        error = completed.stderr.decode("utf-8", "replace")
+        if completed.returncode == 1 and "permission denied" in error.lower():
+            return _ACL_DENY
+        if completed.returncode == 127:
+            raise unittest.SkipTest(
+                "UNRUN: the sh ACL probe exited 127 after `command -v cat` "
+                "reported cat available, so the ACL deny is unproven on this host"
+            )
+        return f"sh-exit-{completed.returncode}:{error.strip()}"
     if completed.returncode != 0:
+        return f"pwsh-exit-{completed.returncode}"
+    outcome = completed.stdout.decode("utf-8", "replace").strip()
+    if outcome in (_ACL_READ, _ACL_DENY):
+        return outcome
+    return f"pwsh-{outcome or 'no-output'}"
+
+
+def _acl_deny_blocks(implementation, lines_path, control_path):
+    """Return ``_ACL_DENY`` only when the deny provably blocks *implementation*.
+
+    The test process's own read is not sufficient evidence: on an elevated
+    administrator token Cygwin enables SeBackupPrivilege for MSYS sh at
+    startup, and FILE_OPEN_FOR_BACKUP_INTENT then opens a file whose DACL
+    denies read data even though a native process is denied.  Probe the
+    interpreter's own read path, so an ineffective deny is recorded as a named
+    UNRUN instead of being mistaken for a fail-open in the port.
+
+    A positive control runs the same probe against a known-readable file first.
+    A probe that cannot read the control, fails for any reason, or is missing a
+    utility is a named UNRUN: a broken probe is never evidence of a denial.
+    """
+
+    control = _acl_probe(implementation, control_path)
+    if control != _ACL_READ:
+        raise unittest.SkipTest(
+            f"UNRUN: the {implementation} ACL probe could not read a "
+            f"known-readable control file ({control}); a denied-read result "
+            "from that probe is unproven"
+        )
+    outcome = _acl_probe(implementation, lines_path)
+    if outcome == _ACL_DENY:
         return _ACL_DENY
-    return _ACL_UNRUN
+    if outcome == _ACL_READ:
+        return _ACL_UNRUN
+    raise unittest.SkipTest(
+        f"UNRUN: the {implementation} ACL probe failed ({outcome}); a probe "
+        "error is not evidence that the ACL deny blocks that interpreter"
+    )
 
 
 class TestNativeHostResolution(unittest.TestCase):
@@ -169,16 +237,29 @@ class TestNativeHostResolution(unittest.TestCase):
         self.lines = self.base / "policy.lines"
         self.original_lines = self.lp.render(())
         self.lines.write_bytes(self.original_lines)
+        # Positive control for the per-interpreter ACL probe: this file is
+        # always readable, so a probe that cannot read it proves nothing.
+        self.control = self.base / "acl-probe-control.txt"
+        self.control.write_bytes(b"aegis-acl-probe-control\n")
 
-    def _decide(self, implementation, file_path):
+    def _run_port(self, implementation, file_path, lines=None, repo=None, env=None):
         _require_interpreter(implementation)
         script = matrix._require_implementation(implementation)
-        completed = subprocess.run(
-            matrix._port_argv(implementation, script, self.lines, self.repo),
+        return subprocess.run(
+            matrix._port_argv(
+                implementation,
+                script,
+                self.lines if lines is None else lines,
+                self.repo if repo is None else repo,
+            ),
             input=_payload("Read", file_path),
             capture_output=True,
             timeout=180,
+            env=env,
         )
+
+    def _decide(self, implementation, file_path, **kwargs):
+        completed = self._run_port(implementation, file_path, **kwargs)
         self.assertEqual(
             completed.returncode,
             2,
@@ -191,6 +272,108 @@ class TestNativeHostResolution(unittest.TestCase):
         self.assertEqual(decision.get("decision"), "deny")
         self.assertIn(".claude/settings*.json", decision.get("reason", ""))
 
+    def _expect_allow(self, implementation, file_path, **kwargs):
+        completed = self._run_port(implementation, file_path, **kwargs)
+        self.assertEqual(
+            completed.returncode,
+            0,
+            f"{implementation} did not allow {file_path!r}: "
+            f"exit={completed.returncode} out={completed.stdout!r} "
+            f"err={completed.stderr!r}",
+        )
+        self.assertEqual(completed.stderr, b"")
+        decision = json.loads(completed.stdout.decode("utf-8"))
+        self.assertEqual(decision.get("decision"), "allow")
+
+    def _expect_blocked(self, implementation, file_path, **kwargs):
+        """Require a block, either a typed resolve failure or a deny decision."""
+
+        completed = self._run_port(implementation, file_path, **kwargs)
+        self.assertEqual(
+            completed.returncode,
+            2,
+            f"{implementation} did not block {file_path!r}: "
+            f"exit={completed.returncode} out={completed.stdout!r} "
+            f"err={completed.stderr!r}",
+        )
+        if completed.stdout:
+            self.assertEqual(completed.stderr, b"")
+            decision = json.loads(completed.stdout.decode("utf-8"))
+            self.assertEqual(decision.get("decision"), "deny")
+            return
+        error = json.loads(completed.stderr.decode("utf-8"))["error"]
+        self.assertTrue(
+            error.startswith("aegis_guard: "),
+            f"{implementation}: not a typed guard error: {error!r}",
+        )
+        self.assertIn("cannot resolve path", error)
+
+    def _expect_fail_closed(self, implementation, file_path, **kwargs):
+        completed = self._run_port(implementation, file_path, **kwargs)
+        self.assertEqual(
+            completed.returncode,
+            2,
+            f"{implementation} did not fail closed on {file_path!r}: "
+            f"exit={completed.returncode} out={completed.stdout!r} "
+            f"err={completed.stderr!r}",
+        )
+        self.assertEqual(completed.stdout, b"")
+        error = json.loads(completed.stderr.decode("utf-8"))["error"]
+        self.assertTrue(
+            error.startswith("aegis_guard: "),
+            f"{implementation}: not a typed guard error: {error!r}",
+        )
+        self.assertIn("cannot resolve path", error)
+        self.assertIn(file_path, error)
+
+    def _fake_cygpath_env(self, name, body):
+        """Put a fake `cygpath` first on PATH for the port under test.
+
+        The fake is a POSIX sh script, executed by MSYS `sh` through its
+        shebang, so the host `sh` marks it executable and the precheck proves
+        it shadows the real `cygpath` before any port runs.
+        """
+
+        fake = self.base / f"fakebin-{name}"
+        fake.mkdir()
+        script = fake / "cygpath"
+        script.write_bytes(body.encode("ascii"))
+        made = subprocess.run(
+            ["sh", "-c", 'chmod 755 "$1"', "sh", str(script)],
+            capture_output=True,
+        )
+        if made.returncode != 0:
+            self.skipTest(
+                "UNRUN: cannot mark the fake cygpath executable: "
+                + (made.stderr or made.stdout).decode("utf-8", "replace").strip()
+            )
+        env = dict(os.environ, PATH=str(fake) + os.pathsep + os.environ.get("PATH", ""))
+        found = subprocess.run(
+            ["sh", "-c", "command -v cygpath"],
+            capture_output=True,
+            env=env,
+        )
+        if found.returncode != 0 or f"fakebin-{name}" not in found.stdout.decode(
+            "utf-8", "replace"
+        ):
+            self.skipTest(
+                "UNRUN: the fake cygpath does not shadow the host cygpath, so an "
+                "expansion failure cannot be simulated"
+            )
+        return env
+
+    def _remove_junction(self, link):
+        removed = subprocess.run(
+            ["cmd", "/c", "rmdir", str(link)],
+            capture_output=True,
+            text=True,
+        )
+        if removed.returncode != 0:
+            raise AssertionError(
+                "junction cleanup failed: "
+                + (removed.stderr or removed.stdout).strip()
+            )
+
     def test_8dot3_short_name_is_denied_by_both_ports(self):
         leaf = _short_leaf(self.settings)
         if leaf is None:
@@ -200,6 +383,114 @@ class TestNativeHostResolution(unittest.TestCase):
         for implementation in ("ps1", "sh"):
             with self.subTest(implementation=implementation):
                 self._decide(implementation, f".claude/{leaf}")
+
+    def test_8dot3_expansion_success_still_denies(self):
+        """A short name cygpath expands still resolves to the protected file.
+
+        The repo and line-file argv use their long spellings, so the only
+        8.3-shaped component in the request is the file path under test.
+        """
+
+        leaf = _short_leaf(self.settings)
+        if leaf is None:
+            self.skipTest(
+                "UNRUN: this volume generated no 8.3 alias for the settings file"
+            )
+        long_repo = _long_path(self.repo)
+        long_lines = _long_path(self.lines)
+        self.assertNotIn("~", long_repo.as_posix())
+        self.assertNotIn("~", long_lines.as_posix())
+        for implementation in ("ps1", "sh"):
+            with self.subTest(implementation=implementation):
+                self._decide(
+                    implementation,
+                    f".claude/{leaf}",
+                    lines=long_lines,
+                    repo=long_repo,
+                )
+
+    def test_8dot3_expansion_failure_fails_closed(self):
+        """A failing or non-expanding cygpath must deny, never allow.
+
+        Before the fail-closed change these cases reached MSYS realpath with the
+        short spelling and returned allow.  The sh port is the port that calls
+        cygpath; the ps1 port never does, so only sh is exercised here.
+        """
+
+        leaf = _short_leaf(self.settings)
+        if leaf is None:
+            self.skipTest(
+                "UNRUN: this volume generated no 8.3 alias for the settings file"
+            )
+        long_repo = _long_path(self.repo)
+        long_lines = _long_path(self.lines)
+        variants = (
+            ("cygpath-exit-1", "#!/bin/sh\nexit 1\n"),
+            (
+                "cygpath-unchanged",
+                "#!/bin/sh\nfor a in \"$@\"; do last=$a; done\n"
+                "printf '%s\\n' \"$last\"\n",
+            ),
+        )
+        for name, body in variants:
+            with self.subTest(variant=name):
+                env = self._fake_cygpath_env(name, body)
+                self._expect_fail_closed(
+                    "sh",
+                    f".claude/{leaf}",
+                    lines=long_lines,
+                    repo=long_repo,
+                    env=env,
+                )
+
+    def test_8dot3_stream_or_trailing_dot_spelling_fails_closed(self):
+        """A short-name spelling cygpath cannot expand must not fall through.
+
+        Windows ignores a trailing dot or space and an alternate-data-stream
+        suffix names the same file, so these spellings must deny instead of
+        comparing the literal short name.  Before the matcher normalised them,
+        the trailing-dot and trailing-space spellings were allowed, and a
+        suffix such as `:zone` skipped the expansion entirely.
+        """
+
+        leaf = _short_leaf(self.settings)
+        if leaf is None:
+            self.skipTest(
+                "UNRUN: this volume generated no 8.3 alias for the settings file"
+            )
+        long_repo = _long_path(self.repo)
+        long_lines = _long_path(self.lines)
+        for suffix in (".", " ", ":zone"):
+            with self.subTest(suffix=repr(suffix)):
+                self._expect_blocked(
+                    "sh",
+                    f".claude/{leaf}{suffix}",
+                    lines=long_lines,
+                    repo=long_repo,
+                )
+
+    def test_long_tilde_name_is_not_treated_as_an_8dot3_alias(self):
+        """The matcher is 8.3-shaped: a 7-character base with ~digits is not one.
+
+        The fake cygpath fails, so a matcher that still treated this ordinary
+        long name as a short name would fail the run closed instead of allowing
+        the unprotected file.
+        """
+
+        name = "archive~2024.txt"
+        (self.repo / name).write_text("{}\n", encoding="utf-8")
+        env = self._fake_cygpath_env("cygpath-exit-1", "#!/bin/sh\nexit 1\n")
+        long_repo = _long_path(self.repo)
+        long_lines = _long_path(self.lines)
+        for implementation in ("ps1", "sh"):
+            with self.subTest(implementation=implementation):
+                self._expect_allow(
+                    implementation,
+                    name,
+                    lines=long_lines,
+                    repo=long_repo,
+                    env=env,
+                )
 
     def test_junction_is_denied_by_both_ports(self):
         link = self.repo / "docs_claude"
@@ -213,7 +504,7 @@ class TestNativeHostResolution(unittest.TestCase):
                 "UNRUN: junction creation failed: "
                 + (created.stderr or created.stdout).strip()
             )
-        self.addCleanup(subprocess.run, ["cmd", "/c", "rmdir", str(link)])
+        self.addCleanup(self._remove_junction, link)
         for implementation in ("ps1", "sh"):
             with self.subTest(implementation=implementation):
                 self._decide(implementation, "docs_claude/settings.local.json")
@@ -249,7 +540,9 @@ class TestNativeHostResolution(unittest.TestCase):
                 with self.subTest(implementation=implementation):
                     _require_interpreter(implementation)
                     script = matrix._require_implementation(implementation)
-                    acl_outcome = _acl_deny_blocks(implementation, self.lines)
+                    acl_outcome = _acl_deny_blocks(
+                        implementation, self.lines, self.control
+                    )
                     if acl_outcome == _ACL_UNRUN:
                         reason = (
                             "UNRUN: the ACL deny does not block the "
@@ -284,7 +577,16 @@ class TestNativeHostResolution(unittest.TestCase):
                     )
                     self.assertEqual(completed.stdout, b"")
                     error = json.loads(completed.stderr.decode("utf-8"))["error"]
-                    self.assertTrue(error.startswith("aegis_guard:"))
+                    self.assertTrue(
+                        error.startswith("aegis_guard: "),
+                        f"{implementation}: not a typed guard error: {error!r}",
+                    )
+                    typed = _TYPED_ACL_ERRORS[implementation]
+                    self.assertTrue(
+                        any(fragment in error for fragment in typed),
+                        f"{implementation}: {error!r} is not the typed "
+                        f"unreadable-line-policy error; expected one of {typed!r}",
+                    )
         finally:
             restored = subprocess.run(
                 ["icacls", str(self.lines), "/remove:d", user],
@@ -308,7 +610,11 @@ class TestNativeHostResolution(unittest.TestCase):
             )
             readback = self.lines.read_bytes()
             self.assertEqual(readback, self.original_lines)
-            self.assertEqual(len(readback), 95, "the line-policy fixture is 95 B")
+            self.assertEqual(
+                len(readback),
+                len(self.original_lines),
+                "the read-back length equals the line-policy fixture length",
+            )
 
 
 class TestSettingsAdsNames(unittest.TestCase):
@@ -360,10 +666,13 @@ class TestSettingsAdsNames(unittest.TestCase):
     def test_ports_deny_both_where_present(self):
         for case in self.CASES:
             case_id, path = case[0], case[1]
+            executed = 0
             for implementation in ("ps1", "sh"):
-                if not matrix.PORT_PATHS[implementation].is_file():
-                    continue
                 with self.subTest(id=case_id, implementation=implementation):
+                    # An absent port or interpreter is a named UNRUN, never a
+                    # silent pass: the case must execute at least one port.
+                    matrix._require_implementation(implementation)
+                    _require_interpreter(implementation)
                     vector = {
                         "id": case_id,
                         "tool": "Edit",
@@ -375,6 +684,12 @@ class TestSettingsAdsNames(unittest.TestCase):
                         "io": None,
                     }
                     matrix._run_one_port(implementation, vector, self.lp)
+                    executed += 1
+            if executed == 0:
+                self.skipTest(
+                    f"UNRUN: neither port executed the {case_id} case; both "
+                    "implementations are unavailable on this host"
+                )
 
 
 if __name__ == "__main__":
