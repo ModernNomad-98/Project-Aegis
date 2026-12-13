@@ -9,15 +9,17 @@
 | F13 authority | Monitor ruling, issue #1352 [comment 7668161318](https://github.com/ModernNomad-98/Project-Aegis/issues/1352#issuecomment-7668161318), 2026-12-12 23:25 PST: **add the duplicate-check citations to the inventory and retain AZ-8** |
 | Authored by | DeepSeek V4 Flash — DeepSeek Harness subagent, agent `zt-wp1`, configured route `deepseek-flash`; the serving model is **not independently observable** from inside this session |
 | Written | 2026-12-12, America/Los_Angeles |
-| Scope | Errata only. No r3 edit, no implementation, no page drafted, no host run, no measurement, no ledger change, no paid external call, no merge. **No ZTAA compliance is claimed.** |
-| Working record | `C:\src\Project Aegis\_A\status\WP1-ZTAA-R3-ERRATA-RECORD-2026-12-12.md`, outside this repository; it carries this file's bytes and sha256 |
+| Scope | Errata only. No r3 edit, no implementation, no page drafted, no host session, no formal ZTAA/product measurement, no ledger change, no paid external call, no merge; only read-only file identity checks were performed. **No ZTAA compliance is claimed.** |
+| Working record | `<controlled-record-area>\_A\status\WP1-ZTAA-R3-ERRATA-RECORD-2026-12-12.md`, outside this repository in the owner's controlled record area; it carries this file's bytes and sha256 |
+
+**Record access.** The records named in this page — r3, r2, the Stage B audit and this page's working record — are held outside this repository by the owner in the controlled record area labelled `<controlled-record-area>` and are not copied into this change. The owner makes them available to the reviewer on request. The independent SD-F reviewer verified r3's digest (`dfaf85ed…e473`) against the held record ([comment 7679123273](https://github.com/ModernNomad-98/Project-Aegis/pull/1378#issuecomment-7679123273)).
 
 ## 1. Read this with r3: r3 is unchanged and hash-pinned
 
 **r3 is unchanged and hash-pinned.** This errata does not edit, re-cut, re-seal or supersede
 `SA-ZTAA-2026-12-12-R3.md`. That file is **104,610 bytes over 966 lines**, sha256
-`dfaf85eddbca4652dfaa09ca08716a37908ed10efdaebc8e2553057a8d53e473`. It lives outside this repository at
-`C:\src\Project Aegis\_A\status\SA-ZTAA-2026-12-12-R3.md`, is not part of this change, and no byte of it is
+`dfaf85eddbca4652dfaa09ca08716a37908ed10efdaebc8e2553057a8d53e473`. It lives outside this repository in the owner's controlled record area at
+`<controlled-record-area>\_A\status\SA-ZTAA-2026-12-12-R3.md`, is not part of this change, and no byte of it is
 modified. The Stage B ACCEPT is bound to that digest and remains bound to it; this page creates no new revision and
 no new digest.
 
@@ -92,7 +94,7 @@ opens "**The page also carries the text the acceptance rows test (F11).**" (L362
 Insert clause (h) **after clause (g)** and **before** the final sentence "Without this clause the rows would test page
 text the file inventory never requires."
 
-**The corrected paragraph, in full.** This replaces r3 L362–L370. Line wrapping is not significant; the wording is.
+**The corrected paragraph, in full.** This is the corrected reading of r3 L362–L370. Line wrapping is not significant; the wording is.
 
 ```text
 **The page also carries the text the acceptance rows test (F11, F13).** The file inventory is not just
@@ -109,11 +111,11 @@ lane (`issues/910`), and the four other work areas by path — `aegis-enforcemen
 (AZ-8). Without this clause the rows would test page text the file inventory never requires.
 ```
 
-**The minimal diff against r3.** Three changes, no others:
+**The minimal difference from r3.** Three changes, no others:
 
-1. The lead-in label `(F11)` becomes `(F11, F13)`, so the clause's traceability matches what it now carries.
-2. The list's final joiner `; and (g)` becomes `; (g)`, because (g) is no longer last.
-3. `; and (h) … (AZ-8)` is inserted after `(AZ-9)` and before `. Without this clause`.
+1. The lead-in label `(F11)` would become `(F11, F13)`, so the clause's traceability matches what it now carries.
+2. The list's final joiner `; and (g)` would become `; (g)`, because (g) is no longer last.
+3. `; and (h) … (AZ-8)` would be inserted after `(AZ-9)` and before `. Without this clause`.
 
 Clause (h) is the only **added requirement**. Nothing in (d)–(g) is reworded, weakened or removed.
 
@@ -121,12 +123,19 @@ Clause (h) is the only **added requirement**. Nothing in (d)–(g) is reworded, 
 
 - AZ-8's `requirements` stays `["E1"]`; its `kind` stays `fail-before`; its criterion and its seven-token closure
   are unchanged; its ID stays AZ-8.
-- The tag is now true on the artifact: the page inventory requires the citations the row tests, so a page built to
-  §3.1(d)–(h) can satisfy AZ-8 at Stage D instead of failing it.
+- The tag is now true for a page built to §3.1(d)–(h); r3 itself is unchanged. The page inventory requires the
+  citations the row tests, so such a page can satisfy AZ-8 at Stage D instead of failing it.
 - **Residual recorded, not silently rewritten:** AZ-8's closure names no path and no revision (F13's second half). The
-  ruling retains AZ-8 unchanged, so this errata does not edit the row. Read the closure's scope as
-  `docs/zero-trust-agent-architecture-crosswalk.md` at the candidate head AZ-4 records (its base and head). When r3 is
-  next re-cut, add that path to the closure; today it is a recorded follow-up, not an applied change.
+  ruling retains AZ-8 unchanged, so this errata does not edit the row. When r3 is next re-cut, add the path to the
+  closure; today it is a recorded follow-up, not a row change.
+- **Stage D execution rule — page-scoped per-token greps (binding for this closure until r3 is re-cut):** do not run the closure as one repo-wide
+  command. Run each of the seven greps separately, page-scoped to the crosswalk page at the candidate head, for
+  example `git grep -c -F '<token>' -- docs/zero-trust-agent-architecture-crosswalk.md`, once for each of the
+  tokens `issues/1345`, `7642317241`, `issues/910`, `aegis-enforcement`, `resource_audit`,
+  `behavioral_eval_runner` and `consumer-readiness`. Each command must count exactly one matching line in that
+  page; a missing page (git grep exit 1), a zero count, or a count other than 1 is FAIL. The page scope excludes
+  this errata file: a repo-wide grep, or any run that includes this errata, is not a pass. At `b3e5c88` the page is
+  absent, so all seven commands exit 1 and the closure is not a pass; §5 row 17 records that negative control.
 - No other acceptance row changes. In particular AZ-10 and AZ-12 keep their record-scoped closures.
 
 ### 2.6 Consequential readings elsewhere in r3
@@ -150,7 +159,7 @@ may restate or cite the duplicate check that r3 already records in §6; it adds 
 citing that work. It must not claim ZTAA compliance, must not reopen the #1345 pilot's verdict, and must not convert
 "cites" into "is accepted by" — the citations are routing evidence, not approvals.
 
-## 3. F12 — two cited figures in r3's own fold log
+## 3. F12 — two cited figures in r3's header and fold log
 
 F12 is a record-keeping defect in r3, not a defect in the reconciliation's reasoning. Both figures are corrected here
 and neither changes a conclusion.
@@ -204,7 +213,7 @@ Read naturally beside `tools/aegis_guard/cli.py`, "README" resolves to `tools/ae
 but has **no** section titled "What the check does"; its headings are "## Exit contract" at L36 and "## Policy:
 `aegis.policy/1`" at L57, so its L31–L57 falls in different sections. The cited section exists only in
 **`docs/aegis-enforcement/README.md`**, where "## What the check does" is the heading at **L31** and the next heading,
-"## Exit contract", is at **L59** — so L31–L57 is that section's body.
+"## Exit contract", is at **L59** — so L31–L57 falls within that section.
 
 **Corrected N6 row (only the citation changes):**
 
@@ -231,13 +240,15 @@ status must be named by its token.
 > no classification or runtime record of what the model saw was found by search (crosswalk ZT-5 **not-built**; §2.5
 > F7); local logs are not a durable audit store.
 
-### 4.3 The count: three citation instances, all corrected
+### 4.3 The count: three citation instances corrected, with a possible fourth unresolved
 
 The Stage B audit records F14 as "two citations that do not resolve under their natural reading", with bullets (a) and
 (b). The monitor's 22:14 PST summary ([comment 7667279822](https://github.com/ModernNomad-98/Project-Aegis/issues/1352#issuecomment-7667279822))
 describes "three citations". This errata counts the three citation instances as: (i) the README **path** the N6 cell's
 bare word implies, (ii) the **section and line range** that belongs to that path and not to `tools/aegis_guard/README.md`,
-and (iii) the **F7 token** used where a status token belongs. All three are corrected above. If a fourth citation was
+and (iii) the **F7 token** used where a status token belongs. The mapping is (i) and (ii) are F14(a); (iii) is F14(b).
+Instance (ii) is resolved by reattaching the existing range to the corrected path, not by changing the range. All three
+are corrected above. If a fourth citation was
 intended, the finding text does not identify it; it is recorded here as **unresolved and not invented**, for the
 reviewer to name rather than for this record to guess.
 
@@ -247,22 +258,23 @@ Every figure above was re-measured this turn at the base revision; commands were
 
 | # | What was checked | Command (PowerShell, from the worktree at `37df3d7e`) | Observed |
 | --- | --- | --- | --- |
-| 1 | r3 identity | `(Get-Item 'C:\src\Project Aegis\_A\status\SA-ZTAA-2026-12-12-R3.md').Length`; `(Get-FileHash -Algorithm SHA256 <same>).Hash`; `(Get-Content <same>).Count` | `104610`; `dfaf85ed…e473`; `966` |
+| 1 | r3 identity | `(Get-Item '<controlled-record-area>\_A\status\SA-ZTAA-2026-12-12-R3.md').Length`; `(Get-FileHash -Algorithm SHA256 <same>).Hash`; `(Get-Content <same>).Count` | `104610`; `dfaf85ed…e473`; `966` |
 | 2 | r2 identity | `(Get-Item '…\SA-ZTAA-2026-12-12-R2.md').Length`; `(Get-FileHash -Algorithm SHA256 <same>).Hash` | `78147`; `1ac858b5…508c7` |
 | 3 | Wrong byte count locations | `Select-String -Path <r3> -SimpleMatch '78,127 B'` | L6, L923 only |
 | 4 | The 78,127-byte artifact | `(Get-Item '…\zt-ztaa-r2-2026-12-12\r2_with_rows.md').Length`; `(Get-FileHash <same>).Hash` | `78127`; `54fe2cbb…e0f5` |
-| 5 | r2 phrase count | `(Select-String -Path <r2> -Pattern 'establishes baselines' -AllMatches).Count` | `1`, at L611 |
+| 5 | r2 phrase count | `(Select-String -Path <r2> -Pattern 'establishes baselines' -AllMatches).Matches.Count` | `1`, at L611 |
 | 6 | r2 L544 wording | `(Get-Content <r2>)[543]` | "…the three baselines it establishes (M1, M5, M6)…" |
 | 7 | r3 phrase count | `Select-String -Path <r3> -SimpleMatch 'establishes baselines'` | L933 only (the fold-log row) |
 | 8 | §3.1 content list | `Select-String -Path <r3> -SimpleMatch 'The page also carries the text the acceptance rows test'` | L362; list runs to L370 |
-| 9 | AZ-8 rows | `Select-String -Path <r3> -SimpleMatch '"id":"AZ-8"'`; `… -SimpleMatch '\| AZ-8 \|'` | L841 (JSON); L867 (table; L884 is the digest row) |
-| 10 | N6 cell | `Select-String -Path <r3> -SimpleMatch '\| N6 \| Caller identity'` | L322 |
-| 11 | ZT-5 example row | `Select-String -Path <r3> -SimpleMatch '\| ZT-5 Data \|'` | L538 |
+| 9 | AZ-8 rows | `Select-String -Path <r3> -SimpleMatch '"id":"AZ-8"'`; `… -Pattern '\x7C AZ-8 \x7C'` | L841 (JSON); L867 and L884 (table row and its digest row) |
+| 10 | N6 cell | `Select-String -Path <r3> -Pattern '\x7C N6 \x7C Caller identity'` | L322 |
+| 11 | ZT-5 example row | `Select-String -Path <r3> -Pattern '\x7C ZT-5 Data \x7C'` | L538 |
 | 12 | "(d)–(g)" occurrences | `Select-String -Path <r3> -SimpleMatch '(d)–(g)'` | L413, L637, L658, L935 |
-| 13 | Cited README section | `git show origin/main:docs/aegis-enforcement/README.md` (heading scan) | "## What the check does" L31; "## Exit contract" L59 |
-| 14 | Implied README has no such section | `git show origin/main:tools/aegis_guard/README.md` (heading scan) | "## Exit contract" L36; "## Policy: `aegis.policy/1`" L57 |
+| 13 | Cited README section | `git grep -n '^## ' 37df3d7e -- docs/aegis-enforcement/README.md` | 10 headings; "## What the check does" L31; "## Exit contract" L59 |
+| 14 | Implied README has no such section | `git grep -n '^## ' 37df3d7e -- tools/aegis_guard/README.md` | 7 headings; "## Exit contract" L36; "## Policy: `aegis.policy/1`" L57 |
 | 15 | All three cited paths exist | `git cat-file -e origin/main:tools/aegis_guard/cli.py`; `…:tools/aegis_guard/README.md`; `…:docs/aegis-enforcement/README.md` | all exit 0 |
-| 16 | This page is not a protected path | the workflow's own 371-character `gate_pattern` (extracted from `.github/workflows/validate-skills.yml`) applied to `docs/design/ztata-r3-errata-2026-12-12.md` | `match=False`; controls `scripts/validate-skills.py` → `True`, `.claude/settings.json` → `True` |
+| 16 | This page is not a protected path | `$p=[regex]::Match((Get-Content .github/workflows/validate-skills.yml -Raw),"gate_pattern='([^']+)'").Groups[1].Value; $p.Length; foreach($s in @('docs/design/ztata-r3-errata-2026-12-12.md','scripts/validate-skills.py','.claude/settings.json')){ [regex]::IsMatch($s,$p) }` | `371`; page `False`; controls `scripts/validate-skills.py` `True`, `.claude/settings.json` `True` |
+| 17 | AZ-8 scoped closure negative control | `git grep -c -F '<token>' b3e5c88 -- docs/zero-trust-agent-architecture-crosswalk.md`, once for each of the seven tokens | all seven: no output, exit `1` — page absent, so **not a pass**; the errata is excluded by the page scope |
 
 ## 6. What this errata does not do, and does not claim
 
