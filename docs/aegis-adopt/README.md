@@ -228,7 +228,7 @@ removes a path it does not recognise without `--force`.
 | Known removals only | Unadopt removes the four known `.aegis` files, empty adopt-created marker files, and empty directories adopt created; unknown paths require `--force` and are left in place. |
 | Transactional | Adopt and unadopt snapshot target bytes/modes and roll back on failure. |
 | Schema gate | Normal unadopt requires `aegis.adopt/1`; `--force` is limited to missing project metadata with leftover blocks/known files. |
-| Starter-receipt gate | Adopt refuses before writing (exit 1, zero changed bytes) when either documented starter receipt pins AGENTS.md or CLAUDE.md; no override flag and no receipt edit. |
+| Starter-receipt gate | Adopt refuses before writing (exit 1, zero changed bytes) when a receipt at either documented path is in the gate's recognised format and pins AGENTS.md or CLAUDE.md. Recognised: first line `# Consumer install record (v1)`, `# Consumer install record - starter package v1` or `# Consumer install record - starter package v2`; a startup path cell that is exactly `AGENTS.md` or `CLAUDE.md`, or that name wrapped in one pair of backticks; and a SHA-256 cell of 64 hex characters, bare or wrapped in one pair of backticks. Only digest-bearing rows with four or more cells are counted, so the metadata table does not inflate the row count. There is no override flag and no receipt edit. |
 
 ## Starter-package interaction
 
@@ -240,20 +240,25 @@ starter-installed repository changes rows that a receipt pins.
 Before it writes anything, adopt reads both documented receipt paths, read-only:
 
 - docs/consumer-install-record.md - the ordinary path. It may hold the current
-  v2 receipt (a fresh install) or the historical v1 receipt that the documented
-  v1-to-v2 upgrade keeps in place.
+  v2 receipt (a fresh install), the historical v1 receipt that the documented
+  v1-to-v2 upgrade keeps in place, or the published v1 receipt written by the
+  v1 installer.
 - docs/consumer-install-record-v2.md - the v2 upgrade path written by that
   documented transition.
 
 A path is a receipt only when its first line is exactly
-'# Consumer install record - starter package v1' or
-'# Consumer install record - starter package v2'. A file at either path with
-another header, a missing path, or an entry that is not a regular non-link file
-is not a receipt and does not gate. A custom -RecordPath outside these two
-paths, and a symbolic link or junction at either path, are not detected (a
-documented limit; no locator flag is added).
+'# Consumer install record (v1)', '# Consumer install record - starter package
+v1' or '# Consumer install record - starter package v2'. A startup row names a
+startup file only when a cell is exactly AGENTS.md or CLAUDE.md, or that name
+wrapped in one pair of backticks, and another cell is a 64-hex SHA-256, bare or
+wrapped in one pair of backticks. Only rows with at least four cells and a
+digest are counted, so the metadata table does not inflate the row count. A
+file at either path with another header, a missing path, or an entry that is
+not a regular non-link file is not a receipt and does not gate. A custom
+-RecordPath outside these two paths, and a symbolic link or junction at either
+path, are not detected (a documented limit; no locator flag is added).
 
-When either receipt pins either startup file, adopt exits 1 and prints a
+When a recognised receipt pins either startup file, adopt exits 1 and prints a
 message that names the receipt(s) and their row counts, both startup rows and
 their current bytes, the consequence, and the generation-specific recovery.
 Nothing is written: both startup files and every receipt named are
@@ -264,8 +269,10 @@ while a receipt pins the files; adopt never edits, deletes or renames a receipt.
 Recovery is specific to the receipt generation:
 
 - v1, 39 rows, and v2 historical, 41 rows: those harnesses have no -Verify
-  parameter. The message gives an explicit safe stop and the documented record
-  identities to compare by hand (39 rows / 5,152 /
+  parameter. The published v1 receipt ('# Consumer install record (v1)', with
+  backticked path and SHA-256 cells) is recognised as the v1 generation and
+  gets the v1 safe stop. The message gives an explicit safe stop and the
+  documented record identities to compare by hand (39 rows / 5,152 /
   0c885bcd07d62d244da06748e81f006c0f4f93b3fae3cc54f611c7c72218a5a7; 41 rows /
   5,420 / fcff1124d9d15e7d7230fd317350e0eb3b097b453bb6b911cdc1e2485525b699).
   Do not pass -Verify to those harnesses.
@@ -282,10 +289,10 @@ unless the documented --force is used. A later -Verify can still fail because
 of independent drift; that is not an Adopt or unadopt result. Run unadopt from
 the Aegis checkout.
 
-If no receipt at either documented path pins a startup file, adopt behaves as
-before: it writes the bootstrap files and appends the block. A repository that
-was installed without -RecordPath, or whose receipt is unrelated text, is not
-blocked.
+If no recognised receipt at either documented path pins a startup file, adopt
+behaves as before: it writes the bootstrap files and appends the block. A
+repository that was installed without -RecordPath, or whose receipt is unrelated
+text, is not blocked.
 
 ## Limits
 

@@ -59,6 +59,7 @@ CLAUDE_NAME = "CLAUDE.md"
 STARTER_RECEIPT_ORDINARY = "docs/consumer-install-record.md"
 STARTER_RECEIPT_V2 = "docs/consumer-install-record-v2.md"
 STARTER_RECEIPT_HEADERS = {
+    "# Consumer install record (v1)": "v1",
     "# Consumer install record - starter package v1": "v1",
     "# Consumer install record - starter package v2": "v2",
 }
@@ -508,6 +509,16 @@ def _cmd_wrapper(aegis_path: Path) -> str:
     )
 
 
+def _starter_receipt_cell(cell: str) -> str:
+    """One cell with one surrounding pair of backticks removed, if present."""
+    value = cell.strip()
+    if len(value) >= 2 and value.startswith("`") and value.endswith("`"):
+        inner = value[1:-1].strip()
+        if "`" not in inner:
+            return inner
+    return value
+
+
 def _starter_receipt_table_rows(text: str) -> list[list[str]]:
     """Every Markdown table data row in a receipt, header and separator out."""
     rows: list[list[str]] = []
@@ -515,7 +526,10 @@ def _starter_receipt_table_rows(text: str) -> list[list[str]]:
         stripped = line.strip()
         if not stripped.startswith("|"):
             continue
-        cells = [cell.strip() for cell in stripped.strip("|").split("|")]
+        cells = [
+            _starter_receipt_cell(cell)
+            for cell in stripped.strip("|").split("|")
+        ]
         if not cells:
             continue
         if all(re.fullmatch(r":?-{3,}:?", cell) for cell in cells):
@@ -558,7 +572,12 @@ def _read_starter_receipt(repo: Path, relative: str) -> dict[str, Any] | None:
     generation = STARTER_RECEIPT_HEADERS.get(lines[0])
     if generation is None:
         return None
-    rows = _starter_receipt_table_rows(text)
+    rows = [
+        cells
+        for cells in _starter_receipt_table_rows(text)
+        if len(cells) >= 4
+        and any(STARTER_RECEIPT_SHA256.match(cell) for cell in cells)
+    ]
     return {
         "relative": relative,
         "generation": generation,
