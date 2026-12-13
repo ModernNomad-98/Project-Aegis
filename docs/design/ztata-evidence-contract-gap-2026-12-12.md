@@ -3,8 +3,8 @@
 **Record:** WP3 gap analysis · **Work item:** "Evidence contract gap proof for the ZTAA
 consequential-action record" (WP3, the third package of the ZTAA programme) · **Disposition:**
 analysis only; the result is **no contract needed for the action classes whose operation an Aegis
-owner records, with one material gap — the operation of a guard-mediated tool call — returned to the
-owner** (§7).
+owner records, with two material gaps — the operation of a guard-mediated tool call, and
+post-execution verification of an executed merge — returned to the owner** (§7).
 **No ZTAA compliance is claimed.** This record is not a certification, a compliance statement, an
 implementation, or a claim that anything is enforced at runtime.
 
@@ -15,6 +15,7 @@ implementation, or a claim that anything is enforced at runtime.
 | Pinned input | `SA-ZTAA-2026-12-12-R3.md` (r3, sha256 `dfaf85eddbca4652dfaa09ca08716a37908ed10efdaebc8e2553057a8d53e473`), §3.2's five field groups. **r3 was not edited**; the corrections this analysis makes to it are in §8 |
 | Authored by | DeepSeek V4 Flash — DeepSeek Harness subagent, agent name `zt-wp3`, configured route `deepseek-flash`; the serving model is **not independently observable** from inside this session |
 | Review-response revision by | DeepSeek V4 Flash — DeepSeek Harness subagent, agent name `wp3-fix`, configured route `deepseek-flash`; the serving model is **not independently observable** from inside this session |
+| Approved-fix revision by | DeepSeek V4 Flash — DeepSeek Harness subagent, agent name `wp3-f12`, configured route `deepseek-flash`; the serving model is **not independently observable** from inside this session |
 | Written | 2026-12-12, America/Los_Angeles (timing in §11) |
 | Output path | `docs/design/ztata-evidence-contract-gap-2026-12-12.md` (this file, in the repository) |
 | Scope | Read-only analysis of existing owners; one documentation file added. No schema, register, gate, tool, skill, spec or measurement was written. No host run, ledger change, paid call, merge or push to `main` |
@@ -27,7 +28,7 @@ own it, quotes that artifact and line, and then states one conclusion.
 
 **What this record is not.** It is not the contract, a draft of it, or a substitute for one. It
 writes no field list, no schema, no template and no spec. If it found a gap, the instruction was to
-stop and return the gap for the owner's decision — §7 records the one gap it found, why the earlier
+stop and return the gap for the owner's decision — §7 records the two gaps it found, why the earlier
 universal was withdrawn, and what would change the judgment again.
 
 ## 0. The test, and the vocabulary
@@ -47,6 +48,14 @@ text, not by a listing that mentions the same names.
   of actions; §4 states the subset and whether the remainder is material.
 - **NOT RECORDED** — no owner at `origin/main` carries the item anywhere.
 
+**Scope of each verdict.** Each field is judged across every in-scope operating action class — a
+repository change, a merge, a cleanup and a guard-mediated tool call — not against its best class. An
+owner that carries the item only for a named subset of those classes makes the field **PARTIALLY**,
+even where the owner is precise. The delivery-control kernel is **synthetic**: its ledgers are labeled
+*synthetic shape* wherever they are cited, and they are never counted as an operating class or as
+evidence that an action happened. Six rows move to PARTIALLY on this rule (§4.5–§4.6), and §2's count
+line does the arithmetic.
+
 **What "material" means here.** A field is material if, without it, a reader cannot answer the
 question the contract exists to answer: *who did what, under which authority, and did an independent
 check confirm the result?* A field that is not machine-enforced but is recorded by rule or in text is
@@ -65,9 +74,9 @@ field.
 offline kernel is cited for the shape of a receipt, not as evidence that a real action happened. An
 owner counted for a verdict must record Aegis's own work at `origin/main`. Applied to the table,
 this rule keeps item 1.2 PARTIALLY (the cnc contract's `responsibleActor` is a vocabulary entry, not
-an operating record), lets items 4.1–4.3 stand on the merge receipt and the `AGENTS.md`/`MG2` rule
-rather than on the synthetic kernel's ledgers, and leaves 5.4 PARTIALLY on the register's ceilings
-alone. The count therefore depends on this weighting.
+an operating record), leaves 4.1–4.3 PARTIALLY on the change and pre-merge records rather than on the
+synthetic kernel's ledgers, and leaves 5.4 PARTIALLY on the register's ceilings alone. The count
+therefore depends on this weighting.
 
 ## 1. Read set and byte identity
 
@@ -118,19 +127,22 @@ lines quoted in §3.
 | 2.1 | the exact proposed operation | PARTIALLY (§4.2) — **material for the guard-mediated class** | the change record fixes it (`SD-C`: commit SHA + tree + base); delivery-control intent records the effect's digest; the guard's decision object does **not** carry it, and no Aegis owner records the operation of a guard-mediated tool call | workflow L197; delivery-control L323–330; contracts.py L286–301; guard README L48–51 |
 | 2.2 | policy identity / version | ALREADY RECORDED | guard `policy_sha256` over the exact policy bytes and schema `aegis.policy/1`; delivery-control `budget_policy_digest`, `plan_schema_version` | aegis-enforcement L72–79, L88–90; guard README L48–51; contracts.py L394–411 |
 | 2.3 | the decision and its reason | ALREADY RECORDED | guard `decision`+`reason`; register GRANT / POLICY DECISION / EXPIRED events; stage verdicts `SD-A`–`SD-G` | guard cli.py L156–169; register L30–33; workflow L185–211 |
-| 3.1 | applicable grant, its terms and expiry | ALREADY RECORDED | grant terms `usage`, nullable `expires_at`, immutable `approval_id`; register `Expiry / use limit` | approval-lifecycle L51–59; register L167 |
+| 3.1 | applicable grant, its terms and expiry | PARTIALLY (§4.5) | grant terms `usage`, nullable `expires_at`, immutable `approval_id`; register `Expiry / use limit` — both exist for actions that run through the approval path, and the guard path decides on a policy, not a grant's terms | approval-lifecycle L51–59; register L167 |
 | 3.2 | expiry / revocation / consumption state, at an effective time | ALREADY RECORDED | approval-lifecycle events with `event_id`, `approval_id`, `target`, effective `at`, `successor_id`; register append-only lifecycle events; delivery-control authority-lifecycle fact | approval-lifecycle L61–71; register L8–11; contracts.py L161–183 |
 | 3.3 | "or the fact that none applies" | PARTIALLY (§4.3) | a deny decision records that no policy allowed the call; escalation records absent authority; no owner has an affirmative "no grant applies" field | guard README L36–46; AGENTS.md L368–371 |
-| 4.1 | execution receipt | ALREADY RECORDED | merge receipt at `SD-G` (the operating record); the change record's head/tree/base fix what executed; delivery-control's separate ledgers are the synthetic shape, not a real-action record | workflow L274–312; delivery-control L331–334, L371 (shape) |
-| 4.2 | independently verified result | ALREADY RECORDED | "no agent performs two stages"; the `SD-F` posted verdict by a non-author, accepted at `MG2`; delivery-control's validator ledger is the synthetic shape | AGENTS.md L359–367; workflow L374; delivery-control L331–334 (shape) |
-| 4.3 | verification bound to the exact operation, not a later one | ALREADY RECORDED | `MG2` binds the verdict to the exact head and a bound-fields hash; `dispatch.py`'s receipt comparison is the synthetic shape | workflow L374; delivery-control L372 (shape) |
-| 5.1 | correlation key | ALREADY RECORDED | delivery-control id set (`repository_id`, `run_id`, `item_id`, `logical_effect_id`, `attempt_id`, `event_id`); PR number + head SHA; audit taxonomy's `correlation/request id` field | contracts.py L286–301; audit-log-architect L83–87 |
+| 4.1 | execution receipt | PARTIALLY (§4.5) | the change record's head/tree/base fix what was to run; the `SD-G` receipt is a pre-merge status table over `MG1`–`MG5` plus the `SD-F` comment ID, not the executed merge; a cleanup is fixed by the ledger's exact IDs; delivery-control's separate ledgers are the synthetic shape, labeled separately and not counted | workflow L197, L201, L276–289; AGENTS.md L156–158; delivery-control L331–334, L371 (synthetic shape — not counted) |
+| 4.2 | independently verified result | PARTIALLY (§4.6) | "no agent performs two stages"; the `SD-F` posted verdict by a non-author, accepted at `MG2` — a check of the **candidate** at the exact head **before** execution; no primary record independently verifies the executed action and binds it to that operation; delivery-control's validator ledger is the synthetic shape, labeled separately | AGENTS.md L359–367; workflow L200, L374; delivery-control L331–334 (synthetic shape — not counted) |
+| 4.3 | verification bound to the exact operation, not a later one | PARTIALLY (§4.5) | `MG2` binds the verdict to the exact head and a bound-fields hash — the head reviewed, not the merge as executed; `dispatch.py`'s receipt comparison is the synthetic shape, labeled separately | workflow L374; delivery-control L372 (synthetic shape — not counted) |
+| 5.1 | correlation key | PARTIALLY (§4.5) | delivery-control id set (`repository_id`, `run_id`, `item_id`, `logical_effect_id`, `attempt_id`, `event_id`), synthetic and labeled separately; PR number + head SHA for repository actions; the audit taxonomy's `correlation/request id` is a method — a guard-mediated call has no correlation key | contracts.py L286–301 (synthetic shape — not counted); audit-log-architect L83–87 |
 | 5.2 | errors and unknowns, stated as such | ALREADY RECORDED | "Report the gap, never fill it"; `SD-E`'s "`UNRUN` is never `PASS`"; delivery-control `UNKNOWN` never upgraded, `not_recorded` token; evidence-binding `classification: "UNRUN"`; cnc evidence labels | AGENTS.md L60; workflow L211; delivery-control L493, L730–757; evidence-binding L38–43; cnc contract L13–21 |
-| 5.3 | time | ALREADY RECORDED | audit taxonomy `timestamp`; `recorded_at_utc`/`effective_at_utc`; register date + expiry; AGENTS.md start/finish timing; CI job durations | audit-log-architect L83–87; contracts.py L182–183; register L155, L167; AGENTS.md L409–421 |
+| 5.3 | time | PARTIALLY (§4.5) | register date + expiry and AGENTS.md start/finish timing for granted work; CI job durations for pushed work; the audit taxonomy's `timestamp` is a method; `recorded_at_utc`/`effective_at_utc` are the synthetic kernel's; no guard decision carries a time | audit-log-architect L83–87; contracts.py L182–183 (synthetic shape — not counted); register L155, L167; AGENTS.md L409–421 |
 | 5.4 | cost | PARTIALLY (§4.4) | register spend and token **ceilings**, and the uncertain-billing stop rule; delivery-control budget units (reserved / worst-case / cap / actual, held / charged); cnc `cost_provenance` and its "unknown is null with a reason" rule | register L4004–4016, L5630, L5642–5644; contracts.py L286–301, L3155–3167; cnc contract L63–79, L81 |
 
-**Counts (18 items, re-derived under §0's one weighting rule): ALREADY RECORDED 14 · PARTIALLY 4 · NOT
-RECORDED 0.**
+**Counts (18 items, re-derived under §0's weighting rule and its scope rule): ALREADY RECORDED 8 ·
+PARTIALLY 10 · NOT RECORDED 0.** Six rows moved from ALREADY RECORDED to PARTIALLY under the
+subset-only rule (3.1, 4.1, 4.2, 4.3, 5.1, 5.3): 14 − 6 = 8, 4 + 6 = 10, and 8 + 10 + 0 = 18. The
+synthetic delivery-control kernel is labeled *synthetic shape* in the rows that cite it and is not
+counted as an operating class.
 
 ## 3. The evidence, field group by field group
 
@@ -266,7 +278,8 @@ late-transcribed invalidation) is a recorded distinction, not a lost one.
 
 ### 3.4 Group 4 — execution receipt and independently verified result
 
-**4.1–4.2.** The receipt model is explicit about separation (delivery-control README L331–334):
+**4.1–4.3.** The receipt model is explicit about separation, for the synthetic kernel it describes
+(delivery-control README L331–334; the shape is labeled separately):
 
 > 4. **Record receipts and validation.** The synthetic target and validator keep separate durable
 >    ledgers. A receipt or validator result is checked against the exact operation, then applied once.
@@ -277,7 +290,21 @@ validator targets with **separate** durable receipt ledgers"; "`dispatch.py` | �
 receipt with the exact committed operation before intake"; "`evidence.py` | Canonicalize a synthetic
 evidence record, create a new evidence file and return its SHA-256 hash".
 
-For real work, the same property is a repository rule, not a tool (AGENTS.md L359–361):
+**The Stage G receipt is a pre-merge status table, not an execution receipt.** `SD-G` is **MERGED** or
+**NOT MERGED**, with its receipt "recording a status per `MG` ID" (workflow L201), and the receipt's
+own definition says what it carries (workflow L276–289):
+
+> The receipt is a **status table keyed to the `MG` IDs**. It records **outcomes**, never requirements:
+> it says **whether** the evidence exists, and **links** to the condition whose requirement it is
+> reporting on. Recording it does not satisfy the conditions — a receipt is a record, not a gate.
+> …
+> | `SD-F` template answer | `answered` |
+> | `SD-F` verdict comment ID | posted + comment ID; names the exact 40-character head and bound-fields hash |
+
+The `MG1`–`MG5` cells are `present` / `absent` / `not applicable` (L283–287). Nothing in the receipt
+records the merge commit, the merged tree, the target branch, or a post-execution check.
+
+For real work, separation is a repository rule, not a tool (AGENTS.md L359–361):
 
 > **No agent performs two stages on the same change:** the author never reviews or merges its own work,
 > no reviewer — code or security — merges it, and a separate agent holding the applicable authority
@@ -289,6 +316,11 @@ issue comment and accepted**, and the posted comment names that exact head and t
 **4.3 freshness.** The receipt is compared to the *committed* operation, and the verdict to the
 *exact* head (delivery-control L372; workflow L374 quoted above; workflow L319–323: "A result at a
 superseded head does not satisfy the condition that cites it").
+
+**What is not recorded.** Every rule above fixes the **candidate**: the verdict names the exact head
+before the merge runs, and the Stage G receipt reports whether the pre-merge evidence exists. No Aegis
+owner records the merge as executed — its commit, merged tree or target branch — or an independent
+check of that result; §4.6 states the consequence for row 4.2.
 
 ### 3.5 Group 5 — correlation, errors / unknowns, time and cost
 
@@ -341,10 +373,12 @@ L81; reflowed for width):
 > `"cost_provenance"` … `"missing": "Unknown is null with a reason, never inferred zero. Quotes,
 > reservations, reported usage, estimated price and invoices remain separate."`
 
-## 4. The four PARTIAL cells, examined
+## 4. The PARTIAL cells, examined
 
-A partial verdict is only worth recording if it is tested, so each is tested here in both directions:
-what is carried, what is not, and whether the missing part is material under §0's definition.
+A partial verdict is only worth recording if it is tested, so each of the ten is tested here in both
+directions: what is carried, what is not, and whether the missing part is material under §0's
+definition. §4.1–§4.4 test the four cells that were already partial; §4.5 tests the five class-limited
+cells §0's scope rule moves, and §4.6 tests 4.2.
 
 **4.1 Acting agent — recorded in text and metadata, not as a machine field.** The rules record *who*
 (role-a L40–43; AGENTS.md L156), and a change's author is in git metadata. What does not exist is a
@@ -359,23 +393,24 @@ delivery-control operation is explicitly synthetic and offline, so its missing a
 real action. **Limit stated:** actor identity is *textual and procedural*; no machine actor field
 exists in either machine record, and this record does not claim otherwise.
 
-**4.2 The exact proposed operation — recorded for four action classes, not for a guard-mediated tool
-call.** An allow decision reads
+**4.2 The exact proposed operation — recorded for three operating classes and one synthetic shape,
+not for a guard-mediated tool call.** An allow decision reads
 `{"decision": "allow", "reason": "allowed by policy", "policy_sha256": …}` (aegis-enforcement L74–76);
 it does not echo the tool or arguments, so a host that logs only guard output cannot reconstruct what
 was allowed. **Is that material?** It depends on the action class, and the earlier draft's universal —
 that the operation is recorded by another owner "for every action class" — was false. The operation
-**is** recorded for three operating classes plus one synthetic shape: a repository change is fixed by head + tree + base (`SD-C`); a merge
-is fixed by the merge receipt's `SD-F` verdict comment, which names the exact 40-character head; a
-delivery-control effect is fixed by the intent's `effect_descriptor_digest` before contact, but that
-kernel is synthetic and records no real action; a cleanup is fixed by the ledger's exact IDs (AGENTS.md L157–158). It is
+**is** recorded for three operating classes plus one synthetic shape: a repository change is fixed
+by head + tree + base (`SD-C`); a merge is fixed by the `SD-F` verdict comment, which names the exact
+40-character head; a delivery-control effect is fixed by the intent's `effect_descriptor_digest`
+before contact, but that kernel is synthetic and records no real action; a cleanup is fixed by the
+ledger's exact IDs (AGENTS.md L157–158). It is
 **not** recorded for a guard-mediated tool call: the only Aegis artifact is the three-key decision object, r3's ZT-7 records no telemetry or
 correlation store and puts host logs outside Aegis, and the earlier draft's §7 list did not include
 this class. **Material: yes, for that class.** Under §0 a reader cannot answer "who did what" when the
 only Aegis record is the decision; "what" is missing. The remainder is a material gap, not a property
 of the guard's output shape to be waved through. **Limit stated:** this record does not decide whether
 the closure is a guard or adapter change, a host log that Aegis accepts, or a one-field record; §7
-returns the named gap to the owner.
+returns that gap to the owner.
 
 **4.3 "The fact that none applies."** For the guard path a denial *is* the record that no policy
 allowed the call (guard README L36–46: "`10` | deny | Block"). For the grant path, an action with no
@@ -401,6 +436,63 @@ reason*, which is the discipline field 5.2 already requires, and the spend ceili
 authorised bound a recorded fact. **Limit stated:** no per-action monetary actual is recorded for
 Aegis's own work; that is a metering gap, not an evidence-contract gap, and §7 returns it as a
 separate named gap if the owner judges money-actuals material.
+
+**4.5 The class-limited cells — carried for a named subset.** Six rows name an owner that exists for
+some classes and not others, and §0's scope rule makes each **PARTIALLY**. Five are tested here; 4.2
+has its own subsection (§4.6) because its missing part is a post-execution verification, not only a
+class subset.
+
+- **3.1 applicable grant, its terms and expiry.** Carried by the grant fields (`usage`, nullable
+  `expires_at`, immutable `approval_id`) and the register's `Expiry / use limit` for actions that run
+  through the approval path; a guard-mediated call is decided on a policy, not on a grant's terms.
+  **Subset:** approval-path actions. **Remainder:** the guard path's authority is recorded by 2.2's
+  `policy_sha256`, and "no grant applies" is 3.3's finding. **Not separately material:** it raises no
+  question that 2.2 and 3.3 do not already answer.
+- **4.1 execution receipt.** Carried for a change by `SD-C`'s head, tree and base (fixed before the
+  audit and the merge) and for a cleanup by the ledger's exact IDs; the Stage G receipt is a pre-merge
+  status table (§3.4), and the synthetic ledgers are labeled separately. **Subset:** changes and
+  cleanups. **Remainder:** no Aegis owner records the merge as executed. **Material for the merge
+  class**, and part of the second gap §4.6 and §7 return.
+- **4.3 verification bound to the exact operation.** `MG2` binds the verdict to the exact candidate
+  head and a bound-fields hash; the binding is to the head reviewed, not to the merge as executed;
+  `dispatch.py`'s comparison is the synthetic shape. **Subset:** the merge candidate. **Remainder:**
+  the executed merge. **Material for the merge class**, on the same surface as 4.1 and 4.2.
+- **5.1 correlation key.** Carried for repository actions by PR number + head SHA; the delivery-control
+  id set is synthetic and labeled separately; the audit taxonomy is a method. **Subset:** repository
+  actions. **Remainder:** a guard-mediated call has no correlation key. **Not separately material:**
+  the missing key is the missing operation record of 2.1; closing 2.1 supplies the identity a key would
+  point at.
+- **5.3 time.** Carried for granted work by the register's dates and AGENTS.md's start/finish rule, and
+  for pushed work by CI durations; the kernel's `recorded_at_utc`/`effective_at_utc` is synthetic.
+  **Subset:** granted and pushed work. **Remainder:** no guard decision carries a time. **Not
+  separately material:** like 5.1, it is a property of the operation record 2.1 says is absent.
+
+**Limit stated.** These are the class-limited rows this record identifies by their owner's own text.
+§0's rule is general: a reader who reads another row as subset-only would move the count, and §2's
+arithmetic would be re-run rather than defended.
+
+**4.6 Independently verified result — a candidate review, not an execution check.** Row 4.2 was
+ALREADY RECORDED on two owners: "no agent performs two stages", and the `SD-F` posted verdict by a
+non-author, accepted at `MG2`. Those are **pre-execution** checks. `SD-F` is "**ACCEPT** or **REVISE**, on the exact
+40-character head" (workflow L200); `MG2` requires the posted comment to name "that exact head and the
+bound-fields hash" (workflow L374); and AGENTS.md allows the merge "only after every required review
+has passed at the exact head being merged" (L359–363). The Stage G receipt that follows reports
+pre-merge `MG` statuses and the `SD-F` comment ID, and "a receipt is a record, not a gate" (workflow
+L279). None of them records the executed merge — its commit, merged tree or target branch — and none is
+an independent check of the result.
+
+**Is that material?** Yes, for the merge class. Under §0's question — "did an independent check confirm
+the result?" — the answer for a merge cannot be given from any Aegis owner: every cited rule tests the
+candidate before the merge runs, and an accepted verdict still exists if the merge fails or lands on
+another branch. The synthetic validator ledger is not a substitute; it is labeled separately as a
+synthetic shape. **Limit stated:** the missing part is the post-execution record and its independent
+verification; this record does not decide whether the closure is the merge platform's own record, a
+post-merge check bound to the merge commit, or an owner decision that the platform's history is the
+record. §7 returns the gap.
+
+The ruling this classification applies is the monitor's at PR #1379 comment `7681712506` (2026-12-13
+14:31 PST): "classify row 4.2 as partial unless a primary record independently verifies the executed
+action and binds it to that operation." No such record exists, so the row is PARTIALLY.
 
 ## 5. What already exists that a new contract would duplicate
 
@@ -432,64 +524,76 @@ neither case is a gap being filled; the necessity conclusion rests on §2 and §
 The workflow's Stage A owes five answers (workflow L136–154); this analysis owes them because it is
 what decides whether new machinery is warranted.
 
-1. **Necessity** — the need would be a field no owner records. Measured: **0 of 18 is NOT RECORDED**,
-   but one item (2.1) is materially unrecorded for one action class: a guard-mediated tool call's
-   operation has no Aegis owner (§4.2). The need is one field for one class, not the five-group
-   contract.
-2. **Reuse** — every field routes to an owner or to the named gap (§2), and a vocabulary for the same
-   fields exists in `cnc-evidence-contract-v2.json` (§5). Reuse is available for the covered
-   classes.
-3. **Ownership** — each field's owner is named with its line (§3). One ownerless surface was found:
-   the operation of a guard-mediated tool call (§4.2).
-4. **Minimum-safe action** — for the covered classes, nothing new is required. For the gap, the
+1. **Necessity** — the need would be a field no owner records. Measured: **0 of 18 is NOT RECORDED**;
+   **8 are ALREADY RECORDED and 10 are PARTIALLY**. Two partials are material: 2.1 for the
+   guard-mediated class (§4.2) — no owner records a guard-mediated call's operation — and 4.2 for the
+   merge class (§4.6) — no owner records the executed merge with an independent verification bound to
+   it. The need is two class-level gaps, not the five-group contract.
+2. **Reuse** — every field routes to an owner or to one of the two named gaps (§2), and a
+   vocabulary for the same fields exists in `cnc-evidence-contract-v2.json` (§5). Reuse is
+   available for the covered classes.
+3. **Ownership** — each field's owner is named with its line (§3). Two ownerless surfaces were found:
+   the operation of a guard-mediated tool call (§4.2), and the executed merge with an independent
+   post-execution verification bound to it (§4.6).
+4. **Minimum-safe action** — for the covered classes, nothing new is required. For the first gap, the
    smallest action is an owner decision among three: accept host logs outside Aegis, have the guard
-   or its adapter record tool + arguments, or write a one-field record. This record chooses none.
+   or its adapter record tool + arguments, or write a one-field record. For the second gap, the
+   smallest action is likewise an owner decision (§7 names three shapes). This record chooses none.
 5. **Complexity justification** — a new five-group contract would add another representation, its
    own version and its validation burden, and the covered classes give it nothing to carry. A
-   one-field record for the gap would be smaller than the five-group contract and is not written
+   one-field record for either gap would be smaller than the five-group contract and is not written
    here.
 
 ## 7. Conclusion
 
-**No contract needed for the classes whose operation is recorded; one material gap is returned to the
+**No contract needed for the classes whose operation is recorded; two material gaps are returned to the
 owner.**
 
-For the classes whose operation an Aegis owner records, the five field groups r3 §3.2 proposes are
-carried by owners that already exist at `origin/main`: the approval register (task, grantor, scope,
-expiry/use limit, spend ceiling), the grant-lifecycle terms and events (identity, usage, nullable
-expiry, revocation/consumption/supersession with an effective time), the guard's decision object
-(decision, reason, `policy_sha256` over the exact policy bytes, schema `aegis.policy/1`), the audit
-taxonomy (actor, action, target, outcome, timestamp, correlation id), the change record and `MG2`
-(exact head, tree, base; a posted, non-author verdict), the local evidence contract (record fields,
-evidence labels, cost provenance), and AGENTS.md's rules (name the AI, name and time the item, report
-the gap). Four items are partially carried; **none of the 18 is NOT RECORDED**, and §4 tests each
-partial in both directions rather than waving it through.
+For the three operating classes whose operation an Aegis owner records — a repository change, a
+merge and a cleanup — the five field groups r3 §3.2 proposes are carried by owners that already exist
+at `origin/main`: the approval register (task, grantor, scope, expiry/use limit, spend ceiling), the
+grant-lifecycle terms and events (identity, usage, nullable expiry, revocation/consumption/supersession
+with an effective time), the guard's decision object (decision, reason, `policy_sha256` over the exact
+policy bytes, schema `aegis.policy/1`), the audit taxonomy (actor, action, target, outcome, timestamp,
+correlation id), the change record and `MG2` (exact head, tree, base; a posted, non-author verdict),
+the local evidence contract (record fields, evidence labels, cost provenance), and AGENTS.md's rules
+(name the AI, name and time the item, report the gap). Ten items are partially carried; **none of the
+18 is NOT RECORDED**, and §4 tests each partial in both directions rather than waving it through. Six
+of the ten are partial under §0's subset-only rule, and the delivery-control kernel they also cite is
+labeled a synthetic shape there, not counted as an operating class.
 
 Item 5.4 is not material under that question: cost is not part of "who did what, under which
 authority, and did an independent check confirm the result?", so its partial coverage does not change
 the conclusion. Whether per-action money actuals are material is the owner's decision (§4.4).
 
-**One partial is material, and it changes the conclusion.** Item 2.1 is not fully carried for a
+**Two partials are material, and they change the conclusion.** Item 2.1 is not fully carried for a
 guard-mediated tool call: the guard's decision object records the decision, the reason and the policy
 hash, but not the tool or arguments; r3's ZT-7 records no telemetry or correlation store and puts host
-logs outside Aegis; and the earlier draft's class list did not cover that class. Under §0's test that
-is a material gap for that class, so "the existing owners cover the fields" is true of the four
-classes enumerated in §4.2, not universally. The earlier draft's universal — the operation is recorded "for
-every action class" — is withdrawn.
+logs outside Aegis; and the earlier draft's class list did not cover that class. Item 4.2 is not fully
+carried for a merge: the `SD-F` verdict and `MG2` acceptance check the candidate at the exact head
+before the merge runs, and the Stage G receipt reports pre-merge `MG` statuses plus the `SD-F` comment
+ID; none records the merge as executed or independently verifies its result (§4.6). Under §0's test
+those are two material gaps, one class each, so "the existing owners cover the fields" is true of the
+three operating classes enumerated in §4.2, not universally and not on the two surfaces just named.
+The earlier draft's universal — the operation is recorded "for every action class" — is withdrawn.
 
-**What is returned to the owner.** The named gap is *the exact proposed operation of a guard-mediated
-tool call*. This record does not decide whether the closure is (a) an owner decision that host logs
-outside Aegis are the record, (b) a guard or adapter change that records tool + arguments, or (c) a
-minimal one-field record; each has a different cost and a different authority holder. It writes none
-of them.
+**What is returned to the owner.** The first named gap is *the exact proposed operation of a
+guard-mediated tool call*. The second is *the executed merge, with an independent post-execution
+verification bound to that operation*: no Aegis owner records either. This record does not decide the
+closure. For the first, the options are (a) an owner decision that host logs outside Aegis are the
+record, (b) a guard or adapter change that records tool + arguments, or (c) a minimal one-field record.
+For the second, they are (a) an owner decision that the merge platform's history is the record and the
+`SD-F`/`MG2` candidate check is the verification, (b) a post-merge record that fixes the executed
+commit and tree and a check bound to it, or (c) a minimal one-field record. Each has a different cost
+and a different authority holder. It writes none of them.
 
-What is genuinely absent beyond that gap is **not a field but an index**: r3's **D3**, "which owner
+What is genuinely absent beyond those gaps is **not a field but an index**: r3's **D3**, "which owner
 supplies each field of a consequential-action record", with no cross-reference. An index is not
 evidence. Recording a pointer does not record a fact, and the repository's own rule for derived lists
 already says a derived list "may carry IDs, statuses and pointers. It may not carry a condition's
 requirement text" (workflow L301–306). If the owner wants that index, it is a pointer table and needs
 no schema, register, gate or new contract; this record does not write it, because writing it was not
-the package and because an index would not close the 2.1 gap either.
+the package and because an index would not close either gap.
 
 **What changed this judgment, and what would change it again** — each is a test a reviewer can
 re-run:
@@ -497,6 +601,8 @@ re-run:
 - a field in §2 marked **NOT RECORDED**, which did not occur;
 - an action class whose record is not kept at all — **this occurred**: the guard-mediated class
   (§4.2), which is why the universal was withdrawn and the gap returned;
+- a verification that precedes the execution it is offered for — **this occurred**: the merge class
+  (§4.6), which is why a second gap is returned;
 - an owner whose record is not durable (the register is append-only, the change and verdict records
   are bound to an exact head, and the evidence binding pins a catalog and source revision; the
   kernel's records are synthetic, and §4.4 says so);
@@ -506,7 +612,7 @@ re-run:
   item answerable.
 
 **Therefore no schema, register, gate, tool or spec is written by this record.** The five-group
-contract is not proposed; the one named gap is returned for the owner's decision rather than filled.
+contract is not proposed; the named gaps are returned for the owner's decision rather than filled.
 If the owner judges either §4.1 (a machine actor field) or §4.4 (per-action money actuals) material
 as well, those remain different named gaps for the owner.
 
@@ -544,7 +650,7 @@ the field to a different kind of artifact than the one that records it.
    `not_recorded`/`not_applicable` tokens and the cnc contract's labels and `cost_provenance`; the
    audit taxonomy is a design method and Aegis operates no audit store (r3's own ZT-7 says so). The
    correction alone does not change the conclusion: the field is still recorded, as a token that
-   names its own absence; §7 records the one change that does.
+   names its own absence; §7 records the changes that do.
 
 ## 9. What is not claimed, and what was not done
 
@@ -556,7 +662,9 @@ the field to a different kind of artifact than the one that records it.
   `python scripts/validate-skills.py` (exit 0: `OK: 264 skill(s) valid, 0 warning(s)`) and an
   attempted `python scripts/tests/test_validator.py` that produced no output and was cancelled after
   about ten minutes — recorded **UNRUN**, not passed. The only write was this file on its own branch.
-- r3 was not edited; its corrections are §8 here.
+- r3 was not edited; its corrections are §8 here. The approved-fix revision (F1–F2) applied the
+  monitor's 2026-12-13 ruling at PR #1379 comment `7681712506` and was verified with
+  `python scripts/ci/check-markdown-links.py` and a §2 row-identity check. No merge, push or sign-off.
 - This is not a Stage B audit and claims **no ACCEPT**; the independent reviewer's verdict is theirs to
   give.
 
@@ -566,9 +674,11 @@ the field to a different kind of artifact than the one that records it.
 - **AC2** — every quoted line in §3 exists at the cited `origin/main` blob and line, except the JSON
   blocks marked "reflowed for width" (three in this page, two of them in §3), whose values are
   verbatim and whose line layout is not (the blob ids are in §1).
-- **AC3** — the counts line states 18 items: 14 ALREADY RECORDED, 4 PARTIALLY, 0 NOT RECORDED.
+- **AC3** — the counts line states 18 items: 8 ALREADY RECORDED, 10 PARTIALLY, 0 NOT RECORDED, with
+  the arithmetic 14 − 6 = 8 and 4 + 6 = 10.
 - **AC4** — §7 states the outcome (no contract needed for the classes whose operation is recorded;
-  one material gap, the operation of a guard-mediated tool call, returned to the owner), and lists
+  two material gaps — the operation of a guard-mediated tool call, and the executed merge with an
+  independent post-execution verification bound to that operation — returned to the owner), and lists
   what changed the judgment and what would change it again.
 - **AC5** — no new artifact other than this file is added; the diff is documentation only.
 - **AC6** — `SA-ZTAA-2026-12-12-R3.md` is byte-unchanged (it is outside this repository, in
@@ -585,4 +695,5 @@ the field to a different kind of artifact than the one that records it.
 | Measured wall time (to the first complete draft) | ≈ 22 minutes (22 min 16 s) from the start above; wall time includes waiting, and no active/wait split was measured |
 | Commit and PR | Made after this file's last write. The work record under `C:\src\Project Aegis\_A\status\` carries the commit SHA (`11d31b4c…`) and the draft PR number (#1375); it does not carry separate push or PR timestamps, and none is predicted here. The commit timestamp is read from the commit object (`git log -1 --format=%cI`), not from the work record |
 | Review-response revision (B1–B3, N1–N6) | 2026-12-13, America/Los_Angeles; the exact start and finish and the new head are in the fix record under `C:\src\Project Aegis\_A\status\` |
+| Approved-fix revision (F1–F2) | 2026-12-13, America/Los_Angeles; the monitor's 14:31 PST ruling at PR #1379 comment `7681712506` is the authority for re-deriving the count; the commit timestamp is read from the commit object (`git log -1 --format=%cI`), not predicted here |
 | Active time | **Not measured.** No timer was run, so no active/wait split is claimed and no comparison with an ETA is made |
