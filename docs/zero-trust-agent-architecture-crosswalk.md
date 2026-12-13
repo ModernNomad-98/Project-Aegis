@@ -133,11 +133,11 @@ blob. **Six is the whole set; this page adds no seventh pillar**, and it renames
 | Pillar | The doctrine's own words (line) | Areas it reaches (§4) |
 | --- | --- | --- |
 | **Track** | "record the decision, scope and current state where another contributor can find them." (L15–16) | Governance; Data; Visibility/analytics |
-| **Verify** | "run or inspect the check on the exact version being changed; record failures and skips as they occurred." (L17–18) | Applications/tools; Automation; Visibility/analytics |
+| **Verify** | "run or inspect the check on the exact version being changed; record failures and skips as they occurred." (L17–18) | Applications/tools; Visibility/analytics |
 | **Govern** | "confirm the action fits a current human grant and the delivery gate before executing or merging." (L19–20) | Governance; Identity; Response/recovery; Automation |
-| **Hand off** | "leave enough file, command and evidence detail for the next contributor to continue without guessing." (L21–22) | Visibility/analytics; Governance; Response/recovery |
+| **Hand off** | "leave enough file, command and evidence detail for the next contributor to continue without guessing." (L21–22) | Governance; Response/recovery |
 | **Constrain** | "Enforce permissions in the system that accepts the action. Instructions to the agent alone do not create an access control." (L139–140) | Identity; Devices/workloads; Networks; Applications/tools; Automation |
-| **Curate** | "Choose and bound the information sent to a model. Keep a record of what was included and what was excluded when that affects the result." (L158–159) | Data; Visibility/analytics |
+| **Curate** | "Choose and bound the information sent to a model. Keep a record of what was included and what was excluded when that affects the result." (L158–159) | Data |
 
 The doctrine groups them itself (L64–66): "Track, Verify, Govern and Hand off govern
 project work. Constrain and Curate govern the AI agent's execution environment, including
