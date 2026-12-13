@@ -10,9 +10,9 @@ implementation, or a claim that anything is enforced at runtime.
 
 | Field | Value |
 | --- | --- |
-| Base revision | `origin/main` `37df3d7e3cb44f63a1f4028ea87b06232d511a05` (2026-12-12 18:50:45 -0800); every quotation below is read from a blob at that revision |
+| Base revision | `origin/main` `37df3d7e3cb44f63a1f4028ea87b06232d511a05` (2026-12-12 18:50:45 -0800); every repository quotation below is read from a blob at that revision |
 | Branch | `docs/ztata-wp3-gap-20261212`, cut from `origin/main` |
-| Pinned input | `SA-ZTAA-2026-12-12-R3.md` (r3, sha256 `dfaf85ed…`), §3.2's five field groups. **r3 was not edited**; the corrections this analysis makes to it are in §8 |
+| Pinned input | `SA-ZTAA-2026-12-12-R3.md` (r3, sha256 `dfaf85eddbca4652dfaa09ca08716a37908ed10efdaebc8e2553057a8d53e473`), §3.2's five field groups. **r3 was not edited**; the corrections this analysis makes to it are in §8 |
 | Authored by | DeepSeek V4 Flash — DeepSeek Harness subagent, agent name `zt-wp3`, configured route `deepseek-flash`; the serving model is **not independently observable** from inside this session |
 | Review-response revision by | DeepSeek V4 Flash — DeepSeek Harness subagent, agent name `wp3-fix`, configured route `deepseek-flash`; the serving model is **not independently observable** from inside this session |
 | Written | 2026-12-12, America/Los_Angeles (timing in §11) |
@@ -67,12 +67,12 @@ owner counted for a verdict must record Aegis's own work at `origin/main`. Appli
 this rule keeps item 1.2 PARTIALLY (the cnc contract's `responsibleActor` is a vocabulary entry, not
 an operating record), lets items 4.1–4.3 stand on the merge receipt and the `AGENTS.md`/`MG2` rule
 rather than on the synthetic kernel's ledgers, and leaves 5.4 PARTIALLY on the register's ceilings
-alone. The counts below are unchanged by the choice.
+alone. The count therefore depends on this weighting.
 
 ## 1. Read set and byte identity
 
 The checkout the session started in is **not** the revision analysed: `git rev-parse HEAD` there
-returned `370bc8db75faf251b28ad0e328e559cbcd320866` with 500 dirty paths, all pre-existing. The
+returned `370bc8db75faf251b28ad0e328e559cbcd320866`. The
 analysis therefore ran in a clean worktree of `origin/main` (`37df3d7e`), and every artifact below
 was identified by its blob id at that revision (`git rev-parse origin/main:<path>`,
 `git cat-file -s`), which is the byte-identity check for this read set.
@@ -99,7 +99,8 @@ was identified by its blob id at that revision (`git rev-parse origin/main:<path
 Eight of these blob ids reproduce r3's own read set exactly (`4f2e6f97…`, `eec19191…`,
 `b2e852f4…`, `79458285…`, `156351cc…`, `d7df8aaa…`, `f2dc2cb5…`, and `1f1f7d9d…`, r3 L83), so this
 analysis reads the same bytes r3 quoted. §2.5's negative claims were not re-run; this record cites
-them as r3's and adds no absence claim of its own.
+them as r3's. It adds one bounded absence claim of its own: the 0-match grep recorded in §4.1 for
+`actor`, `principal` and `agent_id` in `tools/aegis_delivery_control/contracts.py`.
 
 ## 2. The per-field table
 
@@ -230,7 +231,8 @@ The intent's operative field is `effect_descriptor_digest` (contracts.py L286–
 at L394 and include that digest at L404 (and in its validation at L481). So the action's identity,
 the scope and the policy are each bound before contact — identity and policy in the intent, the
 scope in the plan acceptance that precedes it. For a guard-mediated tool call neither owner
-applies, and the decision object does not carry the tool or arguments: that is the material gap §4.2
+applies, and the decision object's three structured keys do not carry the tool or arguments (a deny
+`reason` may name a path in prose, as the guard README L54 example does): that is the material gap §4.2
 returns.
 
 **2.3 the decision.** The guard records allow/deny and the reason it fired (guard README L53–54:
@@ -363,10 +365,10 @@ call.** An allow decision reads
 it does not echo the tool or arguments, so a host that logs only guard output cannot reconstruct what
 was allowed. **Is that material?** It depends on the action class, and the earlier draft's universal —
 that the operation is recorded by another owner "for every action class" — was false. The operation
-**is** recorded for four classes: a repository change is fixed by head + tree + base (`SD-C`); a merge
+**is** recorded for three operating classes plus one synthetic shape: a repository change is fixed by head + tree + base (`SD-C`); a merge
 is fixed by the merge receipt's `SD-F` verdict comment, which names the exact 40-character head; a
 delivery-control effect is fixed by the intent's `effect_descriptor_digest` before contact, but that
-kernel is synthetic and records no real action; a cleanup is fixed by the ledger's exact IDs. It is
+kernel is synthetic and records no real action; a cleanup is fixed by the ledger's exact IDs (AGENTS.md L157–158). It is
 **not** recorded for a guard-mediated tool call: the only Aegis artifact is the three-key decision object, r3's ZT-7 records no telemetry or
 correlation store and puts host logs outside Aegis, and the earlier draft's §7 list did not include
 this class. **Material: yes, for that class.** Under §0 a reader cannot answer "who did what" when the
@@ -389,7 +391,7 @@ affirmative form, not a missing record of the action.
 money per action: the delivery-control kernel is "**offline synthetic**" — under §0's weighting rule
 its budget units are a shape, not a real-action record, and the register's ceilings are the operating
 record — and its own README says
-"billing policy remain[s an] open work-package 003 gate" (L26–27), while the usage/metering skill is a
+"billing policy remain open work-package 003 gates" (L26–27), while the usage/metering skill is a
 *design* method for a product's billing pipeline, not an operating meter
 (usage-metering L82–90 designs the usage-event table). What exists is the ceiling (register), the
 budget units and settlement (kernel), and the provenance rule with "unknown is null with a reason"
@@ -421,8 +423,9 @@ Its `recordFields` (L22–41) already include `project`, `task`, `source`, `sour
 
 So the field vocabulary r3 §3.2 would define **already exists** in a bounded artifact that the
 delivery-control README states is byte-pinned (L56–58: "byte-pins both: the contract to the SHA-256
-below and the adapter to …"), and that artifact explicitly refuses to be repository policy. A second contract would either duplicate this one's fields or contradict its
-"not policy" scope. Neither outcome is a gap being filled.
+below and the adapter to …"), and that artifact explicitly refuses to be repository policy. A second contract would duplicate these fields unless it incorporated the vocabulary by reference;
+a repository-policy contract above a "not policy" vocabulary neither duplicates nor contradicts it. In
+neither case is a gap being filled; the necessity conclusion rests on §2 and §6, not on this section.
 
 ## 6. The five necessity questions, answered against this finding
 
@@ -441,7 +444,7 @@ what decides whether new machinery is warranted.
 4. **Minimum-safe action** — for the covered classes, nothing new is required. For the gap, the
    smallest action is an owner decision among three: accept host logs outside Aegis, have the guard
    or its adapter record tool + arguments, or write a one-field record. This record chooses none.
-5. **Complexity justification** — a new five-group contract would add a fifth representation, its
+5. **Complexity justification** — a new five-group contract would add another representation, its
    own version and its validation burden, and the covered classes give it nothing to carry. A
    one-field record for the gap would be smaller than the five-group contract and is not written
    here.
@@ -461,6 +464,10 @@ taxonomy (actor, action, target, outcome, timestamp, correlation id), the change
 evidence labels, cost provenance), and AGENTS.md's rules (name the AI, name and time the item, report
 the gap). Four items are partially carried; **none of the 18 is NOT RECORDED**, and §4 tests each
 partial in both directions rather than waving it through.
+
+Item 5.4 is not material under that question: cost is not part of "who did what, under which
+authority, and did an independent check confirm the result?", so its partial coverage does not change
+the conclusion. Whether per-action money actuals are material is the owner's decision (§4.4).
 
 **One partial is material, and it changes the conclusion.** Item 2.1 is not fully carried for a
 guard-mediated tool call: the guard's decision object records the decision, the reason and the policy
@@ -556,15 +563,17 @@ the field to a different kind of artifact than the one that records it.
 ## 10. Acceptance criteria (for the implementation audit)
 
 - **AC1** — §2's table has one row per atomic item, and every row names an owner and a location.
-- **AC2** — every quoted line in §3 exists at the cited `origin/main` blob and line (the blob ids are
-  in §1).
+- **AC2** — every quoted line in §3 exists at the cited `origin/main` blob and line, except the JSON
+  blocks marked "reflowed for width" (three in this page, two of them in §3), whose values are
+  verbatim and whose line layout is not (the blob ids are in §1).
 - **AC3** — the counts line states 18 items: 14 ALREADY RECORDED, 4 PARTIALLY, 0 NOT RECORDED.
 - **AC4** — §7 states the outcome (no contract needed for the classes whose operation is recorded;
   one material gap, the operation of a guard-mediated tool call, returned to the owner), and lists
   what changed the judgment and what would change it again.
 - **AC5** — no new artifact other than this file is added; the diff is documentation only.
 - **AC6** — `SA-ZTAA-2026-12-12-R3.md` is byte-unchanged (it is outside this repository, in
-  `C:\src\Project Aegis\_A\status\`, and this change does not touch it).
+  `C:\src\Project Aegis\_A\status\`; sha256
+  `dfaf85eddbca4652dfaa09ca08716a37908ed10efdaebc8e2553057a8d53e473`; this change does not touch it).
 
 ## 11. Timing
 
@@ -573,7 +582,7 @@ the field to a different kind of artifact than the one that records it.
 | Work item | "Evidence contract gap proof for the ZTAA consequential-action record" (WP3) — a read-only field-by-field test of r3 §3.2 against existing owners |
 | Start | 2026-12-12 23:30:44 America/Los_Angeles (session's first time sample) |
 | Finish (first complete draft) | 2026-12-12 23:53 America/Los_Angeles — first complete draft; editorial corrections followed before the commit |
-| Measured wall time (to the first complete draft) | ≈ 23 minutes from the start above; wall time includes waiting, and no active/wait split was measured |
+| Measured wall time (to the first complete draft) | ≈ 22 minutes (22 min 16 s) from the start above; wall time includes waiting, and no active/wait split was measured |
 | Commit and PR | Made after this file's last write. The work record under `C:\src\Project Aegis\_A\status\` carries the commit SHA (`11d31b4c…`) and the draft PR number (#1375); it does not carry separate push or PR timestamps, and none is predicted here. The commit timestamp is read from the commit object (`git log -1 --format=%cI`), not from the work record |
 | Review-response revision (B1–B3, N1–N6) | 2026-12-13, America/Los_Angeles; the exact start and finish and the new head are in the fix record under `C:\src\Project Aegis\_A\status\` |
 | Active time | **Not measured.** No timer was run, so no active/wait split is claimed and no comparison with an ETA is made |
