@@ -943,7 +943,10 @@ class TestVectorContract(unittest.TestCase):
                 self.assertEqual(vector["expect"]["reference"], "allow")
                 self.assertEqual(vector["expect"]["python"], "deny")
                 self.assertEqual(vector["expect"]["adapter"], "deny")
-                self.assertEqual(vector["expect"]["floor"], "allow")
+                # The concrete floor is measured by the test below; do not
+                # hardcode "allow" here, or a future declared divergence with a
+                # different floor would break this data-integrity check.
+                self.assertNotEqual(vector["expect"]["floor"], "n/a")
                 self.assertTrue(vector["guard_reason"])
                 self.assertFalse(vector["t1"])
                 self.assertTrue(vector["unrun_reason"].startswith("UNRUN:"))
@@ -1177,14 +1180,22 @@ def _port_path(implementation, path):
     return str(path)
 
 
+def _interpreter_path(implementation):
+    """Resolve the port interpreter once so probes and ports use one binary."""
+
+    name = "pwsh" if implementation == "ps1" else "sh"
+    return shutil.which(name) or name
+
+
 def _port_argv(implementation, script, lines_path, repo_path):
+    interpreter = _interpreter_path(implementation)
     if implementation == "ps1":
         return [
-            "pwsh", "-NoProfile", "-NonInteractive", "-File", str(script),
+            interpreter, "-NoProfile", "-NonInteractive", "-File", str(script),
             "--lines", str(lines_path), "--repo", str(repo_path),
         ]
     return [
-        "sh", str(script),
+        interpreter, str(script),
         "--lines", _port_path(implementation, lines_path),
         "--repo", _port_path(implementation, repo_path),
     ]

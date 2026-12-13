@@ -40,6 +40,7 @@ from __future__ import annotations
 
 import json
 import os
+import shlex
 import shutil
 import subprocess
 import tempfile
@@ -53,6 +54,40 @@ def _payload(tool, file_path):
     return matrix._payload(
         {"tool": tool, "args": {"file_path": file_path}, "cwd": "."}
     )
+
+
+def _posix_path(path):
+    """Return the sh-visible spelling of *path*, or None when sh cannot see it."""
+
+    try:
+        completed = subprocess.run(
+            ["sh", "-c", 'cd "$1" && pwd -P', "sh", str(path)],
+            capture_output=True,
+            text=True,
+        )
+    except OSError:
+        return None
+    if completed.returncode != 0:
+        return None
+    return completed.stdout.strip() or None
+
+
+def _path_prefix_argv(prefix, argv):
+    """Run *argv* with *prefix* first on PATH inside the sh process.
+
+    MSYS reorders a Windows PATH and puts /usr/bin ahead of a Windows temp
+    directory, so simply prepending the fake bin to the inherited PATH does not
+    shadow the host utility.  Setting PATH inside the shell does.
+    """
+
+    return [
+        "sh",
+        "-c",
+        'PATH="$1:$PATH"; export PATH; shift; exec "$@"',
+        "sh",
+        prefix,
+        *argv,
+    ]
 
 
 def _short_leaf(path):
@@ -97,6 +132,12 @@ def _require_interpreter(implementation):
         )
 
 
+def _resolved_interpreter(implementation):
+    """Return the same interpreter path the port runner resolves."""
+
+    return shutil.which(_INTERPRETERS[implementation]) or _INTERPRETERS[implementation]
+
+
 _ACL_DENY = "deny"
 _ACL_UNRUN = "unrun"
 # The exact typed fail-closed error each port reports when its line-file read
@@ -117,7 +158,7 @@ def _sh_has_cat():
     """Return True when the sh interpreter can resolve the cat utility."""
 
     completed = subprocess.run(
-        ["sh", "-c", "command -v cat >/dev/null 2>&1"],
+        [_resolved_interpreter("sh"), "-c", "command -v cat >/dev/null 2>&1"],
         capture_output=True,
         timeout=180,
     )
@@ -140,7 +181,7 @@ def _acl_probe(implementation, path):
         if not _sh_has_cat():
             raise unittest.SkipTest(_SH_CAT_MISSING_REASON)
         command = [
-            "sh",
+            _resolved_interpreter("sh"),
             "-c",
             'cat < "$1" > /dev/null',
             "sh",
@@ -149,7 +190,7 @@ def _acl_probe(implementation, path):
         env = None
     else:
         command = [
-            "pwsh",
+            _resolved_interpreter("ps1"),
             "-NoProfile",
             "-NonInteractive",
             "-Command",
@@ -169,7 +210,11 @@ def _acl_probe(implementation, path):
         if completed.returncode == 0:
             return _ACL_READ
         error = completed.stderr.decode("utf-8", "replace")
-        if completed.returncode == 1 and "permission denied" in error.lower():
+        # sh reports a redirection failure as exit 2 and an open failure as
+        # exit 1; either with a permission-denied diagnostic is the deny we
+        # are testing for.  Do not let the exit code alone turn a deny into an
+        # UNRUN.
+        if completed.returncode in (1, 2) and "permission denied" in error.lower():
             return _ACL_DENY
         if completed.returncode == 127:
             raise unittest.SkipTest(
@@ -245,13 +290,28 @@ class TestNativeHostResolution(unittest.TestCase):
     def _run_port(self, implementation, file_path, lines=None, repo=None, env=None):
         _require_interpreter(implementation)
         script = matrix._require_implementation(implementation)
+        argv = matrix._port_argv(
+            implementation,
+            script,
+            self.lines if lines is None else lines,
+            self.repo if repo is None else repo,
+        )
+        prefix = env.get("AEGIS_TEST_PATH_PREFIX") if env else None
+        if prefix:
+            posix_prefix = _posix_path(prefix)
+            if posix_prefix is None:
+                self.skipTest(
+                    "UNRUN: the fake-bin directory is not visible to sh, so "
+                    "the tool shadow cannot be simulated"
+                )
+            # MSYS resets PATH when it starts the interpreter by absolute
+            # path, which would defeat the shadow.  Invoke the same
+            # interpreter by name for faked runs; PATH still resolves it to
+            # the binary _interpreter_path found for normal runs.
+            argv = [_INTERPRETERS[implementation], *argv[1:]]
+            argv = _path_prefix_argv(posix_prefix, argv)
         return subprocess.run(
-            matrix._port_argv(
-                implementation,
-                script,
-                self.lines if lines is None else lines,
-                self.repo if repo is None else repo,
-            ),
+            argv,
             input=_payload("Read", file_path),
             capture_output=True,
             timeout=180,
@@ -326,30 +386,48 @@ class TestNativeHostResolution(unittest.TestCase):
         self.assertIn("cannot resolve path", error)
         self.assertIn(file_path, error)
 
-    def _fake_cygpath_env(self, name, body):
-        """Put a fake `cygpath` first on PATH for the port under test.
+    def _fake_bin_env(self, name, files, tool):
+        """Put fake *files* first on PATH for the port under test.
 
-        The fake is a POSIX sh script, executed by MSYS `sh` through its
-        shebang, so the host `sh` marks it executable and the precheck proves
-        it shadows the real `cygpath` before any port runs.
+        Each fake is a POSIX sh script started through its shebang, so the
+        precheck proves the intended *tool* resolves to this directory before
+        any port runs.  The wrapper in _run_port sets PATH inside the shell:
+        MSYS otherwise puts /usr/bin ahead of a Windows temp directory.
         """
 
+        _require_interpreter("sh")
         fake = self.base / f"fakebin-{name}"
         fake.mkdir()
-        script = fake / "cygpath"
-        script.write_bytes(body.encode("ascii"))
-        made = subprocess.run(
-            ["sh", "-c", 'chmod 755 "$1"', "sh", str(script)],
-            capture_output=True,
-        )
-        if made.returncode != 0:
-            self.skipTest(
-                "UNRUN: cannot mark the fake cygpath executable: "
-                + (made.stderr or made.stdout).decode("utf-8", "replace").strip()
+        for filename, body in files.items():
+            script = fake / filename
+            script.write_bytes(body.encode("ascii"))
+            made = subprocess.run(
+                ["sh", "-c", 'chmod 755 "$1"', "sh", str(script)],
+                capture_output=True,
             )
-        env = dict(os.environ, PATH=str(fake) + os.pathsep + os.environ.get("PATH", ""))
+            if made.returncode != 0:
+                self.skipTest(
+                    f"UNRUN: cannot mark the fake {filename} executable: "
+                    + (made.stderr or made.stdout)
+                    .decode("utf-8", "replace")
+                    .strip()
+                )
+        posix_prefix = _posix_path(fake)
+        if posix_prefix is None:
+            self.skipTest(
+                "UNRUN: the fake-bin directory is not visible to sh, so a "
+                "tool shadow cannot be simulated"
+            )
+        env = dict(os.environ, AEGIS_TEST_PATH_PREFIX=str(fake))
         found = subprocess.run(
-            ["sh", "-c", "command -v cygpath"],
+            [
+                "sh",
+                "-c",
+                'PATH="$1:$PATH"; command -v "$2"',
+                "sh",
+                posix_prefix,
+                tool,
+            ],
             capture_output=True,
             env=env,
         )
@@ -357,10 +435,15 @@ class TestNativeHostResolution(unittest.TestCase):
             "utf-8", "replace"
         ):
             self.skipTest(
-                "UNRUN: the fake cygpath does not shadow the host cygpath, so an "
-                "expansion failure cannot be simulated"
+                f"UNRUN: the fake {tool!r} does not shadow the host {tool!r}, so "
+                "the intended failure cannot be simulated"
             )
         return env
+
+    def _fake_cygpath_env(self, name, body):
+        """Put a fake `cygpath` first on PATH for the port under test."""
+
+        return self._fake_bin_env(name, {"cygpath": body}, "cygpath")
 
     def _remove_junction(self, link):
         removed = subprocess.run(
@@ -424,6 +507,11 @@ class TestNativeHostResolution(unittest.TestCase):
             )
         long_repo = _long_path(self.repo)
         long_lines = _long_path(self.lines)
+        # The temp path can itself contain a ~-shaped component (the short
+        # username form, for example); the fake cygpath must only be reached by
+        # the leaf under test, or the failure would be reported for the repo.
+        self.assertNotIn("~", long_repo.as_posix())
+        self.assertNotIn("~", long_lines.as_posix())
         variants = (
             ("cygpath-exit-1", "#!/bin/sh\nexit 1\n"),
             (
@@ -438,6 +526,68 @@ class TestNativeHostResolution(unittest.TestCase):
                 self._expect_fail_closed(
                     "sh",
                     f".claude/{leaf}",
+                    lines=long_lines,
+                    repo=long_repo,
+                    env=env,
+                )
+
+    def test_8dot3_letter_tail_is_denied(self):
+        """Windows continues the collision tail with letters after ~9.
+
+        A fake cygpath maps the hypothetical SETTIN~A.JSO spelling to the real
+        settings file, so the only question is whether the matcher takes the
+        expansion branch at all.  With a digits-only tail it does not, and the
+        literal short spelling is allowed.
+        """
+
+        long_repo = _long_path(self.repo)
+        long_lines = _long_path(self.lines)
+        long_settings = _long_path(self.settings)
+        for path in (long_repo, long_lines, long_settings):
+            self.assertNotIn("~", path.as_posix())
+        body = "#!/bin/sh\nprintf '%s\\n' \"$AEGIS_FAKE_CYGPATH_OUT\"\n"
+        for tail in ("A", "A1"):
+            with self.subTest(tail=tail):
+                env = self._fake_cygpath_env(f"letter-{tail}", body)
+                env["AEGIS_FAKE_CYGPATH_OUT"] = long_settings.as_posix()
+                self._decide(
+                    "sh",
+                    f".claude/SETTIN~{tail}.JSO",
+                    lines=long_lines,
+                    repo=long_repo,
+                    env=env,
+                )
+
+    def test_8dot3_detection_tool_failure_fails_closed(self):
+        """A missing/failing awk in the matcher pipeline must deny, not allow.
+
+        The fake awk delegates to the real awk for every other guard call and
+        fails only when the matcher invokes it with -F/.  Exit 2 is an awk
+        error; exit 127 is the shell's missing-command status.  Both are tool
+        failures, not "not an 8.3 component".
+        """
+
+        long_repo = _long_path(self.repo)
+        long_lines = _long_path(self.lines)
+        self.assertNotIn("~", long_repo.as_posix())
+        self.assertNotIn("~", long_lines.as_posix())
+        real_awk = subprocess.run(
+            ["sh", "-c", "command -v awk"], capture_output=True, text=True
+        ).stdout.strip()
+        self.assertTrue(real_awk, "awk is required for the pass-through wrapper")
+        for name, code in (("awk-error", 2), ("awk-missing", 127)):
+            body = (
+                "#!/bin/sh\n"
+                "for a in \"$@\"; do\n"
+                "  if [ \"$a\" = \"-F/\" ]; then exit %d; fi\n"
+                "done\n"
+                "exec %s \"$@\"\n" % (code, shlex.quote(real_awk))
+            )
+            with self.subTest(variant=name):
+                env = self._fake_bin_env(name, {"awk": body}, "awk")
+                self._expect_fail_closed(
+                    "sh",
+                    ".claude/SETTIN~9.JSO",
                     lines=long_lines,
                     repo=long_repo,
                     env=env,
@@ -536,9 +686,14 @@ class TestNativeHostResolution(unittest.TestCase):
                 self.skipTest(
                     "UNRUN: the ACL deny did not block the test process"
                 )
+            asserted = 0
             for implementation in ("ps1", "sh"):
                 with self.subTest(implementation=implementation):
-                    _require_interpreter(implementation)
+                    try:
+                        matrix._require_implementation(implementation)
+                        _require_interpreter(implementation)
+                    except unittest.SkipTest as exc:
+                        self.skipTest(str(exc))
                     script = matrix._require_implementation(implementation)
                     acl_outcome = _acl_deny_blocks(
                         implementation, self.lines, self.control
@@ -555,6 +710,10 @@ class TestNativeHostResolution(unittest.TestCase):
                                 "SeBackupPrivilege"
                             )
                         self.skipTest(reason)
+                    # Any assertion below means this port ran; set the flag
+                    # before it so a later failure cannot be replaced by the
+                    # parent's no-port-was-tested skip.
+                    asserted += 1
                     self.assertEqual(
                         acl_outcome,
                         _ACL_DENY,
@@ -587,6 +746,11 @@ class TestNativeHostResolution(unittest.TestCase):
                         f"{implementation}: {error!r} is not the typed "
                         f"unreadable-line-policy error; expected one of {typed!r}",
                     )
+            if asserted == 0:
+                self.skipTest(
+                    "UNRUN: no port's ACL deny was effective on this host, so "
+                    "the typed unreadable-line-policy error is unproven"
+                )
         finally:
             restored = subprocess.run(
                 ["icacls", str(self.lines), "/remove:d", user],
@@ -668,11 +832,16 @@ class TestSettingsAdsNames(unittest.TestCase):
             case_id, path = case[0], case[1]
             executed = 0
             for implementation in ("ps1", "sh"):
-                with self.subTest(id=case_id, implementation=implementation):
-                    # An absent port or interpreter is a named UNRUN, never a
-                    # silent pass: the case must execute at least one port.
+                # Decide availability before the subtest: a missing port must
+                # not leave executed at zero after a subtest failure, which
+                # would let a parent skipTest mask that failure.
+                try:
                     matrix._require_implementation(implementation)
                     _require_interpreter(implementation)
+                except unittest.SkipTest:
+                    continue
+                executed += 1
+                with self.subTest(id=case_id, implementation=implementation):
                     vector = {
                         "id": case_id,
                         "tool": "Edit",
@@ -683,8 +852,14 @@ class TestSettingsAdsNames(unittest.TestCase):
                         "execution": "decision",
                         "io": None,
                     }
-                    matrix._run_one_port(implementation, vector, self.lp)
-                    executed += 1
+                    decision = matrix._run_one_port(
+                        implementation, vector, self.lp
+                    )
+                    self.assertEqual(
+                        decision["decision"],
+                        vector["expect"][implementation],
+                        f"{implementation} did not deny {path!r}",
+                    )
             if executed == 0:
                 self.skipTest(
                     f"UNRUN: neither port executed the {case_id} case; both "
