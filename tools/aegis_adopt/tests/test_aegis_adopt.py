@@ -1091,3 +1091,417 @@ exit /b 0
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)
+
+# -- starter-package receipt gate (Stage C plan U1-U15) -----------------
+#
+# The published starter package pins AGENTS.md and CLAUDE.md in its install
+# record. Adopt must refuse, before its first write, when either documented
+# receipt path pins either startup file. These fixtures are synthetic on
+# purpose: the detector reads the receipt's row path and SHA-256 only, so a
+# fixed table proves the gate without a 57-file install. The end-to-end proof
+# against the real installer is test_starter_coherence.py.
+
+STARTER_RECEIPT_ORDINARY = "docs/consumer-install-record.md"
+STARTER_RECEIPT_V2 = "docs/consumer-install-record-v2.md"
+STARTER_V1_HEADER = "# Consumer install record - starter package v1"
+STARTER_V2_HEADER = "# Consumer install record - starter package v2"
+STARTER_V1_IDENTITY = (
+    "39 rows / 5,152 / "
+    "0c885bcd07d62d244da06748e81f006c0f4f93b3fae3cc54f611c7c72218a5a7"
+)
+STARTER_V2_HISTORICAL_IDENTITY = (
+    "41 rows / 5,420 / "
+    "fcff1124d9d15e7d7230fd317350e0eb3b097b453bb6b911cdc1e2485525b699"
+)
+
+
+def starter_receipt_text(header: str, rows: int, pins: dict[str, str]) -> str:
+    """A receipt-shaped Markdown table with exactly rows data rows."""
+    names = list(pins)
+    filler = ["docs/package-file-%03d.md" % index
+              for index in range(max(rows - len(names), 0))]
+    entries = names + filler
+    lines = [
+        header,
+        "",
+        "- Source: synthetic fixture (unit test)",
+        "- Rows: %d; serialized bytes: 1; aggregate: %s" % (rows, "a" * 64),
+        "",
+        "| Path (consumer-relative) | Bytes | LF | SHA-256 |",
+        "| --- | --- | --- | --- |",
+    ]
+    for index, name in enumerate(entries):
+        digest = pins.get(name) or ("%064x" % (index + 1))
+        lines.append("| %s | %d | %d | %s |"
+                     % (name, 100 + index, 2 + index, digest))
+    return "\n".join(lines) + "\n"
+
+
+def tree_snapshot(root: Path) -> dict[str, tuple[str, str | None]]:
+    """Every entry under root as path -> (kind, sha256 or None)."""
+    entries: dict[str, tuple[str, str | None]] = {}
+    for item in sorted(root.rglob("*")):
+        relative = item.relative_to(root).as_posix()
+        if item.is_dir():
+            entries[relative] = ("dir", None)
+        elif item.is_file():
+            entries[relative] = (
+                "file", hashlib.sha256(item.read_bytes()).hexdigest())
+        else:
+            entries[relative] = ("other", None)
+    return entries
+
+
+def message_branch(message: str, start: str, end: str | None) -> str:
+    begin = message.index(start)
+    stop = message.index(end, begin + len(start)) if end else len(message)
+    return message[begin:stop]
+
+
+def invocable_verify(text: str) -> bool:
+    """True when a line in text runs -Verify; an absence statement is not."""
+    return re.search(
+        r"(?m)^\s*(?:pwsh|powershell|python|\.\S*(?:ps1|cmd|exe))\b[^\n]*-Verify",
+        text,
+    ) is not None
+
+
+class StarterReceiptGateTest(unittest.TestCase):
+    """U1-U15: the two-receipt detector, refusal, and recovery branches."""
+
+    def setUp(self) -> None:
+        self._tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self._tmp.cleanup)
+        self.root = Path(self._tmp.name)
+        self.repo = (self.root / "consumer repo").resolve()
+        self.repo.mkdir()
+        self.aegis = (self.root / "aegis checkout").resolve()
+        run_module = self.aegis / "tools" / "aegis_run" / "__main__.py"
+        run_module.parent.mkdir(parents=True)
+        (run_module.parent / "__init__.py").write_text(
+            '__version__ = "1.1.0"\n', encoding="utf-8")
+        run_module.write_text("print('aegis_run 1.1.0')\n", encoding="utf-8")
+
+    # -- helpers --------------------------------------------------------
+
+    def adopt_in(self, repo: Path) -> tuple[int, str, str]:
+        return run_cli(
+            "adopt", "--repo", str(repo), "--aegis-path", str(self.aegis))
+
+    def write_receipt(self, relative: str, text: str,
+                      repo: Path | None = None) -> None:
+        write_text((repo or self.repo) / relative, text)
+
+    def read(self, relative: str) -> str:
+        return (self.repo / relative).read_text(encoding="utf-8")
+
+    def pins(self, *names: str) -> dict[str, str]:
+        return {name: hashlib.sha256(("pin " + name).encode("utf-8")).hexdigest()
+                for name in names}
+
+    def assert_tree_unchanged(self, repo: Path,
+                              before: dict[str, tuple[str, str | None]],
+                              receipts: tuple[str, ...] = ()) -> None:
+        after = tree_snapshot(repo)
+        self.assertEqual(before, after,
+                         "the refusal changed bytes in the target tree")
+        self.assertFalse((repo / ".aegis").exists(),
+                         "the refusal created .aegis")
+        self.assertFalse(
+            [path for path in after
+             if Path(path).name.endswith(".tmp") or "temp" in Path(path).name],
+            "the refusal left a temporary file in the target",
+        )
+        for relative in receipts:
+            self.assertIn(relative, after)
+
+    def refuse(self, repo: Path | None = None) -> tuple[str, str]:
+        code, out, err = self.adopt_in(repo or self.repo)
+        self.assertEqual(code, 1, err)
+        self.assertEqual(out, "", "a refused adopt printed success output")
+        self.assertNotIn("Traceback (most recent call last)", err)
+        return out, err
+
+    # -- U1-U3: fresh install, zero bytes, actionable message -----------
+
+    def test_adopt_refuses_when_fresh_v2_receipt_is_at_ordinary_path(
+            self) -> None:
+        """U1: a fresh-install v2 receipt at the ordinary path is a refusal."""
+        pins = self.pins("AGENTS.md", "CLAUDE.md")
+        self.write_receipt(STARTER_RECEIPT_ORDINARY,
+                           starter_receipt_text(STARTER_V2_HEADER, 57, pins))
+        write_text(self.repo / "AGENTS.md", "existing user content\n")
+        current = hashlib.sha256(
+            (self.repo / "AGENTS.md").read_bytes()).hexdigest()
+        _out, err = self.refuse()
+        self.assertIn("refusing to adopt:", err)
+        self.assertIn("receipt: " + STARTER_RECEIPT_ORDINARY, err)
+        self.assertIn("(v2; 57 rows)", err)
+        self.assertIn(
+            "AGENTS.md: receipt sha256 %s; current %s" % (pins["AGENTS.md"],
+                                                          current), err)
+        self.assertIn(
+            "CLAUDE.md: receipt sha256 %s; current absent" % pins["CLAUDE.md"],
+            err)
+
+    def test_adopt_refusal_changes_no_bytes_in_the_target(self) -> None:
+        """U2: every receipt layout leaves a byte-identical target tree."""
+        pins = self.pins("AGENTS.md", "CLAUDE.md")
+        layouts = {
+            "v1-only": {
+                STARTER_RECEIPT_ORDINARY: starter_receipt_text(
+                    STARTER_V1_HEADER, 39, pins),
+            },
+            "v2-current": {
+                STARTER_RECEIPT_ORDINARY: starter_receipt_text(
+                    STARTER_V2_HEADER, 57, pins),
+            },
+            "two-receipt-upgrade": {
+                STARTER_RECEIPT_ORDINARY: starter_receipt_text(
+                    STARTER_V1_HEADER, 39, pins),
+                STARTER_RECEIPT_V2: starter_receipt_text(
+                    STARTER_V2_HEADER, 41, pins),
+            },
+        }
+        for name, receipts in layouts.items():
+            with self.subTest(layout=name):
+                repo = (self.root / name).resolve()
+                repo.mkdir()
+                write_text(repo / "docs" / "notes.md", "keep me\n")
+                for relative, text in receipts.items():
+                    self.write_receipt(relative, text, repo=repo)
+                receipt_hashes = {
+                    relative: hashlib.sha256(
+                        (repo / relative).read_bytes()).hexdigest()
+                    for relative in receipts
+                }
+                before = tree_snapshot(repo)
+                code, out, err = self.adopt_in(repo)
+                self.assertEqual(code, 1, err)
+                self.assertEqual(out, "")
+                self.assert_tree_unchanged(repo, before,
+                                           tuple(receipts.keys()))
+                for relative, digest in receipt_hashes.items():
+                    self.assertEqual(
+                        digest,
+                        hashlib.sha256((repo / relative).read_bytes()).hexdigest(),
+                        "the refusal changed " + relative)
+
+    def test_adopt_refusal_message_names_command_files_and_consequence(
+            self) -> None:
+        """U3: recovery names files, commands, consequence and no promise."""
+        pins = self.pins("AGENTS.md", "CLAUDE.md")
+        self.write_receipt(STARTER_RECEIPT_ORDINARY,
+                           starter_receipt_text(STARTER_V1_HEADER, 39, pins))
+        self.write_receipt(STARTER_RECEIPT_V2,
+                           starter_receipt_text(STARTER_V2_HEADER, 41, pins))
+        _out, err = self.refuse()
+        self.assertIn(STARTER_RECEIPT_ORDINARY, err)
+        self.assertIn(STARTER_RECEIPT_V2, err)
+        self.assertIn("AGENTS.md: receipt sha256", err)
+        self.assertIn("CLAUDE.md: receipt sha256", err)
+        self.assertIn("Aegis Adopt writes a marked AEGIS block", err)
+        self.assertIn("byte-identical before and after this run", err)
+        self.assertIn("a. v1, 39 rows", err)
+        self.assertIn("the v1 harness has NO -Verify parameter", err)
+        self.assertIn(STARTER_V1_IDENTITY, err)
+        self.assertIn("b. v2 historical, 41 rows", err)
+        self.assertIn("the 41-row harness has NO -Verify parameter", err)
+        self.assertIn(STARTER_V2_HISTORICAL_IDENTITY, err)
+        self.assertIn("c. v2 current, 57 rows", err)
+        self.assertIn("-Verify -Src", err)
+        self.assertIn("Run this from the Aegis checkout", err)
+        self.assertIn("It does NOT restore all 57 files", err)
+        self.assertIn("there is no override flag", err)
+        self.assertNotIn("restores all 57 files and", err)
+        self.assertNotIn("will exit 0", err)
+        branch_a = message_branch(err, "     a. v1, 39 rows",
+                                  "     b. v2 historical")
+        branch_b = message_branch(err, "     b. v2 historical",
+                                  "     c. v2 current")
+        self.assertFalse(invocable_verify(branch_a), branch_a)
+        self.assertFalse(invocable_verify(branch_b), branch_b)
+
+    # -- U4-U8: controls -------------------------------------------------
+
+    def test_adopt_proceeds_when_no_receipt_exists_at_either_path(
+            self) -> None:
+        """U4: the ordinary no-receipt case still adopts, byte-exactly."""
+        code, out, err = self.adopt_in(self.repo)
+        self.assertEqual(code, 0, err)
+        self.assertIn("adopted", out)
+        self.assertEqual(self.read("AGENTS.md"), BLOCK + "\n")
+        self.assertEqual(self.read("CLAUDE.md"), BLOCK + "\n")
+        self.assertFalse((self.repo / STARTER_RECEIPT_ORDINARY).exists())
+        self.assertFalse((self.repo / STARTER_RECEIPT_V2).exists())
+
+    def test_adopt_ignores_non_starter_file_at_either_receipt_path(
+            self) -> None:
+        """U5: an unrelated file at a documented path is not a receipt."""
+        for relative in (STARTER_RECEIPT_ORDINARY, STARTER_RECEIPT_V2):
+            with self.subTest(path=relative):
+                repo = (self.root / ("plain " + relative.split("/")[-1]))
+                repo.mkdir()
+                write_text(repo / relative, "not a starter receipt\n")
+                code, _out, err = self.adopt_in(repo)
+                self.assertEqual(code, 0, err)
+                self.assertIn("Aegis bootstrap",
+                              (repo / "AGENTS.md").read_text(encoding="utf-8"))
+
+    def test_adopt_ignores_receipt_header_without_startup_rows(self) -> None:
+        """U6: a receipt header with no startup row does not block."""
+        text = starter_receipt_text(STARTER_V2_HEADER, 3, {})
+        self.write_receipt(STARTER_RECEIPT_ORDINARY, text)
+        code, _out, err = self.adopt_in(self.repo)
+        self.assertEqual(code, 0, err)
+        self.assertTrue((self.repo / ".aegis" / "project.json").is_file())
+
+    def test_adopt_refuses_partial_receipt_pinning_one_startup_file(
+            self) -> None:
+        """U7: one pinned startup row is a refusal, not a bypass."""
+        pins = self.pins("AGENTS.md")
+        self.write_receipt(STARTER_RECEIPT_ORDINARY,
+                           starter_receipt_text(STARTER_V2_HEADER, 2, pins))
+        before = tree_snapshot(self.repo)
+        _out, err = self.refuse()
+        self.assertIn("AGENTS.md: receipt sha256 %s" % pins["AGENTS.md"], err)
+        self.assertIn("CLAUDE.md: receipt sha256 absent", err)
+        self.assert_tree_unchanged(self.repo, before,
+                                   (STARTER_RECEIPT_ORDINARY,))
+
+    def test_adopt_second_run_without_receipt_is_still_idempotent(self) -> None:
+        """U8: existing idempotence is unchanged by the new gate."""
+        self.assertEqual(self.adopt_in(self.repo)[0], 0)
+        first = {name: (self.repo / name).read_bytes()
+                 for name in ("AGENTS.md", "CLAUDE.md",
+                              ".aegis/project.json")}
+        code, _out, err = self.adopt_in(self.repo)
+        self.assertEqual(code, 0, err)
+        for name, data in first.items():
+            self.assertEqual(data, (self.repo / name).read_bytes(), name)
+
+    # -- U9-U11: documented layouts and drift ---------------------------
+
+    def test_adopt_refuses_documented_two_receipt_upgrade_layout(self) -> None:
+        """U9: v1 at the ordinary path plus v2 at the upgrade path refuses."""
+        pins = self.pins("AGENTS.md", "CLAUDE.md")
+        self.write_receipt(STARTER_RECEIPT_ORDINARY,
+                           starter_receipt_text(STARTER_V1_HEADER, 39, pins))
+        self.write_receipt(STARTER_RECEIPT_V2,
+                           starter_receipt_text(STARTER_V2_HEADER, 41, pins))
+        before_receipts = {
+            relative: hashlib.sha256(
+                (self.repo / relative).read_bytes()).hexdigest()
+            for relative in (STARTER_RECEIPT_ORDINARY, STARTER_RECEIPT_V2)
+        }
+        write_text(self.repo / "AGENTS.md", "student notes\n")
+        before = tree_snapshot(self.repo)
+        _out, err = self.refuse()
+        self.assertIn(STARTER_RECEIPT_ORDINARY, err)
+        self.assertIn(STARTER_RECEIPT_V2, err)
+        self.assertIn("AGENTS.md: receipt sha256", err)
+        self.assertIn("CLAUDE.md: receipt sha256", err)
+        self.assert_tree_unchanged(
+            self.repo, before,
+            (STARTER_RECEIPT_ORDINARY, STARTER_RECEIPT_V2))
+        for relative, digest in before_receipts.items():
+            self.assertEqual(
+                digest,
+                hashlib.sha256((self.repo / relative).read_bytes()).hexdigest())
+
+    def test_adopt_refuses_when_v1_receipt_alone_pins_startup(self) -> None:
+        """U10: a v1-only 39-row receipt is a refusal."""
+        pins = self.pins("AGENTS.md", "CLAUDE.md")
+        self.write_receipt(STARTER_RECEIPT_ORDINARY,
+                           starter_receipt_text(STARTER_V1_HEADER, 39, pins))
+        before = tree_snapshot(self.repo)
+        _out, err = self.refuse()
+        self.assertIn("receipt: " + STARTER_RECEIPT_ORDINARY, err)
+        self.assertIn("(v1; 39 rows)", err)
+        self.assert_tree_unchanged(self.repo, before,
+                                   (STARTER_RECEIPT_ORDINARY,))
+
+    def test_adopt_refuses_when_unrelated_file_drifted(self) -> None:
+        """U11: refusal holds under unrelated drift and claims no clean tree."""
+        pins = self.pins("AGENTS.md", "CLAUDE.md")
+        self.write_receipt(STARTER_RECEIPT_ORDINARY,
+                           starter_receipt_text(STARTER_V2_HEADER, 57, pins))
+        write_text(self.repo / "docs" / "already-drifted.md", "changed\n")
+        before = tree_snapshot(self.repo)
+        _out, err = self.refuse()
+        self.assertIn("refusing to adopt:", err)
+        self.assertNotIn("tree is clean", err.lower())
+        self.assertNotIn("clean tree", err.lower())
+        self.assert_tree_unchanged(self.repo, before,
+                                   (STARTER_RECEIPT_ORDINARY,))
+
+    # -- U12-U15: generation-specific recovery --------------------------
+
+    def test_v1_recovery_branch_has_no_verify_and_names_39_row_identity(
+            self) -> None:
+        """U12: branch a only, no invocable -Verify, the 39-row identity."""
+        pins = self.pins("AGENTS.md", "CLAUDE.md")
+        self.write_receipt(STARTER_RECEIPT_ORDINARY,
+                           starter_receipt_text(STARTER_V1_HEADER, 39, pins))
+        _out, err = self.refuse()
+        branch_a = message_branch(err, "     a. v1, 39 rows",
+                                  "     b. v2 historical")
+        self.assertIn("STOP: there is no supported read-only harness check",
+                      branch_a)
+        self.assertIn(STARTER_V1_IDENTITY, branch_a)
+        self.assertIn("NO -Verify parameter", branch_a)
+        self.assertFalse(invocable_verify(branch_a), branch_a)
+
+    def test_historical_upgrade_recovery_branch_has_no_verify_and_names_both_identities(
+            self) -> None:
+        """U13: branches a/b, no invocable -Verify, both record identities."""
+        pins = self.pins("AGENTS.md", "CLAUDE.md")
+        self.write_receipt(STARTER_RECEIPT_ORDINARY,
+                           starter_receipt_text(STARTER_V1_HEADER, 39, pins))
+        self.write_receipt(STARTER_RECEIPT_V2,
+                           starter_receipt_text(STARTER_V2_HEADER, 41, pins))
+        _out, err = self.refuse()
+        branch_a = message_branch(err, "     a. v1, 39 rows",
+                                  "     b. v2 historical")
+        branch_b = message_branch(err, "     b. v2 historical",
+                                  "     c. v2 current")
+        self.assertIn(STARTER_V1_IDENTITY, branch_a)
+        self.assertIn(STARTER_V1_IDENTITY, branch_b)
+        self.assertIn(STARTER_V2_HISTORICAL_IDENTITY, branch_b)
+        self.assertIn("NO -Verify parameter", branch_b)
+        self.assertFalse(invocable_verify(branch_a), branch_a)
+        self.assertFalse(invocable_verify(branch_b), branch_b)
+
+    def test_current_57_recovery_branch_uses_only_supported_verify_params(
+            self) -> None:
+        """U14: branch c invokes only -Verify -Src -Tgt."""
+        pins = self.pins("AGENTS.md", "CLAUDE.md")
+        self.write_receipt(STARTER_RECEIPT_ORDINARY,
+                           starter_receipt_text(STARTER_V2_HEADER, 57, pins))
+        _out, err = self.refuse()
+        branch_c = message_branch(err, "     c. v2 current, 57 rows",
+                                  "     Unknown row count")
+        command = [
+            line for line in branch_c.splitlines()
+            if "-Verify" in line and line.strip().startswith("pwsh")
+        ]
+        self.assertEqual(len(command), 1, branch_c)
+        self.assertIn("-Verify", command[0])
+        self.assertIn("-Src", command[0])
+        self.assertIn("-Tgt", command[0])
+        for unsupported in ("-Mode", "-OwnerAuthorization", "-ModeGate",
+                            "-RecordPath"):
+            self.assertNotIn(unsupported, command[0],
+                             "branch c names an unsupported parameter")
+
+    def test_unknown_row_count_recovery_branch_is_safe_stop(self) -> None:
+        """U15: an unknown generation is an explicit safe stop, never guessed."""
+        pins = self.pins("AGENTS.md", "CLAUDE.md")
+        self.write_receipt(STARTER_RECEIPT_ORDINARY,
+                           starter_receipt_text(STARTER_V2_HEADER, 12, pins))
+        _out, err = self.refuse()
+        self.assertIn("(v2; 12 rows)", err)
+        unknown = message_branch(err, "     Unknown row count",
+                                 "  2. Undo a previous Aegis Adopt")
+        self.assertIn("no supported check; stop and do not adopt", unknown)
+        self.assertFalse(invocable_verify(unknown), unknown)
