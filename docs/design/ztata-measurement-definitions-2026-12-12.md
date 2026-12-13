@@ -23,8 +23,9 @@ means the ZTAA design reconciliation that ends at `SA-ZTAA-2026-12-12-R3.md`: de
 ## 1. What this page is, and what it is not
 
 - **It is** a definitions record. For each of the six measures the owner named, it gives a definition
-  and that definition's source, names an owner and the record that would hold the data, and states the
-  measure's state today. Three definitions are the pilot's, quoted exactly; three — latency, false
+  and that definition's source, names an owner — or the pilot's named custodian where the pilot supplies
+  one — and the record that would hold the data, and states the measure's state today. Three definitions
+  are the pilot's, quoted exactly; three — latency, false
   denials and compatibility — have no pilot slot and are written on this page as definitions only
   (§4.1). A definition is not a measurement: none of the six has been taken.
 - **It is not** a baseline, a result or a rate. No value on this page is a measurement. Where the pilot
@@ -97,20 +98,26 @@ A definition needs no pilot, no instrument and no run, so these three are define
 aggregation and its missing-value rule, so that a later authorized run has something exact to execute.
 These definitions are this page's own; they are not the pilot's words and are not attributed to it.
 
-**Latency — change latency, open to merge.** The interval is from a change's first publication as a
-pull request to its merge into the default branch: the start event is the pull request's `created_at`
-timestamp (UTC), and the end event is the instant the change entered the default branch: the merge
-commit's committer timestamp (UTC), or, where the integration creates no merge commit, the merge time
-recorded in the Stage G receipt (UTC). One observation is one merged change. Report each change's interval in hours and minutes; then,
-over a stated observation window whose start and end are named, report the count `n`, the median, and the
-90th percentile by nearest rank (`ceil(0.90 × n)` over the ascending list). The interval includes review,
-CI, queueing and waiting: it is not active labor, not a throughput rate, and not a model, host or
-request-response latency. Denominator: every change merged to the default branch inside the window that
-has both timestamps. A merge with no pull request, or a record missing either timestamp, is **MISSING**
-for this measure and is never counted as zero; a pull request still open when the window closes is
-reported **open** and is outside the denominator. Basis: the repository already measures this interval as
-"open to merge" — "the observed time from PR creation to merge; it includes review, CI, queue and waiting
-and is not active labor" (`docs/roadmaps/aegis-execution-metrics.md` L138–139).
+**Latency — change latency, open to merge.** The observation is the "open to merge" interval that
+`docs/roadmaps/aegis-execution-metrics.md` records per merged change: the observed time from a change's
+first publication as a pull request to its merge into the default branch — the pull request's
+`created_at` to the instant the change entered the default branch (the merge commit's committer
+timestamp, or, where the integration creates no merge commit, the pull request's `merged_at`; both UTC).
+The log records the resulting interval and a "Merged at UTC" time, not the raw pull-request
+`created_at` per merge; the measure reads the recorded interval and does not require `created_at` to be
+present. One observation is one
+merged change's recorded interval. Report each recorded interval in hours and minutes; then, over a
+stated observation window whose start and end are named, report the count `n`, the median, and the 90th
+percentile by nearest rank (`ceil(0.90 × n)` over the ascending list). The interval includes review, CI,
+queueing and waiting: it is not active labor, not a throughput rate, and not a model, host or
+request-response latency. Denominator: every change merged to the default branch inside the window whose
+"open to merge" interval is recorded. A merge with no pull request, or a record without a recorded
+"open to merge" interval, is **MISSING** for this measure and is never counted as zero; a pull request
+still open when the window closes is reported **open** and is outside the denominator. A window with no
+eligible merge — or with no eligible merge whose interval is recorded — has `n = 0` and is **MISSING**,
+never 0 and never a zero-length median. Basis: the log's own definition and data rows: "the observed time
+from PR creation to merge; it includes review, CI, queue and waiting and is not active labor"
+(L138–139), recorded per merge, e.g. L155: "#475 … open to merge 15m18s".
 **Owner: Project Aegis maintainers**, holding the delivery measurement log in which those intervals are
 recorded; the coordinator of each change writes the entry, as `AGENTS.md` requires for the work-item
 measurement log.
@@ -130,17 +137,21 @@ with the counts of false, correct and indeterminate and the total number of deni
 is counted once per check-or-review identity, denied revision and rule cited; a second run of the same
 check on the same revision for the same rule is the same event, not a new one. A window with no
 adjudicated denial is **MISSING**, never 0% and never 100%.
-**Owner: Project Aegis maintainers.** No adjudication record exists today, so no existing record-holder
-can carry this measure yet: the record and its named holder are an owner decision (§9 item 1). Until then
-the definition stands and the measure is UNRUN.
+**Owner: Project Aegis maintainers.** No adjudication record exists today (§8's search finds none), so no
+existing record-holder can carry this measure yet: the record and its named holder are an owner decision
+(§9 item 1). Until then the definition stands and the measure is UNRUN.
 
 **Compatibility.** Of one released Aegis revision `R` with each adoption path documented for `R`, as one
 matrix row per path. Rows are the paths `docs/aegis-adopt/README.md` documents: `adopt` with no host file,
 `adopt --cursor`, `adopt --copilot`, `adopt --gemini`, and `unadopt`; a release record may add a row, and
 removing one takes a new version of this definition. A row is **PASS** when that path's documented
-commands complete successfully from a clean copy at `R` and the path's own read-only verification
-(`doctor`) reports PASS; **FAIL**, naming the failing step and quoting its output; **UNRUN** when the row
-was not executed; or **NOT APPLICABLE** only with the clause of the path's definition that excludes `R`.
+commands complete successfully from a clean copy at `R` and the path's read-only verification reports
+PASS — for every adopt path, `doctor` PASS on the adopted copy; for `unadopt`, the sequence is
+`adopt` -> `doctor` PASS -> `unadopt` -> the known files and blocks are absent and a second `unadopt`
+exits 0 as the documented no-op (`docs/aegis-adopt/README.md` L184–214), with no `doctor` after unadopt
+because its condition is the adopted state. **FAIL**, naming the failing step and quoting its output;
+**UNRUN** when the row was not executed; or **NOT APPLICABLE** only with the clause of the path's
+definition that excludes `R`.
 Compatibility is the pass count over the rows executed, always reported with the full row list, every
 row's state, and `R`. An unrun row is never a pass; a matrix with no executed row is **UNRUN**, never 0%
 and never 100%. A PASS is a result at `R`, not a support or delivery claim.
@@ -156,10 +167,10 @@ Nothing in this table has been measured. The state column says so for all six.
 | Owner's measure | Definition (and source) | Data source, and the owner who holds it | State |
 | --- | --- | --- | --- |
 | Accepted work | M1, quoted in §3 (Part 5.1, L380) | A Stage B ACCEPT receipt bound to a captured revision, counted over the requirements proposed for the run. The pilot custodian holds the search and the receipts: "lead holds custody" (#1345 comment 7642317241, `2026-12-12T02:25:15Z`). For a later change the independent accepting stage would hold the receipt, and none exists. | **UNRUN.** The pilot's only recorded string is the search-bounded "0 of 5 acceptance receipts located in the searched sources" (Part 5.2), which is not a rate and is not a measurement this page may use. |
-| Latency | Written on this page at **§4.1** — change latency, open to merge: pull-request `created_at` to merge-commit committer time, reported as the count, the median and the p90 by nearest rank over a named window. No pilot slot is borrowed. | Pull-request `created_at` and merge-commit committer timestamps, recorded per merge in `docs/roadmaps/aegis-execution-metrics.md` under the existing "open to merge" interval (L138–139). **Owner: Project Aegis maintainers**, who hold that log; the coordinator writes each entry. No instrument is added. | **UNRUN — defined, not run.** Not one interval has been read for this measure. |
-| Token / rework cost | M5, quoted in §3 (Part 5.1, L384) | **NONE today.** The pilot records M5 as "MISSING for tokens, active time and rework" (Part 5.2, L395). `docs/roadmaps/aegis-execution-metrics.md` L103–105 records wall time and says to "mark the split unavailable" when the runtime does not expose it; that is a wall-clock record, not a token or rework instrument. Custodian: the pilot lead — `PILOT-R2` §8.5, L573: "**Custodian:** the lead (DeepSeek lead agent) for this pilot, through review and disposition." | **UNRUN.** |
-| False denials | Written on this page at **§4.1** — a denial is false when the condition its check or review names was absent at the denied revision (or the rule did not apply) and only the check, its configuration or its evidence needed to change; correct when the condition was present; indeterminate otherwise. Rate: false ÷ (false + correct). No pilot slot is borrowed; M2 defines the opposite failure and is not inverted. | An adjudication entry per denial, naming the revision, the rule cited, what was observed, what was present, the decision-maker and the outcome. **No such record exists today**, so no existing record-holder can carry it yet: **Owner: Project Aegis maintainers**, and the record and its named holder are an owner decision (§9 item 1). | **UNRUN — defined, not run.** No denial has been adjudicated. |
-| User interventions | M6, quoted in §3 (Part 5.1, L385) | **NONE today.** The pilot records M6 as "MISSING" with "No intervention log" (Part 5.2, L396), and states that the approval register records authority events, not interventions. M6 counts owner or coordinator actions only; any other user's action is outside it. Custodian: the pilot lead — `PILOT-R2` §8.5, L573: "**Custodian:** the lead (DeepSeek lead agent) for this pilot, through review and disposition." | **UNRUN.** |
+| Latency | Written on this page at **§4.1** — change latency, open to merge: the recorded "open to merge" interval (pull-request `created_at` to merge, including the no-merge-commit case), reported as the count, the median and the p90 by nearest rank over a named window. No pilot slot is borrowed. | The "open to merge" interval recorded per merge in `docs/roadmaps/aegis-execution-metrics.md` — definition at L138–139; the interval rows begin at L155, e.g. L155 records #475 at "open to merge 15m18s". The raw pull-request `created_at` is not recorded per merge, and this measure does not require it. **Owner: Project Aegis maintainers**, who hold that log; the coordinator writes each entry. No instrument is added. | **UNRUN — defined, not run.** Not one interval has been read for this measure. |
+| Token / rework cost | M5, quoted in §3 (Part 5.1, L384) | **NONE today.** The pilot records M5 as "MISSING for tokens, active time and rework" (Part 5.2, L395). `docs/roadmaps/aegis-execution-metrics.md` L103–105 records wall time and says to "mark the split unavailable" when the runtime does not expose it; that is a wall-clock record, not a token or rework instrument. Custodian (the pilot's named holder): the pilot lead — `PILOT-R2` §8.5, L573: "**Custodian:** the lead (DeepSeek lead agent) for this pilot, through review and disposition." | **UNRUN.** |
+| False denials | Written on this page at **§4.1** — a denial is false when the condition its check or review names was absent at the denied revision (or the rule did not apply) and only the check, its configuration or its evidence needed to change; correct when the condition was present; indeterminate otherwise. Rate: false ÷ (false + correct). No pilot slot is borrowed; M2 defines the opposite failure and is not inverted. | An adjudication entry per denial, naming the revision, the rule cited, what was observed, what was present, the decision-maker and the outcome. **No such record exists today** (§8's search finds none), so no existing record-holder can carry it yet: **Owner: Project Aegis maintainers**, and the record and its named holder are an owner decision (§9 item 1). | **UNRUN — defined, not run.** No denial has been adjudicated. |
+| User interventions | M6, quoted in §3 (Part 5.1, L385) | **NONE today.** The pilot records M6 as "MISSING" with "No intervention log" (Part 5.2, L396), and states that the approval register records authority events, not interventions. M6 counts owner or coordinator actions only; any other user's action is outside it. Custodian (the pilot's named holder): the pilot lead — `PILOT-R2` §8.5, L573: "**Custodian:** the lead (DeepSeek lead agent) for this pilot, through review and disposition." | **UNRUN.** |
 | Compatibility | Written on this page at **§4.1** — of one released revision with each adoption path documented for it, one row per path, PASS / FAIL / UNRUN / NOT APPLICABLE, reported with the full row list and the revision. No pilot slot is borrowed. | The adoption paths and their commands in `docs/aegis-adopt/README.md` (adopt with no host file, `--cursor`, `--copilot`, `--gemini`, unadopt), with `doctor` PASS as the pass condition. **Owner: Project Aegis maintainers**, recorded as owner of the consumer-readiness programme record in `docs/consumer-readiness/compatibility-matrix-v1.md` L9. That matrix is not this measure and its 0 qualified cells are not reused. | **UNRUN — defined, not run.** No row has been executed. |
 
 **What the state column means, plainly.** All six measures now have a definition. Three have a pilot
@@ -210,14 +221,17 @@ edited**; nothing on this page changes it.
 ## 8. Verification performed this turn
 
 Each factual claim above is backed by one of these commands, or by the exact line of the named file
-that the claim cites. Output is quoted as observed.
+that the claim cites. Output is quoted as observed; where an excerpt is labelled "first of four
+matches" or "four relevant of 18", it is that subset, not the command's complete output.
 
 ```
 # commands run from the worktree C:/src/Project Aegis/Project-Aegis/.worktrees/zt-wp5-measurements;
 # repository paths below are relative to it, _A/ paths are absolute
 git rev-parse HEAD^
-  -> a3405ff3e262027bf987c9b707b1dadf6a5c5197   # the record's first commit; HEAD is this fix commit
+  -> 37e7374d115a97bd6a6b037dca6796ab4cd08771   # parent of the commit carrying this page
 git rev-parse HEAD^^
+  -> a3405ff3e262027bf987c9b707b1dadf6a5c5197   # the record's first commit
+git rev-parse HEAD^^^
   -> 37df3d7e3cb44f63a1f4028ea87b06232d511a05   # base, origin/main
 
 # pinned ZTAA record
@@ -230,13 +244,21 @@ Get-FileHash 'C:/src/Project Aegis/_A/status/SA-ZTAA-2026-12-12-R3.md' -Algorith
 Get-FileHash 'C:/src/Project Aegis/_A/evidence/status/PILOT-R2-2026-12-11.md' -Algorithm SHA256
   -> 32c427f4919f67e730e1af28110021988d76dc51c868eed6b8819f0175ed7813
 Select-String 'C:/src/Project Aegis/_A/evidence/status/PILOT-R2-2026-12-11.md' -Pattern 'Custodian'
-  -> lines 540, 545, 552, 573; line 573: "- **Custodian:** the lead (DeepSeek lead agent) for this
-     pilot, through review and disposition."
+  -> 18 matches; four relevant of 18: L540 and L552 (table headers), L545 (the A-4 action row), and
+     L573, the sentence shown: "- **Custodian:** the lead (DeepSeek lead agent) for this pilot, through
+     review and disposition."
 
-# the delivery log's existing "open to merge" interval, basis for the latency definition
+# the delivery log's "open to merge" interval, the latency observation's source
 Select-String 'docs/roadmaps/aegis-execution-metrics.md' -Pattern 'observed time from PR creation to merge'
-  -> line 138: its row. "Open to merge" is the observed time from PR creation to merge; it
+  -> four matches: L138, L261, L384, L668. First of four matches (L138–139) shown; L261, L384 and
+     L668 repeat the sentence:
+     line 138: its row. "Open to merge" is the observed time from PR creation to merge; it
      line 139: includes review, CI, queue and waiting and is not active labor.
+Select-String 'docs/roadmaps/aegis-execution-metrics.md' -Pattern 'open to merge' -SimpleMatch
+  -> 150 hits: 4 are the definitional sentence (L138, L261, L384, L667; the sentence spans L667–668)
+     and 146 are data rows.
+     L155 is a data row (#475): "| 2026-09-28 15:31:48 | 22m28s from #474 | ... open to merge 15m18s;
+     active time not measured. |"
 
 # the pilot's six measure names
 gh api repos/ModernNomad-98/Project-Aegis/issues/1345 --jq .body
@@ -265,6 +287,12 @@ gh api repos/ModernNomad-98/Project-Aegis/issues/comments/7667918419 --jq .body
 gh api repos/ModernNomad-98/Project-Aegis/issues/comments/7642317241 --jq .body  -> "lead holds custody"
 gh api repos/ModernNomad-98/Project-Aegis/issues/comments/7638965624 --jq .body  -> "M1 0 accepted/5 proposed", "M2–M6 missing"
 
+# no false-denial adjudication record exists
+git grep -il -E 'false[- ]denial' -- docs ':!docs/design/ztata-measurement-definitions-2026-12-12.md'
+  -> no output, exit 1: this page is the only tracked page that discusses false denials
+Get-ChildItem 'C:/src/Project Aegis/_A/status' -File | Where-Object Name -match 'adjud'
+  -> 0 files named as an adjudication record
+
 # the three no-slot definitions' own bases
 Select-String 'docs/aegis-adopt/README.md' -Pattern 'prints `PASS` only when'
   -> line 150: "`doctor` writes nothing. It exits 0 and prints `PASS` only when all of these"
@@ -292,11 +320,12 @@ was changed. The GitHub reads above are read-only API calls, not host runs. The 
 ## 9. Owner decisions (surfaced, not decided)
 
 1. **Who holds the false-denial adjudication record.** §4.1's false-denial definition needs a record of
-   adjudication entries, and no such record exists today; the measure's owner is Project Aegis
-   maintainers, and the named holder of that record is still open. No default is set: until the owner
-   names a holder and a record path, the measure stays defined and UNRUN. Consequence of naming one:
-   denial events can be adjudicated and the rate computed under §4.1. The equivalent records for latency
-   (the delivery measurement log) and compatibility (the adoption paths and `doctor`) already exist.
+   adjudication entries, and no such record exists today (§8's search finds none); the measure's owner
+   is Project Aegis maintainers, and the named holder of that record is still open. No default is set:
+   until the owner names a holder and a record path, the measure stays defined and UNRUN. Consequence
+   of naming one: denial events can be adjudicated and the rate computed under §4.1. The equivalent
+   records for latency (the delivery measurement log) and compatibility (the adoption paths and
+   `doctor`) already exist.
 2. **Whether any later measurement run is authorized at all.** No run is authorized in this phase (Stage
    C authorization, comment 7667918419); whether a later run is authorized is an owner decision.
    Consequence: the six measures stay UNRUN past this phase, and a later change cannot cite a
