@@ -2045,5 +2045,108 @@ class TestIdentityOverBlock(unittest.TestCase):
                 )
 
 
+class TestDriveRelativeSpelling(unittest.TestCase):
+    """F2: drive-relative spellings are typed errors before the join.
+
+    A drive-relative spelling such as C:SETTIN~1.JSO is resolved by the host
+    against the per-drive process current directory, not the payload cwd.  The
+    old Windows normaliser then treated the drive colon as an ADS separator,
+    turning the spelling into a different file.  Both ports reject the whole
+    class after folding backslashes to slashes: ^[A-Za-z]:($|[^/]).
+    """
+
+    def test_drive_relative_path_arguments_are_typed_errors(self):
+        ports = [port for port in ("ps1", "sh") if port in SELECTED_PORTS]
+        if not ports:
+            self.skipTest("UNRUN: no port is selected by AEGIS_TEST_PORTS")
+        spellings = (
+            "C:",
+            "C:foo",
+            "C:foo/bar",
+            "C:..\\x",
+            "C:SETTIN~1.JSO",
+            "C:settings.local.json",
+        )
+        for port in ports:
+            with self.subTest(port=port):
+                _require_port(self, port)
+                workspace = _Workspace(self, f"aegis-f2-path-{port}-")
+                repo = workspace.path("repo")
+                (repo / ".claude").mkdir(parents=True)
+                (
+                    repo / ".claude" / "settings.local.json"
+                ).write_text('{"protected":"yes"}\n', encoding="utf-8")
+                (repo / "README.md").write_text("ordinary\n", encoding="utf-8")
+                workspace.path("policy.lines").write_bytes(_policy_bytes())
+                for spelling in spellings:
+                    with self.subTest(port=port, spelling=spelling):
+                        payload = {
+                            "hook_event_name": "PreToolUse",
+                            "tool_name": "Read",
+                            "tool_input": {"file_path": spelling},
+                            "cwd": ".claude",
+                        }
+                        result = _run_port(
+                            port, workspace, "policy.lines", payload
+                        )
+                        _assert_typed_error(
+                            self,
+                            result,
+                            f"{port}: drive-relative {spelling!r} must be a "
+                            "typed error",
+                        )
+                        self.assertIn(
+                            "drive-relative path is not supported",
+                            result.error_object.get("error", ""),
+                            f"{port}: error must name the drive-relative class; "
+                            f"observed {result.describe()}",
+                        )
+                with self.subTest(port=port, control="ordinary allow"):
+                    _assert_allow(
+                        self,
+                        _run_port(
+                            port,
+                            workspace,
+                            "policy.lines",
+                            _payload("Read", {"file_path": "README.md"}),
+                        ),
+                        f"{port}: ordinary README must still allow",
+                    )
+
+    def test_drive_relative_payload_cwd_is_a_typed_error(self):
+        ports = [port for port in ("ps1", "sh") if port in SELECTED_PORTS]
+        if not ports:
+            self.skipTest("UNRUN: no port is selected by AEGIS_TEST_PORTS")
+        for port in ports:
+            with self.subTest(port=port):
+                _require_port(self, port)
+                workspace = _Workspace(self, f"aegis-f2-cwd-{port}-")
+                (workspace.path("repo")).mkdir()
+                workspace.path("policy.lines").write_bytes(_policy_bytes())
+                for spelling in ("C:", "C:repo"):
+                    with self.subTest(port=port, spelling=spelling):
+                        payload = {
+                            "hook_event_name": "PreToolUse",
+                            "tool_name": "Read",
+                            "tool_input": {"file_path": "README.md"},
+                            "cwd": spelling,
+                        }
+                        result = _run_port(
+                            port, workspace, "policy.lines", payload
+                        )
+                        _assert_typed_error(
+                            self,
+                            result,
+                            f"{port}: drive-relative payload cwd {spelling!r} "
+                            "must be a typed error",
+                        )
+                        self.assertIn(
+                            "drive-relative payload cwd is not supported",
+                            result.error_object.get("error", ""),
+                            f"{port}: error must name the drive-relative cwd; "
+                            f"observed {result.describe()}",
+                        )
+
+
 if __name__ == "__main__":
     unittest.main()

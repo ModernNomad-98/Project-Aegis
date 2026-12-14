@@ -455,7 +455,10 @@ class TestNativeHostResolution(unittest.TestCase):
         A fake that always failed would fail those resolutions first; every
         other call therefore delegates to the real host cygpath.  The action is
         "fail" (every call for the leaf fails), "short-fail" (the proof's -s
-        call for the leaf fails) or a path to map the leaf to.
+        call for the leaf fails), "unchanged" (every call for the leaf exits 0
+        and returns its argument unchanged), "proof-echo" (the -l and -s calls
+        for the leaf echo their argument while -u delegates to the host) or a
+        path to map the leaf to.
         """
 
         real = shutil.which("cygpath")
@@ -471,8 +474,57 @@ class TestNativeHostResolution(unittest.TestCase):
                 "case \" $* \" in *\" -s \"*) exit 1 ;; esac\n"
                 "exec %s \"$@\"\n" % shlex.quote(real)
             )
+        elif action == "unchanged":
+            # The restored contract: cygpath exits 0 but hands back exactly the
+            # spelling it was given.  The guard must not accept that equality
+            # as proof of a long name.  The script must exit here; falling
+            # through to the real cygpath would append its output and stop
+            # testing the unchanged return.
+            return (
+                "#!/bin/sh\n"
+                "for a in \"$@\"; do last=$a; done\n"
+                "case \"$last\" in\n"
+                "  *%s*) printf '%%s\\n' \"$last\"; exit 0 ;;\n"
+                "esac\n"
+                "exec %s \"$@\"\n"
+                % (shlex.quote(leaf), shlex.quote(real))
+            )
+        elif action == "proof-echo":
+            # The expansion and both proof calls echo the input; only the
+            # final POSIX conversion delegates to the host.  A proof that
+            # compares the fake's output with the fake's output proves nothing.
+            return (
+                "#!/bin/sh\n"
+                "for a in \"$@\"; do\n"
+                "  case \"$a\" in -l|-s) proof=1 ;; esac\n"
+                "  last=$a\n"
+                "done\n"
+                "case \"$last\" in\n"
+                "  *%s*) if [ \"$proof\" = 1 ]; then\n"
+                "    printf '%%s\\n' \"$last\"; exit 0\n"
+                "  fi ;;\n"
+                "esac\n"
+                "exec %s \"$@\"\n"
+                % (shlex.quote(leaf), shlex.quote(real))
+            )
         else:
-            special = "printf '%s\\n' %s" % shlex.quote(action)
+            # A path mapping must return the mapped spelling and exit; falling
+            # through to the real cygpath would append its output to the fake
+            # mapping.  The case action is a hypothetical alias that does not
+            # exist on disk, so the mapping is the only proof of expansion.
+            return (
+                "#!/bin/sh\n"
+                "for a in \"$@\"; do last=$a; done\n"
+                "case \"$last\" in\n"
+                "  *%s*) printf '%%s\\n' %s; exit 0 ;;\n"
+                "esac\n"
+                "exec %s \"$@\"\n"
+                % (
+                    shlex.quote(leaf),
+                    shlex.quote(action),
+                    shlex.quote(real),
+                )
+            )
         return (
             "#!/bin/sh\n"
             "for a in \"$@\"; do last=$a; done\n"
@@ -536,13 +588,15 @@ class TestNativeHostResolution(unittest.TestCase):
                 )
 
     def test_8dot3_expansion_failure_fails_closed(self):
-        """A failing cygpath or a failed proof must deny, never allow.
+        """A failing, non-expanding or unchanged cygpath must deny, never allow.
 
         The class fix proves the returned long spelling through the host short/
         long round trip, so a cygpath that fails outright and one whose short-
-        name proof call fails both deny with the typed resolve error.  The sh
-        port is the port that calls cygpath; the ps1 port uses the Win32 API,
-        so only sh is exercised here.
+        name proof call fails both deny with the typed resolve error.  A cygpath
+        that exits 0 but returns its argument unchanged is not proof of a long
+        name: equality between input and output cannot make a short alias long.
+        The sh port is the port that calls cygpath; the ps1 port uses the Win32
+        API, so only sh is exercised here.
         """
 
         leaf = _short_leaf(self.settings)
@@ -565,6 +619,11 @@ class TestNativeHostResolution(unittest.TestCase):
         variants = (
             ("cygpath-exit-1", "fail", f".claude/{leaf}"),
             ("cygpath-short-fail", "short-fail", "archive~2024.txt"),
+            # Restored from before the class fix: a cygpath that exits 0 but
+            # returns its input unchanged.  The guard must fail closed; an
+            # in-place round trip must never be accepted as a long-name proof.
+            ("cygpath-unchanged", "unchanged", f".claude/{leaf}"),
+            ("cygpath-exit-0-unchanged", "proof-echo", f".claude/{leaf}"),
         )
         for name, action, request in variants:
             with self.subTest(variant=name):
