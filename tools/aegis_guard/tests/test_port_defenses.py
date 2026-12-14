@@ -557,6 +557,63 @@ def _sh_stat(env, workspace, path):
     )
 
 
+def _windows_mount_stat_env(case, workspace):
+    """Make the sh port see the workspace on a Windows-backed 9p mount.
+
+    WSL exposes an NTFS drive at a POSIX mount such as /mnt/c with no
+    cygpath.  A host test that cannot use WSL can still exercise that branch:
+    this shim reports the DrvFs filesystem type for the mount probe while
+    delegating every real stat call (notably the policy file identity) to the
+    host stat.  It is only usable where the sh port would be classified as a
+    non-Windows host and there is no cygpath to take the host-long-name path.
+    """
+    if os.name == "nt":
+        case.skipTest(
+            "UNRUN: Windows hosts classify as Windows and take the cygpath path"
+        )
+    if shutil.which("cygpath") is not None:
+        case.skipTest(
+            "UNRUN: cygpath is present, so the host long-name path is in use"
+        )
+    real_stat = shutil.which("stat")
+    if real_stat is None:
+        case.skipTest("UNRUN: stat(1) is not available for the mount shim")
+    shim = workspace.path("stat-shim")
+    shim.mkdir()
+    fake = shim / "stat"
+    fake.write_text(
+        "#!/bin/sh\n"
+        "is_f=0; is_type=0\n"
+        'for a in "$@"; do\n'
+        '  [ "$a" = "-f" ] && is_f=1\n'
+        '  [ "$a" = "%T" ] && is_type=1\n'
+        "done\n"
+        "if [ \"$is_f\" -eq 1 ] && [ \"$is_type\" -eq 1 ]; then\n"
+        "  printf 'v9fs\\n'\n"
+        "  exit 0\n"
+        "fi\n"
+        f"exec {shlex.quote(real_stat)} \"$@\"\n",
+        encoding="utf-8",
+        newline="\n",
+    )
+    fake.chmod(0o755)
+    env = dict(os.environ)
+    env["PATH"] = str(shim) + os.pathsep + env.get("PATH", "")
+    probe = subprocess.run(
+        ["sh", "-c", "stat -f -c '%T' -- \"$1\"", "sh", str(workspace.root)],
+        cwd=str(workspace.root),
+        env=env,
+        capture_output=True,
+        timeout=120,
+    )
+    if probe.returncode != 0 or probe.stdout.strip() != b"v9fs":
+        case.skipTest(
+            "UNRUN: the mount-type shim did not report v9fs; observed "
+            f"rc={probe.returncode} out={probe.stdout!r} err={probe.stderr!r}"
+        )
+    return env
+
+
 class TestJsonFieldScope(unittest.TestCase):
     """Finding 1: an array element must not supply the top-level field."""
 
@@ -1276,6 +1333,91 @@ class TestPhysicalResolution(unittest.TestCase):
                 )
         if ran == 0:
             self.skipTest("UNRUN: no selected port is available")
+
+
+class TestWindowsBackedMountWithoutLongNameResolver(unittest.TestCase):
+    """WSL/DrvFs: no cygpath must not mean no 8.3 alias protection.
+
+    On WSL the repository can live on /mnt/c, a 9p DrvFs mount.  uname is
+    Linux, OS is unset and cygpath is missing, so the sh port classified the
+    host as pure POSIX and compared alias spellings literally: ENV~1, ENV~1.LOC
+    and the other 8.3 names of protected files were allowed even though the
+    mount resolved them to those files.  The port must classify the mount,
+    normalize the Windows spelling, and fail closed on any component whose
+    long-name status it cannot prove.  A genuine long name that contains a
+    tilde is a real directory entry and stays allowed; an alias spelling is
+    not in readdir and must be refused with the typed resolve error.
+    """
+
+    def test_mount_without_cygpath_fails_closed_on_alias_spellings(self):
+        _require_port(self, "sh")
+        workspace = _Workspace(self, "aegis-drvfs-")
+        repo = workspace.path("repo")
+        (repo / ".claude").mkdir(parents=True)
+        (repo / "src").mkdir()
+        (repo / ".env").write_text("DOTENV\n", encoding="utf-8")
+        (repo / ".env.local").write_text("DOTENV_LOCAL\n", encoding="utf-8")
+        (repo / ".claude" / "settings.local.json").write_text(
+            "{}\n", encoding="utf-8"
+        )
+        (repo / "README.md").write_text("readme\n", encoding="utf-8")
+        (repo / "src" / "app.py").write_text("app\n", encoding="utf-8")
+        (repo / "archive~2024.txt").write_text("archive\n", encoding="utf-8")
+        workspace.path("policy.lines").write_bytes(_policy_bytes())
+        env = _windows_mount_stat_env(self, workspace)
+
+        with self.subTest(case="ordinary path"):
+            _assert_allow(
+                self,
+                _run_port(
+                    "sh", workspace, "policy.lines",
+                    _payload("Read", {"file_path": "README.md"}), env=env,
+                ),
+                "ordinary source path must still allow on a Windows-backed mount",
+            )
+        with self.subTest(case="ordinary long name containing a tilde"):
+            _assert_allow(
+                self,
+                _run_port(
+                    "sh", workspace, "policy.lines",
+                    _payload("Read", {"file_path": "archive~2024.txt"}),
+                    env=env,
+                ),
+                "a genuine directory entry with '~' is a proven long name",
+            )
+        with self.subTest(case="protected long spelling"):
+            result = _run_port(
+                "sh", workspace, "policy.lines",
+                _payload("Read", {"file_path": ".env"}), env=env,
+            )
+            _assert_deny(
+                self, result,
+                "the protected long spelling must still deny on the mount",
+            )
+        for alias in ("ENV~1", "ENV~1.LOC", "CLAUDE~1/SETTIN~1.JSO"):
+            with self.subTest(case="unproven alias " + alias):
+                result = _run_port(
+                    "sh", workspace, "policy.lines",
+                    _payload("Read", {"file_path": alias}), env=env,
+                )
+                _assert_typed_error(
+                    self, result,
+                    f"{alias}: a Windows-backed mount without a long-name "
+                    "resolver must refuse the spelling, not compare it",
+                )
+                error = str(result.error_object.get("error", ""))
+                self.assertIn("cannot resolve path", error)
+                self.assertIn(alias, error)
+        with self.subTest(case="benign alias is also unproven"):
+            result = _run_port(
+                "sh", workspace, "policy.lines",
+                _payload("Read", {"file_path": "ARCHIV~1.TXT"}), env=env,
+            )
+            _assert_typed_error(
+                self, result,
+                "an alias spelling cannot be proven benign without expanding "
+                "it, so it must fail closed too",
+            )
 
 
 class TestActivePolicyFile(unittest.TestCase):

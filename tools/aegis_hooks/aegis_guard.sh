@@ -739,6 +739,114 @@ rp_normalize_spelling() {
     RP_SPELLING=$rp_norm
     return 0
 }
+# A non-Windows shell can still name files on a Windows-backed filesystem:
+# WSL (and other 9p hosts) expose a Windows drive through a POSIX mount such
+# as /mnt/c.  The NTFS 8.3 names resolve there, but there is no cygpath and
+# uname is Linux, so RP_WINDOWS_HOST is 0 and the host long-name conversion
+# above never runs.  Letting such a spelling fall through to the literal
+# comparison allows an 8.3 alias of a protected file (for example ENV~1 for
+# .env).  Classify the mount the path is actually on and never silently skip
+# expansion: when no host long-name API is available, rp_prove_long_spelling
+# below fails closed on any component whose 8.3 status cannot be disproved.
+RP_WINMOUNT=0
+rp_windows_mount() {
+    RP_WINMOUNT=0
+    # A Windows/MSYS/Cygwin host already takes the cygpath path in
+    # resolve_path, so only a POSIX-classified shell needs this extra probe.
+    [ "$RP_WINDOWS_HOST" -eq 0 ] || return 0
+    command -v stat >/dev/null 2>&1 || return 0
+    rp_wm_probe=$1
+    [ -n "$rp_wm_probe" ] || return 0
+    # Anchor a relative spelling and back up to the deepest existing
+    # component: a mount is a property of the filesystem the existing ancestor
+    # lives on, and a write target that does not exist yet shares it.
+    case "$rp_wm_probe" in
+        /*) ;;
+        *) rp_wm_probe=$PWD/$rp_wm_probe ;;
+    esac
+    while [ ! -e "$rp_wm_probe" ] && [ ! -L "$rp_wm_probe" ]; do
+        rp_wm_leaf=${rp_wm_probe##*/}
+        rp_wm_parent=${rp_wm_probe%/*}
+        if [ -z "$rp_wm_leaf" ] || [ -z "$rp_wm_parent" ] ||
+            [ "$rp_wm_parent" = "$rp_wm_probe" ]; then
+            return 0
+        fi
+        rp_wm_probe=$rp_wm_parent
+    done
+    rp_wm_type=$(stat -f -c '%T' -- "$rp_wm_probe" 2>/dev/null) || return 0
+    rp_wm_type=$(printf '%s' "$rp_wm_type" | tr '[:upper:]' '[:lower:]')
+    case "$rp_wm_type" in
+        v9fs|9p|drvfs|*9p*|*drvfs*) RP_WINMOUNT=1 ;;
+    esac
+    return 0
+}
+# True when NAME is a real directory entry of PARENT, not merely a spelling
+# the filesystem resolves to one of them.  On DrvFs, readdir returns the long
+# names only: an 8.3 alias opens the file but is not a member of this set,
+# while a genuine long name that happens to contain '~' is.  This is why a
+# character-shape test is not the decision here.  Globbing is disabled for
+# the whole port, so re-enable it only inside this subshell, with the verified
+# parent quoted; the final comparison is literal string equality.
+rp_has_exact_entry() {
+    rp_he_parent=$1
+    rp_he_name=$2
+    [ -n "$rp_he_name" ] || return 1
+    case "$rp_he_name" in
+        .|..) return 1 ;;
+    esac
+    # Drop a trailing slash (but keep root as the empty prefix) so the
+    # patterns below enumerate the directory rather than an odd "//" spelling.
+    case "$rp_he_parent" in
+        /) rp_he_parent='' ;;
+        */) rp_he_parent=${rp_he_parent%/} ;;
+    esac
+    (
+        set +f
+        for rp_he_entry in "$rp_he_parent"/* "$rp_he_parent"/.[!.]* "$rp_he_parent"/..?*; do
+            [ -e "$rp_he_entry" ] || [ -L "$rp_he_entry" ] || continue
+            if [ "${rp_he_entry##*/}" = "$rp_he_name" ]; then
+                exit 0
+            fi
+        done
+        exit 1
+    )
+}
+# Fail-closed long-name proof for a Windows-backed mount whose host has no
+# long-name expansion tool.  A component with no tilde cannot be an 8.3 short
+# name, because a generated NTFS alias always carries one (the same property
+# rp_expand_long relies on).  Every component with a tilde must be a real
+# directory entry of its parent; an alias spelling is not, so an unprovable
+# spelling is a resolution failure rather than a literal comparison.  The
+# proof deliberately does not depend on the alias's shape: ENV~1, ENV~1.LOC,
+# ENV~1.~~X and a base-multitilde form are all refused by the same check.
+rp_prove_long_spelling() {
+    rp_pls_path=$1
+    case "$rp_pls_path" in
+        /*) ;;
+        *) return 1 ;;
+    esac
+    rp_pls_rest=${rp_pls_path#/}
+    rp_pls_prefix=''
+    while [ -n "$rp_pls_rest" ]; do
+        rp_pls_comp=${rp_pls_rest%%/*}
+        case "$rp_pls_rest" in
+            */*) rp_pls_rest=${rp_pls_rest#*/} ;;
+            *) rp_pls_rest='' ;;
+        esac
+        [ -n "$rp_pls_comp" ] || continue
+        rp_pls_prefix=$rp_pls_prefix/$rp_pls_comp
+        case "$rp_pls_comp" in
+            *~*)
+                rp_pls_parent=${rp_pls_prefix%/*}
+                [ -n "$rp_pls_parent" ] || rp_pls_parent=/
+                if ! rp_has_exact_entry "$rp_pls_parent" "$rp_pls_comp"; then
+                    return 1
+                fi
+                ;;
+        esac
+    done
+    return 0
+}
 # rp_expand_long sets RP_EXPANDED from cygpath's host long-name conversion and
 # proves the returned spelling.  The proof is the host round trip: the short
 # form of the returned long spelling is converted back to a long form, and the
@@ -827,6 +935,21 @@ resolve_path() {
             return 1
         fi
         rp_input=$RP_EXPANDED
+    else
+        # WSL/DrvFs (and any other 9p Windows-backed mount) resolves NTFS 8.3
+        # aliases in the POSIX namespace, but this shell has no cygpath: the
+        # Windows host test above stayed false.  Classify the mount of the
+        # target and apply the Windows spelling rules ourselves so the alias
+        # does not silently fall through to a literal comparison.  The
+        # long-name proof for what remains runs after physical resolution.
+        rp_windows_mount "$rp_input"
+        if [ "$RP_WINMOUNT" -eq 1 ]; then
+            if ! rp_normalize_spelling "$rp_input"; then
+                return 1
+            fi
+            rp_input=$RP_SPELLING
+            [ -n "$rp_input" ] || return 1
+        fi
     fi
     set -- "$rp_input"
     if ! command -v realpath >/dev/null 2>&1; then
@@ -930,6 +1053,16 @@ resolve_path() {
         [A-Za-z]:/*) ;;
         *) RP_RESOLVED=''; return 1 ;;
     esac
+    if [ "$RP_WINDOWS_HOST" -eq 0 ] && [ "$RP_WINMOUNT" -eq 1 ]; then
+        # The Windows-backed mount could still name an 8.3 alias after
+        # realpath (realpath does not canonicalise a short name).  Refuse any
+        # spelling whose long-name status cannot be proven; ordinary paths,
+        # including genuine long names that contain a tilde, still resolve.
+        if ! rp_prove_long_spelling "$RP_RESOLVED"; then
+            RP_RESOLVED=''
+            return 1
+        fi
+    fi
     return 0
 }
 resolve_required() {
