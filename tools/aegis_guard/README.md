@@ -93,7 +93,11 @@ Built-in secret patterns are always enforced in addition to
 `id_rsa*`, `*.pem`, `*.key`,
 `secrets/**` and `credentials*`. They are one list,
 `tools/aegis_guard/default-denied-paths.txt`; the JSON guard and both hook
-ports read that same file, so a new entry is enforced everywhere. Built-in
+ports read that same file, and the current 13 entries are exercised by the
+floor tests. A new entry is not universally proven: the JSON guard accepts
+whitespace-free patterns that the ports refuse, while an unsupported floor
+entry is a named error in the ports (never a silent non-match). No test adds
+one entry and verifies all three layers (UNTESTED). Built-in
 network rules are always enforced in addition to `network_commands`: the
 program basenames
 `curl`, `wget`, `Invoke-WebRequest`, `Invoke-RestMethod`, `ssh`,
@@ -178,8 +182,12 @@ floor is `tools/aegis_guard/default-denied-paths.txt`: one glob per line,
 LF only, read by the JSON guard (as `DEFAULT_DENIED_PATHS`) and by both ports.
 The ports implement `**/<name>` as the final component, `**/<name>/**` as any
 path component, and a bare `<name>` as any component; a line in any other form
-is a named error, never a silent non-match, so a list change cannot drift into
-a silently unprotected credential path.
+is a named error, never a silent non-match. The current 13-entry floor has no
+bare `<name>` entry, and no test constructs one, so the bare form is UNTESTED.
+The only malformed floor form tested is `**/a/b/c`
+(`test_unsupported_floor_entry_blocks`); `test_missing_floor_file_blocks`
+covers the missing file. Empty, uppercase, interior-CR, unreadable-floor and
+other malformed forms are UNTESTED.
 
 `line_policy.render` refuses an entry it cannot represent (empty, non-string,
 control character, or not encodable as UTF-8) with a `ProjectionError` naming
@@ -255,7 +263,10 @@ invalid `denied_paths` globs, and the path/session rules. The Claude
 adapter suite additionally covers the explicit-path requirement for `Grep` and
 `Glob`. One Windows-only fixture
 creates a junction with `cmd /c mklink /J` to prove the escape is denied. The
-guard itself imports no `subprocess`, `socket` or HTTP client.
+guard itself imports no `subprocess`, `socket` or HTTP client. This README
+does not claim a green run of every test on every host at this repair head;
+measured per-revision results and their limits are in the
+[WS3 Stage C design note §11.6](../../docs/design/ws3-stage-c-entry-delta-v1.md).
 
 ## Limits
 
