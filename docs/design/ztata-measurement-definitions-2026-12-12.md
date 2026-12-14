@@ -123,34 +123,118 @@ never 0 and never a zero-length median. Basis: the log's own definition and data
 from PR creation to merge; it includes review, CI, queue and waiting and is not active labor"
 (L138–139), recorded per merge, e.g. L155: "#475 … open to merge 15m18s".
 **Owner: Project Aegis maintainers**, holding the delivery measurement log in which those intervals are
-recorded; the coordinator of each change writes the entry, as `AGENTS.md` L419–421 requires for the
-work-item measurement log.
+recorded; `AGENTS.md` L409–414 requires the coordinator to name and time each delegated item, and L419–421
+requires the work-package measurement log to be kept in the execution measurements.
 
 **False denials.** For one revision of one change, a *denial* is a recorded refusal: a failed required
 check, a blocked gate, a `REVISE` or request-changes review verdict, or a scan `FAIL`, recorded against
-that revision. A denial is **false** when the condition the refusing check or review names as its reason
-was not present at the revision it denied, or the rule it cites did not apply to that revision, and the
-only change needed to reach a pass is a change to the check, its configuration or its evidence — not to
-the change's content. A denial is **correct** when the condition was present at that revision and the
-rule it cites applied to that revision, or when the check could not evaluate and the missing input was
-the author's to supply. The two classes are exclusive: where the cited rule did not apply, the denial is
-**false** even if the named condition was present — a maintainer pull request refused for lacking the
-outside-contributor security review is false, because that review "is required for OUTSIDE contributions
-only and is not extended to the maintainer's or other agents' own PRs" (`AGENTS.md` L342–345). A denial
-is **transient** when it failed on a condition that did not persist and a rerun of the same check passed
-with no change to the revision, the check, its configuration or its evidence; a transient denial is
-excluded from the false-denial rate, and its count is reported beside the other counts. A denial is
-**indeterminate** when it was not adjudicated, or the record does not establish which case holds. The
-distinguishing record is an adjudication entry naming the denial, the revision denied, the rule cited,
-what the check observed, what was actually present, who decided and the outcome; a denial with no such
-entry is indeterminate, never false. Measure: **false-denial rate = false ÷ (false + correct)**, reported
-with the counts of false, correct, transient and indeterminate and the total number of denial events. A
-denial event is counted once per check-or-review identity, denied revision and rule cited; a second run
-of the same check on the same revision for the same rule is the same event, not a new one. A window with
-no adjudicated denial is **MISSING**, never 0% and never 100%.
-**Owner: Project Aegis maintainers.** No adjudication record exists today (§8's search finds none), so no
-existing record-holder can carry this measure yet: the record and its named holder are an owner decision
-(§9 item 1). Until then the definition stands and the measure is UNRUN.
+that revision. A denial is **false** when the refusal would not have issued had the refusing check
+or review, its configuration or its evidence been correct for that revision, and the only change
+needed for the denial to pass is to the refusing check or review, its configuration or its evidence
+— not to the change's content. That is so when any of these holds: (i) the condition the refusing
+check or review names as its reason was not present at the revision it denied; (ii) the rule it
+cites did not apply to that revision; or (iii) the refusing check or review applied a rule,
+threshold, path scope or rule version other than the governing rule at that revision, and the denial
+would not have issued under the governing rule. The *governing rule* is the requirement stated for
+that revision in the repository's policy — `AGENTS.md` or the document that states the requirement —
+not the rule the check happens to be configured with; where the two differ, the check is
+misconfigured and the governing rule controls. Where the policy states no requirement, the
+configured rule is the only rule and ground (iii) is unavailable. A denial is **correct** when a
+final adjudication entry establishes that the refusal stands on the revision's own content: the
+condition was present at that revision under the governing rule, the rule applied, and correcting
+the refusing check or review, its configuration or its evidence would not have changed the outcome;
+or that the check could not evaluate and the missing input was the author's to supply.
+
+The five classes are exclusive and exhaustive. Finality is decided first: where more than one final
+entry remains after the supersession chain below is applied, the event is **indeterminate** and no
+other class applies. Otherwise, with a single governing final entry or with no final entry, the
+classes are applied in this order, and the first class the record establishes governs: **false**,
+**correct**, **environment**, **transient**, **indeterminate**. This order is prior to every
+specific rule below: a specific rule does not assign its class where the record establishes an
+earlier class in the order. A denial is **environment** when the check could not evaluate and the
+record establishes that the cause was not the author's to remedy — an infrastructure outage, a
+credential the author cannot provision, or an upstream service failure. Environment is established
+by the record of the outage or unavailability, not by an adjudication entry: the absence of an
+adjudication entry never establishes environment. Where a final entry records that the missing
+input was the author's to supply and the record establishes no earlier class in the order, the
+correct class applies under its second limb and the denial is not environment. An outage record
+that does not establish that the cause was not the author's to remedy does not establish
+environment. If a final entry records environment on that record and the record establishes no
+earlier class in the order, the event is **indeterminate** with the reason "outage unattributed".
+Otherwise, with no final entry, the event is **transient** only when the rule below is met; without
+the recorded unchanged passing rerun it is **indeterminate** with the reason "no recovery
+evidence". An environment denial is excluded from the false-denial rate, and its count is reported
+beside the other counts.
+
+A denial is **transient** only when all of these hold: (i) no established non-author outage exists;
+(ii) no final adjudication entry records a class other than transient; and (iii) an unchanged
+passing rerun is recorded — the same check on the same denied revision, with no change to the
+revision, the check, its configuration or its evidence, ran again and passed. The rerun is the
+recovery evidence, and the record must show it; a claimed but undocumented outage does not establish
+a non-author outage, and the absence of a final entry is not itself recovery. A final entry that
+records transient without a recorded unchanged passing rerun does not establish transient and, where
+the record establishes no earlier class in the order, falls under (iii) of the indeterminate rule
+below. A transient denial is excluded from the false-denial
+rate, and its count is reported beside the other counts.
+
+A denial is **indeterminate** when (i) a final entry remains conflicting or unlinked under the
+finality rule; (ii) a final entry records environment but the outage record does not establish a
+non-author cause and the record establishes no earlier class in the order; (iii) a final entry
+states a class the record does not establish and the record
+establishes no other class; or (iv) no final entry exists, no established non-author outage exists,
+and no unchanged passing rerun is recorded — reason "no recovery evidence". A missing record cannot
+show recovery: the absence of a final entry and the absence of a rerun are gaps, not evidence of
+transience. The two content
+classes are exclusive: where a final adjudication entry establishes that the cited rule did not
+apply, the denial is **false** even if the named condition was present — a maintainer pull request
+refused for lacking the outside-contributor security review is false, because that review "is
+required for OUTSIDE contributions only and is not extended to the maintainer's or other agents'
+own PRs" (`AGENTS.md` L342–345).
+
+The distinguishing record is an adjudication entry. Its required fields are: the denial; the
+revision denied; the rule cited; what the check observed; what was actually present; who decided;
+and the outcome. An entry is *final* only when a maintainer marks it final and it states, or adopts
+by citation, those seven fields; a later entry that supersedes an earlier final entry may adopt the
+earlier entry's observation and presence fields by citing it, but must state its own decider and
+outcome. A non-final entry never governs and never fills the gap left by a missing final entry. A
+final entry governs the event when it is the only final entry, or when it is the latest entry in an
+unbroken chain of explicit supersession in which each later final entry explicitly states that it
+supersedes the earlier final entry and cites it. A final entry's stated class governs only where the
+record establishes that class under the rules above; an environment outcome therefore still requires
+the outage record. If more than one final entry remains after that chain is applied — whether the
+finals conflict in outcome or are unlinked because a later final does not explicitly state that it
+supersedes the earlier one and cites it — the event is **indeterminate** with the reason "conflicting
+finals" where the outcomes differ or "unlinked finals" where they agree, reported beside the counts
+and not resolved by preference, recency or count. An event with no final entry is **transient** only
+when no established non-author outage exists and an unchanged passing rerun is recorded; it is
+**indeterminate**, reason "no recovery evidence", otherwise. It is **environment** only when the
+record establishes a non-author outage; a final entry that records environment on a record that does
+not establish a non-author cause is indeterminate under (ii). It is never false or correct without a
+final entry.
+
+A *check-or-review identity* is the stable identifier of the refusing instrument together with the
+rule it cites: for a check, the provider, check name, workflow path and job name reported for the
+denied revision; for a review, the review state family (REVISE or request-changes), the reviewer's
+identity or recorded role, and the rule the review cites. A run id, attempt number, timestamp or
+display name is not part of the identity. A renamed check is a new identity only when its rule or
+scope changed as well; a rename that preserves both is the same identity, and the adjudication entry
+records the mapping. A denial event is counted once per identity, denied revision and rule cited;
+every run of that identity on that revision for that rule is recorded on the event, and a second run
+is not a new event.
+
+Measure: **false-denial rate = false ÷ (false + correct)**, reported with the counts of false,
+correct, environment, transient and indeterminate and the total number of denial events.
+Environment, transient and indeterminate are excluded from the numerator and the denominator. A
+window in which false + correct = 0 — including a window with no denial events, or one in which
+every event is environment, transient or indeterminate — is **MISSING**, never 0% and never 100%.
+**Owner: Project Aegis maintainers.** The searches recorded in §8 — a tracked-tree search for the phrase
+"false denial" at 48a3c3c8, one file (this page), and a top-level filename-only search of `_A/status` for
+"adjud", zero files — found no false-denial adjudication record. They do not search `_A/status` content,
+other untracked trees, issue or pull-request comments, or records that use other terms such as "denial
+review", "gate exception" or "waiver"; no conclusion is drawn outside that scope. No existing
+record-holder is identified by those searches: the record and its named holder are an owner decision
+(§9 item 1). Until the owner names a holder and a record path, the definition stands and the measure is
+UNRUN.
 
 **Compatibility.** Of one released Aegis revision `R` with each adoption path documented for `R`, as one
 matrix row per path. Rows are exactly the paths `docs/aegis-adopt/README.md` documents at `R`: `adopt`
@@ -162,11 +246,15 @@ PASS — for every adopt path, `doctor` PASS on the adopted copy; for `unadopt`,
 `adopt` -> `doctor` PASS -> `unadopt` -> the known files and blocks are absent and a second `unadopt`
 exits 0 as the documented no-op (`docs/aegis-adopt/README.md` L184–214), with no `doctor` after unadopt
 because its condition is the adopted state. **FAIL**, naming the failing step and quoting its output; or
-**UNRUN** when the row was not executed. This definition has no NOT APPLICABLE state: the adopt README
-states no path-exclusion clause (§8), so a row is never excused that way.
-Compatibility is the pass count over the rows executed, always reported with the full row list, every
-row's state, and `R`. An unrun row is never a pass; a matrix with no executed row is **UNRUN**, never 0%
-and never 100%. A PASS is a result at `R`, not a support or delivery claim.
+**UNRUN** when the row was not executed. This definition has no NOT APPLICABLE state, by definition: the
+rows are exactly the paths the adoption README documents at R, so a path the README does not document is
+outside the row set rather than excused inside it. No search result is needed for that choice, and none
+is claimed here.
+Compatibility is the **pass rate** over the rows executed: the number of PASS rows divided by the
+number of executed rows, reported as the PASS count, the executed-row count and the percentage, always
+with the full row list, every row's state, and `R`. An unrun row is never a pass and is outside the
+denominator; a matrix with no executed row is **UNRUN**, never 0% and never 100%. A PASS is a result
+at `R`, not a support or delivery claim.
 **Owner: Project Aegis maintainers**, recorded as owner of the consumer-readiness programme record in
 `docs/consumer-readiness/compatibility-matrix-v1.md` L9. That matrix answers a different question — which
 consumer profiles and modes hold qualification evidence — and it has 0 qualified cells (L71); this
@@ -178,12 +266,12 @@ Nothing in this table has been measured. The state column says so for all six.
 
 | Owner's measure | Definition (and source) | Data source, and the owner who holds it | State |
 | --- | --- | --- | --- |
-| Accepted work | M1, quoted in §3 (Part 5.1, L380) | A Stage B ACCEPT receipt bound to a captured revision, counted over the requirements proposed for the run. The pilot custodian holds the search and the receipts: "lead holds custody" (#1345 comment 7642317241, `2026-12-12T02:25:15Z`). For a later change the independent accepting stage would hold the receipt, and none exists. | **UNRUN.** The pilot's only recorded string is the search-bounded "0 of 5 acceptance receipts located in the searched sources" (Part 5.2), which is not a rate and is not a measurement this page may use. |
+| Accepted work | M1, quoted in §3 (Part 5.1, L380) | A Stage B ACCEPT receipt bound to a captured revision, counted over the requirements proposed for the run. The pilot custodian holds custody of the search and of the evidence it produced; no acceptance receipt was located in the searched sources (0 of 5): "lead holds custody" (#1345 comment 7642317241, `2026-12-12T02:25:15Z`). For a later change the independent accepting stage would hold the receipt, and none exists. | **UNRUN.** The pilot's only recorded string is the search-bounded "0 of 5 acceptance receipts located in the searched sources" (Part 5.2), which is not a rate and is not a measurement this page may use. |
 | Latency | Written on this page at **§4.1** — change latency, open to merge: the recorded "open to merge" interval (pull-request `created_at` to merge, including the no-merge-commit case), reported as the count, the median and the p90 by nearest rank over a named window. No pilot slot is borrowed. | The "open to merge" interval recorded per merge in `docs/roadmaps/aegis-execution-metrics.md` — definition at L138–139; the interval rows begin at L155, e.g. L155 records #475 at "open to merge 15m18s". The raw pull-request `created_at` is not recorded per merge, and this measure does not require it. **Owner: Project Aegis maintainers**, who hold that log; the coordinator writes each entry. No instrument is added. | **UNRUN — defined, not run.** The log records individual intervals. No median or p90 has been calculated for a named window. |
 | Token / rework cost | M5, quoted in §3 (Part 5.1, L384) | **NONE today.** The pilot records M5 as "MISSING for tokens, active time and rework" (Part 5.2, L395). `docs/roadmaps/aegis-execution-metrics.md` L103–105 records wall time and says to "mark the split unavailable" when the runtime does not expose it; that is a wall-clock record, not a token or rework instrument. Custodian (the pilot's named holder): the pilot lead — `PILOT-R2` §8.5, L573: "**Custodian:** the lead (DeepSeek lead agent) for this pilot, through review and disposition." | **UNRUN.** |
-| False denials | Written on this page at **§4.1** — a denial is false when the condition its check or review names was absent at the denied revision (or the rule did not apply) and only the check, its configuration or its evidence needed to change; correct when the condition was present and the rule it cites applied; transient when a rerun with no change passed; indeterminate otherwise. Rate: false ÷ (false + correct). No pilot slot is borrowed; M2 defines the opposite failure and is not inverted. | An adjudication entry per denial, naming the revision, the rule cited, what was observed, what was present, the decision-maker and the outcome. **No such record exists today** (§8's search finds none), so no existing record-holder can carry it yet: **Owner: Project Aegis maintainers**, and the record and its named holder are an owner decision (§9 item 1). | **UNRUN — defined, not run.** No denial has been adjudicated. |
+| False denials | Written on this page at **§4.1** — five exclusive and exhaustive classes applied in order after finality, with the order prior to every specific rule: **false**, **correct**, **environment**, **transient**, **indeterminate**. False when the refusal would not have issued under the governing rule and only the refusing check or review, its configuration or its evidence needed to change; correct when a final adjudication establishes the condition was present under the governing rule and correcting the check would not have changed the outcome, or the missing input was the author's; environment when a non-author cause prevented evaluation; transient only when no established non-author outage exists, no final adjudication entry records a class other than transient, and an unchanged passing rerun of the same check on the same denied revision is recorded — the rerun is the recovery evidence; indeterminate for conflicting/unlinked finals, a final environment entry the record does not establish, a final class the record does not establish and no other class does, or no final entry with no established outage and no unchanged passing rerun ("no recovery evidence"). Rate: false ÷ (false + correct), reported with the counts of false, correct, environment, transient and indeterminate and the total number of denial events; environment, transient and indeterminate are outside the rate; false + correct = 0 is **MISSING**. No pilot slot is borrowed; M2 defines the opposite failure and is not inverted. | An adjudication entry per denial carrying the seven required fields — the denial, the revision denied, the rule cited, what the check observed, what was actually present, who decided and the outcome. A unique final decision, or the latest final in an explicit supersession chain, governs; conflicting finals are indeterminate where outcomes differ and unlinked finals where they agree; an outage is established by an outage record, not by the absence of adjudication; transient requires the recorded unchanged passing rerun in addition to the absence of an established non-author outage and of a final entry recording another class; with no final entry, no established outage and no rerun the event is indeterminate, "no recovery evidence"; a missing record cannot show recovery; the five counts and their total are reported beside the rate; the scoped search statement at §4.1 (L230–234) states what the searches did and did not find. | **UNRUN — defined, not run.** No denial has been adjudicated and no count exists. |
 | User interventions | M6, quoted in §3 (Part 5.1, L385) | **NONE today.** The pilot records M6 as "MISSING" with "No intervention log" (Part 5.2, L396), and states that the approval register records authority events, not interventions. M6 counts owner or coordinator actions only; any other user's action is outside it. Custodian (the pilot's named holder): the pilot lead — `PILOT-R2` §8.5, L573: "**Custodian:** the lead (DeepSeek lead agent) for this pilot, through review and disposition." | **UNRUN.** |
-| Compatibility | Written on this page at **§4.1** — of one released revision with each adoption path documented for it, one row per path, PASS / FAIL / UNRUN, reported with the full row list and the revision. No pilot slot is borrowed. | The adoption paths and their commands in `docs/aegis-adopt/README.md` (adopt with no host file, `--cursor`, `--copilot`, `--gemini`, unadopt), with `doctor` PASS as the pass condition. **Owner: Project Aegis maintainers**, recorded as owner of the consumer-readiness programme record in `docs/consumer-readiness/compatibility-matrix-v1.md` L9. That matrix is not this measure and its 0 qualified cells are not reused. | **UNRUN — defined, not run.** No row has been executed. |
+| Compatibility | Written on this page at **§4.1** — of one released revision with each adoption path documented for it, one row per path, PASS / FAIL / UNRUN, reported with the pass rate, the full row list and the revision. No pilot slot is borrowed. | The adoption paths and their commands in `docs/aegis-adopt/README.md` (adopt with no host file, `--cursor`, `--copilot`, `--gemini`, unadopt), with `doctor` PASS as the pass condition. **Owner: Project Aegis maintainers**, recorded as owner of the consumer-readiness programme record in `docs/consumer-readiness/compatibility-matrix-v1.md` L9. That matrix is not this measure and its 0 qualified cells are not reused. | **UNRUN — defined, not run.** No row has been executed. |
 
 **What the state column means, plainly.** All six measures now have a definition. Three have a pilot
 definition but no value: the pilot's M5 and M6 are MISSING, and its M1 is a bounded search result. Three
@@ -268,7 +356,7 @@ Select-String 'docs/roadmaps/aegis-execution-metrics.md' -Pattern 'observed time
      line 139: includes review, CI, queue and waiting and is not active labor.
 Select-String 'docs/roadmaps/aegis-execution-metrics.md' -Pattern 'open to merge' -SimpleMatch
   -> 150 hits: 4 are the definitional sentence (L138, L261, L384, L667; the sentence spans L667–668)
-     and 146 are data rows.
+     and 146 are interval-bearing lines: 145 interval table rows and one narrative line (L608, two intervals).
      L155 is a data row (#475): "| 2026-09-28 15:31:48 | 22m28s from #474 | ... open to merge 15m18s;
      active time not measured. |"
 
@@ -299,19 +387,19 @@ gh api repos/ModernNomad-98/Project-Aegis/issues/comments/7667918419 --jq .body
 gh api repos/ModernNomad-98/Project-Aegis/issues/comments/7642317241 --jq .body  -> "lead holds custody"
 gh api repos/ModernNomad-98/Project-Aegis/issues/comments/7638965624 --jq .body  -> "M1 0 accepted/5 proposed", "M2–M6 missing"
 
-# no false-denial adjudication record exists
+# no false-denial adjudication record found by the searches performed
 git grep -il -E 'false[- ]denial' 48a3c3c8
-  -> docs/design/ztata-measurement-definitions-2026-12-12.md: of every tracked path, one matches and
-     it is this page, so no tracked file is an adjudication record
+  -> docs/design/ztata-measurement-definitions-2026-12-12.md: one tracked file matches the phrase and it
+     is this page. The search does not identify an adjudication record, and it does not cover records
+     that use other terms.
 Get-ChildItem '_A/status' -File | Where-Object Name -match 'adjud'
-  -> 0 files named as an adjudication record (a filename match only: _A/ is untracked, and no file
-     content there was searched)
+  -> 0 files with "adjud" in the top-level filename. Filename only: _A/ is untracked, no file content
+     was searched, and nested files were not even searched by name; this is not evidence that no
+     adjudication record exists.
 
 # the three no-slot definitions' own bases
 Select-String 'docs/aegis-adopt/README.md' -Pattern 'prints `PASS` only when'
   -> line 150: "`doctor` writes nothing. It exits 0 and prints `PASS` only when all of these"
-git grep -n -E 'exclud|not applicable|applies only' 48a3c3c8 -- docs/aegis-adopt/README.md
-  -> no output, exit 1: the README states no path-exclusion clause, so no row is NOT APPLICABLE
 Select-String 'docs/consumer-readiness/compatibility-matrix-v1.md' -Pattern 'Owner of the programme record'
   -> line 9: "**Owner of the programme record:** Project Aegis maintainers."
 
@@ -336,13 +424,14 @@ was changed. The GitHub reads above are read-only API calls, not host runs. The 
 ## 9. Owner decisions (surfaced, not decided)
 
 1. **Who holds the false-denial adjudication record.** §4.1's false-denial definition needs a record of
-   adjudication entries, and no such record exists today (§8's search finds none); the measure's owner
-   is Project Aegis maintainers, and the named holder of that record is still open. No default is set:
-   until the owner names a holder and a record path, the measure stays defined and UNRUN. Consequence
-   of naming one: denial events can be adjudicated and the rate computed under §4.1. For latency the
-   equivalent record already exists — the delivery measurement log. For compatibility only the source and
-   the tooling exist — the adoption paths and `doctor` — and no results record does, because no row has
-   been executed.
+   final adjudication entries. The searches recorded in §8 found no such record, but they are term- and
+   scope-limited and do not establish that none exists; whether one exists outside their scope is open.
+   The measure's owner is Project Aegis maintainers, and the named holder of that record is still open.
+   No default is set: until the owner names a holder and a record path, the measure stays defined and
+   UNRUN. Consequence of naming one: denial events can be adjudicated and the rate computed under §4.1.
+   For latency the equivalent record already exists — the delivery measurement log. For compatibility only
+   the source and the tooling exist — the adoption paths and `doctor` — and no results record does,
+   because no row has been executed.
 2. **Whether any later measurement run is authorized at all.** No run is authorized in this phase (Stage
    C authorization, comment 7667918419); whether a later run is authorized is an owner decision.
    Consequence: the six measures stay UNRUN past this phase, and a later change cannot cite a
