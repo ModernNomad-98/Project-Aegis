@@ -30,8 +30,9 @@ containment.
 PowerShell 7.3 or newer (`pwsh`) is required. Windows PowerShell 5.1 is what
 ships with Windows. The `.ps1` port has no 5.1 code path. A missing `pwsh`
 must fail with a named message, and the port must never silently fall back to
-5.1. Register the `pwsh` command shown below; do not register
-`powershell.exe`.
+5.1. No test in this tree exercises an absent `pwsh` or a run under Windows
+PowerShell 5.1; that behaviour is UNTESTED. Register the `pwsh` command shown
+below; do not register `powershell.exe`.
 
 PowerShell 7.0-7.2 are refused at startup with the JSON error contract and
 exit 2: their `ConvertFrom-Json -AsHashtable` key lookup is case-insensitive,
@@ -47,20 +48,21 @@ requests; see [Limits](#limits).
 
 ### POSIX: `sh`
 
-Run the `.sh` port with `/bin/sh`. It is tested under `dash` and uses POSIX
-shell syntax plus text tools (`awk`, `sed`, `od`, `mktemp`, `head`, `tail`,
-`wc`, `tr`). GNU coreutils supplies the preferred `stat -c '%d:%i'` and
-`sha256sum`.
+Run the `.sh` port with `/bin/sh`; it uses POSIX shell syntax plus text tools
+(`awk`, `sed`, `od`, `mktemp`, `head`, `tail`, `wc`, `tr`). GNU coreutils
+supplies the preferred `stat -c '%d:%i'` and `sha256sum`. No test in the tree
+invokes `dash` by name and no result is claimed for `dash`; the suite's `.sh`
+runs use whatever `sh` is on the host's PATH.
 
 BSD/macOS spellings are present in the code as fallbacks: `stat -f '%d:%i'`;
 `shasum -a 256` or `openssl dgst -sha256` when `sha256sum` is absent; and
 `realpath` with GNU `-e`/`-m` when available, otherwise plain `realpath` and
-`cd` plus `pwd -P`. There is no macOS CI lane; the BSD/macOS fallbacks are
-not exercised by a macOS run, and only the `realpath` fallback is covered by a
-wrapper test. This README does not claim macOS support. UTF-8 validation is a
-strict byte state machine over `od`, so it neither requires `iconv` nor inherits
-a conversion library's acceptance of obsolete five-byte, overlong or surrogate
-forms.
+`cd` plus `pwd -P`. There is no macOS CI lane. No test selects the non-GNU
+`REALPATH_GNU=0` branch: the fake `realpath` wrappers satisfy the GNU `-e`/`-m`
+probes. The BSD/macOS fallbacks are therefore UNTESTED. This README does not
+claim macOS support. UTF-8 validation is a strict byte state machine over
+`od`, so it neither requires `iconv` nor inherits a conversion library's
+acceptance of obsolete five-byte, overlong or surrogate forms.
 
 ## Registration
 
@@ -79,9 +81,11 @@ The port needs both of these arguments:
 
 Both are required, and an unknown argument exits 2. `cwd` is optional; when it
 is absent, null or empty it defaults to `--repo`, and a relative value is
-resolved against the repository. The event must be `PreToolUse`, `preToolUse` or
-`BeforeTool`; any other event, including `SessionStart`, exits 2 because the
-ports do not implement the session marker.
+resolved against the repository. A relative `cwd` is exercised by
+`test_backslash_cwd_components_are_normalized`; no test omits `cwd` or passes
+null/empty, so that default is UNTESTED. The event must be `PreToolUse`,
+`preToolUse` or `BeforeTool`; any other event, including `SessionStart`, exits 2
+because the ports do not implement the session marker.
 
 Generate the line file with the adapter's `install` first (see the
 [adapter README](../aegis_claude/README.md)), then add a `PreToolUse` group with
@@ -114,7 +118,8 @@ sh "<aegis>/tools/aegis_hooks/aegis_guard.sh" --lines "<repo>/.aegis/policy.line
 `install` does not write either hook. The snippet is the registration contract:
 the port is not invoked until an operator adds it. A registration that cannot
 find `pwsh` or `sh` fails with a named command-not-found error; it does not fall
-back to another interpreter.
+back to another interpreter. This is host-launcher behaviour and no test in
+this tree exercises it (UNTESTED).
 
 ## Exit codes and JSON
 
@@ -180,20 +185,27 @@ temporary directory removed on exit. On Windows, the `.ps1` port may invoke `fsu
   network, shell-metacharacter, wrapper, policy-supplied glob, session-marker or
   allowed-root checks. Rule 1 does enforce the built-in secret-path floor from
   the shared list, but a custom policy's `denied_paths` additions are not in the
-  line file and are not ported. The Python guard can deny where a port allows;
-  that asymmetry is deliberate.
+  line file and are not ported. The ports read no JSON; this is source-confirmed,
+  and no port test loads a custom JSON policy (UNTESTED). The Python guard can
+  deny where a port allows; that asymmetry is deliberate.
 - **Windows `d03-unreadable` is UNRUN by design.** The ACL-generated unreadable
   case is skipped on Windows and is owned by the POSIX lane. It is not a pass on
   Windows.
 - **Native per-port write denials are due at re-pin two.** The ports decide a
   proposed call; they are not the host's filesystem enforcement. This delivery
-  does not contain native per-port write-denial evidence.
+  does not contain native per-port write-denial evidence (UNTESTED).
 - **macOS is not tested.** The BSD/macOS fallbacks are in the code but have
-  no CI lane; the `realpath` fallback is covered only by a wrapper test, and no
-  macOS result is claimed.
+  no CI lane. No test selects the non-GNU `realpath` branch, so the BSD/macOS
+  fallbacks are UNTESTED; no macOS result is claimed.
+- **WSL/NTFS is not claimed.** The `.sh` port classifies a WSL host as POSIX
+  unless an MSYS marker or `cygpath` is present, so it does not take the
+  Windows long-name path. The independent WSL validator (comment 7703573456)
+  measured 10 of 12 protected 8.3 alias spellings allowed by the `.sh` port on
+  DrvFs at 28fa649d and 045fa809. WSL support is not claimed.
 - **No 5.1 fallback.** Running the `.ps1` port under Windows PowerShell 5.1 is
   unsupported; it fails rather than returning a decision. There is no code path
-  that falls back to 5.1.
+  that falls back to 5.1. No test runs the port under Windows PowerShell 5.1
+  (UNTESTED).
 - **File identity refusal (both ports).** If the port cannot establish the
   identity of the active line file (`fsutil` for the `.ps1` port on Windows,
   `stat` otherwise), it refuses any request that carries `path`,
@@ -213,7 +225,8 @@ temporary directory removed on exit. On Windows, the `.ps1` port may invoke `fsu
 - **The line file is a snapshot.** Editing the JSON policy does not update it;
   the ports read the generated file until `install` regenerates it. A stale line
   file can keep allowing a command that was removed from the JSON. Re-run
-  `install` after policy edits.
+  `install` after policy edits. No test edits the JSON policy or leaves a stale
+  line file (UNTESTED).
 - **This is not containment.** A port constrains a tool call only when a host
   invokes it and blocks on non-zero exit. It does not provide an OS sandbox or
   process isolation.

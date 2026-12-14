@@ -383,29 +383,21 @@ vectors, with `execution = "unrun"` and the reason string; both are excluded fro
 (realpath/stat) and deny these themselves: a port certified against this oracle alone would
 allow both.
 
-**Native execution (2026-12-12).** `tools/aegis_guard/tests/test_ports_native.py` now
-executes both ports against the real NTFS names on Windows: the 8.3 alias and the
-junction each deny with the protected-path reason. The sh port additionally
-expands an 8.3 spelling through `cygpath -w -l` before `realpath`, because MSYS
-`realpath` preserves the short spelling; the matrix records stay UNRUN because the
-oracle performs no I/O by contract (§11.6). **Fail-closed correction (review
-6317025295 finding 1).** That expansion is no longer best-effort. On a detected
-Windows/MSYS host an 8.3-shaped component requires a successful `cygpath`
-expansion whose result no longer contains an 8.3-shaped component; a missing,
-failing or non-expanding `cygpath` is a typed resolve error (fail closed), never
-the literal allow path. The matcher is component-shaped (1-6 character base,
-`~`, a tail of one or more ASCII letters or digits, optional extension of at
-most 3 characters), because Windows continues the collision tail with letters
-after `~9` (`SETTIN~A.JSO`, `SETTIN~A1.JSO`). Ordinary long names such as
-`archive~2024.txt` still do not take the branch. The trade-off is a real long
-name that happens to be 8.3-shaped, such as `abc~1.txt`: on a Windows host it
-takes the mandatory expansion branch and, when `cygpath` cannot expand it, the
-re-check fails closed and denies the file (documented in §11.6 residuals).
-`test_8dot3_letter_tail_is_denied` covers the letter and mixed tails;
-`test_8dot3_expansion_failure_fails_closed` executes both simulated failure
-modes and `test_8dot3_expansion_success_still_denies` keeps the correctly
-expanded alias denying. `test_8dot3_detection_tool_failure_fails_closed`
-requires a missing/failing `awk` in the detection pipeline to deny.
+**Native execution (2026-12-12) — historical; superseded by the R3 class fix.**
+`tools/aegis_guard/tests/test_ports_native.py` executes both ports against the
+real NTFS names on Windows: the 8.3 alias and the junction each deny with the
+protected-path reason. The sh port expands a short spelling through
+`cygpath -w -l` before `realpath`, because MSYS `realpath` preserves the short
+spelling; the matrix records stay UNRUN because the oracle performs no I/O by
+contract (§11.6).
+
+The shape matcher described in the R2 paragraphs below no longer exists. The
+R3 class fix removed the 8.3-shaped component branch, the expansion selected
+by shape, the 8.3-shaped re-check and the accepted over-deny of a real
+8.3-shaped long name such as `abc~1.txt`. The current Windows resolution
+contract is in R3 (§11.6) and the correction ledger is §11.7. The R2 citations
+to a detection-tool test for missing/failing `awk` are removed: no such test
+exists in this tree, and no test makes `tr` or `awk` fail (UNTESTED).
 
 ---
 
@@ -904,44 +896,74 @@ inside that commit, so it cannot carry the commit's own object ID.
 | 32 | Native-host 8.3 / junction / ACL evidence open | **CLOSED on a non-elevated Windows host; qualified on an elevated administrator token.** 8.3: ps1 deny, sh deny (before the sh fix below, sh **allowed** the alias — a real fail-open). Junction: ps1 deny, sh deny. ACL: on a non-elevated token an `icacls` deny of read data (`(RD)`) on the line file blocks the read; ps1 exits 2 with `line policy unreadable`, sh exits 2 with the typed `cannot create private line-policy spool` (same fail-closed class, different wording). On an elevated administrator token — the GitHub `windows-latest` runner — Cygwin enables `SeBackupPrivilege` at sh startup, and `FILE_OPEN_FOR_BACKUP_INTENT` opens the denied line file, so the sh read succeeds; the test probes each interpreter's own read path and records that port as a named UNRUN there, while ps1 still asserts the deny because .NET does not use backup intent | `test_acl_unreadable_line_file_is_a_typed_error`; the local Windows native suite with Git `sh` is 9 tests OK at `33e1ed47` and 11 tests OK at R2 on a non-elevated token, and CI run 48991459795 job 150686821821 is the before state (sh exit 0 / allow); ACL deny removed with `icacls /remove:d`, read back byte-identical to the rendered fixture with the length compared to `len(self.original_lines)` (review 6317025295 finding 5) |
 | 63 | WS3 Windows sh port 20/84; fix in flight | **FIXED, in main before this lane.** `4581d208` (2026-12-08, ancestor of HEAD) converts `--lines`/`--repo` to the POSIX form for `sh` on Windows; the port also hashes through stdin, so the old backslash form now decides too. Probes at HEAD: forward-slash argv deny exit 2; backslash argv deny exit 2; `sh -n` exit 0. The full 94-record portable sh matrix (`ALL_VECTORS`) was **not** re-run on Windows here (UNRUN); its 88 host-applicable rows are 88/88 PASS on WSL at both revisions (the remaining records are 1 platform-conditional UNRUN and 5 projection N/A) | `git merge-base --is-ancestor 4581d208 HEAD` = true; `test_ports.py::_port_path`; `aegis_guard.sh` sha256-stdin block at the line-policy read |
 
-**The sh 8.3 fix in this lane.** MSYS `realpath -e` preserves an 8.3 short spelling, so
-`.claude/SETTIN~1.JSO` was compared literally and allowed. `resolve_path` now detects an
-8.3-shaped component and, on a Windows/MSYS host, requires `cygpath -w -l` plus
-`cygpath -u` to expand it before the physical resolution; a missing, failing or
-non-expanding `cygpath` is a typed resolve error, not a fall-through. The expanded
-result is re-checked for an 8.3-shaped component, so a `cygpath` that returns the
-short spelling still denies. POSIX hosts have neither `cygpath` nor 8.3 names, so
-their behaviour is unchanged. Before/after on the same input: sh `allow` exit 0 ->
-sh `deny` exit 2; with a simulated expansion failure: sh `allow` exit 0 ->
-sh `deny` exit 2 (review 6317025295 finding 1).
+**Historical sh 8.3 fix (R2; superseded by R3).** Before R3, MSYS
+`realpath -e` preserved an 8.3 short spelling, so `.claude/SETTIN~1.JSO` was
+compared literally and allowed. The R2 change selected `cygpath` expansion only
+for an 8.3-shaped component and re-checked the expanded result for an
+8.3-shaped component. R3 removed both mechanisms: at this head the sh port
+converts the deepest existing prefix for every path with `RP_WINDOWS_HOST=1`
+and uses the short/long round trip as its proof. Before/after for that
+historical branch:
+sh `allow` exit 0 -> `deny` exit 2; with a simulated expansion failure
+sh `allow` exit 0 -> `deny` exit 2 (review 6317025295 finding 1).
 
-**R2 corrections (review 6318343397).** The matcher's tail alphabet is
-`[0-9A-Za-z]+`, not `[0-9]+`: Windows continues the collision tail with
-letters after `~9`, so `SETTIN~A.JSO` and `SETTIN~A1.JSO` now take the
-expansion branch (`test_8dot3_letter_tail_is_denied`). The detection pipeline
-checks `tr` and `awk` with `command -v`, separates "no match" (exit 1) from a
-tool failure (exit > 1), and `resolve_path` turns a tool failure into the typed
-resolve error instead of the literal allow path
-(`test_8dot3_detection_tool_failure_fails_closed` covers `awk` exit 2 and 127).
-The `RP_WINDOWS_HOST` test now runs before the matcher, so a pure POSIX host
-spawns neither `tr` nor `awk`. Both `resolve_path` call sites pass exactly one
-argument: `resolve_required "$1"` and `resolve_path "$cp_candidate"`. The wider
-tail also catches a real long name shaped like `abc~1.txt`; that accepted
-over-deny is residual (5).
+**R2 corrections (review 6318343397) — historical; superseded by R3.** The R2
+shape matcher's tail alphabet was `[0-9A-Za-z]+`, not `[0-9]+`, so
+`SETTIN~A.JSO` and `SETTIN~A1.JSO` took the expansion branch
+(`test_8dot3_letter_tail_is_denied`). R2 also described a detection pipeline
+that checked `tr` and `awk` with `command -v`, and cited a test for `awk`
+exit 2 and 127. That pipeline and that test do not exist in this tree; the
+citation is removed. The current sh path requires `awk` for spelling
+normalization and uses `tr` in the tilde-branch proof and elsewhere, but no
+test makes `tr` or `awk` missing or failing (UNTESTED). The wider tail also
+caught a real long name shaped like `abc~1.txt`; R3 removed that shape-based
+over-deny, and no test checks `abc~1.txt` (UNTESTED).
 
-**R3 class fix (2026-12-13, `fix/ws3-alias-fail-closed-20261213`).** The shape
-matcher described above is superseded. Finding 7690004649 proved a class of real
-NTFS aliases outside that grammar in two shapes: a tilde in the 1-3 character
-short extension (ENV~1.~~X, ENVRC~1.A~B) and a second tilde in the short base
-(ENVX~~~1.Z, ENVA~B~1.C). Both ports now expand every path component through
-the host long-name API unconditionally (sh: `cygpath -w -l`; ps1:
-`GetLongPathNameW`), then prove the returned long spelling with a short/long
-fixed-point round trip (sh: `cygpath -w -s` and `-w -l`; ps1:
-`GetShortPathNameW` and `GetLongPathNameW`). A spelling the host cannot prove
-long is a typed resolve error; the request spelling is never compared literally.
-The shape regex is removed, so a genuine long name such as `notes~2024.txt` is
-no longer over-denied when the host can prove its short name; a host that cannot
-still fails closed. Evidence: `_A/status/WS3-ALIAS-FIX-2026-12-13.md`.
+**R3 class fix (2026-12-13, `fix/ws3-alias-fail-closed-20261213`;
+present at the 2026-12-14 repair head `045fa809`).** The shape matcher
+described above is superseded. Finding 7690004649 proved a class of real NTFS
+aliases outside that grammar in two shapes: a tilde in the 1-3 character short
+extension (ENV~1.~~X, ENVRC~1.A~B) and a second tilde in the short base
+(ENVX~~~1.Z, ENVA~B~1.C). The shape regex is removed. The current resolution
+contract is **not** "every path component on both ports":
+
+- **sh (when `RP_WINDOWS_HOST=1`: MINGW/MSYS/CYGWIN `uname`, `OS=Windows_NT`,
+  or a `cygpath` utility).** `rp_normalize_spelling` requires `awk` and
+  normalizes the request spelling. `rp_expand_long` walks up to the deepest
+  existing prefix (or symlink), calls `cygpath -w -l` for that prefix, rejects a
+  `cygpath` result equal to its input, proves the returned spelling with a
+  short/long round trip (`cygpath -w -s` then `cygpath -w -l`, case-folded
+  compare) **only when that returned spelling contains `~`**, converts back
+  with `cygpath -u`, and appends the missing suffix. `realpath` then resolves
+  the result. A missing or failing `cygpath`, an unchanged result or a failed
+  tilde proof is a typed resolve error. The suffix is appended; it is not
+  converted or proven component by component.
+- **ps1 (Windows).** `Resolve-HostPath` walks components and resolves reparse
+  points. `ConvertTo-ProvenLongPath` converts each existing component through
+  `GetLongPathNameW` and proves each with a `GetShortPathNameW` /
+  `GetLongPathNameW` fixed point, stopping at the first missing component and
+  appending the remainder. A conversion or proof failure is a typed resolve
+  error. The ps1 conversion/proof failure branch has no test (UNTESTED).
+- **POSIX host.** Neither port takes the Windows long-name branch; the request
+  spelling is resolved through `realpath` / `GetFullPath`.
+
+Tests at this head: `test_dotenv_alias_shape_class_is_denied_by_both_ports`
+(12 real aliases, both ports), `test_8dot3_short_name_is_denied_by_both_ports`,
+`test_junction_is_denied_by_both_ports` and
+`test_long_tilde_name_is_expanded_not_guessed_from_shape` (uses
+`archive~2024.txt` on both ports and a failing cygpath on sh). The sh-only
+`test_8dot3_expansion_failure_fails_closed` drives a failing cygpath, a failed
+`-s` proof (on `archive~2024.txt`), an unchanged cygpath and a proof echo
+through a fake cygpath. `test_8dot3_letter_tail_is_denied` is sh-only and
+synthetic: a fake cygpath maps hypothetical `SETTIN~A.JSO` /
+`SETTIN~A1.JSO` spellings to the real settings file. No real letter-tail alias
+test exists (UNTESTED). The exact names `notes~2024.txt` and
+`build~final.txt` have no test (UNTESTED; only `archive~2024.txt` is tested),
+and a real long name `abc~1.txt` has no test (UNTESTED). Missing `cygpath`,
+missing/failing `tr` or `awk`, the ps1 conversion/proof failure branch and
+missing-tail conversion have no tests (UNTESTED). Evidence:
+`_A/status/WS3-ALIAS-FIX-2026-12-13.md` is an external record, not an in-tree
+test.
 
 **Tests run (measured; every row names the revision that executed).**
 
@@ -966,7 +988,9 @@ the R2 guard.
 | Test | At `33e1ed47` (red) | At R2 candidate (green) | Evidence |
 | --- | --- | --- | --- |
 | `test_8dot3_letter_tail_is_denied` | 2 subtest failures, both `exit=0` / allow for `SETTIN~A.JSO` and `SETTIN~A1.JSO` | 2 subtests pass (deny) | `_A/status/_c1361r2_red_before.log`, `_c1361r2_green_new.log` |
-| `test_8dot3_detection_tool_failure_fails_closed` | 2 subtest failures, both `exit=0` / allow (awk exit 2 and 127) | 2 subtests pass (typed resolve deny) | `_A/status/_c1361r2_red_before_tool.log`, `_c1361r2_green_new.log` |
+
+The R2 record also had a row for a detection-tool failure test (missing/failing
+`awk`); no such test exists in this tree, and the row is removed.
 
 **Review response (rev2).** B1: `TestSettingsAdsNames` now asserts the adapter answer
 for the host that owns the namespace (Windows deny/allow, POSIX allow/allow because the
@@ -1006,32 +1030,117 @@ ps1 still asserts) and by the CI red it answers.
 **Residuals.** (1) The sh ACL path reports a distinct typed error (spool creation) rather
 than `line policy unreadable`; it is fail-closed and is recorded, not changed. (2) The
 94-record portable matrix is UNRUN locally on Windows as stated; the WSL host matrix is
-88/88. (3) The sh 8.3 expansion is mandatory on a Windows/MSYS host: `cygpath`
-missing, failing or returning the unresolved spelling fails closed with the typed
-resolve error, the expanded result is re-checked for an 8.3-shaped component, and a
-missing or failing `tr`/`awk` in the detection pipeline is the same typed denial.
-A pure POSIX host has no 8.3 namespace, and WSL on NTFS does not expose 8.3 aliases
-as names, so neither takes the branch. (4) No issue was created for the corrected
-#29 row; the owner's issue-creation permission is not recorded.
-(5) **Accepted over-deny of a real 8.3-shaped long name.** The widened tail also
-matches a legitimate long name such as `abc~1.txt` (1-6 character base, `~`, an
-alphanumeric tail, a 1-3 character extension). On a Windows/MSYS host it takes the
-mandatory expansion branch; `cygpath -l` returns the same spelling, the re-check
-still sees an 8.3-shaped component, and the file is denied. The trade-off is
-accepted: a false deny on this rare name shape is safer than the letter-tail
-fail-open. Refining it would require proving that a real 8.3 alias exists from the
-filesystem (for example `GetShortPathName`), not from a spelling test.
-(6) **`command -v cygpath` host heuristic.** A non-Windows POSIX host that happens
-to ship a `cygpath` utility is classified `RP_WINDOWS_HOST=1`; an 8.3-shaped real
-filename there would take the expansion branch and, if `cygpath` cannot expand it,
-be denied. This errs closed, and a pure POSIX host has no 8.3 namespace. The
-heuristic is bounded: without the utility and without `OS=Windows_NT` or a
-MINGW/MSYS/CYGWIN `uname`, the branch is not taken.
+88/88. (3) When `RP_WINDOWS_HOST=1` the sh port's `cygpath` conversion is mandatory:
+missing, failing or unchanged `cygpath`, or a failed tilde proof, is a typed
+resolve error in code. No test removes `cygpath`, tests its absence, or makes
+`tr`/`awk` missing or failing; the existing failure tests use a targeted fake
+`cygpath` built from the real one (UNTESTED for absence). The current sh path
+has no 8.3-shaped-component re-check; its proof is the tilde-branch short/long
+round trip (see R3). A pure POSIX host takes neither the Windows expansion nor
+that proof. WSL on NTFS **does** expose 8.3 aliases: the independent WSL
+validator (comment 7703573456) measured 10 of 12 protected alias spellings
+allowed by the sh port on DrvFs at 28fa649d and 045fa809, because the sh port
+classifies WSL as POSIX; WSL/NTFS support is not claimed. (4) No issue was
+created for the corrected #29 row; the owner's issue-creation permission is not
+recorded.
+(5) **`abc~1.txt` — shape-based over-deny removed; untested.** The shape
+matcher that denied a real long name shaped like `abc~1.txt` is gone. The R3
+contract passes a genuine long spelling through when the host proves it as a
+short/long fixed point; it does not decide by spelling shape. No test checks
+`abc~1.txt` (UNTESTED).
+(6) **`command -v cygpath` host heuristic.** A non-Windows POSIX host that ships
+a `cygpath` utility is classified `RP_WINDOWS_HOST=1` and takes the Windows
+long-name branch for every path. The heuristic is bounded by the explicit
+`OS=Windows_NT`, MINGW/MSYS/CYGWIN `uname` and the utility check. No test
+constructs a POSIX host with a `cygpath` utility (UNTESTED).
 (7) **Synthetic letter-tail evidence.** Windows does not deterministically generate
 a letter-tail alias for a chosen file, so `test_8dot3_letter_tail_is_denied` maps
-the hypothetical spellings through a fake `cygpath`. It proves the matcher and the
-mandatory-expansion branch, not a real NTFS letter-tail alias; the real `~1` alias
-remains covered by `test_8dot3_short_name_is_denied_by_both_ports`.
+the hypothetical spellings through a fake `cygpath`. It exercises the expansion
+path on those inputs, not a real NTFS letter-tail alias; no real letter-tail
+alias test exists (UNTESTED). The real `~1` alias remains covered by
+`test_8dot3_short_name_is_denied_by_both_ports`. The test's fake helper caused a
+`TypeError` at 28fa649d; the 045fa809 repair head corrected the helper. No
+execution of this test at 045fa809 is claimed by this document.
 (8) **Windows host-port matrix.** The Windows `test_sh_vectors` run did not finish
 locally (UNRUN); the Windows sh port is exercised by the 11-test native suite, and
 the full 88-row host matrix is green on WSL.
+
+### 11.7 Documentation corrections (2026-12-14)
+
+Independent docs review 7703632635 (§5) enumerated 20 claims with no supporting
+test. Each item below is either corrected in the text above or marked UNTESTED.
+Locations use the review's original line references; G is
+`tools/aegis_guard/README.md` and H is `tools/aegis_hooks/README.md`.
+UNTESTED means no test in the tree at the 045fa809 repair head exercises the
+stated behaviour.
+
+1. **D:936-938 — "every path component" is expanded and proven unconditionally
+   on both ports.** Corrected: sh expands only the deepest existing prefix (then
+   appends the suffix); ps1 converts and proves existing components until the
+   first missing one and appends the rest. No test covers a missing tail
+   (UNTESTED).
+2. **D:938-940 — fixed-point proof on both ports.** Corrected: ps1 proves each
+   existing component with `GetShortPathNameW`/`GetLongPathNameW`; the sh
+   short/long proof runs only when the converted spelling contains `~`. The ps1
+   conversion/proof failure path is UNTESTED.
+3. **D:942-943 — named long names `notes~2024.txt` and `build~final.txt`.**
+   Corrected: only `archive~2024.txt` is tested (both ports); the two named
+   examples are UNTESTED.
+4. **D:407-408, 921-925 — a test covering missing/failing `awk` (exit 2 and
+   127).** Corrected: no such test exists in the tree and the citations were
+   removed. No test makes `tr` or `awk` missing or failing (UNTESTED).
+5. **D:908-911, 1009-1012 — missing `cygpath` fails closed.** Corrected: the
+   code fails closed for missing, failing or unchanged `cygpath`, but no test
+   removes or omits `cygpath`; the existing failure tests use a targeted fake
+   `cygpath` built from the real one (UNTESTED for absence).
+6. **D:1013-1014 — WSL on NTFS does not expose 8.3 aliases.** Corrected: DrvFs
+   does expose them. The independent WSL validator (comment 7703573456) measured
+   10 of 12 protected alias spellings allowed by the sh port on DrvFs at
+   28fa649d and 045fa809 because WSL is classified POSIX; WSL/NTFS support is
+   not claimed.
+7. **D:1016-1023 — accepted over-deny of a real 8.3-shaped long name.** Corrected:
+   the shape matcher and that over-deny are gone; no test checks `abc~1.txt`
+   (UNTESTED).
+8. **D:1024-1029 — `cygpath` host heuristic on a POSIX host.** Corrected: the
+   code still classifies on `command -v cygpath`; no test constructs a POSIX
+   host with a `cygpath` utility (UNTESTED).
+9. **D:1030-1034 — synthetic letter-tail aliases.** Corrected:
+   `test_8dot3_letter_tail_is_denied` is synthetic through a fake `cygpath`; no
+   real letter-tail alias test exists (UNTESTED). The helper `TypeError` at
+   28fa649d was corrected at 045fa809.
+10. **H:50 — "tested under `dash`".** Corrected: no test in the tree invokes
+    `dash` by name, and no `dash` result is claimed.
+11. **H:55-60 — "only the `realpath` fallback is covered by a wrapper test".**
+    Corrected: no wrapper test selects the non-GNU `REALPATH_GNU=0` branch; the
+    fake `realpath` wrappers satisfy the GNU `-e`/`-m` probes. The BSD/macOS
+    fallbacks are UNTESTED.
+12. **H:28-34, 194-196 — absent `pwsh` named failure and no PowerShell 5.1
+    fallback.** Corrected: no test runs an absent `pwsh` or Windows PowerShell
+    5.1; the version-gate tests cover only the 7.0-7.3 boundaries. Both are
+    UNTESTED.
+13. **H:80-82 — absent/null/empty `cwd` defaults to `--repo`; relative
+    `cwd` resolves against the repo.** Corrected: a relative `cwd` is exercised
+    by `test_backslash_cwd_components_are_normalized`; no test omits `cwd` or
+    passes null/empty (UNTESTED).
+14. **H:114-117 — registration fails with a named command-not-found error.**
+    Corrected: this is host-launcher behaviour and no test in this tree exercises
+    it (UNTESTED).
+15. **H:213-216 — line-file snapshot/stale behaviour.** Corrected: no test edits
+    the JSON policy or leaves a stale line file (UNTESTED).
+16. **H:188-190 — native per-port write denials.** Corrected: already declared not
+    in this delivery; UNTESTED.
+17. **H:179-184 — custom policy `denied_paths` additions are not ported.**
+    Corrected: the ports read no JSON; source-confirmed, and no port test loads a
+    custom JSON policy (UNTESTED).
+18. **G:180-181 — a bare `<name>` floor entry matches any path component.**
+    Corrected: the current 13-entry floor has no bare entry and no test
+    constructs one (UNTESTED).
+19. **G:180-182 — any other floor form is a named error.** Corrected: only
+    `**/a/b/c` is tested (`test_unsupported_floor_entry_blocks`), plus the
+    missing-file test; empty, uppercase, interior-CR, unreadable-floor and other
+    malformed forms are UNTESTED.
+20. **G:95 — a new entry is enforced everywhere.** Corrected: the three layers
+    read the same file and the current 13 entries are exercised; no test adds an
+    entry and verifies all three, and the JSON guard accepts whitespace-free
+    patterns the ports refuse. Adding an entry and proving all three layers is
+    UNTESTED.
