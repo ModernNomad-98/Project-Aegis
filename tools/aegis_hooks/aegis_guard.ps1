@@ -39,7 +39,11 @@
 # stripped, NTFS stream cut) and case folding, then compared ordinally; the
 # culture-aware PowerShell operators are never used on a name or a path.  No
 # commit, merge, installer or network action is performed; the script only
-# reads its line file and stdin.
+# reads its line file, the shared protected-path floor and stdin.
+#
+# Rule 1 also applies the built-in protected-path floor from
+# tools/aegis_guard/default-denied-paths.txt, the same single list the JSON
+# guard loads and the sh port reads (see Read-ProtectedFloor).
 
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
@@ -51,6 +55,7 @@ $MaxStdinBytes = 8 * 1024 * 1024
 $PathKeys = @('path', 'file_path', 'notebook_path')
 $script:ActivePolicyComparablePath = ''
 $script:ActivePolicyIdentityUnavailable = $false
+$script:ProtectedFloor = $null
 $WindowsSuffixes = @('.exe', '.cmd', '.bat', '.com', '.ps1')
 $ScriptArguments = @($args)
 # N2: 7.3 made ConvertFrom-Json -AsHashtable key lookup ordinal.  Keep the
@@ -758,6 +763,88 @@ function Get-FileIdentity([string]$Path) {
     return $identity
 }
 
+function Read-ProtectedFloor {
+    # The built-in floor is one list shared with the JSON guard and the sh
+    # port: tools/aegis_guard/default-denied-paths.txt beside the guard module.
+    # A missing, unreadable, empty or unrecognised list is an error (exit 2),
+    # never an empty floor: an empty floor would allow every credential path.
+    $directory = $PSScriptRoot
+    if ([string]::IsNullOrEmpty($directory)) {
+        throw 'cannot locate the protected-path floor: the script directory is unknown'
+    }
+    $path = [System.IO.Path]::GetFullPath(
+        (Join-Path $directory '../aegis_guard/default-denied-paths.txt'))
+    if (-not [System.IO.File]::Exists($path)) {
+        throw ("protected-path floor not found: {0}" -f $path)
+    }
+    $text = [System.IO.File]::ReadAllText($path, [System.Text.Encoding]::UTF8)
+    $entries = New-Object 'System.Collections.Generic.List[object]'
+    $count = 0
+    foreach ($line in $text.Split("`n")) {
+        $entry = $line
+        if ($entry.EndsWith("`r", [StringComparison]::Ordinal)) {
+            $entry = $entry.Substring(0, $entry.Length - 1)
+        }
+        if ($entry.Length -eq 0 -or
+            $entry.StartsWith('#', [StringComparison]::Ordinal)) {
+            continue
+        }
+        if ($entry.Contains("`r")) {
+            throw ("protected-path floor has an interior CR: {0}" -f $path)
+        }
+        foreach ($character in [char[]]@(' ', "`t", '|', '(', ')', '\', '"', "'", '[', ']')) {
+            if ($entry.Contains([string]$character)) {
+                throw ("unsupported protected-path floor entry: {0}" -f $entry)
+            }
+        }
+        if ($entry -cmatch '[A-Z]') {
+            throw ("protected-path floor entries must be lowercase: {0}" -f $entry)
+        }
+        $kind = ''
+        $value = ''
+        if ($entry.StartsWith('**/', [StringComparison]::Ordinal)) {
+            $rest = $entry.Substring(3)
+            if ($rest.EndsWith('/**', [StringComparison]::Ordinal)) {
+                $value = $rest.Substring(0, $rest.Length - 3)
+                $kind = 'component'
+            }
+            else {
+                $value = $rest
+                $kind = 'final'
+            }
+            if ($value.Length -eq 0 -or $value.Contains('/')) {
+                throw ("unsupported protected-path floor entry: {0}" -f $entry)
+            }
+        }
+        elseif ($entry.Contains('/')) {
+            throw ("unsupported protected-path floor entry: {0}" -f $entry)
+        }
+        else {
+            $value = $entry
+            $kind = 'component'
+        }
+        $wildcard = [System.Management.Automation.WildcardPattern]::new(
+            $value,
+            ([System.Management.Automation.WildcardOptions]::IgnoreCase -bor
+                [System.Management.Automation.WildcardOptions]::CultureInvariant))
+        $entries.Add([pscustomobject]@{
+            kind = $kind
+            text = $value
+            wildcard = $wildcard
+        })
+        $count++
+    }
+    if ($count -eq 0) {
+        throw ("protected-path floor is empty: {0}" -f $path)
+    }
+    return [pscustomobject]@{
+        # ToArray, not @($list): this host's @() rejects a generic List[object]
+        # with "Argument types do not match".
+        entries = $entries.ToArray()
+        source = $path
+    }
+}
+
 function Get-ProtectedProblem([string]$Raw, [string]$Key, [string]$Cwd, [string]$Repo) {
     $resolved = Get-TargetParts $Raw $Cwd $Repo
     if ($resolved.ambiguous) {
@@ -782,6 +869,25 @@ function Get-ProtectedProblem([string]$Raw, [string]$Key, [string]$Cwd, [string]
         $final.StartsWith('.env.', [StringComparison]::Ordinal) -or
         $final.StartsWith('.envrc.', [StringComparison]::Ordinal)) {
         return ("protected path '.env' for {0}: {1}" -f $Key, $Raw)
+    }
+    if ($null -eq $script:ProtectedFloor) {
+        # Fail closed: a floor that was not loaded is not an empty floor.
+        return ("protected-path floor unavailable for {0}: {1}" -f $Key, $Raw)
+    }
+    # The floor is matched in list order, the same order the JSON guard uses,
+    # so the reason names the same first-matching pattern.
+    foreach ($entry in $script:ProtectedFloor.entries) {
+        if ([string]::Equals($entry.kind, 'final', [StringComparison]::Ordinal)) {
+            if ($entry.wildcard.IsMatch($final)) {
+                return ("protected path '**/{0}' for {1}: {2}" -f $entry.text, $Key, $Raw)
+            }
+            continue
+        }
+        foreach ($part in $parts) {
+            if ($entry.wildcard.IsMatch([string]$part)) {
+                return ("protected path '**/{0}/**' for {1}: {2}" -f $entry.text, $Key, $Raw)
+            }
+        }
     }
     # F3: the active line policy is authorization data.  Protect the file the
     # port actually read by resolved path and by host file identity, so a
@@ -941,6 +1047,12 @@ function Invoke-GuardPort {
     Assert-SupportedPowerShellVersion -Version $Version
     $arguments = Read-Arguments
     $policy = Read-LinePolicy $arguments['lines']
+    try {
+        $script:ProtectedFloor = Read-ProtectedFloor
+    }
+    catch {
+        Write-ErrorObject ("aegis_guard: " + $_.Exception.Message)
+    }
     try {
         $repo = Resolve-HostPath $arguments['repo']
     }

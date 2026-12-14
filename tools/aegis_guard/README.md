@@ -91,8 +91,11 @@ Built-in secret patterns are always enforced in addition to
 `denied_paths`: `.env`, `.env.*`, `.envrc`, `.envrc.*`,
 `.ssh/**`, `.aws/**`, `.gnupg/**`, `.git-credentials`,
 `id_rsa*`, `*.pem`, `*.key`,
-`secrets/**` and `credentials*`. Built-in network rules are always
-enforced in addition to `network_commands`: the program basenames
+`secrets/**` and `credentials*`. They are one list,
+`tools/aegis_guard/default-denied-paths.txt`; the JSON guard and both hook
+ports read that same file, so a new entry is enforced everywhere. Built-in
+network rules are always enforced in addition to `network_commands`: the
+program basenames
 `curl`, `wget`, `Invoke-WebRequest`, `Invoke-RestMethod`, `ssh`,
 `scp` and `sftp`; and the subcommand patterns `git push`, `git fetch`,
 `git clone`, `npm publish`, `npx publish`, `pip install`, `pip3 install`
@@ -119,16 +122,16 @@ after an operator registers it; the adapter's `install` registers neither.
 | installed policy (adapter default) | Yes | Yes | Yes | No | `DEFAULT_POLICY` in the adapter CLI (`denied_paths`); `install` writes it only when no policy exists. |
 | custom policy | Only if preserved | Only if preserved | Only if preserved | Only if a matching pattern is added | The policy's own `denied_paths`; `install` keeps an existing policy unchanged. |
 | guard floor (JSON guard) | No | No | No | No | Built-in `DEFAULT_DENIED_PATHS`, always enforced; secrets-only. |
-| ps1 port | Yes | Yes | Yes | Yes | Fixed `protect-path` constants in the generated line file (normally `.aegis/policy.lines`), when the port is registered. |
-| sh port | Yes | Yes | Yes | Yes | The same fixed constants and generated line file as the `ps1` port. |
+| ps1 port | Yes | Yes | Yes | Yes | Fixed `protect-path` constants in the generated line file (normally `.aegis/policy.lines`) plus the shared built-in floor, when the port is registered. |
+| sh port | Yes | Yes | Yes | Yes | The same fixed constants, generated line file and shared built-in floor as the `ps1` port. |
 
 The `ps1` and `sh` ports cover more than the JSON-guard path: their fixed
 constants protect all four columns, including when a custom policy omits the
 control-plane entries, and they cover every `settings*.json` name. That is a
 parity gap with the JSON guard, open as item 68 (the ports' wildcard versus the
-JSON guard's policy-supplied exact names). A global floor change is deferred
-pending a compatibility proposal; this section describes the behaviour as it
-is today.
+JSON guard's policy-supplied exact names). The built-in credential floor is no
+longer a parity gap: all three layers read the same list (see the next
+section).
 
 Independently of the rows above, `check` always denies a path argument that
 resolves to the loaded policy file itself, by path or file identity (step 4 of
@@ -169,6 +172,14 @@ starts a comment; a `#` in a value is literal text. The file is UTF-8
 without BOM, LF only, ends with LF, has no blank lines and no unknown
 directives, and has no control characters in a value. An empty `allow-bash`
 value is an error. Duplicate `allow-bash` entries are kept in order.
+
+The generated line file does not carry the built-in credential floor. The
+floor is `tools/aegis_guard/default-denied-paths.txt`: one glob per line,
+LF only, read by the JSON guard (as `DEFAULT_DENIED_PATHS`) and by both ports.
+The ports implement `**/<name>` as the final component, `**/<name>/**` as any
+path component, and a bare `<name>` as any component; a line in any other form
+is a named error, never a silent non-match, so a list change cannot drift into
+a silently unprotected credential path.
 
 `line_policy.render` refuses an entry it cannot represent (empty, non-string,
 control character, or not encodable as UTF-8) with a `ProjectionError` naming
