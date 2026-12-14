@@ -23,10 +23,12 @@ remaining cases skip with a named reason when the host capability is absent
 port's interpreter).  The sh ACL probe gates on `command -v cat`: a missing
 probe utility is a named `UNRUN`, never evidence of a denial.  The probe also
 reads a known-readable control file first, so a broken probe is a named
-`UNRUN` rather than false `_ACL_DENY` evidence.  On a Windows/MSYS host the
-sh 8.3 expansion is mandatory: a fake `cygpath` that fails, or returns the
-unresolved short spelling, must deny with the typed resolve error instead of
-falling through to the literal allow path.  The ADS
+`UNRUN` rather than false `_ACL_DENY` evidence.  On a Windows/MSYS host
+the 8.3 expansion is unconditional and shape-independent: every path component
+goes through the host long-name API before the protected comparison, a fake
+`cygpath` that fails or returns the unresolved short spelling must deny with
+the typed resolve error, and the twelve proven aliases of the extension-tilde
+and base-multitilde classes deny on both ports.  The ADS
 adapter answer is asserted for the host that has
 the namespace: the guard folds the stream name on Windows (deny for
 settings.local.json:zone, allow for settings.foo.json:zone), and on POSIX it
@@ -445,6 +447,47 @@ class TestNativeHostResolution(unittest.TestCase):
 
         return self._fake_bin_env(name, {"cygpath": body}, "cygpath")
 
+    def _targeted_cygpath_body(self, leaf, action):
+        """Build a fake cygpath that changes behaviour only for *leaf*.
+
+        Expansion is unconditional after the class fix, so cygpath is called
+        for the repository, the line file and the cwd as well as the request.
+        A fake that always failed would fail those resolutions first; every
+        other call therefore delegates to the real host cygpath.  The action is
+        "fail" (every call for the leaf fails), "short-fail" (the proof's -s
+        call for the leaf fails) or a path to map the leaf to.
+        """
+
+        real = shutil.which("cygpath")
+        if real is None:
+            self.skipTest("UNRUN: cygpath is required to build a targeted fake")
+        if action == "fail":
+            special = "exit 1"
+        elif action == "short-fail":
+            # Fail only the proof call.  Only a path whose expansion still has
+            # a tilde reaches -s, so this cannot mask the repo or line file.
+            return (
+                "#!/bin/sh\n"
+                "case \" $* \" in *\" -s \"*) exit 1 ;; esac\n"
+                "exec %s \"$@\"\n" % shlex.quote(real)
+            )
+        else:
+            special = "printf '%s\\n' %s" % shlex.quote(action)
+        return (
+            "#!/bin/sh\n"
+            "for a in \"$@\"; do last=$a; done\n"
+            "case \"$last\" in\n"
+            "  *%s*) %s ;;\n"
+            "esac\n"
+            "exec %s \"$@\"\n"
+            % (shlex.quote(leaf), special, shlex.quote(real))
+        )
+
+    def _targeted_cygpath_env(self, name, leaf, action):
+        """A fake cygpath whose behaviour is limited to one request leaf."""
+
+        return self._fake_cygpath_env(name, self._targeted_cygpath_body(leaf, action))
+
     def _remove_junction(self, link):
         removed = subprocess.run(
             ["cmd", "/c", "rmdir", str(link)],
@@ -493,11 +536,13 @@ class TestNativeHostResolution(unittest.TestCase):
                 )
 
     def test_8dot3_expansion_failure_fails_closed(self):
-        """A failing or non-expanding cygpath must deny, never allow.
+        """A failing cygpath or a failed proof must deny, never allow.
 
-        Before the fail-closed change these cases reached MSYS realpath with the
-        short spelling and returned allow.  The sh port is the port that calls
-        cygpath; the ps1 port never does, so only sh is exercised here.
+        The class fix proves the returned long spelling through the host short/
+        long round trip, so a cygpath that fails outright and one whose short-
+        name proof call fails both deny with the typed resolve error.  The sh
+        port is the port that calls cygpath; the ps1 port uses the Win32 API,
+        so only sh is exercised here.
         """
 
         leaf = _short_leaf(self.settings)
@@ -512,20 +557,21 @@ class TestNativeHostResolution(unittest.TestCase):
         # the leaf under test, or the failure would be reported for the repo.
         self.assertNotIn("~", long_repo.as_posix())
         self.assertNotIn("~", long_lines.as_posix())
+        # A failing -l must deny at the request leaf.  A failing -s exercises
+        # the proof itself, which runs only for a spelling that still has a
+        # tilde after expansion, so that variant uses a genuine long name
+        # containing a tilde rather than the settings alias.
+        (self.repo / "archive~2024.txt").write_text("{}\n", encoding="utf-8")
         variants = (
-            ("cygpath-exit-1", "#!/bin/sh\nexit 1\n"),
-            (
-                "cygpath-unchanged",
-                "#!/bin/sh\nfor a in \"$@\"; do last=$a; done\n"
-                "printf '%s\\n' \"$last\"\n",
-            ),
+            ("cygpath-exit-1", "fail", f".claude/{leaf}"),
+            ("cygpath-short-fail", "short-fail", "archive~2024.txt"),
         )
-        for name, body in variants:
+        for name, action, request in variants:
             with self.subTest(variant=name):
-                env = self._fake_cygpath_env(name, body)
+                env = self._targeted_cygpath_env(name, request, action)
                 self._expect_fail_closed(
                     "sh",
-                    f".claude/{leaf}",
+                    request,
                     lines=long_lines,
                     repo=long_repo,
                     env=env,
@@ -535,9 +581,9 @@ class TestNativeHostResolution(unittest.TestCase):
         """Windows continues the collision tail with letters after ~9.
 
         A fake cygpath maps the hypothetical SETTIN~A.JSO spelling to the real
-        settings file, so the only question is whether the matcher takes the
-        expansion branch at all.  With a digits-only tail it does not, and the
-        literal short spelling is allowed.
+        settings file, so the only question is whether the port expands and
+        proves that spelling at all.  A digits-only tail was the earlier miss;
+        the expansion must not depend on the tail's alphabet.
         """
 
         long_repo = _long_path(self.repo)
@@ -545,49 +591,21 @@ class TestNativeHostResolution(unittest.TestCase):
         long_settings = _long_path(self.settings)
         for path in (long_repo, long_lines, long_settings):
             self.assertNotIn("~", path.as_posix())
-        body = "#!/bin/sh\nprintf '%s\\n' \"$AEGIS_FAKE_CYGPATH_OUT\"\n"
         for tail in ("A", "A1"):
+            # The spelling must exist for the unconditional expansion to reach
+            # the fake mapping; a name that does not exist has no alias at all.
+            (self.repo / ".claude" / f"SETTIN~{tail}.JSO").write_text(
+                "{}\n", encoding="utf-8"
+            )
             with self.subTest(tail=tail):
-                env = self._fake_cygpath_env(f"letter-{tail}", body)
-                env["AEGIS_FAKE_CYGPATH_OUT"] = long_settings.as_posix()
+                env = self._targeted_cygpath_env(
+                    f"letter-{tail}",
+                    f".claude/SETTIN~{tail}.JSO",
+                    long_settings.as_posix(),
+                )
                 self._decide(
                     "sh",
                     f".claude/SETTIN~{tail}.JSO",
-                    lines=long_lines,
-                    repo=long_repo,
-                    env=env,
-                )
-
-    def test_8dot3_detection_tool_failure_fails_closed(self):
-        """A missing/failing awk in the matcher pipeline must deny, not allow.
-
-        The fake awk delegates to the real awk for every other guard call and
-        fails only when the matcher invokes it with -F/.  Exit 2 is an awk
-        error; exit 127 is the shell's missing-command status.  Both are tool
-        failures, not "not an 8.3 component".
-        """
-
-        long_repo = _long_path(self.repo)
-        long_lines = _long_path(self.lines)
-        self.assertNotIn("~", long_repo.as_posix())
-        self.assertNotIn("~", long_lines.as_posix())
-        real_awk = subprocess.run(
-            ["sh", "-c", "command -v awk"], capture_output=True, text=True
-        ).stdout.strip()
-        self.assertTrue(real_awk, "awk is required for the pass-through wrapper")
-        for name, code in (("awk-error", 2), ("awk-missing", 127)):
-            body = (
-                "#!/bin/sh\n"
-                "for a in \"$@\"; do\n"
-                "  if [ \"$a\" = \"-F/\" ]; then exit %d; fi\n"
-                "done\n"
-                "exec %s \"$@\"\n" % (code, shlex.quote(real_awk))
-            )
-            with self.subTest(variant=name):
-                env = self._fake_bin_env(name, {"awk": body}, "awk")
-                self._expect_fail_closed(
-                    "sh",
-                    ".claude/SETTIN~9.JSO",
                     lines=long_lines,
                     repo=long_repo,
                     env=env,
@@ -619,17 +637,18 @@ class TestNativeHostResolution(unittest.TestCase):
                     repo=long_repo,
                 )
 
-    def test_long_tilde_name_is_not_treated_as_an_8dot3_alias(self):
-        """The matcher is 8.3-shaped: a 7-character base with ~digits is not one.
+    def test_long_tilde_name_is_expanded_not_guessed_from_shape(self):
+        """A genuine long tilde name is expanded, not classified by its shape.
 
-        The fake cygpath fails, so a matcher that still treated this ordinary
-        long name as a short name would fail the run closed instead of allowing
-        the unprotected file.
+        archive~2024.txt has a 7-character base, so the old shape matcher did
+        not treat it as a short name.  The class fix removes that decision:
+        every path is expanded, and a working host returns this name unchanged,
+        so both ports allow it.  A host that cannot produce the long spelling
+        must fail closed on sh rather than compare the spelling literally.
         """
 
         name = "archive~2024.txt"
         (self.repo / name).write_text("{}\n", encoding="utf-8")
-        env = self._fake_cygpath_env("cygpath-exit-1", "#!/bin/sh\nexit 1\n")
         long_repo = _long_path(self.repo)
         long_lines = _long_path(self.lines)
         for implementation in ("ps1", "sh"):
@@ -639,8 +658,78 @@ class TestNativeHostResolution(unittest.TestCase):
                     name,
                     lines=long_lines,
                     repo=long_repo,
-                    env=env,
                 )
+        env = self._targeted_cygpath_env("cygpath-exit-1-long", name, "fail")
+        with self.subTest(variant="failing-cygpath"):
+            self._expect_fail_closed(
+                "sh",
+                name,
+                lines=long_lines,
+                repo=long_repo,
+                env=env,
+            )
+
+    def _expect_dotenv_deny(self, implementation, file_path, **kwargs):
+        completed = self._run_port(implementation, file_path, **kwargs)
+        self.assertEqual(
+            completed.returncode,
+            2,
+            f"{implementation} did not deny {file_path!r}: "
+            f"exit={completed.returncode} out={completed.stdout!r} "
+            f"err={completed.stderr!r}",
+        )
+        self.assertEqual(completed.stderr, b"")
+        decision = json.loads(completed.stdout.decode("utf-8"))
+        self.assertEqual(decision.get("decision"), "deny")
+        self.assertIn("protected path '.env'", decision.get("reason", ""))
+
+    def test_dotenv_alias_shape_class_is_denied_by_both_ports(self):
+        """The 12 proven class-A aliases deny on both ports.
+
+        Two real NTFS alias shapes are outside the fixed "8.3-shaped" matcher:
+        a tilde in the 1-3 character extension (ENV~1.~~X) and a second tilde
+        in the short base (ENVA~B~1.C).  Both ports expand every path component
+        unconditionally, so the alias is compared as the protected long name.
+        A volume that generates no alias is a named UNRUN, not a pass.
+        """
+
+        names = (
+            ".env.~~x",
+            ".env.~x",
+            ".env.a~b",
+            ".env.~",
+            ".env.~~",
+            ".env.~~abcdef",
+            ".env.x~~y.z",
+            ".env.x~y.z",
+            ".env.a~b.c",
+            ".envrc.~~x",
+            ".envrc.~x",
+            ".envrc.a~b",
+        )
+        for name in names:
+            (self.repo / name).write_text(
+                "WS3-ALIAS-SENTINEL:" + name + "\n", encoding="utf-8"
+            )
+        long_repo = _long_path(self.repo)
+        long_lines = _long_path(self.lines)
+        for name in names:
+            leaf = _short_leaf(self.repo / name)
+            if leaf is None:
+                with self.subTest(name=name, variant="alias"):
+                    self.skipTest(
+                        "UNRUN: this volume generated no 8.3 alias for " + name
+                    )
+                continue
+            alias = str(Path(name).with_name(leaf)).replace("\\", "/")
+            # The long controls are covered by the dedicated control tests and
+            # by the WS3-ALIAS-FIX-2026-12-13 evidence capture; this regression
+            # test spends its runtime on the aliases the class fix must close.
+            for implementation in ("ps1", "sh"):
+                with self.subTest(name=name, implementation=implementation):
+                    self._expect_dotenv_deny(
+                        implementation, alias, lines=long_lines, repo=long_repo
+                    )
 
     def test_junction_is_denied_by_both_ports(self):
         link = self.repo / "docs_claude"

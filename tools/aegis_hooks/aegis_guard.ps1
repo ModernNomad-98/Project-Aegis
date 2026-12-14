@@ -18,8 +18,13 @@
 #
 # Rules 1-3 are the line policy's rules (plan 3):
 #   1. protect-path on the RESOLVED target: this port resolves the target with
-#      the host (GetFullPath expands 8.3 names; reparse points are followed)
-#      because the reference oracle has no I/O by contract (delta 5.3).
+#      the host (every existing component is converted through the Win32
+#      GetLongPathNameW API; reparse points are followed) because the reference
+#      oracle has no I/O by contract (delta 5.3).  The conversion is
+#      unconditional: a real 8.3 alias can put a tilde in its extension or a
+#      second tilde in its base, so the decision must not depend on the
+#      spelling's shape.  A host that cannot prove the long path is a typed
+#      resolution error (fail closed).
 #   2. Bash: the exact command text must equal an allow-bash value (plan 5.6:
 #      text, not the guard's token list; the port is the narrower predicate).
 #   3. fixed: deny git push and git merge regardless of the allow-list.  The
@@ -421,7 +426,131 @@ function Resolve-HostPath([string]$Path) {
         }
         $accumulated = $candidate
     }
-    return [System.IO.Path]::GetFullPath($accumulated)
+    $proven = ConvertTo-ProvenLongPath $accumulated
+    if ($null -eq $proven) {
+        Write-ErrorObject ("aegis_guard: cannot prove long path: " + $accumulated)
+    }
+    return $proven
+}
+
+# ---------------------------------------------------------------------------
+# host long-name expansion (GetLongPathNameW)
+#
+# Rule 1 must compare the long spelling, never the spelling's shape.  A real
+# NTFS 8.3 alias can put a tilde in its 1-3 character extension (ENV~1.~~X) or
+# a second tilde in its short base (ENVA~B~1.C); neither is inside a fixed
+# "8.3-shaped" grammar, so an expansion decided by that grammar leaves the
+# protected file readable through its alias.  Every component of every target
+# is therefore converted through the host long-name API unconditionally.  The
+# API is the proof: an existing component that cannot be converted, or a
+# returned component that still matches the short-name shape, is a typed
+# resolution error, so the guard fails closed instead of comparing a spelling
+# it cannot prove long.
+# ---------------------------------------------------------------------------
+
+$script:HostLongPathMethod = $null
+$script:HostLongPathMember = @'
+[DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+public static extern uint GetLongPathNameW(string lpszShortPath, System.Text.StringBuilder lpszLongPath, uint cchBuffer);
+[DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+public static extern uint GetShortPathNameW(string lpszLongPath, System.Text.StringBuilder lpszShortPath, uint cchBuffer);
+'@
+
+function Initialize-HostLongPathApi {
+    if ($null -ne $script:HostLongPathMethod) { return $script:HostLongPathMethod }
+    $existing = 'AegisGuard.HostLongPath' -as [type]
+    if ($null -ne $existing) {
+        $script:HostLongPathMethod = $existing
+        return $script:HostLongPathMethod
+    }
+    try {
+        $script:HostLongPathMethod = Add-Type -Namespace AegisGuard -Name HostLongPath `
+            -MemberDefinition $script:HostLongPathMember -PassThru -ErrorAction Stop
+    }
+    catch {
+        $script:HostLongPathMethod = $null
+    }
+    return $script:HostLongPathMethod
+}
+
+function ConvertTo-HostLongPath([string]$Path) {
+    $method = Initialize-HostLongPathApi
+    if ($null -eq $method) { return $null }
+    $buffer = New-Object System.Text.StringBuilder 32768
+    $length = $method::GetLongPathNameW($Path, $buffer, 32768)
+    if ($length -eq 0) { return $null }
+    if ($length -ge 32768) {
+        $buffer = New-Object System.Text.StringBuilder ([int]$length + 1)
+        $length = $method::GetLongPathNameW($Path, $buffer, [int]$length + 1)
+        if ($length -eq 0) { return $null }
+    }
+    return $buffer.ToString(0, [int]$length)
+}
+
+function ConvertTo-HostShortPath([string]$Path) {
+    $method = Initialize-HostLongPathApi
+    if ($null -eq $method) { return $null }
+    $buffer = New-Object System.Text.StringBuilder 32768
+    $length = $method::GetShortPathNameW($Path, $buffer, 32768)
+    if ($length -eq 0) { return $null }
+    if ($length -ge 32768) {
+        $buffer = New-Object System.Text.StringBuilder ([int]$length + 1)
+        $length = $method::GetShortPathNameW($Path, $buffer, [int]$length + 1)
+        if ($length -eq 0) { return $null }
+    }
+    return $buffer.ToString(0, [int]$length)
+}
+
+function Test-HostLongFixedPoint([string]$LongPath) {
+    # Proof that the spelling is the host's long form: its short form must
+    # convert back to exactly the same long spelling.  A long name is a fixed
+    # point (including a genuine 8.3-valid literal name, whose short form is
+    # itself); a spelling that still contains a short component converts back
+    # to a different long spelling and is refused.  No shape grammar is used.
+    $short = ConvertTo-HostShortPath $LongPath
+    if ($null -eq $short) { return $false }
+    $round = ConvertTo-HostLongPath $short
+    if ($null -eq $round) { return $false }
+    return [string]::Equals($round, $LongPath, [StringComparison]::OrdinalIgnoreCase)
+}
+
+function ConvertTo-ProvenLongPath([string]$Path) {
+    # Every existing component must convert through GetLongPathNameW and pass
+    # the host short/long fixed-point proof.  A component that does not exist has
+    # no alias; its Windows-normalised spelling is the name a Write would
+    # create, and it is carried through literally.  POSIX hosts have no 8.3
+    # namespace and no GetLongPathNameW, so their normalisation is unchanged.
+    if (-not $IsWindows) { return [System.IO.Path]::GetFullPath($Path) }
+    $normalized = [System.IO.Path]::GetFullPath($Path)
+    $root = [System.IO.Path]::GetPathRoot($normalized)
+    if ([string]::IsNullOrEmpty($root)) { return $null }
+    $rest = $normalized.Substring($root.Length)
+    $separators = [char[]]@([System.IO.Path]::DirectorySeparatorChar, [System.IO.Path]::AltDirectorySeparatorChar)
+    $parts = @($rest.Split($separators) | Where-Object { $_.Length -gt 0 })
+    $expanded = $root
+    $missing = $false
+    foreach ($part in $parts) {
+        $leaf = Strip-AlternateDataStream ([string]$part)
+        $leaf = $leaf.TrimEnd([char[]]@(' ', '.'))
+        if ($leaf.Length -eq 0 -or
+            [string]::Equals($leaf, '..', [StringComparison]::Ordinal)) {
+            return $null
+        }
+        if (-not $missing) {
+            $candidate = [System.IO.Path]::Combine($expanded, $leaf)
+            if ([System.IO.File]::Exists($candidate) -or
+                [System.IO.Directory]::Exists($candidate)) {
+                $long = ConvertTo-HostLongPath $candidate
+                if ($null -eq $long) { return $null }
+                if (-not (Test-HostLongFixedPoint $long)) { return $null }
+                $expanded = $long
+                continue
+            }
+            $missing = $true
+        }
+        $expanded = [System.IO.Path]::Combine($expanded, $leaf)
+    }
+    return [System.IO.Path]::GetFullPath($expanded)
 }
 
 function Strip-AlternateDataStream([string]$Part) {
