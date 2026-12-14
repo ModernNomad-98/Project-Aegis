@@ -666,6 +666,18 @@ function ConvertTo-CaseFold([string]$Value) {
     return $folded
 }
 
+function Test-DriveRelativeSpelling([string]$Value) {
+    # F2: a drive-relative spelling (C:, C:name, C:..\name) is resolved by the
+    # host against a per-drive process current directory, not the payload cwd.
+    # After folding backslashes to forward slashes the class is exactly
+    # ^[A-Za-z]:($|[^/]).  Reject the whole class before any host resolution,
+    # so the drive colon is never stripped as an ADS colon and the spelling is
+    # never resolved against the payload cwd.
+    if ($null -eq $Value -or $Value.Length -lt 2) { return $false }
+    $folded = $Value.Replace([char]92, [char]47)
+    return ($folded -match '^[A-Za-z]:($|[^/])')
+}
+
 function Get-TargetParts([string]$Raw, [string]$Cwd, [string]$Repo) {
     if ([System.IO.Path]::IsPathRooted($Raw)) {
         $candidate = $Raw
@@ -846,6 +858,9 @@ function Read-ProtectedFloor {
 }
 
 function Get-ProtectedProblem([string]$Raw, [string]$Key, [string]$Cwd, [string]$Repo) {
+    if (Test-DriveRelativeSpelling $Raw) {
+        Write-ErrorObject ("aegis_guard: drive-relative path is not supported for {0}: {1}" -f $Key, $Raw)
+    }
     $resolved = Get-TargetParts $Raw $Cwd $Repo
     if ($resolved.ambiguous) {
         return ("ambiguous path component for {0}: {1}" -f $Key, $Raw)
@@ -1112,6 +1127,9 @@ function Invoke-GuardPort {
     }
     if ([string]::IsNullOrEmpty($cwdRaw)) {
         $cwd = $repo
+    }
+    elseif (Test-DriveRelativeSpelling $cwdRaw) {
+        Write-ErrorObject ("aegis_guard: drive-relative payload cwd is not supported: " + $cwdRaw)
     }
     elseif ([System.IO.Path]::IsPathRooted($cwdRaw)) {
         $cwd = Resolve-HostPath $cwdRaw

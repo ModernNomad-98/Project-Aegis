@@ -716,8 +716,22 @@ rp_normalize_spelling() {
             out = ""
             for (i = 1; i <= n; i++) {
                 name = part[i]
-                if (i == n) sub(/:.*$/, "", name)
-                sub(/[ .]+$/, "", name)
+                # Traversal components are navigation, not names whose
+                # trailing dots are insignificant.  Deleting "." or ".."
+                # rewrote config/../config/policy.lines into a different
+                # path before the host resolved it.
+                if (name != "" && name != "." && name != "..") {
+                    if (i == n) sub(/:.*$/, "", name)
+                    folded = name
+                    sub(/[ .]+$/, "", folded)
+                    # A non-empty component Windows folds to nothing (for
+                    # example "...." or " ") names no safe comparison target.
+                    # Fail closed: dropping it would let a following ".."
+                    # pop a component still in the path.  An empty component
+                    # is only a repeated separator and stays empty.
+                    if (folded == "" || folded == "..") exit 2
+                    name = folded
+                }
                 out = out (i > 1 ? "/" : "") name
             }
             print out
@@ -741,6 +755,11 @@ rp_expand_long() {
         return 1
     fi
     [ -n "$RP_SPELLING" ] || return 1
+    # A drive-relative spelling names a per-drive process directory this guard
+    # cannot bind; reject it here for callers that did not reject it earlier.
+    case "$RP_SPELLING" in
+        [A-Za-z]:|[A-Za-z]:[!/]*) return 1 ;;
+    esac
     rp_probe=$RP_SPELLING
     rp_remainder=''
     while [ ! -e "$rp_probe" ] && [ ! -L "$rp_probe" ]; do
@@ -752,8 +771,21 @@ rp_expand_long() {
         rp_remainder=$rp_leaf${rp_remainder:+/$rp_remainder}
         rp_probe=$rp_parent
     done
-    rp_win=$(cygpath -w -l -- "$rp_probe" 2>/dev/null) || return 1
+    # cygpath converts absolute spellings only; a relative probe would be
+    # returned unchanged and could never be proven.  Anchor it to the process
+    # working directory before asking the host to expand it.
+    rp_probe_abs=$rp_probe
+    case "$rp_probe_abs" in
+        /*|[A-Za-z]:/*) ;;
+        *) rp_probe_abs=$PWD/$rp_probe_abs ;;
+    esac
+    rp_win=$(cygpath -w -l -- "$rp_probe_abs" 2>/dev/null) || return 1
     [ -n "$rp_win" ] || return 1
+    # A cygpath that exits 0 and returns its argument unchanged has not
+    # converted the spelling.  Input/output equality is not proof of a long
+    # name: the unchanged argument can still be a short alias, and a round
+    # trip that only feeds that same value back to the fake proves nothing.
+    [ "$rp_win" != "$rp_probe_abs" ] || return 1
     # A component with no tilde cannot be an 8.3 alias, so it is already long.
     # A component with a tilde is proven by the host round trip below; that is
     # the only place a short spelling can survive, and the proof never depends
@@ -919,6 +951,14 @@ else
     # backslashes must resolve to the same components, or a relative
     # file_path under "sub\.claude" cannot reach the parent-name check.
     CWD_SPELLING=$(printf '%s' "$CWD_VAL" | tr '\\' '/')
+    # F2: a drive-relative payload cwd names a per-drive process directory the
+    # payload cannot bind.  Reject it before it is joined to the repository or
+    # compared as a rooted path.
+    case "$CWD_SPELLING" in
+        [A-Za-z]:|[A-Za-z]:[!/]*)
+            write_error "aegis_guard: drive-relative payload cwd is not supported: $CWD_VAL"
+            ;;
+    esac
     case "$CWD_SPELLING" in
         /*|[A-Za-z]:/*) resolve_required "$CWD_SPELLING"; CWD_REAL=$RP_RESOLVED ;;
         *) resolve_required "$REPO_REAL/$CWD_SPELLING"; CWD_REAL=$RP_RESOLVED ;;
@@ -1140,6 +1180,40 @@ check_path() {
     # hide ".claude\settings.json" behind one component and skip the check.
     # A drive-absolute or UNC spelling is absolute after the fold.
     cp_spelling=$(printf '%s' "$cp_raw" | tr '\\' '/')
+    # F2: a drive-relative spelling (C:, C:name, C:..\name) names a target on
+    # the per-drive process current directory, which the hook payload cannot
+    # bind.  After the backslash fold the class is ^[A-Za-z]:($|[^/]).  Reject
+    # it before joining, so the drive colon is never consumed by the ADS rule.
+    case "$cp_spelling" in
+        [A-Za-z]:|[A-Za-z]:[!/]*)
+            write_error "aegis_guard: drive-relative path is not supported for $cp_key: $cp_raw"
+            ;;
+    esac
+    # A component Windows folds to nothing or to ".." is ambiguous: it names
+    # no safe comparison target, and dropping it would let a following ".."
+    # pop a component still in the path.  Exact ".." is navigation and is
+    # kept for the host resolver; ambiguous components are denied fail closed.
+    cp_scan_i=0
+    cp_scan_n=0
+    old_ifs=$IFS
+    IFS=/
+    set -- $cp_spelling
+    IFS=$old_ifs
+    cp_scan_n=$#
+    for cp_check in "$@"; do
+        cp_scan_i=$((cp_scan_i + 1))
+        [ -z "$cp_check" ] && continue
+        [ "$cp_check" = "." ] && continue
+        [ "$cp_check" = ".." ] && continue
+        if [ "$cp_scan_i" -eq "$cp_scan_n" ]; then
+            cp_check=${cp_check%%:*}
+        fi
+        cp_check_trim=$(printf '%s' "$cp_check" | sed 's/[ .]*$//')
+        if [ -z "$cp_check_trim" ] || [ "$cp_check_trim" = ".." ]; then
+            CP_PROBLEM="ambiguous path component for $cp_key: $cp_raw"
+            return 0
+        fi
+    done
     case "$cp_spelling" in
         /*|[A-Za-z]:/*) cp_candidate=$cp_spelling ;;
         *) cp_candidate=$CWD_REAL/$cp_spelling ;;
