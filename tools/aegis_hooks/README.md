@@ -188,9 +188,13 @@ temporary directory removed on exit. On Windows, the `.ps1` port may invoke `fsu
   line file and are not ported. The ports read no JSON; this is source-confirmed,
   and no port test loads a custom JSON policy (UNTESTED). The Python guard can
   deny where a port allows; that asymmetry is deliberate.
-- **Windows `d03-unreadable` is UNRUN by design.** The ACL-generated unreadable
-  case is skipped on Windows and is owned by the POSIX lane. It is not a pass on
-  Windows.
+- **Unreadable line-policy cases are host-conditional UNRUN.** The
+  ACL-generated `d03-unreadable` case is skipped on Windows and is owned by the
+  POSIX lane. On a POSIX filesystem where `chmod 000` does not deny read (for
+  example 9p DrvFs without the metadata mount option), a probe marks the two
+  unreadable-line-policy tests UNRUN with that filesystem reason. An ineffective
+  chmod is not a pass: where the filesystem does deny the read, the tests still
+  run and assert the same named `line policy unreadable` error.
 - **Native per-port write denials are due at re-pin two.** The ports decide a
   proposed call; they are not the host's filesystem enforcement. This delivery
   does not contain native per-port write-denial evidence (UNTESTED).

@@ -17,7 +17,8 @@ the observable contract, never merely that a process ran:
 * the observed exit code is in {0, 2} in every run.
 
 UNRUN is never PASS.  A selected port whose script or interpreter is absent,
-the chmod-000 unreadable case under root, and a Windows host that cannot set
+the chmod-000 unreadable case under root or on a filesystem where chmod 000
+does not deny read (for example 9p DrvFs), and a Windows host that cannot set
 the deny-read ACE without elevation are reported as UNRUN with the reason,
 and never counted as a pass.  On Windows the sh port is not a supported lane
 (decision 3), so its rows are UNRUN there; the ps1 rows still run.  The module
@@ -380,6 +381,52 @@ def _windows_acl_deny_reason():
     return _WINDOWS_ACL_REASON
 
 
+_CHMOD_READ_DENY_CHECKED = False
+_CHMOD_READ_DENY_REASON = None
+
+
+def _chmod_read_deny_reason():
+    """Return why chmod 000 did not deny a read, or None when it works.
+
+    Some filesystems (for example 9p DrvFs without the metadata mount option)
+    accept chmod 000 but leave the file readable.  The unreadable-line case
+    then has no unreadable file to exercise, so probe the effect once and
+    report UNRUN instead of failing a precondition the host cannot create.
+    """
+    global _CHMOD_READ_DENY_CHECKED, _CHMOD_READ_DENY_REASON
+    if os.name == "nt" or _CHMOD_READ_DENY_CHECKED:
+        return _CHMOD_READ_DENY_REASON
+    _CHMOD_READ_DENY_CHECKED = True
+    try:
+        with tempfile.TemporaryDirectory(prefix="aegis-t9-chmod-") as root:
+            probe = Path(root) / "probe.txt"
+            probe.write_bytes(b"probe")
+            try:
+                os.chmod(probe, 0o000)
+            except OSError as exc:
+                _CHMOD_READ_DENY_REASON = (
+                    "chmod 000 failed on the test filesystem: " + str(exc)
+                )
+                return _CHMOD_READ_DENY_REASON
+            try:
+                probe.read_bytes()
+            except OSError:
+                blocked = True
+            else:
+                blocked = False
+    except OSError as exc:
+        _CHMOD_READ_DENY_REASON = (
+            "the chmod-000 read-deny probe failed: " + str(exc)
+        )
+        return _CHMOD_READ_DENY_REASON
+    if not blocked:
+        _CHMOD_READ_DENY_REASON = (
+            "this filesystem does not deny read for chmod 000 (for example "
+            "9p DrvFs); the unreadable line-policy case is not exercised"
+        )
+    return _CHMOD_READ_DENY_REASON
+
+
 def _set_windows_deny_read(path):
     """Deny the current user read access to *path*, or raise _AclUnavailable."""
     user = os.environ.get("USERNAME", "")
@@ -440,6 +487,10 @@ def _unrun_reason(case, port):
                 return acl_reason
         elif hasattr(os, "geteuid") and os.geteuid() == 0:
             return "root can read a chmod-000 file, so the case is not exercised"
+        else:
+            chmod_reason = _chmod_read_deny_reason()
+            if chmod_reason is not None:
+                return chmod_reason
     return None
 
 

@@ -1234,6 +1234,32 @@ def _write_lines_fixture(directory, vector, module):
     return lines_path
 
 
+def _chmod_read_deny_reason():
+    """Return why chmod 000 did not deny a read, or None when it did.
+
+    The unreadable-line-policy fixture relies on chmod 000 denying read. Some
+    filesystems (for example 9p DrvFs without the metadata mount option)
+    accept the chmod but leave the file readable, so probe the actual effect
+    instead of assuming the fixture became unreadable.
+    """
+
+    with tempfile.TemporaryDirectory() as directory:
+        probe = Path(directory) / "probe.lines"
+        probe.write_bytes(b"probe\n")
+        try:
+            os.chmod(probe, 0o000)
+        except OSError as exc:
+            return f"chmod 000 failed on the test filesystem: {exc}"
+        try:
+            probe.read_bytes()
+        except OSError:
+            return None
+        return (
+            "this filesystem does not deny read for chmod 000 (for example "
+            "9p DrvFs); the unreadable line-policy case is not exercised"
+        )
+
+
 def _run_one_port(implementation, vector, module):
     script = _require_implementation(implementation)
     if shutil.which("pwsh" if implementation == "ps1" else "sh") is None:
@@ -1399,6 +1425,9 @@ class TestPortConformance(unittest.TestCase):
             self.skipTest(
                 "UNRUN: root can read a chmod-000 file, so the unreadable case is not exercised"
             )
+        reason = _chmod_read_deny_reason()
+        if reason is not None:
+            self.skipTest("UNRUN: " + reason)
         vector = _by_id()["d03-unreadable"]
         for implementation in ("ps1", "sh"):
             with self.subTest(implementation=implementation):
