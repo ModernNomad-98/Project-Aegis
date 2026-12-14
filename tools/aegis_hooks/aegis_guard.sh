@@ -873,6 +873,13 @@ rp_expand_long() {
     while [ ! -e "$rp_probe" ] && [ ! -L "$rp_probe" ]; do
         rp_leaf=${rp_probe##*/}
         rp_parent=${rp_probe%/*}
+        # A drive-absolute path's parent stops at the drive root.  "C:" is the
+        # per-drive process directory, not the root; keep the separator so an
+        # existing C:/ can be proven and the missing remainder appended to it.
+        # The F2 drive-relative class is rejected above, before this walk.
+        case "$rp_parent" in
+            [A-Za-z]:) rp_parent=$rp_parent/ ;;
+        esac
         if [ -z "$rp_leaf" ] || [ -z "$rp_parent" ] || [ "$rp_parent" = "$rp_probe" ]; then
             return 1
         fi
