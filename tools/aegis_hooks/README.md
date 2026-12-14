@@ -4,7 +4,8 @@
 line policy. They implement the three shared rules only:
 
 1. deny path-bearing calls that resolve to `.aegis/`,
-   `.claude/settings*.json` or `.env`;
+   `.claude/settings*.json` or `.env`, or to the built-in credential floor
+   (`tools/aegis_guard/default-denied-paths.txt`, shared with the JSON guard);
 2. allow `Bash` only when the exact command text equals an `allow-bash` line;
 3. deny `git push` and `git merge` regardless of the allow list.
 
@@ -155,9 +156,12 @@ reparse points with `ResolveLinkTarget`, and the `.sh` port uses `realpath`.
 The protected constants are exactly `.aegis/`, `.claude/settings*.json` and
 `.env`; `.env` covers the recorded four-pattern
 subset (`**/.env`, `**/.env.*`, `**/.envrc`, `**/.envrc.*`) on the final
-component. The active line file is also protected by resolved path and, when
-available, by host file identity, so a hard link or an alias cannot rewrite it
-through the guard.
+component. Rule 1 also applies the built-in credential floor from
+`tools/aegis_guard/default-denied-paths.txt`, the same list the JSON guard
+loads: `.ssh/**`, `.aws/**`, `.gnupg/**`, `.git-credentials`, `id_rsa*`,
+`*.pem`, `*.key`, `secrets/**` and `credentials*`. The active line file is also
+protected by resolved path and, when available, by host file identity, so a
+hard link or an alias cannot rewrite it through the guard.
 
 For `Bash`, the allow-list comparison is exact text: the command must equal an
 `allow-bash` value, and that comparison does not tokenize, trim, unquote or
@@ -166,16 +170,18 @@ to find `git push` or `git merge`; those are denied before the allow list is
 consulted, even when the exact command is listed.
 
 The ports perform no network, commit, merge or installer action. They read
-standard input and the line file, write only the JSON objects above to stdout
-or stderr, and on POSIX spool into a private temporary directory removed on
-exit. On Windows, the `.ps1` port may invoke `fsutil` for file identity.
+standard input, the line file and the shared protected-path floor, write only
+the JSON objects above to stdout or stderr, and on POSIX spool into a private
+temporary directory removed on exit. On Windows, the `.ps1` port may invoke `fsutil` for file identity.
 
 ## Limits
 
 - **Only three rules are ported.** The ports do not implement the JSON guard's
-  network, shell-metacharacter, wrapper, glob, secret-path, session-marker or
-  allowed-root checks. The Python guard can deny where a port allows; that
-  asymmetry is deliberate.
+  network, shell-metacharacter, wrapper, policy-supplied glob, session-marker or
+  allowed-root checks. Rule 1 does enforce the built-in secret-path floor from
+  the shared list, but a custom policy's `denied_paths` additions are not in the
+  line file and are not ported. The Python guard can deny where a port allows;
+  that asymmetry is deliberate.
 - **Windows `d03-unreadable` is UNRUN by design.** The ACL-generated unreadable
   case is skipped on Windows and is owned by the POSIX lane. It is not a pass on
   Windows.

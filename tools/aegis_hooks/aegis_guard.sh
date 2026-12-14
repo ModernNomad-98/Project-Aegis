@@ -17,8 +17,13 @@
 #      text, not the guard's token list; the port is the narrower predicate).
 #   3. fixed: deny git push and git merge regardless of the allow-list.
 #
+# Rule 1 also applies the built-in protected-path floor from
+# tools/aegis_guard/default-denied-paths.txt, the same single list the JSON
+# guard loads and the ps1 port reads.
+#
 # No commit, merge, installer, network or repository file-writing action is
-# performed.  The script reads stdin and the line file, spools both into a
+# performed.  The script reads stdin, the line file and the shared floor,
+# spools the input and line file into a
 # private per-invocation temporary directory, and removes that directory on
 # exit; it spawns only POSIX text tools.
 
@@ -991,9 +996,127 @@ if [ ${#SHA} -ne 64 ]; then
 fi
 
 # ---------------------------------------------------------------------------
-# rule 1: protect-path on the resolved target
+# the built-in protected-path floor
+#
+# One list is shared with the JSON guard and the ps1 port:
+# tools/aegis_guard/default-denied-paths.txt, beside the guard module.  The
+# ports are registered by path from the Aegis tree, so that module is a sibling
+# of this script's directory.  The list is parsed once before the rules run
+# and applied to the same folded components as the fixed protect-path
+# constants.  A missing, unreadable, empty or unrecognised list is a typed
+# error, never an empty floor: an empty floor would allow every credential
+# path again.
 # ---------------------------------------------------------------------------
 
+FLOOR_STATE=0
+FLOOR_ERROR=''
+FLOOR_ENTRIES=''
+FLOOR_CR=$(printf '\r')
+
+load_floor() {
+    if [ "$FLOOR_STATE" -ne 0 ]; then
+        return 0
+    fi
+    FLOOR_STATE=2
+    floor_dir=$0
+    # Git for Windows gives the script a Windows spelling (C:\\...), so
+    # normalise the separator before taking the directory component.
+    case "$floor_dir" in
+        *\\*) floor_dir=$(printf '%s' "$floor_dir" | tr '\\' '/') || {
+            FLOOR_ERROR='aegis_guard: cannot normalise the protected-path floor directory'
+            return 0
+        } ;;
+    esac
+    case "$floor_dir" in
+        */*) floor_dir=${floor_dir%/*} ;;
+        *) floor_dir=. ;;
+    esac
+    if ! floor_dir=$(CDPATH= cd -- "$floor_dir" 2>/dev/null && pwd -P); then
+        FLOOR_ERROR='aegis_guard: cannot locate the protected-path floor'
+        return 0
+    fi
+    floor_path=$floor_dir/../aegis_guard/default-denied-paths.txt
+    if [ ! -f "$floor_path" ] || [ ! -r "$floor_path" ]; then
+        FLOOR_ERROR="aegis_guard: protected-path floor not found: $floor_path"
+        return 0
+    fi
+    floor_count=0
+    while IFS= read -r floor_line || [ -n "$floor_line" ]; do
+        case "$floor_line" in
+            *"$FLOOR_CR"*) floor_line=${floor_line%"$FLOOR_CR"} ;;
+        esac
+        case "$floor_line" in
+            ''|'#'*) continue ;;
+            *"$FLOOR_CR"*)
+                FLOOR_ERROR='aegis_guard: protected-path floor has an interior CR'
+                return 0
+                ;;
+            *[!A-Za-z0-9._/*?-]*)
+                FLOOR_ERROR="aegis_guard: unsupported protected-path floor entry: $floor_line"
+                return 0
+                ;;
+            *[A-Z]*)
+                FLOOR_ERROR="aegis_guard: protected-path floor entries must be lowercase: $floor_line"
+                return 0
+                ;;
+        esac
+        case "$floor_line" in
+            '**/'*'/**')
+                floor_value=${floor_line#'**/'}
+                floor_value=${floor_value%'/**'}
+                case "$floor_value" in
+                    ''|*/*)
+                        FLOOR_ERROR="aegis_guard: unsupported protected-path floor entry: $floor_line"
+                        return 0
+                        ;;
+                esac
+                FLOOR_ENTRIES=$FLOOR_ENTRIES"C:$floor_value"
+                FLOOR_ENTRIES=$FLOOR_ENTRIES'
+'
+                ;;
+            '**/'*)
+                floor_value=${floor_line#'**/'}
+                case "$floor_value" in
+                    ''|*/*)
+                        FLOOR_ERROR="aegis_guard: unsupported protected-path floor entry: $floor_line"
+                        return 0
+                        ;;
+                esac
+                FLOOR_ENTRIES=$FLOOR_ENTRIES"F:$floor_value"
+                FLOOR_ENTRIES=$FLOOR_ENTRIES'
+'
+                ;;
+            */*)
+                FLOOR_ERROR="aegis_guard: unsupported protected-path floor entry: $floor_line"
+                return 0
+                ;;
+            *)
+                FLOOR_ENTRIES=$FLOOR_ENTRIES"C:$floor_line"
+                FLOOR_ENTRIES=$FLOOR_ENTRIES'
+'
+                ;;
+        esac
+        floor_count=$((floor_count + 1))
+    done < "$floor_path"
+    if [ "$floor_count" -eq 0 ]; then
+        FLOOR_ERROR="aegis_guard: protected-path floor is empty: $floor_path"
+        return 0
+    fi
+    FLOOR_STATE=1
+    return 0
+}
+
+# The floor is mandatory: a port that cannot read its own protected-path list
+# must not decide a path, so a load failure is the typed error object (exit 2)
+# before any rule runs, exactly as an unreadable line policy is.
+load_floor
+if [ "$FLOOR_STATE" -eq 2 ]; then
+    write_error "$FLOOR_ERROR"
+fi
+
+# ---------------------------------------------------------------------------
+# rule 1: protect-path on the resolved target
+# ---------------------------------------------------------------------------
 CP_PROBLEM=''
 check_path() {
     cp_key=$1
@@ -1115,6 +1238,40 @@ AEGIS_PARTS_EOF
             return 0
             ;;
     esac
+    # The built-in floor is the same list the JSON guard loads and the ps1 port
+    # reads, matched in list order against the folded components above, so the
+    # reason names the same first-matching pattern the guard names.  It was
+    # loaded before the rules ran; a failed load has already stopped the port.
+    while IFS= read -r cp_floor; do
+        [ -n "$cp_floor" ] || continue
+        cp_floor_kind=${cp_floor%%:*}
+        cp_floor_value=${cp_floor#*:}
+        case "$cp_floor_kind" in
+            F)
+                case "$cp_final" in
+                    $cp_floor_value)
+                        CP_PROBLEM="protected path '**/$cp_floor_value' for $cp_key: $cp_raw"
+                        return 0
+                        ;;
+                esac
+                ;;
+            C)
+                while IFS= read -r cp_component; do
+                    [ -n "$cp_component" ] || continue
+                    case "$cp_component" in
+                        $cp_floor_value)
+                            CP_PROBLEM="protected path '**/$cp_floor_value/**' for $cp_key: $cp_raw"
+                            return 0
+                            ;;
+                    esac
+                done <<AEGIS_FLOOR_PARTS
+$cp_parts
+AEGIS_FLOOR_PARTS
+                ;;
+        esac
+    done <<AEGIS_FLOOR_ENTRIES
+$FLOOR_ENTRIES
+AEGIS_FLOOR_ENTRIES
     # F3: the file the port is currently treating as its authorization data is
     # protected by resolved path and (when the target exists) by host file
     # identity, not only by the fixed names above.  A hard link or a spelling
