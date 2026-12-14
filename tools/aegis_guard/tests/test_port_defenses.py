@@ -1216,6 +1216,16 @@ class TestPhysicalResolution(unittest.TestCase):
             capture_output=True,
             timeout=120,
         )
+        if os.name == "nt" and probe.returncode == 0 and not marker.is_file():
+            # Git's sh/dash does not load the BASH_ENV function shim, so the
+            # selective failure cannot be injected on this host.  The control
+            # above already proved the alias denies; this test's failure
+            # injection is host-conditional and is recorded as UNRUN, not pass.
+            self.skipTest(
+                "UNRUN: this Windows host's sh does not load the BASH_ENV "
+                "realpath function shim (probe returned 0 without a marker); "
+                "the selective realpath failure cannot be injected here"
+            )
         self.assertNotEqual(
             probe.returncode, 0,
             "the selective realpath shim must fail for the alias; "
@@ -2063,6 +2073,17 @@ class TestShIdentityPartialFailure(unittest.TestCase):
             "the partial shim failed the policy path, not only the link path",
         )
         link_stat = _sh_stat(env, workspace, "repo/config/policy_hard.lines")
+        if os.name == "nt" and link_stat.returncode == 0 and not marker.exists():
+            # Git's sh/dash does not load the BASH_ENV function shim, so the
+            # selective stat failure cannot be injected on this host.  The
+            # policy-statable check above still held; this test's failure
+            # injection is host-conditional and is recorded as UNRUN, not pass.
+            self.skipTest(
+                "UNRUN: this Windows host's sh does not load the BASH_ENV "
+                "stat function shim (stat on the hard-link path returned 0 "
+                "without a marker); the selective stat failure cannot be "
+                "injected here"
+            )
         self.assertNotEqual(
             link_stat.returncode, 0,
             "the partial shim must fail the hard-link path",
