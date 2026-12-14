@@ -929,6 +929,20 @@ argument: `resolve_required "$1"` and `resolve_path "$cp_candidate"`. The wider
 tail also catches a real long name shaped like `abc~1.txt`; that accepted
 over-deny is residual (5).
 
+**R3 class fix (2026-12-13, `fix/ws3-alias-fail-closed-20261213`).** The shape
+matcher described above is superseded. Finding 7690004649 proved a class of real
+NTFS aliases outside that grammar in two shapes: a tilde in the 1-3 character
+short extension (ENV~1.~~X, ENVRC~1.A~B) and a second tilde in the short base
+(ENVX~~~1.Z, ENVA~B~1.C). Both ports now expand every path component through
+the host long-name API unconditionally (sh: `cygpath -w -l`; ps1:
+`GetLongPathNameW`), then prove the returned long spelling with a short/long
+fixed-point round trip (sh: `cygpath -w -s` and `-w -l`; ps1:
+`GetShortPathNameW` and `GetLongPathNameW`). A spelling the host cannot prove
+long is a typed resolve error; the request spelling is never compared literally.
+The shape regex is removed, so a genuine long name such as `notes~2024.txt` is
+no longer over-denied when the host can prove its short name; a host that cannot
+still fails closed. Evidence: `_A/status/WS3-ALIAS-FIX-2026-12-13.md`.
+
 **Tests run (measured; every row names the revision that executed).**
 
 | Command | Revision | Result |
