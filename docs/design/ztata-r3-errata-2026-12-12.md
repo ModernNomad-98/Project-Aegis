@@ -8,9 +8,9 @@
 | Findings corrected | `F12`, `F13` and `F14` from the Stage B re-audit `SB-ZTAA-2026-12-12-R3.md` (47,879 B, sha256 `a7639c13974a7bfcabfdefe75be456474ced741baf737da9faa2128f002e8f3c`, verdict **ACCEPT** on r3) |
 | F13 authority | Monitor ruling, issue #1352 [comment 7668161318](https://github.com/ModernNomad-98/Project-Aegis/issues/1352#issuecomment-7668161318), 2026-12-12 23:25 PST: **add the duplicate-check citations to the inventory and retain AZ-8** |
 | Authored by | DeepSeek V4 Flash — DeepSeek Harness subagent, agent `zt-wp1`, configured route `deepseek-flash`; the serving model is **not independently observable** from inside this session |
-| Written | 2026-12-12, America/Los_Angeles |
+| Written | 2026-12-12; triage fixes 2026-12-13, America/Los_Angeles |
 | Scope | Errata only. No r3 edit, no implementation, no page drafted, no host session, no formal ZTAA/product measurement, no ledger change, no paid external call, no merge; only read-only file identity checks were performed. **No ZTAA compliance is claimed.** |
-| Working record | `<controlled-record-area>\_A\status\WP1-ZTAA-R3-ERRATA-RECORD-2026-12-12.md`, outside this repository in the owner's controlled record area; it carries this file's bytes and sha256 |
+| Working record | `<controlled-record-area>\_A\status\WP1-ZTAA-R3-ERRATA-RECORD-2026-12-12.md`, outside this repository in the owner's controlled record area; it carries the original 19,843-byte page's bytes and sha256 (`ee1b915a…a782`) at `5bf396af`/`b3e5c880`. The page merged at `ca250252` is 21,994 bytes / `bad81f63…19fd9`; the record was not re-sealed after the 2026-12-13 triage fixes. See §7, E-1.2. |
 
 **Record access.** The records named in this page — r3, r2, the Stage B audit and this page's working record — are held outside this repository by the owner in the controlled record area labelled `<controlled-record-area>` and are not copied into this change. The owner makes them available to the reviewer on request. The independent SD-F reviewer verified r3's digest (`dfaf85ed…e473`) against the held record ([comment 7679123273](https://github.com/ModernNomad-98/Project-Aegis/pull/1378#issuecomment-7679123273)).
 
@@ -85,7 +85,7 @@ areas by path — `aegis-enforcement`, `resource_audit`, `behavioral_eval_runner
 
 The seven backticked strings are exactly the seven literal strings AZ-8's closure greps: `issues/1345`,
 `7642317241`, `issues/910`, `aegis-enforcement`, `resource_audit`, `behavioral_eval_runner` and
-`consumer-readiness`. A page carrying all seven satisfies AZ-8's closure at the candidate revision.
+`consumer-readiness`. A page carrying all seven as rows of its §7.1 duplicate-check table satisfies AZ-8's closure at the candidate revision.
 
 ### 2.4 Where it goes, and the corrected paragraph
 
@@ -128,14 +128,7 @@ Clause (h) is the only **added requirement**. Nothing in (d)–(g) is reworded, 
 - **Residual recorded, not silently rewritten:** AZ-8's closure names no path and no revision (F13's second half). The
   ruling retains AZ-8 unchanged, so this errata does not edit the row. When r3 is next re-cut, add the path to the
   closure; today it is a recorded follow-up, not a row change.
-- **Stage D execution rule — page-scoped per-token greps (binding for this closure until r3 is re-cut):** do not run the closure as one repo-wide
-  command. Run each of the seven greps separately, page-scoped to the crosswalk page at the candidate head, for
-  example `git grep -c -F '<token>' -- docs/zero-trust-agent-architecture-crosswalk.md`, once for each of the
-  tokens `issues/1345`, `7642317241`, `issues/910`, `aegis-enforcement`, `resource_audit`,
-  `behavioral_eval_runner` and `consumer-readiness`. Each command must count exactly one matching line in that
-  page; a missing page (git grep exit 1), a zero count, or a count other than 1 is FAIL. The page scope excludes
-  this errata file: a repo-wide grep, or any run that includes this errata, is not a pass. At `b3e5c88` the page is
-  absent, so all seven commands exit 1 and the closure is not a pass; §5 row 17 records that negative control.
+- **Stage D execution rule — §7.1 citation-table rows, literal token binding (binding for this closure until r3 is re-cut; triage authority `7679996831`; monitor scope `7683688756`; revision scope `7685082961`; B finding scope `7685854172`; r3 anchor §3.1 L356 and §3.3 E1 L413):** do not run the closure as a whole-page or repo-wide grep. Read the crosswalk page at the candidate head from the object store (`git show <candidate>:docs/zero-trust-agent-architecture-crosswalk.md`), take the table under the heading that begins `### 7.1 Duplicate-check citations`, and treat as data rows only the pipe rows between the `| Work area | Exact token | Citation |` header and the first following non-pipe line, excluding the separator row. The table must contain exactly seven data rows. For each of the seven tokens `issues/1345`, `7642317241`, `issues/910`, `aegis-enforcement`, `resource_audit`, `behavioral_eval_runner` and `consumer-readiness` exactly one data row must carry that token verbatim in its **Exact token** cell (backticks allowed); a zero-row token is FAIL (missing) and a token in two or more rows is FAIL (duplicate). Each row's **Citation** cell must be non-empty and must resolve to the one specific target bound to that token: the `issues/1345` citation must begin `Issue #1345` and that reference must not be followed by a letter or digit (so `Issue #13450` is FAIL); the `issues/910` citation must begin `Issue #910` and that reference must not be followed by a letter or digit (so `Issue #9100` is FAIL); the `7642317241` citation must contain the literal comment id `7642317241` as a standalone number (not immediately preceded or followed by a letter or digit) and must contain `#1345` not followed by a letter or digit (a prose phrase such as "the r2 ACCEPT comment" without the id is FAIL); the four path tokens must carry the exact link targets `docs/aegis-enforcement/README.md`, `tools/resource_audit/README.md`, `tools/behavioral_eval_runner` and `docs/evidence/consumer-readiness` after resolving every markdown link relative to `docs/`. A citation merely valid for another row is FAIL: exchanging the `issues/1345` and `7642317241` citations (cross-swap) or exchanging the two path links (path swap) is FAIL; the check compares token to target, not presence of text. Every repository path named in a citation must resolve at the candidate head (`git cat-file -e <candidate>:<path>`). A token occurrence outside the table is not a row: it cannot supply a missing row or cure a duplicated one. This rule replaces only the page-scoped whole-page grep sentence that preceded it; AZ-8's `requirements` (`["E1"]`), `kind` (`fail-before`), criterion and seven-token closure stay exactly as r3 records them at L841 and L867. At `b3e5c88` the crosswalk page is absent, so the rule cannot pass; §5 row 17 records that negative control.
 - No other acceptance row changes. In particular AZ-10 and AZ-12 keep their record-scoped closures.
 
 ### 2.6 Consequential readings elsewhere in r3
@@ -150,7 +143,7 @@ Three forward-looking descriptions of E1 say "(d)–(g)". After this errata they
 
 **One occurrence deliberately does not change:** §14's F11 fold-log row (L935) says "§3.1 adds clauses (d)–(g)". That
 row records what F11 added when r3 was written; it is historical, not a forward description of E1. Rewriting it would
-falsify the fold log. Leave it as "(d)–(g)". These are the only four occurrences of "(d)–(g)" in r3.
+falsify the fold log. Leave it as "(d)–(g)". These are the only four locations (five literal occurrences; L935 carries two) of "(d)–(g)" in r3.
 
 ### 2.7 What a page author must now carry
 
@@ -256,7 +249,7 @@ reviewer to name rather than for this record to guess.
 
 Every figure above was re-measured this turn at the base revision; commands were read-only.
 
-| # | What was checked | Command (PowerShell, from the worktree at `37df3d7e`) | Observed |
+| # | What was checked | Command (PowerShell, reading the object store at `37df3d7e`) | Observed |
 | --- | --- | --- | --- |
 | 1 | r3 identity | `(Get-Item '<controlled-record-area>\_A\status\SA-ZTAA-2026-12-12-R3.md').Length`; `(Get-FileHash -Algorithm SHA256 <same>).Hash`; `(Get-Content <same>).Count` | `104610`; `dfaf85ed…e473`; `966` |
 | 2 | r2 identity | `(Get-Item '…\SA-ZTAA-2026-12-12-R2.md').Length`; `(Get-FileHash -Algorithm SHA256 <same>).Hash` | `78147`; `1ac858b5…508c7` |
@@ -273,8 +266,8 @@ Every figure above was re-measured this turn at the base revision; commands were
 | 13 | Cited README section | `git grep -n '^## ' 37df3d7e -- docs/aegis-enforcement/README.md` | 10 headings; "## What the check does" L31; "## Exit contract" L59 |
 | 14 | Implied README has no such section | `git grep -n '^## ' 37df3d7e -- tools/aegis_guard/README.md` | 7 headings; "## Exit contract" L36; "## Policy: `aegis.policy/1`" L57 |
 | 15 | All three cited paths exist | `git cat-file -e origin/main:tools/aegis_guard/cli.py`; `…:tools/aegis_guard/README.md`; `…:docs/aegis-enforcement/README.md` | all exit 0 |
-| 16 | This page is not a protected path | `$p=[regex]::Match((Get-Content .github/workflows/validate-skills.yml -Raw),"gate_pattern='([^']+)'").Groups[1].Value; $p.Length; foreach($s in @('docs/design/ztata-r3-errata-2026-12-12.md','scripts/validate-skills.py','.claude/settings.json')){ [regex]::IsMatch($s,$p) }` | `371`; page `False`; controls `scripts/validate-skills.py` `True`, `.claude/settings.json` `True` |
-| 17 | AZ-8 scoped closure negative control | `git grep -c -F '<token>' b3e5c88 -- docs/zero-trust-agent-architecture-crosswalk.md`, once for each of the seven tokens | all seven: no output, exit `1` — page absent, so **not a pass**; the errata is excluded by the page scope |
+| 16 | This page is not a protected path | `$p=[regex]::Match((git show 37df3d7e:.github/workflows/validate-skills.yml \| Out-String),"gate_pattern='([^']+)'").Groups[1].Value; $p.Length; foreach($s in @('docs/design/ztata-r3-errata-2026-12-12.md','scripts/validate-skills.py','.claude/settings.json')){ [regex]::IsMatch($s,$p) }` | `371`; page `False`; controls `scripts/validate-skills.py` `True`, `.claude/settings.json` `True` |
+| 17 | AZ-8 §7.1 table-rule negative control | the §7.1 row test at `b3e5c88` (page absent) | page absent (`git cat-file -e` exit `128`), so the table rule cannot pass; **not a pass**; the errata is excluded by the page scope |
 
 ## 6. What this errata does not do, and does not claim
 
@@ -283,12 +276,28 @@ Every figure above was re-measured this turn at the base revision; commands were
 - It does not create a new revision, a new digest or a new ACCEPT. No stage verdict is issued here.
 - It does not implement the crosswalk page, the doctrine pointer or the index line. No page is drafted.
 - It does not retag AZ-8, renumber any row, or rewrite any closure.
-- It does not add a gate, check, schema, registry, skill, service, vault, pillar or approval step.
+- It does not add a new acceptance row or gate, schema, registry, skill, service, vault, pillar or approval step; the §2.5 Stage D execution rule executes an existing check and adds no check.
 - It does not run a host session, a measurement, a ledger change or a paid external call.
 - It does not claim ZTAA compliance, certification or maturity for Aegis or for any product.
 - It does not resolve the residual in §2.5 (AZ-8's pathless closure) or the count question in §4.3; both are recorded
   as follow-ups for the reviewer, not silently closed.
 
+## 7. Forward erratum E-1 — §7.1 scope, provenance and the missing pre-merge D (2026-12-13)
+
+This section appends the forward correction to the page as merged at `ca250252`. It does not rewrite the merged commit; the merged page, the original receipt and the existing PR #1378 correction 7684512557 remain in history.
+
+**E-1.1 — S-1 check scope.** The Stage D execution rule in §2.5 is replaced by the literal token-bound rule stated there: exactly seven §7.1 data rows, one per AZ-8 token; the `issues/1345` citation begins `Issue #1345`; the `issues/910` citation begins `Issue #910`; the `7642317241` citation contains the literal comment id `7642317241` and `#1345` (no prose substitute); the four path citations resolve exactly; a token outside the table cannot satisfy a missing row; a path swap or an issue/comment cross-swap is FAIL. On the WP4 candidate `1e5b5e62`, `aegis-enforcement` occurs on seven page lines (L59, L164, L210, L214, L215, L311, L330) and on exactly one §7.1 row (L330); it passes 1/1. The base run is 6/7 with **FAIL 1** because L328 still uses the prose "The pilot's r2 ACCEPT comment on issue #1345"; that is a WP4 page prerequisite, not a WP1 pass, and no 7/7 is claimed. Path swap fails 3; cross-swap fails 2; missing, duplicate, outside-table and the page-absent controls fail.
+
+**E-1.2 — S-2 two identities and the existing correction.** Original page at `5bf396af`/`b3e5c880`: blob `896443e1f9b56f2117cd6b2f2782034b4a68d70b`, **19,843 bytes**, 282 lines, 0 CR, sha256 `ee1b915ac76504e33793b031fb25265d0c64ed368fc9cd9806245a166630a782`. Merged page at `356a9a03`/`ca250252`: blob `9009fa33adc53ff8db476075c28c208a5d8a5825`, **21,994 bytes**, 294 lines, 0 CR, sha256 `bad81f6392f7f49496f41bd4eb6e05bf6bddec69f62c024086c85588ed119fd9`. The working record `WP1-ZTAA-R3-ERRATA-RECORD-2026-12-12.md` is **14,731 bytes**, sha256 `8237ff120362a8f634537f110b1d4e2197e8f461ba167e951ad65fec953c7929`; its §1 carries the original 19,843 / `ee1b915a…a782` identity and its `.bytes`/`.sha256` sidecars record the record's own identity. The record is preserved, not overwritten. The receipt is PR #1378 comment 7682289551 (10,858 bytes, sha256 `79c453ef…fe2b`, created = updated 2026-12-13T23:08:43Z). The append-only correction is PR #1378 comment 7684512557 (6,496 bytes, sha256 `dbcebdec…4a6a`, created = updated 2026-12-14T01:24:15Z); it is read back and compared, not re-posted, and no second correction is created.
+
+**E-1.3 — B is plan-revision scope; B on this revision is UNRUN.** `SB-ZTAA-2026-12-12-R3.md` (47,879 B, 451 lines, sha256 `a7639c13…8f3c`) is **ACCEPT (SD-B)** on `SA-ZTAA-2026-12-12-R3.md` (104,610 B, 966 lines, `dfaf85ed…e473`). It audits r3, not this page at `356a9a03`/`ca250252`; no `SD-B` record names either commit. Independent B on this revision is required before implementation and is **UNRUN**; no ACCEPT is claimed.
+
+**E-1.4 — the pre-merge Stage D is absent.** The PR #1378 body says "No implementation audit or Stage D validation has run at this head." No `SD-D` record names `356a9a03`, and the receipt contains no `SD-D` or "Stage D". The receipt's "only unmet requirement" statement is therefore superseded by the annotation, not rewritten; a post-merge check is not a pre-merge `SD-D`.
+
+**E-1.5 — P1–P5.** P1: four locations, five literal occurrences (L935 carries two). P2: the gate-pattern evidence is read from `37df3d7e` in the object store, not the moved worktree. P3: no new acceptance row or gate; the rule executes an existing check. P4: the rule cites triage `7679996831`, monitor scope `7683688756`, revision scope `7685082961`, and r3 L356/L413. P5: written 2026-12-12; triage fixes 2026-12-13. Each is dispositioned in place; none is silently open.
+
+**E-1.6 — what is unchanged.** r3 stays frozen at 104,610 B / 966 lines / `dfaf85ed…e473`. AZ-8 keeps `requirements:["E1"]`, `kind:"fail-before"`, its criterion, its seven-token closure and its "1 each" after-state (r3 L841, L867, digest L884); the §7.1 row test is an execution reading, not a retag, renumber or r3 edit. No gate, check, schema, registry, skill, service, vault, pillar or approval step is added.
+
 **End of errata.** Authored by DeepSeek V4 Flash (DeepSeek Harness subagent, agent `zt-wp1`, configured route
-`deepseek-flash`; serving model not independently observable) on 2026-12-12. No ZTAA compliance is claimed. No
+`deepseek-flash`; serving model not independently observable) on 2026-12-12; forward erratum E-1 appended 2026-12-13. No ZTAA compliance is claimed. No
 sign-off trailer is added by this change; the owner signs.
