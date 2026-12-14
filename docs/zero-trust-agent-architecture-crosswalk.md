@@ -34,19 +34,19 @@ status of a crosswalk built from a doctrine page and an owner list rather than f
 licensed framework tables: the rows map Aegis's own owners, and the framework columns
 are deliberately absent rather than guessed (§10).
 
-**Identifiers used below.** WP1 is the work package whose errata entry adds clause (h) to
-the Stage A inventory; WS6 is the host-qualification workstream for the Claude CLI, Cursor
-and Gemini CLI host sessions; AZ-8 is the Stage A inventory check that the duplicate check
-cites the pilot, its r2 ACCEPT comment, the #910 lane and the four work areas; SD-F is the
-final independent PR code review stage. The GitHub records cited on this page are
+**Identifiers used below.** WP1 is the work package whose errata entry proposes clause (h)
+to the Stage A inventory; WS6 is the host-qualification workstream for the Claude CLI, Cursor
+and Gemini CLI host sessions;
+AZ-8 is the Stage A fail-before acceptance row that tests the duplicate-check citations.
+SD-F is the final independent PR code review stage. The GitHub records cited on this page are
 [#910](https://github.com/ModernNomad-98/Project-Aegis/issues/910) (the review lane),
 [#1352](https://github.com/ModernNomad-98/Project-Aegis/issues/1352) (the framework-wide
 standard lane), and comments
 [6472776627](https://github.com/ModernNomad-98/Project-Aegis/pull/951#issuecomment-6472776627)
 (SD-F PASS), [6474213196](https://github.com/ModernNomad-98/Project-Aegis/pull/951#issuecomment-6474213196)
 (the merge receipt), [7642317241](https://github.com/ModernNomad-98/Project-Aegis/issues/1345#issuecomment-7642317241)
-(the pilot's r2 ACCEPT) and [7638965624](https://github.com/ModernNomad-98/Project-Aegis/issues/1345#issuecomment-7638965624)
-(the pilot's status comment).
+(the pilot's r2 ACCEPT); the pilot's status comment is cited in §8, where its
+measures are stated.
 
 ## 1. How to read this page: the routing index
 
@@ -96,6 +96,32 @@ design vocabulary exists, because the state describes the control's standing her
 than the literature's. (d) A `partial` that a row attributes to another row's control
 does not advance the row; ZT-1 says so in its Implemented column.
 
+**ZT-5's two controls are its own, so rule (d) does not reach them — but (b) does not
+carry the row to `implemented` either.** Rule (d)
+lowers a row only when the `partial` the row reports is another row's control. The Stage A
+record's `partial` names two controls the Data row itself owns: the guard's built-in
+secret-path denials, and `model-context-designer`'s context-design method. The denial
+control is bounded to the guard's **guarded path denials**: it refuses a path argument a
+tool call asks the guard to allow when that value matches the always-denied patterns in
+`docs/aegis-enforcement/README.md` L112–L119. The list is thirteen patterns, all at
+L114–L118: `.env`, `.env.*`, `.envrc`, `.envrc.*`, `.ssh/**`, `.aws/**`, `.gnupg/**`,
+`.git-credentials`, `id_rsa*`, `*.pem`, `*.key`, `secrets/**` and `credentials*`; they
+are denied "in addition to `denied_paths`", and the policy list "cannot remove these"
+(L119). The Stage A record's §1.2 row for ZT-5 lists the guard's built-in secret paths
+under Data, while its ZT-4 row carries the per-tool permission matrix, argument
+validation and approval. Neither basis meets (b). The guard is not registered in this
+repository: ZT-4's Unsupported cell records `implemented-not-active`, and no hook is
+installed. The guard's secret-path denial is therefore `implemented-not-active` in this
+host — it constrains a call only when the guard is invoked, and it is not in force for the
+agents working here.
+`model-context-designer` is a pure design skill: its own text says it "produces a context
+specification", and §5.1 says the skills are "design methods that produce a specification
+for someone else's runtime". A specification is design material, not an operative
+procedure that performs the control, so rule (b) is not met. The Design cell's `present`
+reaches `design` — the material designs a control this system could perform — and the
+row stops there: it is not the ZT-1 case, where the `partial` is expressly ZT-6's grant
+lifecycle. ZT-5's §4 row records `design`, and its Implemented column records `no`.
+
 **Design material is not a designed control.** A `present` in the Design column reports
 that design material exists; it reaches `design` only when the material designs a control
 for this system. A taxonomy, a record schema or a plan is design material, not a designed
@@ -112,8 +138,13 @@ cell may carry more than one. Each token maps to the column it advances:
   row's control (d), and `synthetic-only` is capped here by (a).
 - **Tested in scope:** no finer token; the cell states the named test or recorded run in
   prose.
-- **Unsupported or unrun:** `no`, `not-enforced`, `not-built`, `implemented-not-active`
-  and `design-only in machine terms` — the token names why no control is in force.
+- **Unsupported or unrun:** the five row tokens, verbatim: `not-built`, `not-enforced`,
+  `implemented-not-active`, `synthetic-only` and `design-only` — the last written in full
+  as `design-only in machine terms` (§1.3). Each names why no control is in force.
+
+**`no` is not one of those five.** It is the generic §1.3 token for "no code performs
+the control", it appears in ZT-5's and ZT-7's Implemented columns, and no
+Unsupported-or-unrun cell starts with it.
 
 **ZT-8's two `synthetic-only` uses are one token in two roles.** In its Implemented column
 the token says the offline suites perform the control on synthetic inputs only, which
@@ -160,25 +191,27 @@ record's §1.2 uses the same nine.
 
 | # | Practice area | Pillar(s) | Owner — existing skill or artifact | Design | Implemented | Tested in scope | Unsupported or unrun | Limitation |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| ZT-1 | Identity | Govern, Constrain | [`agent-identity-privilege-reviewer`](../.claude/skills/agent-identity-privilege-reviewer/SKILL.md), [`agent-harness-architect`](../.claude/skills/agent-harness-architect/SKILL.md), [`agent-authorization-matrix`](../.claude/skills/agent-authorization-matrix/SKILL.md) (**MANUAL-ONLY**) | `present` — the design and its failure modes | `partial` — a grant lifecycle is procedural, and it is ZT-6's row; no authenticator performs identity | none | `not-built` — no credential-based caller identity at tool-call time | No session or token revocation; no federation, IdP, workload identity or JIT/PAM |
-| ZT-2 | Devices / workloads | Constrain | [enforcement host matrix](aegis-enforcement/README.md) (L253–L299, host rows L272–L281), the two L3 container profiles, [`agent-containment-reviewer`](../.claude/skills/agent-containment-reviewer/SKILL.md) | `present` — host matrix, L3 profiles and containment review | `partial` — two container launch paths qualified | Recorded live container runs 2026-11-22: Claude CLI container `L3 qualified (container launch only)`; Codex CLI container `L3 containment (container launch only; not Aegis tool policy)` | `not-built` — device inventory, posture, compliance state. Per host: Claude VS Code `unqualified`; native Codex CLI `unqualified`; Codex VS Code `instruction-only; functional smoke test; uncontained`; Cursor `L2 partial — UI-observed; raw hook exit codes/JSON not logged; L3 UNRUN; uncontained`; Gemini `L2 UNKNOWN — no Aegis tool-gate result proven` (the host was exercised) | "Aegis Guard does not detect host versions" (README L255–256); per-host states are in §5.2, and the WS6 qualification record is UNRUN |
+| ZT-1 | Identity | Govern, Constrain | [`agent-identity-privilege-reviewer`](../.claude/skills/agent-identity-privilege-reviewer/SKILL.md), [`agent-harness-architect`](../.claude/skills/agent-harness-architect/SKILL.md), [`agent-authorization-matrix`](../.claude/skills/agent-authorization-matrix/SKILL.md) (**MANUAL-ONLY**) | `present` — the design and its failure modes | `partial` — a grant lifecycle is procedural, and it is ZT-6's row; no authenticator performs identity | none | `not-built` — no credential-based caller identity at tool-call time | No session or token revocation; no federation, IdP, workload identity or JIT/PAM — each an optional, risk-driven integration, not a prerequisite (§6.1) |
+| ZT-2 | Devices / workloads | Constrain | [enforcement host matrix](aegis-enforcement/README.md) (L253–L299, host rows L272–L281), the two L3 container profiles, [`agent-containment-reviewer`](../.claude/skills/agent-containment-reviewer/SKILL.md) | `present` — host matrix, L3 profiles and containment review | `partial` — two container launch paths evidenced; one `L3 qualified`, one `L3 containment` | Recorded live container runs 2026-11-22: Claude CLI container `L3 qualified (container launch only)`; Codex CLI container `L3 containment (container launch only; not Aegis tool policy)` | `not-built` — device inventory, posture, compliance state. Per host: Claude VS Code `unqualified`; native Codex CLI `unqualified`; Codex VS Code `instruction-only; functional smoke test; uncontained`; Cursor `L2 partial — UI-observed; raw hook exit codes/JSON not logged; L3 UNRUN; uncontained`; Gemini `L2 UNKNOWN — no Aegis tool-gate result proven` (the host was exercised) | "Aegis Guard does not detect host versions" (README L255–256); per-host states are in §5.2, and the WS6 qualification record is UNRUN |
 | ZT-3 | Networks | Constrain | [`tools/aegis_guard`](../tools/aegis_guard) built-in network tokens, the L3 egress allow-list proxy, [`agent-tool-safety-guard`](../.claude/skills/agent-tool-safety-guard/SKILL.md) | `present` — guard tokens and the egress profile | `partial` — lexical deny inside the guard; egress bounded only inside the container profile | Unit suite; recorded live container runs 2026-11-22 (direct egress unreachable; a non-allow-listed target refused by the proxy) | `not-enforced` natively — "The command scanner is defense-in-depth, not a sandbox" (README L166–167) | No segmentation, mTLS, service identity or native egress proof |
 | ZT-4 | Applications / tools | Constrain, Verify | [`agent-tool-safety-guard`](../.claude/skills/agent-tool-safety-guard/SKILL.md) (per-tool permission matrix, argument validation, approval on high-impact actions), [`agent-harness-architect`](../.claude/skills/agent-harness-architect/SKILL.md), [`agentic-loop-designer`](../.claude/skills/agentic-loop-designer/SKILL.md) | `present` — permission matrix, argument validation and approval design | `yes` — the guard exists and its rules are unit-tested | Recorded live run 2026-11-22 (Claude CLI, disposable repository; host matrix L274): a protected Write and a Bash call were denied by the hook — tool-denial scope only; argument validation and high-impact approval were not exercised | `implemented-not-active` — no hook is registered in this repository | A host that never invokes the check is not constrained; nested-argument path bypass is documented |
-| ZT-5 | Data | Curate, Track | [`model-context-designer`](../.claude/skills/model-context-designer/SKILL.md), [`audit-log-architect`](../.claude/skills/audit-log-architect/SKILL.md), [`structured-output-validator`](../.claude/skills/structured-output-validator/SKILL.md) | `present` — context design, audit schema, guard secret paths and output validation | `partial` — secret-path deny rules and a context-design method; no classification | None qualifies: the unit suite uses synthetic inputs (rule (a)), and the 2026-11-23 Cursor secret-read denial is UI-observed only, not a proven hook decision | `not-built` — classification, labelling, data-loss prevention, residency | No runtime record of what a model saw was **found by search**, not proven absent |
+| ZT-5 | Data | Curate, Track | [`model-context-designer`](../.claude/skills/model-context-designer/SKILL.md), [`audit-log-architect`](../.claude/skills/audit-log-architect/SKILL.md), [`structured-output-validator`](../.claude/skills/structured-output-validator/SKILL.md) | `present` — context design, audit schema, guard secret paths and output validation | `no` — no control performs in this host: the secret-path denials are `implemented-not-active` (the guard is not registered), and the context-design method produces a specification, not an operative procedure | None qualifies: the unit suite uses synthetic inputs (rule (a)), and the 2026-11-23 Cursor secret-read denial is UI-observed only, not a proven hook decision | `not-built` — classification, labelling, data-loss prevention, residency | No runtime record of what a model saw was **found by search**, not proven absent |
 | ZT-6 | Governance (cross-cutting) | Govern, Track, Hand off | [approval register](approvals/APPROVAL_REGISTER.md), [`human-approval-boundary`](../.claude/skills/human-approval-boundary/SKILL.md), [approval lifecycle grading](approval-lifecycle-grading.md), [`agent-governance-audit`](../.claude/skills/agent-governance-audit/SKILL.md), [delivery workflow](delivery-workflow.md) | `present` — the register, the stage rules and the approval boundary | `yes, procedurally` — grants, scopes, stages, reviews and receipts are operative | The repository's own merge and review history, named: AEGIS-APR-155 (the approval-register entry recording PR #951's merge) records SD-F PASS comment 6472776627 at exact head `e7ee40d9` and merge receipt 6474213196 (L7419–7431) | `design-only in machine terms` — "No machine check verifies the narrative content of the 'Aegis skills applied' section, the review-coverage record or the reuse assessment" ([`role-a-source-library-rules.md`](role-a-source-library-rules.md) L96) | The review coverage is procedural; no machine check verifies the narrative record |
 | ZT-7 | Visibility / analytics | Verify, Track | [`audit-log-architect`](../.claude/skills/audit-log-architect/SKILL.md) (event taxonomy, record schema, append-only), [`observability-operator`](../.claude/skills/observability-operator/SKILL.md) (**MANUAL-ONLY**) | `present` — event taxonomy, record schema and append-only design | `no` — no telemetry pipeline was found by search | none — no telemetry path in the tracked tree | `not-built` / unrun — no correlation store, retained event stream or dashboards; host logs belong to the host, not to Aegis | The absence is a search result, not a host observation |
 | ZT-8 | Automation / orchestration | Constrain, Govern | [`tools/aegis_delivery_control`](../tools/aegis_delivery_control/README.md) — authority → intent → dispatch → receipt → validator | `present` — the delivery-control stages and the CI checks | `synthetic-only` — offline suites exercise synthetic inputs only | None qualifies: the offline suites are synthetic, so rule (a) caps the row at `implemented` | `synthetic-only` — "`require_real_dispatch` still always denies a real dispatch" (delivery-control README L845–849) | No policy-driven auto-remediation; no real adapter |
 | ZT-9 | Response / recovery | Govern, Hand off | [`authority-invalidation-architect`](../.claude/skills/authority-invalidation-architect/SKILL.md), [`agent-containment-reviewer`](../.claude/skills/agent-containment-reviewer/SKILL.md), [`tools/resource_audit`](../tools/resource_audit/README.md) cleanup permits | `present` — revocation mechanics, kill switches and cleanup permits | `partial` — revocation mechanics for coordinator keys and grants; permits expire and carry a one-use nonce | None qualifies: the unit suites use synthetic inputs, and no live permit run is recorded | `not-built` — no live session or token revocation for this host | No incident-response automation; no restore or rollback proof for a coding-agent host |
 
 **Reading the table as a whole.** Reading the furthest column each row's own control
-reaches: one row is `design` (ZT-1), three are `implemented` (ZT-5, ZT-8, ZT-9), four are
+reaches: two rows are `design` (ZT-1, ZT-5), two are `implemented` (ZT-8, ZT-9), four are
 `tested-in-scope` (ZT-2, ZT-3, ZT-4, ZT-6) and one is `unsupported-or-unrun` (ZT-7). ZT-1
 stays `design` because its Implemented `partial` is the grant lifecycle, which the row
-attributes to ZT-6, not an identity mechanism. ZT-7 is `unsupported-or-unrun` because its
-Design `present` is an event taxonomy and record schema — design material, not a designed
-telemetry control — so (c) applies. All nine carry a non-empty limitation cell. The
-distribution is not a score: it counts where each control stands, and the limitation cell
-beside it carries the meaning.
+attributes to ZT-6, not an identity mechanism. ZT-5 is `design` because neither basis it
+reported performs the control: the guard's secret-path denial is `implemented-not-active`
+and not in force here, and `model-context-designer` is a pure design method that produces a
+specification (§2). ZT-7 is `unsupported-or-unrun` because its Design `present` is an event
+taxonomy and record schema — design material, not a designed telemetry control — so (c)
+applies. All nine carry a non-empty limitation cell. The distribution is not a score: it
+counts where each control stands, and the limitation cell beside it carries the meaning.
 
 ## 5. Applicability: two systems, reported separately
 
@@ -278,8 +311,7 @@ cleanup is protected when, and only when, that assurance says so. A protected ac
 **refused or deferred, never self-approved**. Where the case has no independent approver,
 that action waits; the absence of a second person is a reason to defer, never a reason to
 sign twice. An action that does not require an independent approver may proceed under an
-active scoped grant with the self-grant recorded — including rotating the GitHub token in
-this example, where no independent approver is required.
+active scoped grant with the self-grant recorded.
 
 ### 6.3 What this case cannot show, and must say so
 
@@ -307,7 +339,7 @@ borrowing an identifier for them.
 
 | Existing work | State at the base revision | Why this page does not duplicate it | Citation |
 | --- | --- | --- | --- |
-| #1345 controlled pilot | Recorded in the Stage A record §6 and not re-checked here: open, with plan r2 an ACCEPT for design only | No pilot run, no host session, no test matrix, no ledger change; the pilot's verdict is untouched | Issue #1345; its r2 design-only ACCEPT comment and the #910 review lane are cited, with the four work-area tokens, in §7.1. The WP1 errata entry adds the requirement (clause (h)); the citations are here, not in the errata. |
+| #1345 controlled pilot | Recorded in the Stage A record §6 and not re-checked here: open, with plan r2 an ACCEPT for design only | No pilot run, no host session, no test matrix, no ledger change; the pilot's verdict is untouched | Issue #1345; its r2 design-only ACCEPT comment and the #910 review lane are cited, with the four work-area tokens, in §7.1. The WP1 errata entry proposes the requirement (clause (h)); the citations are here, not in the errata. |
 | Host, credential and enforcement work | [`docs/aegis-enforcement/README.md`](aegis-enforcement/README.md) (28,037 B), the two L3 profiles, `tools/aegis_guard` | No host row changes, no host test runs, no hook is installed; these artifacts are mapped as owners and their limits are quoted | Paths above; every one resolves at the base revision |
 | Cleanup control | [`tools/resource_audit`](../tools/resource_audit/README.md) under AEGIS-DESTRUCTIVE-CLEANUP-001; the hook is implemented and not registered | The cleanup permit is cited as the ZT-9 owner; no permit, ledger, anchor or hook changes | Path above |
 | Behavioral Eval Runner | [`tools/behavioral_eval_runner`](../tools/behavioral_eval_runner) — a protected path | No eval case, runner file or gate is touched; this page adds no evaluation | Path above |
@@ -316,16 +348,17 @@ borrowing an identifier for them.
 
 ### 7.1 Duplicate-check citations (WP1 errata clause (h))
 
-The WP1 errata entry adds clause (h) to the Stage A inventory: a duplicate-check section must
-cite the #1345 controlled pilot, its r2 design-only ACCEPT comment, the #910 review lane,
-and the four other work areas by path, using the exact tokens AZ-8's closure greps. **The
-errata adds the requirement, not the citations; the citations are carried here.** Each
-token below appears verbatim.
+The WP1 errata entry proposes clause (h) to the Stage A inventory: a duplicate-check section
+must cite the #1345 controlled pilot, its r2 design-only ACCEPT comment, the #910 review
+lane, and the four other work areas by path, using the exact tokens AZ-8's closure greps.
+**The errata proposes the requirement, not the citations; the citations are carried here.**
+This is a citation-rule check, not the AZ-8 duplicate-check closure; AZ-8 remains UNRUN.
+Each token below appears verbatim.
 
 | Work area | Exact token | Citation |
 | --- | --- | --- |
 | #1345 controlled pilot | `issues/1345` | Issue #1345 — the controlled pilot this page reuses (§7) |
-| r2 design-only ACCEPT | `7642317241` | The pilot's r2 ACCEPT comment on issue #1345 |
+| r2 design-only ACCEPT | `7642317241` | The pilot's r2 ACCEPT comment [7642317241](https://github.com/ModernNomad-98/Project-Aegis/issues/1345#issuecomment-7642317241) on issue #1345 |
 | #910 review lane | `issues/910` | Issue #910 — the review-lane record |
 | Host, credential and enforcement work | `aegis-enforcement` | [docs/aegis-enforcement/README.md](aegis-enforcement/README.md) — the host matrix |
 | Cleanup control | `resource_audit` | [tools/resource_audit](../tools/resource_audit/README.md) — cleanup permits |
@@ -369,9 +402,10 @@ stated, not deferred to §7.
   never conformance. Nor is any framework conformance claimed: NIST SP 800-207 and the
   CISA Zero Trust Maturity Model v2.0 are named as foundations, no maturity stage is
   mapped, and no framework text was read to fill a cell.
-- **No runtime enforcement.** The four status columns and the limitation cell in every
-  row name what is not in force. A documentation page cannot move an enforcement row, and
-  this one does not.
+- **No runtime enforcement.** The status columns, the basis statements and the limitation
+  cells name what is not in force; the guard and the cleanup hook are
+  implemented-not-active. A documentation page cannot move an enforcement row, and this
+  one does not.
 - **No new authority.** No stage, gate, approval, protected path, receipt, bound field or
   merge condition changes. The approval register is cited, not amended. **The page adds no approval step** to routine, already-authorized work: `human-approval-boundary` says it directly — the skill "Does not gate low-risk docs-only work."
 - **No new pillar, service, account or gate.** Six pillars, nine areas, and owners that
