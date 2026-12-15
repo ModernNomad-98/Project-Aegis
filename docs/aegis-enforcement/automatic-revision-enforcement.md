@@ -19,7 +19,8 @@ host invokes it, so every host route remains unverified.
 | Kind | `work` |
 | Count at R1 | 1 (`e7872c44b0e11585d6c92c0e3867d97b24197dca`) |
 | Count at R2 | 2 (`e20e7c9c7dba43bac459121c33a9000615c7e3fa`; review-response changes: session binding, preflight ordering, seed call-hash/expiry provenance, proof-check evidence, executable subprocess-supervisor adapter, contract consistency) |
-| Count at R3 | 3 (canonical project identity in the store and every event, seed-expiry before help preflight, standalone skill bundle + vendor parity tests + `install --with-skill`, starter/upgrade documentation, adapter spawn-failure fail-closed result) |
+| Count at R3 | 3 (`a8df91d3b4fe0d3edf48a5069ce37e35dc0d157e`; canonical project identity in the store and every event, seed-expiry before help preflight, standalone skill bundle + vendor parity tests + `install --with-skill`, starter/upgrade documentation, adapter spawn-failure fail-closed result) |
+| Count at R4 | 4 (shipped build seed now carries its matching `project_id`; seed importability test; contract seed-field update) |
 | Next action | remaining independent findings; named-host wiring and live proof remain UNRUN and are not claimed |
 
 The host operator imports verified counts with the operator CLI; this file is
@@ -91,9 +92,9 @@ python -B -m tools.aegis_revision proof --out <temp-proof.json>
 R1 evidence: local suite ran 50 tests, all passing; reference proof overall
 pass with ten checks true and `live_proof: false`. R2 added adapter and
 session/preflight/seed tests and the resume/reassignment proof check. R3 runs
-64 tests, all passing; the reference proof reports overall pass with 11 checks
-true and `live_proof: false`; the skills validator reports 264 skills valid
-with 0 warnings. None of these is a host live proof.
+64 tests, all passing; R4 runs 65 tests, all passing; the reference proof
+reports overall pass with 11 checks true and `live_proof: false`; the skills
+validator reports 264 skills valid with 0 warnings. None of these is a host live proof.
 
 ## Not checked / not claimed
 

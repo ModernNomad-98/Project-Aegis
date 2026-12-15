@@ -23,6 +23,26 @@ class RuleAndRegistryTests(unittest.TestCase):
         self.assertIn("The initial enforcement build is itself the deliverable", rule)
         self.assertNotIn("later plan revisions also need a verified scoped ruling", rule)
 
+    def test_shipped_build_seed_is_importable(self):
+        import json
+        import tempfile
+
+        from tools.aegis_revision.admin import import_seed
+        from tools.aegis_revision.store import StateStore
+
+        seed = json.loads(
+            (ROOT / "docs" / "aegis-enforcement" / "aegis-automatic-revision-enforcement-seed.json").read_text(
+                encoding="utf-8"
+            )
+        )
+        with tempfile.TemporaryDirectory(prefix="aegis-revision-test-") as tmp:
+            store = StateStore.initialize(Path(tmp) / "state.sqlite", seed["project_id"])
+            result = import_seed(store, seed)
+            self.assertTrue(result["ok"], result)
+            self.assertEqual(store.item(seed["key"])["revision"], 1)
+            self.assertEqual(store.project_id, "github.com/ModernNomad-98/Project-Aegis")
+            store.close()
+
     def test_dsh_is_registered_unverified(self):
         row = hosts.describe("dsh-desktop")
         self.assertEqual(row["status"], "unverified")

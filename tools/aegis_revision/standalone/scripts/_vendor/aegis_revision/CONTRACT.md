@@ -129,9 +129,9 @@ signature.
 
 The operator imports a verified work order (schema
 `aegis.revision-seed/1`) with `key`, `kind`, `revision` (highest reserved
-count, 1–7), `evidence`, `limits_proof`, `source`, the exact prior
-`call_hash` (64 lowercase hex), a future `expires_at` (Unix seconds), and
-optional `aliases` and `frozen`. The import is recorded in the immutable
+count, 1–7), `evidence`, `limits_proof`, `source`, the matching store `project_id`, the
+exact prior `call_hash` (64 lowercase hex), a future `expires_at` (Unix
+seconds), and optional `aliases` and `frozen`. The import is recorded in the immutable
 `imports` table with the call hash, evidence, prior limits, source, expiry and
 seed digest. Import never lowers a count: existing higher → `ALREADY_AHEAD`;
 equal → `RECONCILED`; existing lower → advances to the verified count (the log
