@@ -9,6 +9,7 @@ sessions, worktrees and branches reserve one count for one revision.
 from __future__ import annotations
 
 import os
+import re
 import sqlite3
 import time
 from contextlib import contextmanager
@@ -24,6 +25,10 @@ class StoreError(RuntimeError):
 
 
 SCHEMA_SQL = """
+CREATE TABLE meta(
+    key TEXT PRIMARY KEY,
+    value TEXT NOT NULL
+) STRICT;
 CREATE TABLE items(
     key TEXT PRIMARY KEY,
     kind TEXT NOT NULL,
@@ -149,6 +154,11 @@ BEGIN SELECT RAISE(ABORT, 'imports are immutable'); END;
 CREATE TRIGGER imports_no_delete BEFORE DELETE ON imports
 BEGIN SELECT RAISE(ABORT, 'imports are immutable'); END;
 
+CREATE TRIGGER meta_no_update BEFORE UPDATE ON meta
+BEGIN SELECT RAISE(ABORT, 'store identity is immutable'); END;
+CREATE TRIGGER meta_no_delete BEFORE DELETE ON meta
+BEGIN SELECT RAISE(ABORT, 'store identity is immutable'); END;
+
 CREATE TRIGGER items_no_delete BEFORE DELETE ON items
 BEGIN SELECT RAISE(ABORT, 'retain item lineage'); END;
 CREATE TRIGGER items_no_shrink BEFORE UPDATE ON items
@@ -235,26 +245,54 @@ class StateStore:
             self.close()
             raise StoreError("BAD_STORE") from exc
         required = {
-            "items", "aliases", "permits", "log", "audit", "help", "rulings",
+            "meta", "items", "aliases", "permits", "log", "audit", "help", "rulings",
             "hosts", "imports",
         }
-        if version != SCHEMA_VERSION or not quick or quick[0] != "ok" or not required.issubset(tables):
+        project_id = None
+        if required.issubset(tables):
+            try:
+                row = self.conn.execute(
+                    "SELECT value FROM meta WHERE key='project_id'"
+                ).fetchone()
+                project_id = row[0] if row is not None else None
+            except sqlite3.Error:
+                project_id = None
+        if (
+            version != SCHEMA_VERSION
+            or not quick
+            or quick[0] != "ok"
+            or not required.issubset(tables)
+            or not isinstance(project_id, str)
+            or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._:/-]{0,199}", project_id)
+        ):
             self.close()
             raise StoreError("BAD_STORE")
+        self.project_id = project_id
 
     @classmethod
-    def initialize(cls, path: str | os.PathLike[str]) -> "StateStore":
-        """Create a new store. Refuses an existing path; never resets one."""
+    def initialize(
+        cls, path: str | os.PathLike[str], project_id: str
+    ) -> "StateStore":
+        """Create a new store for one canonical project. Refuses an existing path."""
+        if (
+            not isinstance(project_id, str)
+            or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._:/-]{0,199}", project_id)
+        ):
+            raise StoreError("BAD_PROJECT_ID")
         target = Path(path)
         if target.exists() or target.is_symlink():
             raise StoreError("STATE_EXISTS")
         parent = target.parent
         if not parent.is_dir():
             raise StoreError("NO_PARENT")
+        conn = None
         try:
             conn = sqlite3.connect(str(target), timeout=5.0, isolation_level=None)
             conn.execute("PRAGMA journal_mode=DELETE")
             conn.executescript(SCHEMA_SQL)
+            conn.execute(
+                "INSERT INTO meta(key, value) VALUES('project_id', ?)", (project_id,)
+            )
             conn.execute(f"PRAGMA user_version={SCHEMA_VERSION}")
             conn.commit()
             conn.close()

@@ -34,6 +34,7 @@ DISPATCH_RE = re.compile(r"^[A-Za-z0-9._:-]{8,128}$")
 IDENT_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:@/+-]{0,199}$")
 HOST_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:/-]{0,127}$")
 SIMPLE_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$")
+PROJECT_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:/-]{0,199}$")
 
 ORIGINS = {
     "direct",
@@ -65,6 +66,7 @@ class Event:
     origin: str
     action: str
     dispatch_id: str
+    project_id: str
     key: str
     kind: str | None
     aliases: tuple[str, ...]
@@ -163,11 +165,15 @@ def parse_event(raw: Any) -> Event:
         "help",
         "previous_dispatch_id",
         "expires_at",
+        "project_id",
     }
     if set(raw) - allowed_top:
         raise EventError("UNKNOWN_EVENT_FIELD")
     if raw.get("schema") != SCHEMA_EVENT:
         raise EventError("BAD_EVENT_SCHEMA")
+    project_id = raw.get("project_id")
+    if not isinstance(project_id, str) or not PROJECT_RE.match(project_id):
+        raise EventError("BAD_PROJECT_ID")
     phase = raw.get("phase")
     if phase not in {"activation", "delivery"}:
         raise EventError("BAD_PHASE")
@@ -289,6 +295,7 @@ def parse_event(raw: Any) -> Event:
         origin=origin,
         action=action,
         dispatch_id=dispatch_id,
+        project_id=project_id,
         key=key,
         kind=kind,
         aliases=tuple(aliases),
@@ -576,6 +583,15 @@ class RevisionGuard:
                 reason="activate accepts only activation events",
             )
         now = int(self.now())
+        if ev.project_id != self.store.project_id:
+            return decision(
+                allow=False,
+                code="PROJECT_MISMATCH",
+                reason="the event project does not match this canonical project state store; nothing starts",
+                phase="activation",
+                key=ev.key,
+                dispatch_id=ev.dispatch_id,
+            )
         # The host proof gate runs before any preflight side effect (ruling
         # fetch or one-shot help delivery). An unproven route does nothing.
         try:
@@ -628,6 +644,28 @@ class RevisionGuard:
                     key=ev.key,
                     kind=ev.kind,
                     dispatch_id=ev.dispatch_id,
+                )
+            # Expired imported evidence must deny before any ruling fetch or
+            # one-shot help send, just as it does inside the write transaction.
+            try:
+                candidates = self._candidate_canonicals(self.store.conn, ev)
+                if len(candidates) == 1 and self._seed_expired(
+                    self.store.conn, next(iter(candidates)), now
+                ):
+                    return decision(
+                        allow=False,
+                        code="SEED_EXPIRED",
+                        reason="the imported work-order evidence has expired; reconcile before any revision",
+                        phase="activation",
+                        key=next(iter(candidates)),
+                        kind=ev.kind,
+                        dispatch_id=ev.dispatch_id,
+                    )
+            except sqlite3.Error:
+                return decision(
+                    allow=False,
+                    code="DISPATCH_STATE_UNAVAILABLE",
+                    reason="dispatch state is unavailable; no start is permitted",
                 )
             requirement = self._preflight_ruling(ev)
             if requirement is not None:
@@ -731,6 +769,15 @@ class RevisionGuard:
                 reason="deliver accepts only delivery events",
             )
         now = int(self.now())
+        if ev.project_id != self.store.project_id:
+            return decision(
+                allow=False,
+                code="PROJECT_MISMATCH",
+                reason="the event project does not match this canonical project state store; no start",
+                phase="delivery",
+                key=ev.key,
+                dispatch_id=ev.dispatch_id,
+            )
         try:
             with self.store.transaction() as conn:
                 if not self._host_allowed(conn, ev, now):

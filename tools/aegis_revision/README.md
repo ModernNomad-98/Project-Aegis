@@ -34,15 +34,15 @@ python -m tools.aegis_revision.adapter --state S --policy P --request REQ.json \
   [--help-outbox DIR] [--record-outcome] -- <child command...>
 
 # Operator-only commands (never reachable through the hook).
-python -m tools.aegis_revision init-state --state S
+python -m tools.aegis_revision init-state --state S --project-id PROJECT_ID
 python -m tools.aegis_revision import-seed --state S --seed SEED.json
 python -m tools.aegis_revision register-proof --state S --proof PROOF.json [--ttl-seconds N]
 python -m tools.aegis_revision outcome --state S --key K --dispatch-id D --fingerprint F --outcome completed --receipt TEXT
 python -m tools.aegis_revision revoke --state S --key K --dispatch-id D --reason TEXT
 python -m tools.aegis_revision status --state S [--key K]
 python -m tools.aegis_revision check-policy --policy P
-python -m tools.aegis_revision install --repo R [--authority-source-regex REGEX ...]
-python -m tools.aegis_revision upgrade --repo R
+python -m tools.aegis_revision install --repo R [--authority-source-regex REGEX ...] [--with-skill]
+python -m tools.aegis_revision upgrade --repo R [--with-skill]
 python -m tools.aegis_revision doctor --repo R
 python -m tools.aegis_revision proof --out PROOF.json
 ```
@@ -52,8 +52,10 @@ privileged. The host operator must keep them away from agents. The hook imports
 no admin or operator module.
 
 The state store is one SQLite database per canonical project, at an
-operator-fixed path outside every checkout. The guard never creates, resets,
-migrates or falls back to another store. A missing store is `MISSING_STATE`; a
+operator-fixed path outside every checkout, and records its canonical
+`project_id` immutably at `init-state`. Every event must carry that same
+project id. The guard never creates, resets, migrates or falls back to another
+store. A missing store is `MISSING_STATE`; a
 malformed store or schema mismatch is `BAD_STATE`.
 
 ## Default limits
@@ -86,6 +88,9 @@ patterns/ruling verification mode. Looser policy is rejected.
 - `install.py` — repository-local rule/guard install, upgrade and doctor.
 - `hosts.py` — informational host status (DSH unverified).
 - `hook.py` / `cli.py` — agent-callable hook and operator CLI.
+- `standalone/` — standalone skill bundle (`SKILL.md`, launcher, vendored
+  package copy, evals) for a skill-only installation; `install --with-skill`
+  copies it under `.claude/skills/automatic-revision-enforcement/`.
 - `adapter.py` — executable subprocess-supervisor host adapter: translates
   `aegis.host-dispatch/1` requests, applies an explicit route map, calls the
   hook and launches the child agent process only after a delivery allow. It is
@@ -96,7 +101,8 @@ patterns/ruling verification mode. Looser policy is rejected.
 
 `install --repo R` writes the marked rule block into `R/AGENTS.md` and
 `R/CLAUDE.md`, copies the package under `R/.aegis/revision/`, writes
-`policy.json` when absent and a manifest. It writes nothing outside `R`, sets
+`policy.json` when absent and a manifest. With `--with-skill` it also copies
+the standalone skill bundle to `.claude/skills/automatic-revision-enforcement/`. It writes nothing outside `R`, sets
 up no host hook and creates no state store. `upgrade` is the same command:
 counts, external state, stricter policy, private data and rule-block
 surroundings are preserved. `doctor` is read-only and reports tampering.

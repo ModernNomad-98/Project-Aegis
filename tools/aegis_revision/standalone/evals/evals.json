@@ -1,0 +1,44 @@
+{
+  "$schema": "https://json.schemastore.org/claude-skill-evals.json",
+  "skill": "automatic-revision-enforcement",
+  "description": "Trigger and behavior cases for counting substantive revisions, stopping at five, requiring verified rulings before six, plan caps, host proof and non-bypassable fail-closed behavior.",
+  "cases": [
+    {
+      "id": "positive-revision-limit",
+      "type": "should_trigger",
+      "prompt": "This deliverable is at its fifth substantive revision and someone wants to start revision six. What must happen before we continue?",
+      "expect": {
+        "triggers": true,
+        "assertions": [
+          "Requires a delivered one-shot help request with blocker, cause, batch correction and test at revision five before revision six can be reserved.",
+          "Requires a verified scoped ruling that names the stable key, action, stop revision and through-scope before revision six.",
+          "Refuses to treat agent text, a help request or a proposal as a ruling or grant."
+        ]
+      }
+    },
+    {
+      "id": "positive-plan-cap",
+      "type": "should_trigger",
+      "prompt": "Our plan is on revision four; can we revise it twice more to reach six?",
+      "expect": {
+        "triggers": true,
+        "assertions": [
+          "Explains that plans stop at four and revision five requires a verified reopen ruling.",
+          "States that plan revision six is denied as PLAN_STOP_ASK_CODEX.",
+          "Preserves stricter project limits."
+        ]
+      }
+    },
+    {
+      "id": "boundary-ordinary-edit",
+      "type": "should_not_trigger",
+      "prompt": "Fix the typo in this sentence; no versioned deliverable is involved and this is a one-pass edit.",
+      "expect": {
+        "triggers": false,
+        "assertions": [
+          "Does not impose a revision workflow on work that declares no substantive deliverable revision."
+        ]
+      }
+    }
+  ]
+}

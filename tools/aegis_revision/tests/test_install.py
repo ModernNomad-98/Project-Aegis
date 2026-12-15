@@ -4,11 +4,14 @@ from __future__ import annotations
 
 import hashlib
 import json
+import subprocess
+import sys
 import tempfile
 import time
 import unittest
 from pathlib import Path
 
+from tools.aegis_revision import __version__
 from tools.aegis_revision import proof as P
 from tools.aegis_revision.admin import import_seed
 from tools.aegis_revision.install import (
@@ -104,7 +107,7 @@ class InstallTests(unittest.TestCase):
             # Host-owned state outside every checkout.
             state = Path(tmp) / "host-state" / "state.sqlite"
             state.parent.mkdir()
-            store = StateStore.initialize(state)
+            store = StateStore.initialize(state, P.PROJECT_ID)
             self.assertTrue(import_seed(store, P._seed("legacy-deliverable", "work", 3))["ok"])
             store.close()
             before = hashlib.sha256(state.read_bytes()).hexdigest()
@@ -193,6 +196,43 @@ class InstallTests(unittest.TestCase):
             (fake_library / "docs" / "skills-catalog.md").write_text("x", encoding="utf-8")
             with self.assertRaises(InstallError):
                 install_repo(fake_library)
+
+    def test_standalone_skill_bundle_install_and_vendor_parity(self):
+        with tempfile.TemporaryDirectory(prefix="aegis-revision-test-") as tmp:
+            repo = Path(tmp) / "consumer"
+            repo.mkdir()
+            result = install_repo(repo, include_skill=True)
+            self.assertTrue(result["ok"])
+            self.assertTrue(result["skill_installed"])
+            skill = repo / ".claude/skills/automatic-revision-enforcement"
+            self.assertTrue((skill / "SKILL.md").is_file())
+            self.assertTrue((skill / "scripts/run.py").is_file())
+            self.assertTrue((skill / "scripts/_vendor/aegis_revision/core.py").is_file())
+            manifest = json.loads((repo / ".aegis/revision/manifest.json").read_text(encoding="utf-8"))
+            self.assertIn(".claude/skills/automatic-revision-enforcement/SKILL.md", manifest["files"])
+            ok, findings = doctor(repo)
+            self.assertTrue(ok, findings)
+            # A later upgrade that omits the flag keeps the skill bundle.
+            install_repo(repo)
+            manifest2 = json.loads((repo / ".aegis/revision/manifest.json").read_text(encoding="utf-8"))
+            self.assertIn(".claude/skills/automatic-revision-enforcement/SKILL.md", manifest2["files"])
+            self.assertTrue((skill / "SKILL.md").is_file())
+            # The bundled launcher runs from the installed skill copy.
+            proc = subprocess.run(
+                [sys.executable, "-B", str(skill / "scripts/run.py"), "--version"],
+                capture_output=True, text=True, timeout=30,
+            )
+            self.assertEqual(proc.returncode, 0, proc.stderr)
+            self.assertEqual(proc.stdout.strip(), __version__)
+        # The vendored copy in the standalone bundle matches the source package.
+        root = Path(__file__).resolve().parents[3]
+        src = root / "tools" / "aegis_revision"
+        vendor = src / "standalone" / "scripts" / "_vendor" / "aegis_revision"
+        for path in sorted(src.iterdir()):
+            if not path.is_file() or path.suffix not in {".py", ".md"}:
+                continue
+            with self.subTest(file=path.name):
+                self.assertEqual(path.read_bytes(), (vendor / path.name).read_bytes())
 
     def test_doctor_reports_missing_install(self):
         with tempfile.TemporaryDirectory(prefix="aegis-revision-test-") as tmp:

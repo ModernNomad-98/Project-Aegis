@@ -40,6 +40,7 @@ from .store import StateStore
 REPO_ROOT = Path(__file__).resolve().parents[2]
 AUTHORITY_PATTERN = r"^local:aegis-receipt:[0-9a-f]{16,64}$"
 AUTHORITY_SOURCE = "local:aegis-receipt:" + hashlib.sha256(b"reference-proof-authority").hexdigest()[:32]
+PROJECT_ID = "aegis-reference-project"
 HOST = "reference-adapter"
 HOST_VERSION = "reference-1"
 ROUTE = "dispatch"
@@ -191,6 +192,7 @@ def _activation_event(
         "origin": origin,
         "action": action,
         "dispatch_id": dispatch_id,
+        "project_id": PROJECT_ID,
         "deliverable": {"key": key, "kind": kind},
         "agent": {"id": agent},
         "session": session,
@@ -239,6 +241,7 @@ def _seed(key: str, kind: str, revision: int) -> dict[str, Any]:
         "key": key,
         "kind": kind,
         "revision": revision,
+        "project_id": PROJECT_ID,
         "evidence": "reference proof seed evidence",
         "limits_proof": "prior limits recorded by reference proof",
         "source": AUTHORITY_SOURCE,
@@ -350,7 +353,7 @@ def run_reference_proof(host: str = HOST, adapter_version: str = __version__) ->
         state = root / "state.sqlite"
         outbox = root / "help-outbox"
         outbox.mkdir()
-        store = StateStore.initialize(state)
+        store = StateStore.initialize(state, PROJECT_ID)
         store.close()
         policy_path = root / "policy.json"
         policy_path.write_text(
@@ -530,7 +533,7 @@ def run_reference_proof(host: str = HOST, adapter_version: str = __version__) ->
         guard.close()
 
         # 7. Unregistered host route denies before any start.
-        unreg_store = StateStore.initialize(root / "unregistered.sqlite")
+        unreg_store = StateStore.initialize(root / "unregistered.sqlite", PROJECT_ID)
         unreg_guard = RevisionGuard(unreg_store, policy)
         unreg_result = unreg_guard.activate(
             _activation_event("proof-unregistered", "work", _dispatch_id("proof-unregistered", 1))

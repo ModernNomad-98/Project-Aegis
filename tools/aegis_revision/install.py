@@ -57,7 +57,7 @@ def _package_files() -> dict[str, bytes]:
     for path in sorted(PACKAGE_DIR.rglob("*")):
         if not path.is_file():
             continue
-        if "__pycache__" in path.parts or "tests" in path.parts:
+        if "__pycache__" in path.parts or "tests" in path.parts or "standalone" in path.parts:
             continue
         if path.suffix not in {".py", ".md"}:
             continue
@@ -69,6 +69,26 @@ def _package_files() -> dict[str, bytes]:
     if rule.is_file():
         files["shared-rule.md"] = rule.read_bytes()
     return dict(sorted(files.items()))
+
+
+SKILL_NAME = "automatic-revision-enforcement"
+SKILL_TARGET_PREFIX = f".claude/skills/{SKILL_NAME}"
+
+
+def _skill_files() -> dict[str, bytes]:
+    """Files of the standalone skill bundle, relative to the skill folder."""
+    bundle = PACKAGE_DIR / "standalone"
+    files: dict[str, bytes] = {}
+    if not bundle.is_dir():
+        return files
+    for path in sorted(bundle.rglob("*")):
+        if not path.is_file():
+            continue
+        if "__pycache__" in path.parts or path.suffix in {".pyc", ".tmp"}:
+            continue
+        rel = path.relative_to(bundle).as_posix()
+        files[rel] = path.read_bytes()
+    return files
 
 
 def _newline_of(text: str) -> str:
@@ -190,8 +210,9 @@ def install_repo(
     *,
     authority_regexes: list[str] | None = None,
     now: str | None = None,
+    include_skill: bool | None = None,
 ) -> dict[str, Any]:
-    """Install or upgrade the rule and local guard in an existing repository."""
+    """Install or upgrade the rule, local guard and optional standalone skill."""
     root = Path(repo)
     if not root.is_dir():
         raise InstallError("the repository directory does not exist")
@@ -208,6 +229,27 @@ def install_repo(
     manifest_path = root / MANIFEST_REL
     _ordinary_dir_or_absent(root / ".aegis")
     _ordinary_dir_or_absent(root / ".aegis" / "revision")
+    # Default: preserve an existing skill-bundle install on upgrade.
+    if include_skill is None:
+        include_skill = False
+        if manifest_path.exists():
+            try:
+                prior_manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+                prior_files = prior_manifest.get("files", {}) if isinstance(prior_manifest, dict) else {}
+                include_skill = any(
+                    isinstance(rel, str) and rel.startswith(SKILL_TARGET_PREFIX + "/")
+                    for rel in prior_files
+                )
+            except (OSError, UnicodeError, json.JSONDecodeError):
+                include_skill = False
+    skill_files: dict[str, bytes] = {}
+    if include_skill:
+        skill_files = _skill_files()
+        if not skill_files:
+            raise InstallError("the standalone skill bundle is missing from the package")
+        _ordinary_dir_or_absent(root / ".claude")
+        _ordinary_dir_or_absent(root / ".claude" / "skills")
+        _ordinary_dir_or_absent(root / ".claude" / "skills" / SKILL_NAME)
     for rel in RULE_FILES:
         _regular_file_or_absent(root / rel)
     _regular_file_or_absent(policy_path)
@@ -266,6 +308,8 @@ def install_repo(
         else:
             target_rel = f"{package_root_rel}/{rel}"
         manifest_files[target_rel] = _sha256(data)
+    for rel, data in skill_files.items():
+        manifest_files[f"{SKILL_TARGET_PREFIX}/{rel}"] = _sha256(data)
     manifest = {
         "schema": INSTALL_SCHEMA,
         "version": __version__,
@@ -295,6 +339,11 @@ def install_repo(
         if not _inside(root, target):
             raise InstallError("package target resolves outside the repository")
         _atomic_write(target, data)
+    for rel, data in skill_files.items():
+        target = root / SKILL_TARGET_PREFIX / rel
+        if not _inside(root, target):
+            raise InstallError("skill target resolves outside the repository")
+        _atomic_write(target, data)
     _atomic_write(manifest_path, manifest_bytes)
     return {
         "ok": True,
@@ -306,6 +355,8 @@ def install_repo(
         "policy_created": policy_created,
         "files": len(files),
         "rule_files": list(new_rule_files),
+        "skill_installed": bool(skill_files),
+        "skill_path": f"{SKILL_TARGET_PREFIX}/SKILL.md" if skill_files else None,
         "state_created": False,
         "hooks_installed": [],
     }

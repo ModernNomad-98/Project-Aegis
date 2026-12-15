@@ -36,7 +36,7 @@ class Env:
             self.outbox.mkdir()
         self.extra_policy = policy
         self.policy = policy or P.reference_policy()
-        store = StateStore.initialize(self.state)
+        store = StateStore.initialize(self.state, P.PROJECT_ID)
         if register:
             result = register_proof(
                 store,

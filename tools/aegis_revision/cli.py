@@ -51,11 +51,20 @@ def _load_json_arg(path: str) -> Any:
 
 def cmd_init(args: argparse.Namespace) -> int:
     try:
-        store = StateStore.initialize(args.state)
+        store = StateStore.initialize(args.state, args.project_id)
     except StoreError as exc:
         return _fail(str(exc), "state was not created; an existing store is never reset")
+    project_id = store.project_id
     store.close()
-    _print({"ok": True, "code": "STATE_INITIALIZED", "state": str(Path(args.state).resolve()), "schema_version": 1})
+    _print(
+        {
+            "ok": True,
+            "code": "STATE_INITIALIZED",
+            "state": str(Path(args.state).resolve()),
+            "project_id": project_id,
+            "schema_version": 1,
+        }
+    )
     return 0
 
 
@@ -189,7 +198,11 @@ def cmd_install(args: argparse.Namespace) -> int:
     if args.authority_source_regex:
         patterns = list(args.authority_source_regex)
     try:
-        result = install_repo(args.repo, authority_regexes=patterns)
+        result = install_repo(
+            args.repo,
+            authority_regexes=patterns,
+            include_skill=True if getattr(args, "with_skill", False) else None,
+        )
     except InstallError as exc:
         return _fail("INSTALL_FAILED", str(exc))
     except OSError as exc:
@@ -245,8 +258,9 @@ def _build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--version", action="version", version=__version__)
     sub = parser.add_subparsers(dest="command", required=True)
 
-    p = sub.add_parser("init-state", help="create a new host-owned state store; never resets one")
+    p = sub.add_parser("init-state", help="create a new host-owned state store for one canonical project")
     p.add_argument("--state", required=True)
+    p.add_argument("--project-id", required=True, help="canonical project identity; events must carry the same value")
     p.set_defaults(func=cmd_init)
 
     p = sub.add_parser("import-seed", help="import a verified existing high-water count")
@@ -285,10 +299,12 @@ def _build_parser() -> argparse.ArgumentParser:
     p = sub.add_parser("install", help="install or upgrade the rule and local guard in a repository")
     p.add_argument("--repo", required=True)
     p.add_argument("--authority-source-regex", action="append")
+    p.add_argument("--with-skill", action="store_true", help="also install the standalone skill bundle under .claude/skills/")
     p.set_defaults(func=cmd_install)
 
     p = sub.add_parser("upgrade", help="upgrade an existing repository install, preserving state")
     p.add_argument("--repo", required=True)
+    p.add_argument("--with-skill", action="store_true", help="also install the standalone skill bundle under .claude/skills/")
     p.set_defaults(func=cmd_install)
 
     p = sub.add_parser("doctor", help="read-only verification of an installed enforcement copy")

@@ -1,5 +1,12 @@
 # Aegis enforcement
 
+**Automatic revision enforcement (owner rule of 2026-12-15): see
+[automatic-revision-enforcement.md](automatic-revision-enforcement.md) for the
+executable controls, host-adapter contract pointers, proof status, install and
+upgrade route, and the enforcement build's own tracked count.** The rest of
+this page documents Aegis Guard v1, a separate local policy check for
+coding-agent tool calls.
+
 This page documents Aegis Guard v1, a local policy check for coding-agent tool
 calls, and the current, deliberately narrow host status for enforcement work.
 

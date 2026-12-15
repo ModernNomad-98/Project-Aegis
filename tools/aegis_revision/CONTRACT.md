@@ -103,6 +103,12 @@ signature.
   clones of that canonical project use the same store. Projects never share a
   store. The store path is not derived from model text, request fields or an
   agent-writable environment override.
+- The store records its canonical `project_id` immutably in its `meta` table
+  at `init-state --project-id`. Every host event carries `project_id`, and the
+  guard checks equality before any preflight side effect. The project id is the
+  host operator's canonical repository identity (for example a normalized remote
+  identity); it is never read from model prose. A different project id denies
+  `PROJECT_MISMATCH`; a missing or malformed one is `BAD_PROJECT_ID`.
 - A deliverable has one stable key (lower-case, safe ASCII). The **host**
   supplies the trusted key and kind. Aliases are resolved only from the state
   store and from host-supplied alias names; an agent cannot rename a deliverable
@@ -149,6 +155,7 @@ count, kind, phase, proof or ruling.
   "origin": "direct",
   "action": "revise",
   "dispatch_id": "host-stable-dispatch-id",
+  "project_id": "github.com/owner/repo",
   "deliverable": {"key": "stable-deliverable-key", "kind": "work", "aliases": []},
   "agent": {"id": "host-agent-id"},
   "session": "host-session-id",
@@ -171,6 +178,12 @@ count, kind, phase, proof or ruling.
 
 Fields:
 
+- `project_id`: the canonical project identity. The state store records its
+  project id immutably at `init-state`; every event must carry the same value.
+  A missing/malformed value is `BAD_PROJECT_ID`; a different project is denied
+  `PROJECT_MISMATCH` before any host-proof side effect. All sessions, branches,
+  worktrees and clones of one canonical project use one store and one project
+  id; another project never shares it.
 - `phase`: `activation` or `delivery`. `action`: `revise` (default new
   counted revision), `resume` (revalidate an existing unstarted permit),
   `reassign`/`handoff` (move an unstarted permit; requires
@@ -185,7 +198,7 @@ Fields:
   UTF-8, no spaces, `allow_nan=false` in Python). The host must fill it from
   the real call, not from agent prose. A changed call cannot redeem a permit.
 - `harness`: exact host runtime version, adapter build/version, adapter digest,
-  route and launch-configuration digest. All four binding values are compared
+  route and launch-configuration digest. All binding values are compared
   exactly with the registered live proof. Wildcards are not accepted.
 - `source` and `limits_proof` are required for `revise`; `source` must
   match the policy's `authority_source_patterns`. The host supervisor must
@@ -230,7 +243,7 @@ frozen kind, or release beyond max), `STOP_ASK_CODEX` (strict kind above 4),
 `AMBIGUOUS_DELIVERABLE`, `KIND_MISMATCH`, `SOURCE_NOT_VERIFIED`,
 `MISSING_STATE`, `BAD_STATE`, `DISPATCH_STATE_UNAVAILABLE`, `SEED_EXPIRED`,
 `UNMAPPED_ROUTE`, `UNSUPPORTED_PHASE`, `UNSUPPORTED_ORIGIN`,
-`ROUTE_HARNESS_MISMATCH`.
+`ROUTE_HARNESS_MISMATCH`, `PROJECT_MISMATCH`, `BAD_PROJECT_ID`.
 
 Hook exit codes (existing Aegis guard habit): `0` allow, `10` deny,
 `2` usage error, `3` internal error. **Every non-zero exit, timeout, crash or
@@ -384,10 +397,12 @@ results are a **reference proof**, not a host live proof.
 
 ## 9. State store, invariants and privacy
 
-- SQLite, schema version 1 (`PRAGMA user_version=1`), tables `items`,
-  `aliases`, `permits`, `log`, `audit`, `help`, `rulings`, `hosts`,
-  `imports`. Opening runs `PRAGMA quick_check` and verifies the required
-  tables as well as the schema version. All count changes occur under
+- SQLite, schema version 1 (`PRAGMA user_version=1`), tables `meta`,
+  `items`, `aliases`, `permits`, `log`, `audit`, `help`, `rulings`,
+  `hosts`, `imports`. Opening runs `PRAGMA quick_check`, verifies the
+  required tables and schema version, and reads the immutable `project_id`
+  from `meta`; a missing/malformed project id is `BAD_STORE`. All count
+  changes occur under
   `BEGIN IMMEDIATE` with `busy_timeout=5000` and `synchronous=FULL`; one
   transaction covers the high-water check, permit validation, target
   reservation, append-only log and help record.
@@ -441,9 +456,16 @@ wiring the host is the host operator's separately authorised step.
 
 Source library: the shared rule lives in `AGENTS.md` and the guard in
 `tools/aegis_revision/`. Starter installs copy the rule at the next pin and use
-the install/upgrade command for the executable copy. Standalone skill
-`.claude/skills/automatic-revision-enforcement/` carries the rule, contract and
-a runnable vendored copy for a skill-only installation.
+the install/upgrade command for the executable copy; the starter page's
+enforcement section records the clean-install and existing-install steps.
+The standalone skill bundle is `tools/aegis_revision/standalone/`
+(`SKILL.md`, `scripts/run.py`, a vendored package copy and evals); it carries
+the rule, contract and a runnable guard for a skill-only installation.
+`install --repo R --with-skill` (or `upgrade --with-skill`) copies that bundle
+to `R/.claude/skills/automatic-revision-enforcement/`; a later upgrade without
+the flag keeps an existing bundle. The bundle is agent-writable documentation
+and tooling, not host enforcement; the host-owned guard and proof rules above
+still govern.
 
 ## 10a. Executable host adapter: subprocess supervisor
 
@@ -461,6 +483,7 @@ Request translation and route map:
   "schema": "aegis.host-dispatch/1",
   "phase": "run",
   "route": "subprocess.dispatch",
+  "project_id": "github.com/owner/repo",
   "harness": {
     "host": "subprocess-supervisor",
     "host_version": "supervisor-1",
@@ -483,6 +506,8 @@ Request translation and route map:
 }
 ```
 
+- `project_id`: the host's canonical project identity, copied into every
+  generated event and checked against the store.
 - `phase`: `activation` (queue/assign only), `delivery` (start an already
   reserved permit) or `run` (activation, then delivery, then launch).
 - `route`: must be in the adapter's explicit `ROUTE_MAP`
@@ -504,7 +529,10 @@ child process. `--record-outcome` makes the host supervisor record the child's
 exit outcome (`completed` on exit 0, `failed` otherwise) through the operator
 session; without it the started permit blocks the next revision until the host
 reports an outcome. The adapter prints the decision JSON; a denied gate exits
-10, an allowed gate exits 0 (or 1 when the child itself exits non-zero).
+10, an allowed gate exits 0 (or 1 when the child itself exits non-zero). If
+the gate allowed delivery but the child could not be started, the adapter
+returns a deny-shaped `CHILD_SPAWN_FAILED` decision with `started: false` and
+exit 3; the permit remains started and the operator must reconcile it.
 
 This adapter is the "host owns the only launch path" pattern in executable form;
 the host operator must route every covered launch through it and must register
@@ -527,7 +555,7 @@ python -m tools.aegis_revision.adapter --state S --policy P --request REQ.json \
   [--help-outbox DIR] [--record-outcome] -- <child command...>
 
 # operator-only commands (never exposed by the hook)
-python -m tools.aegis_revision init-state --state S
+python -m tools.aegis_revision init-state --state S --project-id PROJECT_ID
 python -m tools.aegis_revision import-seed --state S --seed SEED.json
 python -m tools.aegis_revision register-proof --state S --proof PROOF.json [--ttl-seconds N]
 python -m tools.aegis_revision outcome --state S --key K --dispatch-id D --fingerprint F --outcome completed --receipt TEXT

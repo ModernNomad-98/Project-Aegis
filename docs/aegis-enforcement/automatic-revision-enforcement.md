@@ -4,10 +4,12 @@
 MONITOR records 7742445271, 7742581361, 7742766606.
 **Worktree:** `rev-enf-impl-20261215`, base
 `ca2502525ac3f5d5894c82cb56dbc161851570ae`.
-**Status:** R1 framework implementation committed locally (e7872c44) and R2
-review-response/integration changes in progress; not merged, not pushed, no
-host live-proven, no host hook installed. Independent conformance and
-host-runtime review are in progress.
+**Status:** R1 (e7872c44), R2 (e20e7c9c) and R3 (this commit) framework and
+integration work is local only; not merged, not pushed, no host live-proven, no
+host hook installed. Independent conformance and host-runtime review are in
+progress. Named-host wiring (DSH, Claude Code, Codex CLI) is **not** delivered:
+the shipped subprocess-supervisor adapter is executable and tested but no named
+host invokes it, so every host route remains unverified.
 
 ## The enforcement build's own count
 
@@ -16,8 +18,9 @@ host-runtime review are in progress.
 | Stable key | `aegis-automatic-revision-enforcement` |
 | Kind | `work` |
 | Count at R1 | 1 (`e7872c44b0e11585d6c92c0e3867d97b24197dca`) |
-| Count at R2 | 2 (review-response changes: session binding, preflight ordering, seed call-hash/expiry provenance, proof-check evidence, executable subprocess-supervisor adapter, contract consistency; plus integration follow-ups in this revision) |
-| Next action | independent review/conformance findings and any counted follow-up revision |
+| Count at R2 | 2 (`e20e7c9c7dba43bac459121c33a9000615c7e3fa`; review-response changes: session binding, preflight ordering, seed call-hash/expiry provenance, proof-check evidence, executable subprocess-supervisor adapter, contract consistency) |
+| Count at R3 | 3 (canonical project identity in the store and every event, seed-expiry before help preflight, standalone skill bundle + vendor parity tests + `install --with-skill`, starter/upgrade documentation, adapter spawn-failure fail-closed result) |
+| Next action | remaining independent findings; named-host wiring and live proof remain UNRUN and are not claimed |
 
 The host operator imports verified counts with the operator CLI; this file is
 the build's own record, not a substitute for the host-owned store. The seed is
@@ -57,13 +60,21 @@ count is never reset or renumbered.
    explicitly `live_proof: false` and registration rejects it. Real hosts
    require independent live proof for the exact route bindings: denied 5→6 and
    7→8 with zero starts, positive control, restart, concurrent duplicates with
-   one start, missing guard/state denial, plan reopen/stop and one-shot help.
-5. **Installation, upgrades, standalone skills.** Repository-local
+   one start, missing guard/state denial, plan reopen/stop, one-shot help and
+   resume/reassignment checks. The executable subprocess-supervisor adapter
+   adds an end-to-end child-launch path with tests, but it is not wired into a
+   named host and is not live proof.
+5. **Installation, upgrades, standalone skills (R3).** Repository-local
    `install`/`upgrade`/`doctor` writes the rule block, policy, manifest and a
    guard copy only inside the target repository; it creates no state and no
-   hook. A host must use a host-owned digest-pinned guard/config copy. The
-   standalone `automatic-revision-enforcement` skill and starter/upgrade
-   documentation are the remaining integration step after R1 review.
+   hook. `--with-skill` copies the standalone
+   `automatic-revision-enforcement` skill bundle
+   (`tools/aegis_revision/standalone/`, a vendored copy of the guard with a
+   launcher, contract, rule and evals) under the target's
+   `.claude/skills/`; upgrades preserve an existing bundle. The starter page
+   now has the enforcement clean-install and existing-install section and keeps
+   the 57-file package closure/rows unchanged. A host must use a host-owned
+   digest-pinned guard/config copy.
 6. **Conformance.** Independent tester derives cases from the MONITOR text and
    the contract, not from the implementation tests. Findings are fixed as
    counted revisions with tests.
@@ -78,15 +89,22 @@ python -B -m tools.aegis_revision proof --out <temp-proof.json>
 ```
 
 R1 evidence: local suite ran 50 tests, all passing; reference proof overall
-pass with ten checks true and `live_proof: false`. R2 runs the expanded suite
-(adapter plus session/preflight/seed tests) and the reference proof adds the
-resume/reassignment check.
+pass with ten checks true and `live_proof: false`. R2 added adapter and
+session/preflight/seed tests and the resume/reassignment proof check. R3 runs
+64 tests, all passing; the reference proof reports overall pass with 11 checks
+true and `live_proof: false`; the skills validator reports 264 skills valid
+with 0 warnings. None of these is a host live proof.
 
 ## Not checked / not claimed
 
-- No actual host runtime (including DSH) has been live-proven or installed.
-- Starter-package pin update and standalone skill packaging are not in R1;
-  they are follow-up work and must not be claimed until committed and tested.
+- No actual host runtime (including DSH, Claude Code or Codex CLI) has been
+  live-proven or installed. The executable adapter is not wired into a named
+  host; the per-host monitor requirement remains open.
+- The starter page documents the enforcement route but was not re-pinned to a
+  commit carrying the rule; its 57-file closure and counts are unchanged.
 - Consumer host wiring is operator work and remains unverified.
 - Same-OS-user operator/agent separation needs host ACL/credential controls
-  outside this repository.
+  outside this repository; proof evidence stays operator-attested and the host
+  ruling digest is not a signature.
+- Standalone bundle and starter docs are covered by tests/validation; host
+  queue integration for the adapter remains operator work.

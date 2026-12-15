@@ -136,11 +136,32 @@ class StoreTests(unittest.TestCase):
                 StateStore(bad)
             self.assertEqual(str(caught.exception), "BAD_STORE")
             good = Path(tmp) / "good.sqlite"
-            store = StateStore.initialize(good)
+            store = StateStore.initialize(good, "test-project")
             store.close()
             with self.assertRaises(StoreError) as caught:
-                StateStore.initialize(good)
+                StateStore.initialize(good, "test-project")
             self.assertEqual(str(caught.exception), "STATE_EXISTS")
+
+    def test_project_identity_is_required_and_immutable(self):
+        with tempfile.TemporaryDirectory(prefix="aegis-revision-test-") as tmp:
+            path = Path(tmp) / "state.sqlite"
+            with self.assertRaises(StoreError) as caught:
+                StateStore.initialize(path, "Bad Project")
+            self.assertEqual(str(caught.exception), "BAD_PROJECT_ID")
+            self.assertFalse(path.exists())
+            store = StateStore.initialize(path, "github.com/acme/product")
+            self.assertEqual(store.project_id, "github.com/acme/product")
+            for sql in [
+                "UPDATE meta SET value='other' WHERE key='project_id'",
+                "DELETE FROM meta WHERE key='project_id'",
+            ]:
+                with self.subTest(sql=sql):
+                    with self.assertRaises(sqlite3.IntegrityError):
+                        with store.transaction() as conn:
+                            conn.execute(sql)
+            store.close()
+            with self.assertRaises(StoreError):
+                StateStore.initialize(path, "github.com/acme/product")
 
     def test_schema_version_mismatch_is_rejected(self):
         with tempfile.TemporaryDirectory(prefix="aegis-revision-test-") as tmp:
@@ -156,7 +177,7 @@ class StoreTests(unittest.TestCase):
 
     def test_lineage_triggers(self):
         with tempfile.TemporaryDirectory(prefix="aegis-revision-test-") as tmp:
-            store = StateStore.initialize(Path(tmp) / "state.sqlite")
+            store = StateStore.initialize(Path(tmp) / "state.sqlite", "test-project")
             with store.transaction() as conn:
                 conn.execute(
                     "INSERT INTO items(key,kind,revision,frozen,active_revision,created_at,updated_at) "

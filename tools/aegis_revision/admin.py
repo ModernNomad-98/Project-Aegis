@@ -59,10 +59,13 @@ def import_seed(store: StateStore, seed: Any, now: int | None = None) -> dict[st
         return _error("BAD_SEED", f"seed schema must be {SEED_SCHEMA}")
     allowed = {
         "schema", "key", "kind", "revision", "aliases", "evidence",
-        "limits_proof", "source", "frozen", "expires_at", "call_hash", "note",
+        "limits_proof", "source", "frozen", "expires_at", "call_hash",
+        "project_id", "note",
     }
     if set(seed) - allowed:
         return _error("BAD_SEED", "unknown seed fields")
+    if seed.get("project_id") != store.project_id:
+        return _error("PROJECT_MISMATCH", "seed project does not match this state store")
     try:
         key = normalize_key(seed.get("key"))
     except PolicyError:

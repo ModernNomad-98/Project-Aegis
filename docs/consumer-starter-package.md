@@ -405,6 +405,60 @@ so it cannot carry a local "not installed" note.
 
 This rule text in `CLAUDE.md` item 6 and the orchestrator is installed by this Option A re-pin; the T-11a source change itself did not re-pin the package, but this page now installs the post-T-11a item 6 and routing text at the current pin (`7563dc15c8bceb473ab129c534e312b9cc684ea2`).
 
+### 4.3 Enforcement installation for clean and existing installs (owner rule of 2026-12-15)
+
+**The 57-file starter package is unchanged and predates the owner's automatic
+revision-enforcement rule.** Installing it alone provides no executable host
+enforcement; agents must restrict substantive revisions to verified routes
+until the steps below are completed. The rule the owner ordered on 2026-12-15
+lives in the Aegis source `AGENTS.md` and the executable controls live in
+`tools/aegis_revision/`; the next starter re-pin carries the rule text. The
+source-side record is `docs/aegis-enforcement/automatic-revision-enforcement.md`
+and the host contract is `tools/aegis_revision/CONTRACT.md` (source-only
+references; they do not resolve inside a consumer copy).
+
+From an Aegis checkout whose revision contains `tools/aegis_revision/`, record
+that checkout's revision and run the repository-local installer against the
+product repository:
+
+```text
+git -C <aegis-checkout> rev-parse HEAD
+python -m tools.aegis_revision install --repo <product> --with-skill
+```
+
+- **Clean install:** run this after the P6–P9 starter copy. It adds the marked
+  `AEGIS-REVISION-RULE` block to `AGENTS.md` and `CLAUDE.md`, a guard copy,
+  policy and manifest under `.aegis/revision/`, and (with `--with-skill`) the
+  standalone `automatic-revision-enforcement` skill under `.claude/skills/`.
+  These files are outside the 57-file closure; the P8/P9 57-row aggregate and
+  install record remain as recorded, and this step does not alter them.
+- **Existing install (upgrade):** rerun `python -m tools.aegis_revision upgrade
+  --repo <product>`. The installer replaces only the marked rule block and
+  package copy. Existing counts in the host-owned store, stricter project
+  policy, private data, rule-block surroundings and an installed skill bundle
+  are preserved; the state store is never created, reset or rolled back.
+- **No host hook, no state, no global install:** the installer writes only
+  inside the named product repository. It installs no host hook
+  (`hooks_installed: []`), creates no state database and changes no user-level
+  or global host configuration. The repository-local guard and policy are
+  writable by an agent with workspace access and are **not** enforcement.
+- **Host-owned enforcement:** the host operator separately initializes a
+  host-owned state store outside every checkout
+  (`python -m tools.aegis_revision init-state --state <outside-path> --project-id <canonical-project>`),
+  records existing counts with `import-seed` (exact call hash, expiry,
+  evidence, prior limits, mapping project id), registers an independent live
+  proof for the exact host/version/adapter-digest/launch-config/route, and
+  wires a host-owned digest-pinned guard and configuration into the launch
+  path. Until that is done and proven, the guard denies substantive activation
+  and delivery; no enforcement or live-proof claim is made. DSH desktop
+  0.2.2-rc.5 is UNVERIFIED and must not be claimed through
+  `ctx.tools.guard` alone.
+- **Requirement:** the installer, hook and operator commands are standard-library
+  Python 3.11+ (tested on 3.14.7). A consumer without Python in its install
+  environment can still copy the rule and skill bundle, but its agents remain
+  restricted to verified routes; do not install an unverified wrapper or claim
+  the rule is enforced.
+
 ## 5. Package layout in your repository
 
 ```text

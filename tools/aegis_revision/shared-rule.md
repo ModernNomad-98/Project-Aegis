@@ -86,7 +86,7 @@ or merge authority, and it changes no protected path, gate or approval loop.
    host-adapter contract, proof harness and tests live with the framework. The
    same rule and a runnable guard are installed into the source library, the
    consumer starter package, upgrades of existing installs, and the standalone
-   `automatic-revision-enforcement` skill. Clean installs create the rule
+   `automatic-revision-enforcement` bundle. Clean installs create the rule
    block and the local guard; upgrades preserve the existing counts, frozen
    revisions, stricter project limits and private data, and never reset state.
    An install without a verified host guard restricts substantive revisions to

@@ -51,6 +51,7 @@ def request(phase="run", **overrides):
         "schema": A.ADAPTER_SCHEMA,
         "phase": phase,
         "route": "subprocess.dispatch",
+        "project_id": P.PROJECT_ID,
         "harness": harness(),
         "work_order": work,
         "dispatch_id": dispatch,
@@ -80,7 +81,7 @@ class AdapterEnv:
             ),
             encoding="utf-8",
         )
-        store = StateStore.initialize(self.state)
+        store = StateStore.initialize(self.state, P.PROJECT_ID)
         if register:
             result = register_proof(
                 store,
@@ -155,6 +156,20 @@ class AdapterTranslationTests(unittest.TestCase):
             with self.subTest(mutation=list(mutation)):
                 with self.assertRaises(A.AdapterError):
                     A.translate_request(mutation)
+
+    def test_adapter_project_mismatch_launches_nothing(self):
+        with AdapterEnv() as env:
+            marker = env.root / "project-mismatch.txt"
+            bad = request(key="adapter-project", dispatch_id="adapter-dispatch-project")
+            bad["project_id"] = "other-project"
+            decision, code = env.run(bad, append_command(marker))
+            self.assertEqual((code, decision["decision"], decision["code"]), (10, "deny", "PROJECT_MISMATCH"))
+            self.assertFalse(marker.exists())
+            missing = request(key="adapter-project", dispatch_id="adapter-dispatch-project2")
+            del missing["project_id"]
+            decision2, code2 = env.run(missing, append_command(marker))
+            self.assertEqual((code2, decision2["decision"], decision2["code"]), (10, "deny", "BAD_PROJECT_ID"))
+            self.assertFalse(marker.exists())
 
     def test_adapter_requires_host_binding(self):
         bad = request()

@@ -65,11 +65,14 @@ def translate_request(request: Any) -> list[dict[str, Any]]:
     if not isinstance(request, dict):
         raise AdapterError("BAD_REQUEST")
     allowed = {
-        "schema", "phase", "route", "harness", "work_order", "dispatch_id",
-        "agent_id", "session", "call", "note",
+        "schema", "phase", "route", "project_id", "harness", "work_order",
+        "dispatch_id", "agent_id", "session", "call", "note",
     }
     if set(request) - allowed or request.get("schema") != ADAPTER_SCHEMA:
         raise AdapterError("BAD_REQUEST")
+    project_id = request.get("project_id")
+    if not isinstance(project_id, str) or not project_id:
+        raise AdapterError("BAD_PROJECT_ID")
     phase = request.get("phase")
     route = request.get("route")
     if route not in ROUTE_MAP:
@@ -127,6 +130,7 @@ def translate_request(request: Any) -> list[dict[str, Any]]:
         "origin": origin,
         "action": action,
         "dispatch_id": dispatch_id,
+        "project_id": project_id,
         "deliverable": deliverable,
         "agent": {"id": agent_id},
         "session": session,
@@ -140,7 +144,7 @@ def translate_request(request: Any) -> list[dict[str, Any]]:
         return [activation]
     delivery = {
         **{k: activation[k] for k in (
-            "schema", "origin", "dispatch_id", "deliverable", "agent", "session", "call", "harness"
+            "schema", "origin", "dispatch_id", "project_id", "deliverable", "agent", "session", "call", "harness"
         )},
         "phase": "delivery",
         "action": "deliver",
@@ -211,10 +215,20 @@ def dispatch(
         try:
             completed = subprocess.run(command, shell=False)
         except OSError as exc:
+            # The gate allowed delivery but no child process exists. Report a
+            # deny-shaped result so a host cannot mistake it for a started run;
+            # the permit stays started and must be reconciled by the operator.
             return {
-                **delivery_decision,
+                **_deny(
+                    "CHILD_SPAWN_FAILED",
+                    "the gate allowed delivery but the child process could not be started",
+                ),
                 "started": False,
                 "child_error": type(exc).__name__,
+                "gate_decision": delivery_decision.get("decision"),
+                "key": delivery_decision.get("key"),
+                "revision": delivery_decision.get("revision"),
+                "dispatch_id": delivery_decision.get("dispatch_id"),
             }, 3
         started = True
         child_exit = completed.returncode

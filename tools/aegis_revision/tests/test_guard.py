@@ -101,6 +101,28 @@ class GuardTests(unittest.TestCase):
             self.assertEqual(env.item("duplicate-deliverable")["revision"], 1)
             g.close()
 
+    def test_project_identity_must_match_store(self):
+        with Env() as env:
+            g = env.open_guard()
+            a = ev("project-deliverable", "work", "rev1")
+            a["project_id"] = "some-other-project"
+            r = g.activate(a)
+            self.assertEqual((r["decision"], r["code"]), ("deny", "PROJECT_MISMATCH"))
+            self.assertIsNone(env.item("project-deliverable"))
+            missing = ev("project-deliverable", "work", "rev1b")
+            del missing["project_id"]
+            self.assertEqual(g.activate(missing)["code"], "BAD_PROJECT_ID")
+            mismatch_seed = P._seed("seed-project-mismatch", "work", 1)
+            mismatch_seed["project_id"] = "another-project"
+            store = StateStore(env.state)
+            from tools.aegis_revision.admin import import_seed
+
+            result = import_seed(store, mismatch_seed)
+            store.close()
+            self.assertEqual(result["code"], "PROJECT_MISMATCH")
+            self.assertIsNone(env.item("seed-project-mismatch"))
+            g.close()
+
     def test_source_and_limits_proof_are_required(self):
         with Env() as env:
             g = env.open_guard()
@@ -528,6 +550,19 @@ class GuardTests(unittest.TestCase):
             self.assertEqual(len(counter.sends), 0)
             self.assertEqual(list(env.outbox.iterdir()), [])
             self.assertEqual(env.item("no-orphan-help")["revision"], 4)
+            g.close()
+
+    def test_expired_seed_sends_no_help_before_denial(self):
+        with Env() as env:
+            env.seed("expired-seed-deliverable", "work", 4, expires_at=int(time.time()) + 5)
+            counter = CounterTransport(FileHelpTransport(env.outbox))
+            g = env.open_guard(now=lambda: int(time.time()) + 100, help_transport=counter)
+            req = ev("expired-seed-deliverable", "work", "to5-expired", help_details=HELP)
+            result = g.activate(req)
+            self.assertEqual((result["decision"], result["code"]), ("deny", "SEED_EXPIRED"))
+            self.assertEqual(len(counter.sends), 0)
+            self.assertEqual(list(env.outbox.iterdir()), [])
+            self.assertEqual(env.item("expired-seed-deliverable")["revision"], 4)
             g.close()
 
     def test_hook_module_has_no_privileged_operations(self):

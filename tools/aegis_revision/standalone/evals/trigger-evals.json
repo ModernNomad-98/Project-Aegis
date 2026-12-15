@@ -1,0 +1,41 @@
+{
+  "skill": "automatic-revision-enforcement",
+  "description": "Trigger discrimination for the owner's revision-count rule: use for revision-count, stop, help, ruling, plan cap, host guard and install/upgrade questions; do not use to grant approval or design features.",
+  "overlaps_with": [
+    "agent-harness-architect",
+    "agent-tool-safety-guard",
+    "plan-of-record-author",
+    "scoped-approval-register",
+    "agentic-loop-designer"
+  ],
+  "cases": [
+    {
+      "id": "revision-stop-wins",
+      "prompt": "We are at revision five of this plan and the lead wants to keep going. What must happen first?",
+      "expected_skill": "automatic-revision-enforcement",
+      "should_not_trigger": [
+        "plan-of-record-author",
+        "scoped-approval-register"
+      ],
+      "reason": "The stop/help/ruling count rule owns this question; plan authorship and approval registration are separate."
+    },
+    {
+      "id": "harness-design-goes-elsewhere",
+      "prompt": "Design a governed agent harness with one mediation point and a fail-closed pre-flight ladder.",
+      "expected_skill": "agent-harness-architect",
+      "should_not_trigger": [
+        "automatic-revision-enforcement"
+      ],
+      "reason": "Designing the harness is agent-harness-architect; the revision rule is one control it must carry."
+    },
+    {
+      "id": "approval-request-goes-elsewhere",
+      "prompt": "Record the owner's approval for this deployment with scope and evidence.",
+      "expected_skill": "scoped-approval-register",
+      "should_not_trigger": [
+        "automatic-revision-enforcement"
+      ],
+      "reason": "This skill never grants approval; recording an approval is scoped-approval-register."
+    }
+  ]
+}
