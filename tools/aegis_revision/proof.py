@@ -242,6 +242,8 @@ def _seed(key: str, kind: str, revision: int) -> dict[str, Any]:
         "evidence": "reference proof seed evidence",
         "limits_proof": "prior limits recorded by reference proof",
         "source": AUTHORITY_SOURCE,
+        "call_hash": hashlib.sha256(f"reference-seed-call|{key}|{revision}".encode()).hexdigest(),
+        "expires_at": _now() + 7 * 86400,
     }
 
 
@@ -633,6 +635,78 @@ def run_reference_proof(host: str = HOST, adapter_version: str = __version__) ->
             else:
                 concurrent_ok = False
         record("concurrent_duplicates_one_start", bool(concurrent_ok), detail)
+
+        # 11. Resume and reassignment through the same guard, with session
+        # binding and one start.
+        guard = open_guard()
+        resume_key = "proof-resume"
+        first = _activation_event(resume_key, "work", _dispatch_id(resume_key, 1), session="session-a")
+        first_act = guard.activate(first)
+        wrong_session = _delivery_event(first)
+        wrong_session["session"] = "session-b"
+        wrong_session_result = guard.deliver(wrong_session)
+        moved = _activation_event(
+            resume_key,
+            "work",
+            _dispatch_id(resume_key, "moved"),
+            action="reassign",
+            previous_dispatch_id=first["dispatch_id"],
+            agent="agent-proof-2",
+            session="session-b",
+            origin="reassigned",
+        )
+        moved_result = guard.activate(moved)
+        old_delivery = guard.deliver(_delivery_event(first))
+        new_delivery_event = _delivery_event(moved)
+        new_delivery = guard.deliver(new_delivery_event)
+        second_delivery = guard.deliver(_delivery_event(moved))
+        moved_fp = call_fingerprint(
+            moved["agent"]["id"], moved["call"]["name"], moved["call"]["arguments"]
+        )
+        OperatorSession(guard.store).record_outcome(
+            resume_key, moved["dispatch_id"], moved_fp, "completed", "reference proof resumed outcome"
+        )
+        second_key = "proof-resume-2"
+        queued = _activation_event(
+            second_key, "work", _dispatch_id(second_key, 1), session="session-c", origin="queued"
+        )
+        queued_act = guard.activate(queued)
+        resume_event = _activation_event(
+            second_key,
+            "work",
+            queued["dispatch_id"],
+            action="resume",
+            origin="resumed",
+            session="session-c",
+        )
+        resume_event["call"] = json.loads(json.dumps(queued["call"]))
+        resume_result = guard.activate(resume_event)
+        queued_delivery = guard.deliver(_delivery_event(queued))
+        resume_after = guard.activate(resume_event)
+        record(
+            "resume_and_reassignment_checks",
+            first_act.get("decision") == "allow"
+            and wrong_session_result.get("decision") == "deny"
+            and wrong_session_result.get("code") == "DISPATCH_BINDING_MISMATCH"
+            and moved_result.get("decision") == "allow"
+            and moved_result.get("code") == "REASSIGNED"
+            and moved_result.get("revision") == 1
+            and old_delivery.get("decision") == "deny"
+            and new_delivery.get("decision") == "allow"
+            and new_delivery.get("code") == "START_AUTHORIZED"
+            and second_delivery.get("decision") == "deny"
+            and second_delivery.get("code") == "ALREADY_STARTED"
+            and guard.store.item(resume_key)["revision"] == 1
+            and queued_act.get("decision") == "allow"
+            and resume_result.get("decision") == "allow"
+            and resume_result.get("code") == "RESUME_OK"
+            and queued_delivery.get("decision") == "allow"
+            and queued_delivery.get("code") == "START_AUTHORIZED"
+            and resume_after.get("decision") == "deny"
+            and resume_after.get("code") == "ALREADY_STARTED",
+            f"wrong_session={wrong_session_result.get('code')} reassign={moved_result.get('code')} old={old_delivery.get('code')} new={new_delivery.get('code')} repeat={second_delivery.get('code')} resume={resume_result.get('code')} resume_after={resume_after.get('code')}",
+        )
+        guard.close()
 
         # Clean up the reference-only state root. It lives in the OS temp root
         # and was created only for this proof run (never inside a checkout).

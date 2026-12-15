@@ -95,6 +95,7 @@ class ReferenceProofTests(unittest.TestCase):
             "unregistered_host_denies",
             "plan_reopen_and_stop_at_five",
             "help_one_shot",
+            "resume_and_reassignment_checks",
         ):
             self.assertTrue(proof["checks"][name]["passed"], name)
         with Env(register=False) as env:

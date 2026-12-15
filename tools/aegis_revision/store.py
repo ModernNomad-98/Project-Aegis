@@ -131,6 +131,24 @@ CREATE TABLE hosts(
     PRIMARY KEY (host, host_version, adapter_version, adapter_digest, route, launch_config_digest)
 ) STRICT;
 
+CREATE TABLE imports(
+    key TEXT NOT NULL,
+    revision INTEGER NOT NULL,
+    call_hash TEXT NOT NULL,
+    evidence TEXT NOT NULL,
+    limits_proof TEXT NOT NULL,
+    source TEXT NOT NULL,
+    expires_at INTEGER NOT NULL,
+    seed_digest TEXT NOT NULL,
+    imported_at INTEGER NOT NULL,
+    PRIMARY KEY (key, revision)
+) STRICT;
+
+CREATE TRIGGER imports_no_update BEFORE UPDATE ON imports
+BEGIN SELECT RAISE(ABORT, 'imports are immutable'); END;
+CREATE TRIGGER imports_no_delete BEFORE DELETE ON imports
+BEGIN SELECT RAISE(ABORT, 'imports are immutable'); END;
+
 CREATE TRIGGER items_no_delete BEFORE DELETE ON items
 BEGIN SELECT RAISE(ABORT, 'retain item lineage'); END;
 CREATE TRIGGER items_no_shrink BEFORE UPDATE ON items
@@ -206,10 +224,21 @@ class StateStore:
             self.conn.execute("PRAGMA synchronous=FULL")
             self.conn.execute("PRAGMA foreign_keys=ON")
             version = self.conn.execute("PRAGMA user_version").fetchone()[0]
+            quick = self.conn.execute("PRAGMA quick_check").fetchone()
+            tables = {
+                row[0]
+                for row in self.conn.execute(
+                    "SELECT name FROM sqlite_master WHERE type='table'"
+                ).fetchall()
+            }
         except sqlite3.Error as exc:
             self.close()
             raise StoreError("BAD_STORE") from exc
-        if version != SCHEMA_VERSION:
+        required = {
+            "items", "aliases", "permits", "log", "audit", "help", "rulings",
+            "hosts", "imports",
+        }
+        if version != SCHEMA_VERSION or not quick or quick[0] != "ok" or not required.issubset(tables):
             self.close()
             raise StoreError("BAD_STORE")
 

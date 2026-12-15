@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 import sqlite3
 import time
 from typing import Any
@@ -31,6 +32,7 @@ PROOF_REQUIRED_CHECKS = (
     "unregistered_host_denies",
     "plan_reopen_and_stop_at_five",
     "help_one_shot",
+    "resume_and_reassignment_checks",
 )
 
 
@@ -57,7 +59,7 @@ def import_seed(store: StateStore, seed: Any, now: int | None = None) -> dict[st
         return _error("BAD_SEED", f"seed schema must be {SEED_SCHEMA}")
     allowed = {
         "schema", "key", "kind", "revision", "aliases", "evidence",
-        "limits_proof", "source", "frozen", "expires_at", "note",
+        "limits_proof", "source", "frozen", "expires_at", "call_hash", "note",
     }
     if set(seed) - allowed:
         return _error("BAD_SEED", "unknown seed fields")
@@ -78,8 +80,13 @@ def import_seed(store: StateStore, seed: Any, now: int | None = None) -> dict[st
     source = seed.get("source")
     if not all(isinstance(v, str) and v.strip() and len(v) <= 4000 for v in (evidence, limits_proof, source)):
         return _error("BAD_SEED", "evidence, limits_proof and source are required")
+    call_hash = seed.get("call_hash")
+    if not isinstance(call_hash, str) or re.fullmatch(r"[0-9a-f]{64}", call_hash) is None:
+        return _error("BAD_SEED", "call_hash must be the exact 64-hex prior call hash")
     expires_at = seed.get("expires_at")
-    if expires_at is not None and (type(expires_at) is not int or expires_at <= now):
+    if type(expires_at) is not int:
+        return _error("BAD_SEED", "expires_at is required (future Unix seconds)")
+    if expires_at <= now:
         return _error("SEED_EXPIRED", "seed has expired")
     frozen = seed.get("frozen", False)
     if type(frozen) is not bool:
@@ -185,7 +192,7 @@ def import_seed(store: StateStore, seed: Any, now: int | None = None) -> dict[st
                         canonical,
                         revision,
                         "seed:" + seed_digest[:48],
-                        "seed:" + seed_digest,
+                        call_hash,
                         kind,
                         "imported",
                         source,
@@ -194,6 +201,21 @@ def import_seed(store: StateStore, seed: Any, now: int | None = None) -> dict[st
                         now,
                     ),
                 )
+            conn.execute(
+                "INSERT OR IGNORE INTO imports(key,revision,call_hash,evidence,limits_proof,"
+                "source,expires_at,seed_digest,imported_at) VALUES(?,?,?,?,?,?,?,?,?)",
+                (
+                    canonical,
+                    revision,
+                    call_hash,
+                    evidence,
+                    limits_proof,
+                    source,
+                    expires_at,
+                    seed_digest,
+                    now,
+                ),
+            )
             conn.execute(
                 "INSERT INTO audit(at,key,revision,dispatch_id,action,detail) VALUES(?,?,?,?,?,?)",
                 (
@@ -316,9 +338,15 @@ def validate_proof(proof: Any, *, require_live: bool = True) -> str | None:
         entry = checks.get(name)
         if not isinstance(entry, dict) or entry.get("passed") is not True:
             return "PROOF_INCOMPLETE"
+        evidence = entry.get("evidence")
+        if not isinstance(evidence, str) or not evidence.strip() or len(evidence) > 4000:
+            return "PROOF_INCOMPLETE"
     for name, entry in checks.items():
         if not isinstance(entry, dict) or entry.get("passed") is not True:
             return "PROOF_FAILED"
+        evidence = entry.get("evidence")
+        if not isinstance(evidence, str) or not evidence.strip() or len(evidence) > 4000:
+            return "PROOF_INCOMPLETE"
     return None
 
 

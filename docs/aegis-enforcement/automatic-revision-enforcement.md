@@ -4,9 +4,10 @@
 MONITOR records 7742445271, 7742581361, 7742766606.
 **Worktree:** `rev-enf-impl-20261215`, base
 `ca2502525ac3f5d5894c82cb56dbc161851570ae`.
-**Status:** R1 framework implementation complete locally; not merged, not
-pushed, no host live-proven, no host hook installed. Independent conformance
-and host-runtime review are in progress.
+**Status:** R1 framework implementation committed locally (e7872c44) and R2
+review-response/integration changes in progress; not merged, not pushed, no
+host live-proven, no host hook installed. Independent conformance and
+host-runtime review are in progress.
 
 ## The enforcement build's own count
 
@@ -14,8 +15,8 @@ and host-runtime review are in progress.
 | --- | --- |
 | Stable key | `aegis-automatic-revision-enforcement` |
 | Kind | `work` |
-| Count at R1 | 1 |
-| R1 scope | shared rule, core state machine, atomic count store, host-adapter contract, host/proof integration, tests |
+| Count at R1 | 1 (`e7872c44b0e11585d6c92c0e3867d97b24197dca`) |
+| Count at R2 | 2 (review-response changes: session binding, preflight ordering, seed call-hash/expiry provenance, proof-check evidence, executable subprocess-supervisor adapter, contract consistency; plus integration follow-ups in this revision) |
 | Next action | independent review/conformance findings and any counted follow-up revision |
 
 The host operator imports verified counts with the operator CLI; this file is
@@ -76,8 +77,10 @@ python -B -m unittest discover -s tools/aegis_revision/tests -p "test_*.py" -v
 python -B -m tools.aegis_revision proof --out <temp-proof.json>
 ```
 
-RST evidence: local suite ran 50 tests, all passing; reference proof overall
-pass with all ten checks true and `live_proof: false`.
+R1 evidence: local suite ran 50 tests, all passing; reference proof overall
+pass with ten checks true and `live_proof: false`. R2 runs the expanded suite
+(adapter plus session/preflight/seed tests) and the reference proof adds the
+resume/reassignment check.
 
 ## Not checked / not claimed
 

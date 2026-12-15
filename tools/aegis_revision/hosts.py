@@ -34,6 +34,14 @@ HOSTS: dict[str, dict[str, object]] = {
         "reason": "the reference proof exercises the guard; it is not a live host proof and must not be registered as one",
         "constraints": (),
     },
+    "subprocess-supervisor": {
+        "runtime": "tools/aegis_revision/adapter.py (aegis.host-dispatch/1)",
+        "status": "unverified",
+        "installed": False,
+        "verified_routes": [],
+        "reason": "executable adapter shipped and tested; not wired into a named host and no independent live proof is registered",
+        "constraints": (),
+    },
     "claude-code": {
         "runtime": "Claude Code CLI / VS Code extension",
         "status": "unverified",

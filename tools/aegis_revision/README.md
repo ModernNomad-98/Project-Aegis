@@ -29,6 +29,10 @@ The **authoritative host-adapter contract is
 # Exit: 0 allow, 10 deny, 2 usage, 3 internal. Every non-zero exit is a deny.
 python -P -m tools.aegis_revision.hook --state S --policy P [--help-outbox DIR]
 
+# Executable host adapter (subprocess-supervisor pattern): gate, then launch.
+python -m tools.aegis_revision.adapter --state S --policy P --request REQ.json \
+  [--help-outbox DIR] [--record-outcome] -- <child command...>
+
 # Operator-only commands (never reachable through the hook).
 python -m tools.aegis_revision init-state --state S
 python -m tools.aegis_revision import-seed --state S --seed SEED.json
@@ -82,6 +86,10 @@ patterns/ruling verification mode. Looser policy is rejected.
 - `install.py` — repository-local rule/guard install, upgrade and doctor.
 - `hosts.py` — informational host status (DSH unverified).
 - `hook.py` / `cli.py` — agent-callable hook and operator CLI.
+- `adapter.py` — executable subprocess-supervisor host adapter: translates
+  `aegis.host-dispatch/1` requests, applies an explicit route map, calls the
+  hook and launches the child agent process only after a delivery allow. It is
+  not wired into a named host and is not live-proven.
 - `CONTRACT.md`, `shared-rule.md` — host contract and canonical shared rule.
 
 ## Install and upgrade

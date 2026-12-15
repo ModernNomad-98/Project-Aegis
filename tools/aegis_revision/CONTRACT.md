@@ -123,13 +123,18 @@ signature.
 
 The operator imports a verified work order (schema
 `aegis.revision-seed/1`) with `key`, `kind`, `revision` (highest reserved
-count, 1–7), `evidence`, `limits_proof`, `source`, optional `aliases`,
-`frozen` and `expires_at`. Import never lowers a count:
-existing higher → `ALREADY_AHEAD`; equal → `RECONCILED`;
-existing lower → advances to the verified count (log records the imported
-revision) while keeping all prior lineage. Missing/conflicting state is a hold
-(`RECONCILE`), never a reset to zero. Seeds cannot be supplied by the agent
-path.
+count, 1–7), `evidence`, `limits_proof`, `source`, the exact prior
+`call_hash` (64 lowercase hex), a future `expires_at` (Unix seconds), and
+optional `aliases` and `frozen`. The import is recorded in the immutable
+`imports` table with the call hash, evidence, prior limits, source, expiry and
+seed digest. Import never lowers a count: existing higher → `ALREADY_AHEAD`;
+equal → `RECONCILED`; existing lower → advances to the verified count (the log
+records the imported revision with the exact call hash) while keeping all prior
+lineage. A missing/expired call hash, an expired seed, or a conflicting kind is
+rejected. Once the latest imported evidence expires, activation and delivery are
+denied with `SEED_EXPIRED` until the operator reconciles/re-imports. The log's
+seed revision is a verified import record, not a locally fabricated start.
+Seeds cannot be supplied by the agent path.
 
 ## 4. Host request: the canonical revision event
 
@@ -160,7 +165,7 @@ count, kind, phase, proof or ruling.
   "limits_proof": "earlier limits checked; no outstanding stop",
   "ruling": null,
   "help": null,
-  "expires_at": 0
+  "expires_at": 1893456000
 }
 ```
 
@@ -193,8 +198,13 @@ Fields:
   `min(now + policy.permit_ttl_seconds, expires_at)`.
 
 A **delivery** event repeats the exact activation facts (dispatch id, call
-fingerprint, agent, harness bindings, key/kind); `source`, `limits_proof`,
-`ruling` and `help` are not re-read at delivery.
+fingerprint, agent, **session**, harness bindings, key/kind); `source`,
+`limits_proof`, `ruling` and `help` are not re-read at delivery. The session
+is part of the binding, so a different session cannot start or resume a
+reserved permit. A cold resume in a new session must first use the explicit
+`reassign` action on the unstarted permit (no count change); resume in the same
+session reuses the existing unstarted permit, and a started permit is never
+resumed or reassigned.
 
 ## 5. Decision and exit contract
 
@@ -218,7 +228,9 @@ frozen kind, or release beyond max), `STOP_ASK_CODEX` (strict kind above 4),
 `ALREADY_STARTED`, `DISPATCH_BINDING_MISMATCH`, `NO_RESERVATION`,
 `DISPATCH_CLOSED`, `DISPATCH_ID_CONFLICT`, `ALIAS_CONFLICT`,
 `AMBIGUOUS_DELIVERABLE`, `KIND_MISMATCH`, `SOURCE_NOT_VERIFIED`,
-`MISSING_STATE`, `BAD_STATE`, `DISPATCH_STATE_UNAVAILABLE`.
+`MISSING_STATE`, `BAD_STATE`, `DISPATCH_STATE_UNAVAILABLE`, `SEED_EXPIRED`,
+`UNMAPPED_ROUTE`, `UNSUPPORTED_PHASE`, `UNSUPPORTED_ORIGIN`,
+`ROUTE_HARNESS_MISMATCH`.
 
 Hook exit codes (existing Aegis guard habit): `0` allow, `10` deny,
 `2` usage error, `3` internal error. **Every non-zero exit, timeout, crash or
@@ -280,6 +292,14 @@ The request payload contains only the four fields, key, kind, revision and
 request id — no `created_at`, arguments or private data. A queued/duplicate
 activation returns `COUNT_OK_IDEMPOTENT` without sending again.
 
+**Disclosed race.** The one-shot transport send happens in preflight, before
+the reservation transaction commits, so a concurrent state change or commit
+failure can leave an outbox request with no revision-5 reservation. The request
+id is derived from `(key, revision)`, so a retry reuses the same id and never
+creates a second request; the count is not consumed and the operator can see
+that one request exists without a reservation. This is the deliberate
+fail-closed alternative to reserving a count without a delivered help request.
+
 The shipped `FileHelpTransport` writes a host-owned outbox file; it is a
 durable handoff point, not delivery to Codex. A production host must connect
 that outbox (or a custom idempotent transport) to the project's configured
@@ -288,6 +308,11 @@ the host must not claim the automatic stop-and-help requirement is met.
 
 ## 7. Outcomes, pending work and reconciliation
 
+- Reassignment moves the session as well as agent, call and host bindings; a
+  cold resume in a new host session therefore requires the explicit reassign
+  action on the unstarted permit. Resuming in the bound session reuses the
+  unstarted permit. A started permit can never be resumed or reassigned; its
+  outcome must be recorded first.
 - A successful delivery transitions the permit `reserved → started`. A
   started permit blocks the next revision until the host records its exact
   outcome. `OperatorSession.record_outcome(key, dispatch_id, fingerprint,
@@ -327,7 +352,8 @@ Proof document `aegis.revision-live-proof/1` must set `live_proof: true`,
   `positive_control_one_start`, `restart_preserves_state`,
   `concurrent_duplicates_one_start`, `missing_guard_denies`,
   `missing_state_denies`, `unregistered_host_denies`,
-  `plan_reopen_and_stop_at_five`, `help_one_shot`.
+  `plan_reopen_and_stop_at_five`, `help_one_shot`,
+  `resume_and_reassignment_checks`.
 - `routes`: a list of route entries. Each entry has a concrete `route` (never
   `*`) and `phases` evidence for **every** required phase:
   `activation`, `delivery`, `direct`, `nested`, `reassignment`,
@@ -359,10 +385,12 @@ results are a **reference proof**, not a host live proof.
 ## 9. State store, invariants and privacy
 
 - SQLite, schema version 1 (`PRAGMA user_version=1`), tables `items`,
-  `aliases`, `permits`, `log`, `audit`, `help`, `rulings`, `hosts`.
-  All count changes occur under `BEGIN IMMEDIATE` with `busy_timeout=5000`
-  and `synchronous=FULL`; one transaction covers the high-water check, permit
-  validation, target reservation, append-only log and help record.
+  `aliases`, `permits`, `log`, `audit`, `help`, `rulings`, `hosts`,
+  `imports`. Opening runs `PRAGMA quick_check` and verifies the required
+  tables as well as the schema version. All count changes occur under
+  `BEGIN IMMEDIATE` with `busy_timeout=5000` and `synchronous=FULL`; one
+  transaction covers the high-water check, permit validation, target
+  reservation, append-only log and help record.
 - Triggers reject deleting items/log/audit/help/rulings/permits/aliases/hosts,
   lowering an item revision, changing an item key/kind, unfreezing, editing
   immutable log/audit/rulings content, and shrinking a permit lineage.
@@ -380,8 +408,11 @@ results are a **reference proof**, not a host live proof.
   the four validated fields and goes only to the configured help channel.
   Nothing uploads state; projects do not share stores.
 - Policy files are data, not code: strict JSON, unknown fields rejected,
-  limits may only tighten. A policy cannot add a kind, add an authority
-  pattern, lower helpers, or change a plan cap upward.
+  limits may only tighten. A policy selects the allowed authority-source
+  patterns and the ruling verification mode, but it cannot add a kind, lower
+  stops, raise caps, unfreeze an item or add a helper point. The installer's
+  `--authority-source-regex` option is how an operator configures the
+  authority-source pattern for a new install.
 
 ## 10. Installation, upgrades and standalone skills
 
@@ -414,6 +445,74 @@ the install/upgrade command for the executable copy. Standalone skill
 `.claude/skills/automatic-revision-enforcement/` carries the rule, contract and
 a runnable vendored copy for a skill-only installation.
 
+## 10a. Executable host adapter: subprocess supervisor
+
+The shipped executable adapter is `tools/aegis_revision/adapter.py`
+(`python -m tools.aegis_revision.adapter`). It is a real host-adapter pattern
+for a host that can make this supervisor the only launch path for its agent
+processes. It is **not wired into DSH, Claude Code, Codex CLI or any other named
+host by this build**, and no route is live-proven until the operator wires it
+and an independent tester proves the exact route bindings.
+
+Request translation and route map:
+
+```json
+{
+  "schema": "aegis.host-dispatch/1",
+  "phase": "run",
+  "route": "subprocess.dispatch",
+  "harness": {
+    "host": "subprocess-supervisor",
+    "host_version": "supervisor-1",
+    "adapter_version": "0.1.0",
+    "adapter_digest": "<64 hex>",
+    "route": "subprocess.dispatch",
+    "launch_config_digest": "<64 hex>"
+  },
+  "work_order": {
+    "key": "stable-deliverable-key",
+    "kind": "work",
+    "origin": "direct",
+    "source": "authority reference",
+    "limits_proof": "earlier limits checked"
+  },
+  "dispatch_id": "host-stable-dispatch-id",
+  "agent_id": "host-agent-id",
+  "session": "host-session-id",
+  "call": {"name": "host-launch-tool", "arguments": {}}
+}
+```
+
+- `phase`: `activation` (queue/assign only), `delivery` (start an already
+  reserved permit) or `run` (activation, then delivery, then launch).
+- `route`: must be in the adapter's explicit `ROUTE_MAP`
+  (`subprocess.dispatch`), and the harness route must equal it. An unmapped
+  route, unsupported phase/origin/action or mismatched route binding is denied
+  before any child process is created.
+- `work_order.origin` must be one of `direct`, `issue-only`, `nested`,
+  `reassigned`, `aliased`, `queued`, `resumed`, `handoff`.
+- `work_order.action` may be `revise` (default), `resume`, `reassign` or
+  `handoff`; reassignment requires `previous_dispatch_id`.
+- The adapter builds the canonical activation/delivery event(s) from this
+  trusted host request and calls the same agent-callable hook decision path.
+  The model's text never fills these fields.
+
+Launch rule: the child command is executed with `shell=False` only after the
+delivery decision is `allow` and only if a command was supplied. A deny, a
+missing guard/state, an unmapped route or a malformed request never creates the
+child process. `--record-outcome` makes the host supervisor record the child's
+exit outcome (`completed` on exit 0, `failed` otherwise) through the operator
+session; without it the started permit blocks the next revision until the host
+reports an outcome. The adapter prints the decision JSON; a denied gate exits
+10, an allowed gate exits 0 (or 1 when the child itself exits non-zero).
+
+This adapter is the "host owns the only launch path" pattern in executable form;
+the host operator must route every covered launch through it and must register
+live proof for the route. Unit tests in `tests/test_adapter.py` exercise the
+positive launch, 5→6 and 7→8 denials with zero children, help/missing-state
+denial with zero children, queued delivery, cold-resume delivery and concurrent
+duplicate calls producing one child.
+
 ## 11. Commands
 
 All commands use standard-library Python 3.11+ (tested on 3.14.7) and no
@@ -422,6 +521,10 @@ network unless GitHub ruling verification is configured.
 ```text
 # agent-callable dispatch gate (state/policy are operator-fixed paths)
 python -P -m tools.aegis_revision.hook --state S --policy P [--help-outbox DIR]
+
+# executable host adapter: gate and then launch the child only on an exact allow
+python -m tools.aegis_revision.adapter --state S --policy P --request REQ.json \
+  [--help-outbox DIR] [--record-outcome] -- <child command...>
 
 # operator-only commands (never exposed by the hook)
 python -m tools.aegis_revision init-state --state S
@@ -455,9 +558,11 @@ their own live-proof evidence and not reuse these tests as proof.
 
 ## 13. Not claimed / remaining integration
 
-- No live host proof is registered for DSH, Claude Code, Codex CLI or any other
-  host by this build. Each host route stays unverified until independently
-  proven.
+- No live host proof is registered for DSH, Claude Code, Codex CLI, the
+  subprocess-supervisor adapter or any other host by this build. Each host route
+  stays unverified until wired by its operator and independently proven. The
+  executable adapter is shipped and tested, but it is not connected to a named
+  host by this build.
 - No global install, no host settings/plugin change, no change to protected
   paths, gates, publication or merge authority is made by this build.
 - The operator/agent separation for same-OS-user installs depends on host ACL or

@@ -485,6 +485,51 @@ class GuardTests(unittest.TestCase):
             mismatch = env.seed("conflict-seed", "work", 2)
             self.assertEqual(mismatch["code"], "KIND_MISMATCH")
 
+    def test_session_binding_and_cold_resume_require_explicit_reassign(self):
+        with Env() as env:
+            g = env.open_guard()
+            original = ev("session-deliverable", "work", "rev1", session="session-a")
+            self.assertEqual(g.activate(original)["decision"], "allow")
+            wrong_session = P._delivery_event(original)
+            wrong_session["session"] = "session-b"
+            self.assertEqual(g.deliver(wrong_session)["code"], "DISPATCH_BINDING_MISMATCH")
+            resume_new_session = ev(
+                "session-deliverable", "work", "rev1", session="session-b",
+                origin="resumed", action="resume",
+            )
+            resume_new_session["call"] = json.loads(json.dumps(original["call"]))
+            self.assertEqual(g.activate(resume_new_session)["code"], "DISPATCH_BINDING_MISMATCH")
+            moved = ev(
+                "session-deliverable", "work", "moved", agent="agent-other", session="session-b",
+                origin="reassigned", action="reassign", previous_dispatch_id=original["dispatch_id"],
+            )
+            reassigned = g.activate(moved)
+            self.assertEqual((reassigned["decision"], reassigned["code"], reassigned["revision"]), ("allow", "REASSIGNED", 1))
+            self.assertEqual(env.item("session-deliverable")["revision"], 1)
+            self.assertEqual(g.deliver(P._delivery_event(original))["code"], "NO_RESERVATION")
+            self.assertEqual(g.deliver(P._delivery_event(moved))["code"], "START_AUTHORIZED")
+            g.close()
+
+    def test_invalid_source_or_expired_permit_sends_no_help(self):
+        with Env() as env:
+            env.seed("no-orphan-help", "work", 4)
+            counter = CounterTransport(FileHelpTransport(env.outbox))
+            g = env.open_guard(help_transport=counter)
+            bad_source = ev(
+                "no-orphan-help", "work", "bad-source", help_details=HELP,
+                authority_source="https://example.invalid/not-authorized",
+            )
+            r = g.activate(bad_source)
+            self.assertEqual((r["decision"], r["code"]), ("deny", "SOURCE_NOT_VERIFIED"))
+            expired = ev("no-orphan-help", "work", "expired", help_details=HELP)
+            expired["expires_at"] = 1
+            r2 = g.activate(expired)
+            self.assertEqual((r2["decision"], r2["code"]), ("deny", "BAD_EXPIRES_AT"))
+            self.assertEqual(len(counter.sends), 0)
+            self.assertEqual(list(env.outbox.iterdir()), [])
+            self.assertEqual(env.item("no-orphan-help")["revision"], 4)
+            g.close()
+
     def test_hook_module_has_no_privileged_operations(self):
         import tools.aegis_revision.hook as hook
 

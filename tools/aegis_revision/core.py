@@ -403,6 +403,7 @@ class RevisionGuard:
         return (
             permit["hash"] == ev.fingerprint
             and permit["agent_id"] == ev.agent_id
+            and permit["session"] == ev.session
             and permit["host"] == ev.host
             and permit["host_version"] == ev.host_version
             and permit["adapter_version"] == ev.adapter_version
@@ -415,6 +416,14 @@ class RevisionGuard:
     # Read-only preflight for a ruling (network verification happens here,
     # outside the write lock; the write transaction re-validates freshness)
     # ------------------------------------------------------------------
+    @staticmethod
+    def _seed_expired(conn: sqlite3.Connection, key: str, now: int) -> bool:
+        row = conn.execute(
+            "SELECT expires_at FROM imports WHERE key=? ORDER BY revision DESC LIMIT 1",
+            (key,),
+        ).fetchone()
+        return row is not None and row["expires_at"] <= now
+
     def _resolve_name(self, conn: sqlite3.Connection, key: str) -> str:
         seen = set()
         current = key
@@ -492,7 +501,12 @@ class RevisionGuard:
         if candidates:
             canonical = next(iter(candidates))
             item = conn.execute("SELECT * FROM items WHERE key=?", (canonical,)).fetchone()
-            if item is None or item["kind"] != ev.kind or item["active_revision"] is not None:
+            if (
+                item is None
+                or item["kind"] != ev.kind
+                or item["active_revision"] is not None
+                or item["frozen"]
+            ):
                 return None
             high = item["revision"]
         else:
@@ -584,6 +598,37 @@ class RevisionGuard:
         requirement: RulingExpectation | None = None
         help_plan: HelpPlan | None = None
         if ev.action == "revise":
+            # Validate source and limits before any ruling fetch or help send.
+            if ev.source is None or not self.policy.authority_source_ok(ev.source):
+                return decision(
+                    allow=False,
+                    code="SOURCE_NOT_VERIFIED",
+                    reason="the authority source does not match the configured authority pattern",
+                    phase="activation",
+                    key=ev.key,
+                    kind=ev.kind,
+                    dispatch_id=ev.dispatch_id,
+                )
+            if ev.limits_proof is None or not ev.limits_proof.strip():
+                return decision(
+                    allow=False,
+                    code="LIMITS_PROOF_REQUIRED",
+                    reason="earlier limits must be checked and recorded before a revision",
+                    phase="activation",
+                    key=ev.key,
+                    kind=ev.kind,
+                    dispatch_id=ev.dispatch_id,
+                )
+            if ev.expires_at is not None and ev.expires_at <= now:
+                return decision(
+                    allow=False,
+                    code="BAD_EXPIRES_AT",
+                    reason="the reservation expiry is not in the future; nothing reserved",
+                    phase="activation",
+                    key=ev.key,
+                    kind=ev.kind,
+                    dispatch_id=ev.dispatch_id,
+                )
             requirement = self._preflight_ruling(ev)
             if requirement is not None:
                 if self.ruling_verifier is None:
@@ -722,6 +767,16 @@ class RevisionGuard:
                         reason="no reserved revision exists for this dispatch; no start",
                         phase="delivery",
                         key=canonical,
+                        dispatch_id=ev.dispatch_id,
+                    )
+                if self._seed_expired(conn, canonical, now):
+                    return decision(
+                        allow=False,
+                        code="SEED_EXPIRED",
+                        reason="the imported work-order evidence has expired; no start",
+                        phase="delivery",
+                        key=canonical,
+                        revision=permit["revision"],
                         dispatch_id=ev.dispatch_id,
                     )
                 if not self._same_binding(permit, ev):
@@ -938,6 +993,15 @@ class RevisionGuard:
                 reason="the deliverable or alias resolution conflicts; nothing reserved",
                 phase="activation",
                 key=ev.key,
+                dispatch_id=ev.dispatch_id,
+            )
+        if self._seed_expired(conn, canonical, now):
+            return decision(
+                allow=False,
+                code="SEED_EXPIRED",
+                reason="the imported work-order evidence has expired; reconcile before any revision",
+                phase="activation",
+                key=canonical,
                 dispatch_id=ev.dispatch_id,
             )
         kind = ev.kind
