@@ -1,0 +1,9 @@
+{
+  "schema": "aegis.revision-seed/1",
+  "key": "aegis-automatic-revision-enforcement",
+  "kind": "work",
+  "revision": 1,
+  "evidence": "R1 automatic revision enforcement framework implementation on branch rev-enf-impl-20261215 base ca2502525ac3f5d5894c82cb56dbc161851570ae; MONITOR 7746478850",
+  "limits_proof": "Existing review-economy, operating-mode and plan limits remain in force; no prior revision of this deliverable is claimed beyond R1.",
+  "source": "MONITOR 7746478850 (https://github.com/ModernNomad-98/Project-Aegis/issues/1352#issuecomment-7746478850)"
+}
