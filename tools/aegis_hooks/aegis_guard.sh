@@ -667,8 +667,108 @@ if command -v realpath >/dev/null 2>&1; then
     fi
 fi
 RP_RESOLVED=''
+# Windows 8.3 short names: MSYS realpath preserves the short spelling, so
+# ".claude/SETTIN~1.JSO" would be compared literally and the protected file's
+# alias would be allowed.  cygpath -l prints the long Windows name; convert it
+# back to a POSIX path and resolve that.  The host test runs first, so a pure
+# POSIX host spawns neither awk nor tr and a name like "a~1" keeps its old
+# behaviour.  On a Windows/MSYS host the expansion is mandatory: a missing,
+# failing or non-expanding cygpath, and a missing or failing tr/awk in the
+# detection pipeline, are resolution failures and resolve_path fails closed.
+# A guard that has already seen an 8.3-shaped component must never fall through
+# to the literal comparison.
+RP_WINDOWS_HOST=0
+case "$(uname -s 2>/dev/null || :)" in
+    MINGW*|MSYS*|CYGWIN*) RP_WINDOWS_HOST=1 ;;
+esac
+# The Windows environment marker is independent of uname and cygpath, so a
+# minimal MSYS shell whose PATH lacks both still fails closed rather than open.
+if [ "${OS:-}" = "Windows_NT" ]; then
+    RP_WINDOWS_HOST=1
+fi
+if [ "$RP_WINDOWS_HOST" -eq 0 ] && command -v cygpath >/dev/null 2>&1; then
+    # A POSIX-layer shell that ships cygpath is a Windows environment too.
+    RP_WINDOWS_HOST=1
+fi
+# An 8.3 component is a 1-6 character base, "~", a collision tail of ASCII
+# letters or digits, and an optional extension of at most 3 characters.  Windows
+# runs out of one-digit tails after ~9 and continues with letters (for example
+# SETTIN~A.JSO), so the tail alphabet is [0-9A-Za-z]; matching only digits misses
+# those spellings.  The earlier *~[0-9]* test matched ordinary long names such
+# as "archive~2024.txt"; those still never take the cygpath branch.  A component
+# is compared after the normalisation Windows applies to the same file: a
+# trailing dot or space is ignored and an alternate data stream suffix (`:name`)
+# does not change the file the spelling names.
+# Returns 0 for a match, 1 for no match, and 2 when the detection pipeline cannot
+# run.  A tool failure is never "not an 8.3 component": resolve_path turns 2 into
+# a typed resolution failure on a Windows/MSYS host.
+rp_has_83_component() {
+    case "$1" in
+        *~*) ;;
+        *) return 1 ;;
+    esac
+    if ! command -v tr >/dev/null 2>&1 || ! command -v awk >/dev/null 2>&1; then
+        return 2
+    fi
+    rp_83_norm=$(printf '%s\n' "$1" | tr '\\' '/') || return 2
+    printf '%s\n' "$rp_83_norm" | awk -F/ '
+        {
+            for (i = 1; i <= NF; i++) {
+                name = $i
+                sub(/[ .]+$/, "", name)
+                sub(/:.*$/, "", name)
+                sub(/[ .]+$/, "", name)
+                if (name ~ /^[^~.:]{1,6}~[0-9A-Za-z]+(\.[^~.:]{1,3})?$/) exit 0
+            }
+            exit 1
+        }
+    '
+    rp_83_rc=$?
+    case "$rp_83_rc" in
+        0) return 0 ;;
+        1) return 1 ;;
+        *) return 2 ;;
+    esac
+}
+# rp_expand_83 sets RP_EXPANDED from cygpath, and fails when any step cannot
+# prove an expansion.  The caller re-checks the result, so a cygpath that
+# returns the unresolved short spelling is also a failure.
+rp_expand_83() {
+    RP_EXPANDED=''
+    command -v cygpath >/dev/null 2>&1 || return 1
+    rp_win=$(cygpath -w -l -- "$1" 2>/dev/null) || return 1
+    [ -n "$rp_win" ] || return 1
+    rp_unix=$(cygpath -u -- "$rp_win" 2>/dev/null) || return 1
+    [ -n "$rp_unix" ] || return 1
+    RP_EXPANDED=$rp_unix
+    return 0
+}
 resolve_path() {
     RP_RESOLVED=''
+    if [ "$#" -ne 1 ]; then
+        # The callers pass exactly one path; silently dropping extra arguments
+        # could hide the path that is actually resolved.
+        return 1
+    fi
+    rp_input=$1
+    if [ "$RP_WINDOWS_HOST" -eq 1 ]; then
+        rp_has_83_component "$rp_input"
+        rp_has_rc=$?
+        case "$rp_has_rc" in
+            0)
+                if ! rp_expand_83 "$rp_input"; then
+                    return 1
+                fi
+                rp_has_83_component "$RP_EXPANDED"
+                rp_has_rc=$?
+                [ "$rp_has_rc" -eq 1 ] || return 1
+                rp_input=$RP_EXPANDED
+                ;;
+            1) ;;
+            *) return 1 ;;
+        esac
+    fi
+    set -- "$rp_input"
     if ! command -v realpath >/dev/null 2>&1; then
         return 1
     fi
