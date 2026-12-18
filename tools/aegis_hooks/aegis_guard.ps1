@@ -910,7 +910,13 @@ function Invoke-GuardPort {
 
     if (Test-OrdinalEquals $tool 'Bash') {
         $hasCommand = $toolInput.ContainsKey('command')
-        $command = if ($hasCommand) { $toolInput['command'] } else { $null }
+        # Assign directly from the hashtable index. An if-expression used as the
+        # value enumerates a one-element array through the pipeline and unwraps
+        # it to a string, which would let ["git status"] take the string branch
+        # that the sh port denies as an array. Keep the raw value so the type
+        # check below sees System.Object[] and refuses it.
+        $command = $null
+        if ($hasCommand) { $command = $toolInput['command'] }
         if ($null -eq $command) {
             Write-DecisionObject 'deny' 'Bash requires a command in the line-file allow list' $policy.sha256
         }
