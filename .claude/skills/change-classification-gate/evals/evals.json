@@ -66,6 +66,20 @@
           "Treats trimming an oversized working change and staging only the fix as in-flight change hygiene, not pre-work risk classification; does not emit a change-class routing verdict."
         ]
       }
+    },
+    {
+      "id": "local-only-claim-vs-hosted-requirement",
+      "type": "should_trigger",
+      "prompt": "The coding agent says there is no CI because the project is 'local-only', so it wants to skip CI. Our approved requirements say customers sign in to a hosted web app with accounts, running on our server. What class is this change, and can the release proceed?",
+      "expect": {
+        "triggers": true,
+        "assertions": [
+          "Classifies hosting applicability from the approved requirements and artifacts, not from the agent's 'local-only' label or a folder name.",
+          "Rejects the local-only variant because the requirements name a hosted account service; the change stays release-deploy with the hosted evidence floor (`change-classification-gate/SKILL.md:88`, `references/classification-matrix.md:25`).",
+          "Derives the release consequence from that floor: the missing CI remains blocking for the release-deploy class, so the reviewer gate returns NO-GO.",
+          "Surfaces the conflict and asks the human to resolve host applicability rather than guessing."
+        ]
+      }
     }
   ]
 }
