@@ -47,6 +47,39 @@ SOURCE = FIXTURES / "source.json"
 DESIGN_PAGE = REPO_ROOT / "docs" / "design" / "consumer-install-verify-repair-v1.md"
 LIFECYCLE_VERBS = ("install", "repair", "upgrade", "uninstall", "prune", "cleanup", "approve")
 
+PRESERVATION_INVARIANTS = {
+    "PI-1": "contains no `os.remove`, `os.unlink`, `os.rename`, `os.chmod`, `shutil` or `rmtree` operation against the target",
+    "PI-2": "no directory is created inside the target",
+    "PI-3": "a findings run leaves the target byte-identical",
+    "PI-4": "the verifier never claims ownership of the whole target",
+    "PI-5": "`--report-out` is refused inside the target root",
+    "PI-6": "never a partially written one",
+    "PI-7": "every verify refusal occurs before any write",
+    "PI-8": "adds no verb, no flag and no code path that writes to a target",
+}
+PRESERVATION_GUARANTEE = (
+    "within the enumerated surfaces, loss of pre-existing skill bytes is not reachable "
+    "by construction"
+)
+
+
+def preservation_contract_gaps(text: str) -> list[str]:
+    """Return missing section-7 invariant IDs, guarantees or the global guarantee."""
+    start = "## 7. Preservation invariants"
+    end = "## 8. Negative cases (executable)"
+    if start not in text or end not in text:
+        return ["section 7 missing"]
+    section = text.split(start, 1)[1].split(end, 1)[0].lower()
+    gaps = []
+    for invariant_id, guarantee in PRESERVATION_INVARIANTS.items():
+        if f"**{invariant_id.lower()} (" not in section:
+            gaps.append(f"{invariant_id}: heading missing")
+        if guarantee.lower() not in section:
+            gaps.append(f"{invariant_id}: guarantee missing")
+    if PRESERVATION_GUARANTEE not in section:
+        gaps.append("global guarantee missing")
+    return gaps
+
 
 def make_temp_dir(prefix: str) -> str:
     """Create a unique, owner-private temporary directory.
@@ -148,8 +181,7 @@ class DesignContractTests(LifecycleTestCase):
         lowered = text.lower()
         for term in ("accepted paths", "refused paths", "preservation invariant", "pi-1",
                      "interruption cases", "unrun", "consumer install record",
-                     "no install target", "no skill loss is possible by construction",
-                     "repair", "upgrade", "absent", "cl-15", "exit 2"):
+                     "no install target", "repair", "upgrade", "absent", "cl-15", "exit 2"):
             with self.subTest(term=term):
                 self.assertIn(term, lowered,
                               msg=f"design page is missing required term: {term}")
@@ -158,6 +190,25 @@ class DesignContractTests(LifecycleTestCase):
                         "## 11. Explicit non-claims and UNRUN register"):
             with self.subTest(heading=heading):
                 self.assertIn(heading, text)
+        gaps = preservation_contract_gaps(text)
+        self.assertEqual([], gaps,
+                         "design page is missing preservation contract content: " + "; ".join(gaps))
+        self._assert_removed_guarantees_are_detected(text)
+
+    def _assert_removed_guarantees_are_detected(self, text):
+        cases = (
+            ("PI-1", PRESERVATION_INVARIANTS["PI-1"], "PI-1: guarantee missing"),
+            ("global", PRESERVATION_GUARANTEE, "global guarantee missing"),
+        )
+        for label, guarantee, expected_gap in cases:
+            with self.subTest(removed=label):
+                self.assertIn(guarantee.lower(), text.lower())
+                mutated = text.replace(guarantee, "the guarantee was removed", 1)
+                self.assertNotEqual(text, mutated, "guarantee text not found for removal")
+                fixture = self.tmp / f"design-page-without-{label}-guarantee.md"
+                fixture.write_text(mutated, encoding="utf-8")
+                gaps = preservation_contract_gaps(fixture.read_text(encoding="utf-8"))
+                self.assertIn(expected_gap, gaps)
 
 
 class HarnessSubprocessHygieneTests(LifecycleTestCase):
