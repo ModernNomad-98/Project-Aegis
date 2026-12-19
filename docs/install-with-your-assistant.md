@@ -126,13 +126,23 @@ example a folder named "Sam's App"), write each `'` as `''` in PowerShell, or as
 shell. Change nothing else.
 
 Each block prints `KEY=VALUE` lines and ends with one `RESULT=` line: `RESULT=OK`, or `RESULT=STOP`
-followed by a reason. A STOP reason maps to a sentence in [section 4](#4-when-something-stops).
+followed by a reason. A STOP reason maps to a sentence in [section 4](#4-when-something-stops). A
+block that ends without a `RESULT=` line is a stop too: say the `GIT_ENV_OVERRIDE` sentence and keep
+the output.
 
 ## 3. Step by step
 
-### Step 1 - Tools, blocks and checks (silent unless there is a problem)
+### Step 1 - Kind of computer, tools, blocks and checks (silent unless there is a problem)
 
-Run `git --version` and `pwsh -NoProfile -Command '$PSVersionTable.PSVersion.ToString()'`. If both
+**First, before any tool check or install, find out which kind of computer this is, without
+installing anything.** Use what your own environment already tells you, or one command that every
+such computer has: in a POSIX shell, `uname -s` (it prints `Darwin` on a Mac and `Linux` on Linux);
+in Windows PowerShell or PowerShell 7, `$env:OS`; in Command Prompt, `echo %OS%` (both print
+`Windows_NT` on Windows). On a Mac (`Darwin`), or on anything that is neither Windows nor Linux,
+stop now and say the `PLATFORM_NOT_SUPPORTED` sentence in section 4. Never ask to install a tool on
+a Mac. The check block below repeats this check (`platform=`) as a backstop.
+
+Then run `git --version` and `pwsh -NoProfile -Command '$PSVersionTable.PSVersion.ToString()'`. If both
 print a version, get the blocks (section 1), then run the check block from the person's folder.
 
 **File `aegis-check.ps1`:**
@@ -209,21 +219,28 @@ exit 0
 
 **Platform rules.** Windows with PowerShell 7 is the validated platform for the scripted install.
 Linux has one owner-reported run on one container, which the starter page records as unverified in
-the repository. macOS has not been run: on `platform=macos`, stop (section 4).
+the repository. macOS has not been run: the assistant stops on a Mac before any tool check or
+install (above), and the check block stops again on `platform=macos`.
 
 **If a tool is missing** (`git` or `pwsh` did not print a version, or the block reports
 `GIT_MISSING`, `POWERSHELL_7_MISSING` or `SH_MISSING`): name the need in one plain sentence and ask
 yes or no. Never install anything without a yes. Ask about one tool at a time:
 
-> Git missing: "To install Aegis I need a free tool that keeps a history of your project's files.
-> May I install it on this computer? It comes from its official website, and I can tell you its
-> name first if you would like to check it. Please answer yes or no."
+> Git missing: "To install Aegis I need a free, standard tool that keeps a history of your
+> project's files. May I install it on this computer? I will get it from this computer's own
+> software installer, or from its official website, and I can tell you its name first if you would
+> like to check it. Please answer yes or no."
 >
 > PowerShell 7 missing: "To install Aegis I need a free tool from Microsoft that runs the
-> installer. May I install it on this computer? Please answer yes or no."
+> installer. May I install it on this computer? I will get it from this computer's own software
+> installer, or from Microsoft's website. Please answer yes or no."
 
-On yes, install it with the operating system's own package manager. If you cannot, give the person
-the official page and say: "I could not install it myself. Please open this official page, download
+On yes, and only for the tool that yes named, install it with the operating system's own package
+manager: on Windows, `winget install --id Git.Git --exact --source winget` or
+`winget install --id Microsoft.PowerShell --exact --source winget`; on Linux, the distribution's own
+`git` package (for example `sudo apt-get install git` on Debian or Ubuntu) and, for PowerShell 7,
+Microsoft's own instructions for that distribution. If you cannot, give the person the official
+page and say: "I could not install it myself. Please open this official page, download
 the version for your computer, and run it. If it asks you something you do not understand, tell me
 what it says. Tell me when it has finished." Official pages: Git,
 [git-scm.com/downloads](https://git-scm.com/downloads) (on Windows it also provides the POSIX `sh`
@@ -294,7 +311,8 @@ that part only. Never invent, shorten or "fix" either value.
 These consequences are what the installed rules do: under A the installed instructions make no
 saved version themselves (a later change to B needs the person's confirmed, recorded decision), and
 the planning step stops while the folder has unsaved changes; under B every saved version uses the
-separate identity, current approval and a sign-off line.
+separate identity and current approval, and the install record adds that each one carries a
+sign-off line.
 
 Rules for this question:
 
@@ -314,7 +332,7 @@ Rules for this question:
 - `<MODE>`: A is `human-only`; B is `agent-commit`.
 - `<OWNER WORDS>` is the person's whole reply that made the choice (not the say-back), exactly as
   they wrote it. Do not rewrite, translate, shorten or tidy it, and never write it yourself. It is
-  passed to the installer in step 9 and is never written to any file.
+  passed to the installer in step 9 and is never written to any file by these steps.
 
 **Question 3, the yes before anything is saved or installed.** Prepare the commit identity first:
 
@@ -675,7 +693,8 @@ $product = (Get-Location).Path.TrimEnd($sep)
 function Test-Ours([string]$Path, [string]$Pattern, [string[]]$MustHave) {
   $full = [IO.Path]::GetFullPath($Path).TrimEnd($sep)
   if ((Split-Path -Leaf $full) -notmatch $Pattern) { return $false }
-  if (-not [string]::Equals((Split-Path -Parent $full).TrimEnd($sep), $temp, [StringComparison]::OrdinalIgnoreCase)) { return $false }
+  $cmp = if ($IsWindows) { [StringComparison]::OrdinalIgnoreCase } else { [StringComparison]::Ordinal }
+  if (-not [string]::Equals((Split-Path -Parent $full).TrimEnd($sep), $temp, $cmp)) { return $false }
   if (($full + $sep).StartsWith($product + $sep, [StringComparison]::OrdinalIgnoreCase)) { return $false }
   $item = Get-Item -LiteralPath $full -Force -ErrorAction SilentlyContinue
   if (-not $item -or -not $item.PSIsContainer -or ($item.Attributes -band [IO.FileAttributes]::ReparsePoint)) { return $false }
@@ -803,6 +822,10 @@ write it (step 12) with the commands that ran, their results and the reason for 
 the person it exists, and keep the temporary folders. For a stop before step 6, write nothing in the
 person's folder; keep the output in this chat.
 
+If you installed a tool earlier in this chat, replace "I have not changed anything." in any sentence
+below with: "I have not changed anything in your folder. The only change on this computer is the
+tool you agreed to install."
+
 **Block results:**
 
 | Reason | Say | Next action |
@@ -814,9 +837,9 @@ person's folder; keep the output in this chat.
 | `INSIDE_ANOTHER_REPOSITORY` | "This folder sits inside another project's folder, so installing here could mix the two. Please make a new empty folder somewhere else, for example in your Documents folder, open it here, and paste the same sentence. I have not changed anything in your files." | Stop. If step 3 already ran, the only change is the hidden `.git` folder. |
 | `GIT_ENV_OVERRIDE`, `GIT_FOLDER_UNREADABLE`, `HELPER_INSIDE_PRODUCT` | "Something about how this computer or this folder is set up stops me from installing safely, so I have stopped. Nothing is installed. If someone technical is helping you, ask me to show them the details." | Stop; keep the block output. |
 | `PIN_NOT_FOUND`, `PIN_CHECKOUT_FAILED` | "I could not confirm the downloaded copy of Aegis, so I have stopped. Nothing is installed; the only changes in your folder are the settings you approved. If someone technical is helping you, ask me to show them the details." | Stop; keep the block output. |
-| `IDENTITY_OVERRIDDEN` (step 6) | "A setting on this computer changes the name that saved versions would carry, so I have stopped. Nothing is installed. If someone technical is helping you, ask me to show them the details." | Stop. Do not change the environment. |
-| `DOWNLOAD_FAILED`, `TABLE_FETCH_FAILED` | "I could not download Aegis. Please check that this computer is online, then tell me to try again. Nothing is installed; the only changes in your folder are the settings you approved." | On the person's go-ahead, in this same chat, run the step again (the fetch block makes a new helper folder). Before step 6 the last clause does not apply: say "I have not changed anything." |
-| `HASH_MISMATCH` (any file, any step) | "The downloaded installer did not match the published copy, so I stopped before running it. Nothing is installed; the only changes in your folder are the settings you approved." | Stop. Never run the files. Do not retry silently; tell the person they may try again later. |
+| `IDENTITY_OVERRIDDEN` (step 6) | "A setting on this computer changes the name that saved versions would carry, so I have stopped. Nothing is installed; the only changes in your folder are the settings you approved. If someone technical is helping you, ask me to show them the details." | Stop. Do not change the environment. |
+| `DOWNLOAD_FAILED`, `TABLE_FETCH_FAILED` | "I could not download Aegis. Please check that this computer is online, then tell me to try again. Nothing is installed; the only changes in your folder are the settings you approved." | On the person's go-ahead, in this same chat, run the step again (the fetch block makes a new helper folder). Before step 6 the last clause does not apply: say "I have not changed anything." `TABLE_FETCH_FAILED` at step 10 (after the install): say instead "Aegis's files are in this folder, but I could not finish the final check, so please do not use them yet. I have stopped and deleted nothing." and, on the person's go-ahead, run step 10 again. |
+| `HASH_MISMATCH` (any file, any step) | "The downloaded installer did not match the published copy, so I stopped before running it. Nothing is installed; the only changes in your folder are the settings you approved." | Stop. Never run the files. Do not retry silently; tell the person they may try again later. At step 10 (after the install) say instead: "Aegis's files are in this folder, but I could not finish the final check, so please do not use them yet. I have stopped and deleted nothing." |
 | `PIN_COMMIT_MISMATCH`, `PIN_TREE_MISMATCH`, `CLONE_NOT_CLEAN`, `CRLF_CHECKOUT` | "The downloaded copy of Aegis is not exactly the published one, so I stopped. Nothing is installed; the only changes in your folder are the settings you approved. Shall I download it again?" | On a yes, run fetch and verify again with a new helper folder; if it repeats, stop. |
 | `INSTALL_CHECK_FAILED` | "Aegis's files were copied, but the final check did not pass, so please do not use them yet. I have stopped and deleted nothing. If someone technical is helping you, ask me to show them the details." | Stop. Do not delete the files; record the block output in the log. |
 | `NOT_OUR_HELPER_FOLDER`, `NOT_OUR_BLOCKS_FOLDER`, `FOLDERS_LEFT` (step 11) | The `LEFT=` sentence in step 11, naming each folder that is still there. | Remove nothing by hand; record it in the log. |
@@ -924,8 +947,10 @@ quotes with the apostrophe written for the shell. "You choose." and the say-back
   change the files and both copies of the table together. The manual route has the same property.
   The re-check just before launch narrows, but cannot close, the gap between the check and the run.
 - It adds no command to the installer, changes no package file and makes no readiness claim.
-  Windows is the validated platform; Linux has one owner-reported run; macOS is not run. No study
-  with real beginners has been run.
+  Windows is the validated platform; Linux has one owner-reported run; macOS is not run. The
+  assistant-led steps on this page have so far been run only on Linux, in AI test runs; they have
+  not yet been run on Windows, where the installer itself is validated. No study with real beginners
+  has been run.
 - The by-hand install for engineers and maintainers is the README's
   [manual install](../README.md#manual-install-engineers-and-maintainers) and the starter page's
   [section 7](consumer-starter-package.md#7-the-install-procedure).

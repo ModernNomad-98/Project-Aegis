@@ -3,12 +3,12 @@
 ## Install with your AI assistant
 
 **Use this card if** you are new to all of this. (Route B is the name of the beginners' route.) You
-do not type any commands. Your AI coding assistant does the install and asks you a few simple
+do not type any commands to install Aegis. Your AI coding assistant does the install and asks you a few simple
 questions. Apart from preparing the empty folder, which adds only a hidden settings folder, it asks
 for your yes before it installs a tool, saves a setting or installs Aegis.
 
 Use a Windows computer if you can: that is where the installer has been checked. Macs have not been
-tried, so the assistant stops there. Linux has one reported install.
+tried, so the assistant stops on a Mac before it installs anything. Linux has one reported install.
 
 1. Open your AI coding assistant on your computer. It has to be one that can open a folder on your
    computer and work inside it. A chat-only assistant cannot do this install.
@@ -57,7 +57,10 @@ before each thing it records, writes a plan for you to approve, builds and tests
 code reviewed, and shows you how to start it when it is ready.
 
 **What to expect.** Step 7 is the goal, not a promise. In one AI-run trial on Linux, where an AI
-played the person (not a study), a first small app took about 50 short exchanges. The independent
+played the person (not a study), a first small app took about 50 exchanges. The person's answers
+were short, but many of the assistant's messages were long. In that trial the assistant could not
+start a separate reviewer, so the independent checks did not run and the person chose to go on
+without them. The independent
 checks need an assistant that can start a separate reviewer; if yours cannot, it tells you, and for
 important checks it stops or asks you to decide. A first app with screens may make the assistant
 stop and name extra pieces that are not in the first install. A full security review, putting the

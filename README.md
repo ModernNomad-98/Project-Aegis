@@ -13,12 +13,12 @@ your AI assistant does that work, and Aegis is the set of instructions it follow
 
 ## Start here
 
-You do not need to know anything technical. Your AI coding assistant installs Aegis for you. It
+You do not need to know anything technical to install Aegis. Your AI coding assistant installs Aegis for you. It
 asks you a few simple questions. Apart from preparing the empty folder, which adds only a hidden
 settings folder, it asks for your yes before it installs a tool, saves a setting or installs Aegis.
 
 Use a Windows computer if you can: that is where the installer has been checked. Macs have not been
-tried, so the assistant stops there. Linux has one reported install.
+tried, so the assistant stops on a Mac before it installs anything. Linux has one reported install.
 
 1. Open your AI coding assistant on your computer. It has to be one that can open a folder on your
    computer and work inside it. A chat-only assistant cannot do this install.
@@ -50,15 +50,19 @@ step by step.
 
 **What to expect.** Step 7 is the goal, not a promise. Aegis is built for a simple first app that
 runs on your own computer. After the install, the assistant asks many questions and asks your
-permission before each thing it records; in one AI-run trial on Linux, where an AI played the
-person (not a study), a first small app took about 50 short exchanges. The independent checks need
+permission before each thing it records. In one AI-run trial on Linux, where an AI played the
+person (not a study), a first small app took about 50 exchanges. The person's answers were short,
+but many of the assistant's messages were long. In that trial the assistant could not start a
+separate reviewer, so the independent checks did not run and the person chose to go on without
+them. The independent checks need
 an assistant that can start a separate reviewer; if yours cannot, it tells you, and for important
 checks it stops or asks you to decide. A first app with screens may make the assistant stop and
 name extra pieces that are not in the first install. A full security review, putting the app
 online, AI features and detailed screen design are not part of the first install either.
 
 **What is proven so far.** This assistant-led route is new, and no study with real beginners has
-been run yet, so no time estimate is given. Engineers can see what has been checked for each
+been run yet, so no time estimate is given. The assistant-led steps have been run only on Linux so
+far; Windows is where the installer itself is validated. Engineers can see what has been checked for each
 assistant in the [host status table](#host-status-what-is-shipped-and-what-is-proven).
 
 ## Manual install (engineers and maintainers)
