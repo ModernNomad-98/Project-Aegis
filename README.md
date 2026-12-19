@@ -1,42 +1,65 @@
 # Project Aegis
 
+New here and not technical? Go straight to [Start here](#start-here).
+
 Project Aegis is a public library of instructions, called **skills**, for
 artificial intelligence (AI) coding assistants. It helps people, developers or
 not, plan, build, review and troubleshoot software with explicit evidence and
 human approval at consequential steps. Your AI assistant can copy the skills
 into your own project folder for you, or product teams copy them into their own
 repository by hand; Project Aegis maintainers work in this source-library
-checkout. The library does not itself build, deploy or operate an application.
+checkout. The library does not itself build, deploy or operate an application:
+your AI assistant does that work, and Aegis is the set of instructions it follows.
 
 ## Start here
 
 You do not need to know anything technical. Your AI coding assistant installs Aegis for you. It
-asks you a few simple questions and asks before it changes anything.
+asks you a few simple questions. Apart from preparing the empty folder, which adds only a hidden
+settings folder, it asks for your yes before it installs a tool, saves a setting or installs Aegis.
 
-1. Open your AI coding assistant.
-2. Open or create a folder for your new app. The folder must be empty.
-3. Tell your assistant, "Install Project Aegis here." Use this exact sentence, so it can find the
-   instructions:
+Use a Windows computer if you can: that is where the installer has been checked. Macs have not been
+tried, so the assistant stops there. Linux has one reported install.
 
-   > Install Project Aegis here. Instructions: https://github.com/ModernNomad-98/Project-Aegis/blob/main/docs/install-with-your-assistant.md
+1. Open your AI coding assistant on your computer. It has to be one that can open a folder on your
+   computer and work inside it. A chat-only assistant cannot do this install.
+2. Make a new, empty folder for your app, for example in your Documents folder, and open that
+   folder in your assistant. If you are not sure how, ask the assistant to show you. The folder
+   must be empty: to keep your files safe, Aegis only installs into an empty folder.
+3. Copy the whole line below, including the web address, and paste it into your assistant. The
+   address is how the assistant finds the instructions, so do not leave it out. It is easiest to
+   read this page on the same computer as your assistant, so that you can copy and paste.
 
-4. Answer simple questions and approve the necessary actions.
-5. Describe the app you want to build.
+   ```text
+   Install Project Aegis here. Instructions: https://github.com/ModernNomad-98/Project-Aegis/blob/main/docs/install-with-your-assistant.md
+   ```
+
+4. Answer its questions, one at a time. If this computer is missing one of two free tools the
+   install needs, the assistant first asks for a yes before it installs each one. Approve an action
+   only when you understand what it is for; if you do not, ask the assistant to explain.
+5. When the assistant says Aegis is ready, start a new chat with the same folder open and describe
+   the app you want to build.
 6. Let Aegis guide the assistant through creating and testing your app, an independent review that
    includes a basic security check, and running it on your computer.
 7. Open and use your working app.
 
+What you will be asked, what "done" looks like, and what to do if the assistant stops: see the
+[one-page card](docs/consumer-route-b-card.md).
+
 **For AI assistants:** follow [docs/install-with-your-assistant.md](docs/install-with-your-assistant.md)
 step by step.
 
-**What to expect.** Aegis is built for a simple first app that runs on your own computer. A full
-security review, putting the app online, AI features and detailed screen design are not part of
-the first install. If your app needs one of them, the assistant stops and tells you what to add.
+**What to expect.** Step 7 is the goal, not a promise. Aegis is built for a simple first app that
+runs on your own computer. After the install, the assistant asks many questions and asks your
+permission before each thing it records; in one AI-run trial on Linux, where an AI played the
+person (not a study), a first small app took about 50 short exchanges. The independent checks need
+an assistant that can start a separate reviewer; if yours cannot, it tells you, and for important
+checks it stops or asks you to decide. A first app with screens may make the assistant stop and
+name extra pieces that are not in the first install. A full security review, putting the app
+online, AI features and detailed screen design are not part of the first install either.
 
-**What is proven so far.** Windows is the platform the installer is validated on. Linux has one
-reported install. Macs have not been tried, so the assistant stops there. This assistant-led route
-is new, and no study with real beginners has been run yet. See
-[which AI assistants are supported](#host-status-what-is-shipped-and-what-is-proven).
+**What is proven so far.** This assistant-led route is new, and no study with real beginners has
+been run yet, so no time estimate is given. Engineers can see what has been checked for each
+assistant in the [host status table](#host-status-what-is-shipped-and-what-is-proven).
 
 ## Manual install (engineers and maintainers)
 

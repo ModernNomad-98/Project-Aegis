@@ -2,43 +2,73 @@
 
 ## Install with your AI assistant
 
-**Use this card if** you are new to all of this. You do not type any commands. Your AI coding
-assistant does the install, asks you a few simple questions, and asks before it changes anything.
+**Use this card if** you are new to all of this. (Route B is the name of the beginners' route.) You
+do not type any commands. Your AI coding assistant does the install and asks you a few simple
+questions. Apart from preparing the empty folder, which adds only a hidden settings folder, it asks
+for your yes before it installs a tool, saves a setting or installs Aegis.
 
-1. Open your AI coding assistant.
-2. Open or create a folder for your new app. The folder must be empty.
-3. Tell your assistant, "Install Project Aegis here." Use this exact sentence, so it can find the
-   instructions: "Install Project Aegis here. Instructions:
-   https://github.com/ModernNomad-98/Project-Aegis/blob/main/docs/install-with-your-assistant.md"
-4. Answer simple questions and approve the necessary actions.
-5. Describe the app you want to build.
+Use a Windows computer if you can: that is where the installer has been checked. Macs have not been
+tried, so the assistant stops there. Linux has one reported install.
+
+1. Open your AI coding assistant on your computer. It has to be one that can open a folder on your
+   computer and work inside it. A chat-only assistant cannot do this install.
+2. Make a new, empty folder for your app, for example in your Documents folder, and open that
+   folder in your assistant. If you are not sure how, ask the assistant to show you. The folder
+   must be empty: to keep your files safe, Aegis only installs into an empty folder.
+3. Copy the whole line below, including the web address, and paste it into your assistant. The
+   address is how the assistant finds the instructions, so do not leave it out. It is easiest to
+   read this card on the same computer as your assistant, so that you can copy and paste.
+
+   ```text
+   Install Project Aegis here. Instructions: https://github.com/ModernNomad-98/Project-Aegis/blob/main/docs/install-with-your-assistant.md
+   ```
+
+4. Answer its questions, one at a time. If this computer is missing one of two free tools the
+   install needs, the assistant first asks for a yes before it installs each one. Approve an action
+   only when you understand what it is for; if you do not, ask the assistant to explain.
+5. When the assistant says Aegis is ready, start a new chat with the same folder open and describe
+   the app you want to build.
 6. Let Aegis guide the assistant through creating and testing your app, an independent review that
    includes a basic security check, and running it on your computer.
 7. Open and use your working app.
 
 **What you will be asked, one question at a time.**
 
+- If this computer is missing one of two free tools the install needs: a yes or no before the
+  assistant installs each one. One keeps a history of your project's files; the other, from
+  Microsoft, runs the installer. You can ask the assistant what each tool is called.
 - The name and email to record as the owner of this project. They stay in the folder's private
   settings on your computer.
-- Who should save versions of your work: you, or the assistant under a separate name of its own.
-  Only you can choose. The assistant will not choose for you or recommend one.
-- A yes before it saves those settings in the folder.
+- Who should make saved versions of your app as it is built: you, or the assistant under a separate
+  name of its own. A saved version is a snapshot of the app at one moment; it is not the same as
+  saving a file, and your app's files stay in the folder either way. If you choose to make them
+  yourself, the assistant stops at certain points and asks you to make one, and the work waits
+  until you do; you can tell it later that you want it to make them instead. If you choose the
+  assistant, it makes them under its own label and still follows the approval steps. Only you can
+  choose. The assistant will not choose for you or recommend one, and it will ask you to say back
+  in one sentence what your choice means.
+- A yes before it saves those settings in the folder and installs Aegis.
 
 **What "done" looks like.** The assistant tells you Aegis is installed and checked. It mentions a
-short technical log it left for engineers, which you do not need to read. Then it asks you to open
-a new chat in the same folder and describe the app you want. In that chat it asks about your idea,
-writes a plan for you to approve, builds and tests the app, has the code reviewed, and shows you
-how to start it. A full security review, putting the app online, AI features and detailed screen
-design are not part of this first install; if your app needs one, the assistant stops and tells
-you.
+short technical log it saved in your folder. The log does not contain your name or email, and you
+do not need to read it. Then it asks you to start a new chat with the same folder open and describe
+the app you want. In that chat it asks many questions about your idea and asks your permission
+before each thing it records, writes a plan for you to approve, builds and tests the app, has the
+code reviewed, and shows you how to start it when it is ready.
+
+**What to expect.** Step 7 is the goal, not a promise. In one AI-run trial on Linux, where an AI
+played the person (not a study), a first small app took about 50 short exchanges. The independent
+checks need an assistant that can start a separate reviewer; if yours cannot, it tells you, and for
+important checks it stops or asks you to decide. A first app with screens may make the assistant
+stop and name extra pieces that are not in the first install. A full security review, putting the
+app online, AI features and detailed screen design are not part of the first install either.
 
 **If the assistant stops.** It stops on purpose when something is not right. It tells you in plain
 words what happened and whether anything changed. It never deletes your files. Do what it
 suggests, or ask it to explain. If you are unsure, tell it to stop and ask someone you trust.
 
-The assistant follows [the assistant's install instructions](install-with-your-assistant.md).
-Windows is the platform the installer is validated on; Linux has one reported install; Macs have
-not been tried, so the assistant stops there. No study with real beginners has been run yet.
+The assistant follows [the assistant's install instructions](install-with-your-assistant.md). No
+study with real beginners has been run yet.
 
 ## Reference for engineers — the same install by hand
 
