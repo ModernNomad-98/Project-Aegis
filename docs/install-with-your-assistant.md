@@ -333,11 +333,15 @@ Rules for this question:
   - B matches when it says both (1) you, the assistant, make the saved versions, and (2) they carry
     your own separate name or label.
 
-  **Full match:** go on. **Partly right** (the chosen option, but a point is missing): say in one
-  plain sentence exactly what it missed, then ask "Is that what you want? Please answer yes or no."
-  For A: "One more thing to know: when a saved version is needed, the work waits until you make it
-  yourself." For B: "One more thing to know: my saved versions carry my own separate name and email,
-  not yours." On yes, accept the chosen option. On no, or when the say-back is wrong or describes
+  A say-back that leaves a point open to two readings (for A, "unless I do it or say so", which
+  could mean you make them when told) is not a full match for that point.
+
+  **Full match:** go on. **Partly right** (the chosen option, but a point is missing or unclear):
+  say in one plain sentence what it missed, then ask "Is that what you want? Please answer yes or
+  no." For A: "One more thing to know: you make every saved version yourself, I never make one
+  unless you first change this choice, and the work waits until you do." For B: "One more thing to
+  know: I make the saved versions, and they carry my own separate name and email, not yours." On
+  yes, accept the chosen option. On no, or when the say-back is wrong or describes
   the other option, ask question 2 once more and then the say-back once more. **Bounded:** if after
   that second round the choice is still not a full match or a confirmed yes, stop kindly and say:
   "Let's pause here. Nothing has been saved and nothing is installed, apart from the empty hidden
@@ -607,8 +611,9 @@ Run the check-install block from the person's folder:
 It re-checks the installer file, then runs the published read-only `-Verify` mode, which re-reads
 the 57 installed files and must print the five `P8:` lines and exit 0. `-Verify` never opens the
 saved record, so the block then compares the record's three receipt fields with the values published
-in the verified installer: rows, serialized bytes and aggregate. the mode the person chose and says the owner record is present. The record's line "no Git identity
-was written" (choice A) describes the installer only; you set the folder's name and email in step 6,
+in the verified installer: rows, serialized bytes and aggregate. It also checks that the record
+shows the mode the person chose and says the owner record is present. The record's line "no Git
+identity was written" (choice A) describes the installer only; you set the folder's name and email in step 6,
 with the person's yes.
 
 **File `aegis-check-install.ps1`:**
