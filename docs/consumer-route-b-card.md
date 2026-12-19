@@ -9,6 +9,8 @@ for your yes before it installs a tool, saves a setting or installs Aegis.
 
 Use a Windows computer if you can: that is where the installer has been checked. Macs have not been
 tried, so the assistant stops on a Mac before it installs anything. Linux has one reported install.
+The assistant-led steps on this card have so far been run only on Linux, in AI test runs; they have
+not yet been run on Windows, where the installer itself is validated.
 
 1. Open your AI coding assistant on your computer. It has to be one that can open a folder on your
    computer and work inside it. A chat-only assistant cannot do this install.
@@ -37,24 +39,29 @@ tried, so the assistant stops on a Mac before it installs anything. Linux has on
 - If this computer is missing one of two free tools the install needs: a yes or no before the
   assistant installs each one. One keeps a history of your project's files; the other, from
   Microsoft, runs the installer. You can ask the assistant what each tool is called.
-- The name and email to record as the owner of this project. They stay in the folder's private
-  settings on your computer.
+- The name and email to record as the owner of this project. They are kept in the folder's private
+  settings on your computer and are not added to your app's files. If you choose to make the saved
+  versions yourself, they are also the name and email on those saved versions, so they can be seen
+  if you later share the project.
 - Who should make saved versions of your app as it is built: you, or the assistant under a separate
   name of its own. A saved version is a snapshot of the app at one moment; it is not the same as
   saving a file, and your app's files stay in the folder either way. If you choose to make them
   yourself, the assistant stops at certain points and asks you to make one, and the work waits
   until you do; you can tell it later that you want it to make them instead. If you choose the
-  assistant, it makes them under its own label and still follows the approval steps. Only you can
-  choose. The assistant will not choose for you or recommend one, and it will ask you to say back
-  in one sentence what your choice means.
+  assistant, it makes them under its own label and still follows the approval steps; saved versions
+  made in this folder carry the assistant's name and email by default, including any you make
+  yourself in this folder unless you set a different name. Only you can choose. The assistant will
+  not choose for you or recommend one, and it will ask you to say back in one sentence what your
+  choice means.
 - A yes before it saves those settings in the folder and installs Aegis.
 
 **What "done" looks like.** The assistant tells you Aegis is installed and checked. It mentions a
 short technical log it saved in your folder. The log does not contain your name or email, and you
-do not need to read it. Then it asks you to start a new chat with the same folder open and describe
-the app you want. In that chat it asks many questions about your idea and asks your permission
-before each thing it records, writes a plan for you to approve, builds and tests the app, has the
-code reviewed, and shows you how to start it when it is ready.
+do not need to read it. It also tells you that two temporary folders were left in your computer's
+temporary folder and that they are safe to delete. Then it asks you to start a new chat with the
+same folder open and describe the app you want. In that chat it asks many questions about your idea
+and asks your permission before each thing it records, writes a plan for you to approve, builds and
+tests the app, has the code reviewed, and shows you how to start it when it is ready.
 
 **What to expect.** Step 7 is the goal, not a promise. In one AI-run trial on Linux, where an AI
 played the person (not a study), a first small app took about 50 exchanges. The person's answers
