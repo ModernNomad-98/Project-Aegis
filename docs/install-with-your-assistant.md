@@ -48,7 +48,9 @@ Do this once, in step 1, after `pwsh` prints a version:
    `Invoke-WebRequest -UseBasicParsing -Uri '<raw address above>' -OutFile '<BLOCKS>/raw.md'`) and copy
    the block from that file.
 3. Run it: Windows `pwsh -NoProfile -File '<BLOCKS>\aegis-get-blocks.ps1'`, Linux
-   `pwsh -NoProfile -File '<BLOCKS>/aegis-get-blocks.ps1'`. It downloads the raw page into `<BLOCKS>`
+   `pwsh -NoProfile -File '<BLOCKS>/aegis-get-blocks.ps1'`. If you already downloaded the raw page
+   (step 2), pass that file with `-Page '<path>'` and it uses that file instead of downloading
+   again. Otherwise it downloads the raw page into `<BLOCKS>`
    and writes the six other blocks beside itself, each found exactly once by its file name. It
    prints `RESULT=OK`; anything else is a stop (`DOWNLOAD_FAILED` in section 4; any other reason:
    check the folder name and that you copied this block exactly, then run it again).
@@ -325,12 +327,26 @@ Rules for this question:
   A; "you can make them" is B). An answer that is unclear, or mixes both, is not an answer: ask the
   question again. Never infer a choice from an unclear answer.
 - **Say-back.** After a clear answer, say: "To make sure I understood: please tell me in one
-  sentence what your choice means for you day to day." If the say-back matches the option (A: the
-  person makes the saved versions and the work waits for them; B: the assistant makes them under its
-  own label), go on. If it is wrong or unclear, say "Let me explain the two options again," ask
-  question 2 again, and repeat the say-back after the new answer.
+  sentence what your choice means for you day to day." Judge it against these points:
+  - A matches when it says both (1) the person makes the saved versions, not you, and (2) the work
+    waits for them when one is needed.
+  - B matches when it says both (1) you, the assistant, make the saved versions, and (2) they carry
+    your own separate name or label.
+
+  **Full match:** go on. **Partly right** (the chosen option, but a point is missing): say in one
+  plain sentence exactly what it missed, then ask "Is that what you want? Please answer yes or no."
+  For A: "One more thing to know: when a saved version is needed, the work waits until you make it
+  yourself." For B: "One more thing to know: my saved versions carry my own separate name and email,
+  not yours." On yes, accept the chosen option. On no, or when the say-back is wrong or describes
+  the other option, ask question 2 once more and then the say-back once more. **Bounded:** if after
+  that second round the choice is still not a full match or a confirmed yes, stop kindly and say:
+  "Let's pause here. Nothing has been saved and nothing is installed, apart from the empty hidden
+  folder I made at the start. You may want to talk this choice over with someone you trust; when
+  you are ready, paste the same sentence again." Never choose for them, and never ask a third
+  round.
 - `<MODE>`: A is `human-only`; B is `agent-commit`.
-- `<OWNER WORDS>` is the person's whole reply that made the choice (not the say-back), exactly as
+- `<OWNER WORDS>` is the person's whole reply that made the choice (not the say-back and not the
+  yes after a clarification), exactly as
   they wrote it. Do not rewrite, translate, shorten or tidy it, and never write it yourself. It is
   passed to the installer in step 9 and is never written to any file by these steps.
 
@@ -591,8 +607,9 @@ Run the check-install block from the person's folder:
 It re-checks the installer file, then runs the published read-only `-Verify` mode, which re-reads
 the 57 installed files and must print the five `P8:` lines and exit 0. `-Verify` never opens the
 saved record, so the block then compares the record's three receipt fields with the values published
-in the verified installer: rows, serialized bytes and aggregate. It also confirms the record names
-the mode the person chose and says the owner record is present.
+in the verified installer: rows, serialized bytes and aggregate. the mode the person chose and says the owner record is present. The record's line "no Git identity
+was written" (choice A) describes the installer only; you set the folder's name and email in step 6,
+with the person's yes.
 
 **File `aegis-check-install.ps1`:**
 
@@ -743,7 +760,7 @@ docs/install-with-your-assistant.md. It is for engineers. It holds no owner name
 1. Published installer run unchanged; stopped on any error: both hashes matched the starter page
    table, read from the clone and over HTTPS, and were re-checked just before launch.
 2. Mode and authorization stated by the owner in their own words; the assistant did not choose:
-   mode=<human-only|agent-commit>; say-back matched: yes; the owner's words were passed as
+   mode=<human-only|agent-commit>; say-back: <yes | yes-after-clarification>; the owner's words were passed as
    -OwnerAuthorization and are not recorded here.
 3. Owner settings written only after an explicit yes: yes received before the writes;
    aegis.ownerName and aegis.ownerEmail set (values not recorded); user.name and user.email set to
