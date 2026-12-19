@@ -1,12 +1,55 @@
-# Route B — the one-page install checklist
+# Route B — the one-page install card
 
-**Use this card if** you are new to Git, terminals and Aegis. It is a checklist to use alongside
-the starter package's [guided walkthrough](consumer-starter-package.md#the-guided-walkthrough);
+## Install with your AI assistant
+
+**Use this card if** you are new to all of this. You do not type any commands. Your AI coding
+assistant does the install, asks you a few simple questions, and asks before it changes anything.
+
+1. Open your AI coding assistant.
+2. Open or create a folder for your new app. The folder must be empty.
+3. Tell your assistant, "Install Project Aegis here." Use this exact sentence, so it can find the
+   instructions: "Install Project Aegis here. Instructions:
+   https://github.com/ModernNomad-98/Project-Aegis/blob/main/docs/install-with-your-assistant.md"
+4. Answer simple questions and approve the necessary actions.
+5. Describe the app you want to build.
+6. Let Aegis guide the assistant through creating and testing your app, an independent review that
+   includes a basic security check, and running it on your computer.
+7. Open and use your working app.
+
+**What you will be asked, one question at a time.**
+
+- The name and email to record as the owner of this project. They stay in the folder's private
+  settings on your computer.
+- Who should save versions of your work: you, or the assistant under a separate name of its own.
+  Only you can choose. The assistant will not choose for you or recommend one.
+- A yes before it saves those settings in the folder.
+
+**What "done" looks like.** The assistant tells you Aegis is installed and checked. It mentions a
+short technical log it left for engineers, which you do not need to read. Then it asks you to open
+a new chat in the same folder and describe the app you want. In that chat it asks about your idea,
+writes a plan for you to approve, builds and tests the app, has the code reviewed, and shows you
+how to start it. A full security review, putting the app online, AI features and detailed screen
+design are not part of this first install; if your app needs one, the assistant stops and tells
+you.
+
+**If the assistant stops.** It stops on purpose when something is not right. It tells you in plain
+words what happened and whether anything changed. It never deletes your files. Do what it
+suggests, or ask it to explain. If you are unsure, tell it to stop and ask someone you trust.
+
+The assistant follows [the assistant's install instructions](install-with-your-assistant.md).
+Windows is the platform the installer is validated on; Linux has one reported install; Macs have
+not been tried, so the assistant stops there. No study with real beginners has been run yet.
+
+## Reference for engineers — the same install by hand
+
+**Use this checklist if** you want to run the install yourself, step by step. It is a checklist
+to use alongside the starter package's
+[guided walkthrough](consumer-starter-package.md#the-guided-walkthrough);
 [section 7](consumer-starter-package.md#7-the-install-procedure) is the normative procedure, and
 these six steps follow its P0-P9 order. Run every step in the same PowerShell 7 window; two long
 blocks (the P2 gate and the harness) are copied out of section 7 first. Where each action runs:
 PowerShell 7 on your computer, except the product-work session in step 6. Start at
-[README Start here](../README.md#start-here); hosts are in the
+[README manual install](../README.md#manual-install-engineers-and-maintainers); hosts are in the
 [host status table](../README.md#host-status-what-is-shipped-and-what-is-proven).
 
 1. **P0 + P1 — open your product folder and prove the role.** Where: PowerShell 7. Set

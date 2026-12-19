@@ -1,13 +1,47 @@
 # Project Aegis
 
 Project Aegis is a public library of instructions, called **skills**, for
-artificial intelligence (AI) coding assistants. It helps developers plan,
-build, review and troubleshoot software with explicit evidence and human
-approval at consequential steps. Product teams copy the skills into their own
-repository; Project Aegis maintainers work in this source-library checkout.
-The library does not itself build, deploy or operate an application.
+artificial intelligence (AI) coding assistants. It helps people, developers or
+not, plan, build, review and troubleshoot software with explicit evidence and
+human approval at consequential steps. Your AI assistant can copy the skills
+into your own project folder for you, or product teams copy them into their own
+repository by hand; Project Aegis maintainers work in this source-library
+checkout. The library does not itself build, deploy or operate an application.
 
 ## Start here
+
+You do not need to know anything technical. Your AI coding assistant installs Aegis for you. It
+asks you a few simple questions and asks before it changes anything.
+
+1. Open your AI coding assistant.
+2. Open or create a folder for your new app. The folder must be empty.
+3. Tell your assistant, "Install Project Aegis here." Use this exact sentence, so it can find the
+   instructions:
+
+   > Install Project Aegis here. Instructions: https://github.com/ModernNomad-98/Project-Aegis/blob/main/docs/install-with-your-assistant.md
+
+4. Answer simple questions and approve the necessary actions.
+5. Describe the app you want to build.
+6. Let Aegis guide the assistant through creating and testing your app, an independent review that
+   includes a basic security check, and running it on your computer.
+7. Open and use your working app.
+
+**For AI assistants:** follow [docs/install-with-your-assistant.md](docs/install-with-your-assistant.md)
+step by step.
+
+**What to expect.** Aegis is built for a simple first app that runs on your own computer. A full
+security review, putting the app online, AI features and detailed screen design are not part of
+the first install. If your app needs one of them, the assistant stops and tells you what to add.
+
+**What is proven so far.** Windows is the platform the installer is validated on. Linux has one
+reported install. Macs have not been tried, so the assistant stops there. This assistant-led route
+is new, and no study with real beginners has been run yet. See
+[which AI assistants are supported](#host-status-what-is-shipped-and-what-is-proven).
+
+## Manual install (engineers and maintainers)
+
+This is the same install done by hand, for engineers and maintainers. If you would rather have
+your AI assistant do it for you, use [Start here](#start-here) instead.
 
 **Before step 1: install Git and PowerShell 7.** Open a **PowerShell 7** window (on Windows: press
 the Windows key, type "PowerShell 7", press Enter) and check that
@@ -819,7 +853,7 @@ create a separate `$HOME\my-product` folder.
 
 **If you already have a product folder:** open it and prove it is the repository root (the top
 folder of your Git repository). The path `'C:\path\to\your-product'` is the same placeholder as in
-[Start here](#start-here): replace this with the path to your folder, for example
+[Manual install](#manual-install-engineers-and-maintainers): replace this with the path to your folder, for example
 `C:\Users\Alex\Projects\acme-app`.
 
 ```powershell
@@ -1660,7 +1694,7 @@ Aegis skills use the open Agent Skills format — one `SKILL.md` with frontmatte
 skill — the same format Claude Code, OpenAI Codex, Cursor, Gemini CLI and other tools
 consume (as verified 2026-09-26 against the [Agent Skills client list](https://agentskills.io/home)).
 The one labelled host status table — which host has a proven tool gate and which hosts ship
-instruction only — is in [Start here](#host-status-what-is-shipped-and-what-is-proven).
+instruction only — is in [Host status](#host-status-what-is-shipped-and-what-is-proven).
 Two ways in:
 
 - **Out of the box (recommended):** the repo-root [`AGENTS.md`](AGENTS.md) is read
