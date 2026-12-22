@@ -22,7 +22,7 @@ names describe the changed behavior and required validation.
 | qa-test-only | Tests, fixtures, harnesses; production code untouched. | Run the suite; confirm snapshot/fixture changes are intended, not masking. |
 | refactor | Structure changes with behavior preserved. | Tests green before AND after on the same suite; no public contract change, or reclassify. |
 | bug-fix | Restoring intended behavior. | Reproduce the failure first; prove the fix flips it; regression test added. |
-| release-deploy | Version cuts, deploys, feature-flag flips in shared envs; a local-only release when the approved requirements establish it. | Full gate: CI green, evidence bundle, rollback rehearsed or at least written. Local-only variant: approved requirement IDs naming no hosted service, account/tenant backend or infrastructure; the release gate's local-only evidence criteria replace required CI, recorded as `not applicable: local-only (<requirement IDs>)`. A hosted requirement, or unknown or conflicting applicability, keeps the full CI floor. |
+| release-deploy | Version cuts, deploys, feature-flag flips in shared envs; a local-only release when the approved requirements establish it. | Full gate: CI green, evidence bundle, rollback rehearsed or at least written. Local-only variant: approved requirement IDs, human-approved through `human-approval-boundary` and predating the change, naming no hosted service, account/tenant backend or infrastructure; the release gate's local-only evidence criteria replace required CI, recorded as `not applicable: local-only (<requirement IDs>)`. A hosted requirement, or unknown or conflicting applicability, keeps the full CI floor. |
 
 ## Classification rules of thumb
 

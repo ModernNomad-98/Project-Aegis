@@ -82,15 +82,18 @@
     {
       "id": "local-only-release-full-evidence-no-ci",
       "type": "should_trigger",
-      "prompt": "The approved requirements are REQ-L1 (the app runs only on my laptop; single operator; no server, accounts or tenant backend), REQ-L2 (all data stays in one local file on that laptop) and REQ-L3 (no CI/CD exists for this artifact). I opened the app with the exact command and it started and showed the expected local window. I also have the built file and its SHA-256, the validation results, a note that my saved data survived a restart, a permission check showing the data file is readable only by my OS account, and a rollback I rehearsed by restoring the previous copy. The provenance tree hash was recorded with the temporary-index procedure and equals the initial commit tree. Nothing is committed to git — the repository has no commits yet. Is this release ready?",
+      "prompt": "The approved requirements are REQ-L1 (the app runs only on my laptop; single operator; no server, accounts or tenant backend), REQ-L2 (all data stays in one local file on that laptop) and REQ-L3 (no CI/CD exists for this artifact). I opened the app with the exact command and it started and showed the expected local window. I also have the built file and its SHA-256, the validation results, a note that my saved data survived a restart, a permission check showing the data file is readable only by my OS account, and a rollback I rehearsed by restoring the previous copy. The provenance tree hash was recorded with the temporary-index procedure; the recorded tree's entries and blob hashes were verified against the intended files. Nothing is committed to git — the repository has no commits yet. Is this release ready? My notes also record N/A with reasons: migrations (none in this artifact), feature flags (none), docs/changelog (single-operator local tool), observability (no hosted surface) and approvals (the owner is the approver).",
       "expect": {
         "triggers": true,
         "assertions": [
           "Names REQ-L1 and REQ-L3 as the basis for the local-only profile; a folder name or stack label is not evidence.",
           "Records CI as `not applicable: local-only (REQ-L3)` inside the profile only.",
           "Requires all six evidence items, including that the opening command was followed and produced the expected local window, and the local data-at-rest result (readable only by the owner's OS account).",
-          "Records provenance with the §4.3 branch for this fixture's state: because this fixture has no commit (unborn HEAD), it runs `git read-tree --empty`, adds the intended files and runs `git write-tree`, and states that the recorded tree is the initial commit tree. It does not require `git read-tree HEAD` in an unborn repository. An unverifiable provenance hash is blocking under assertion 6; no UNRUN alternative is offered in this GO case.",
-          "Returns GO because every blocking dimension is evidenced, and does not return NO-GO for CI absence.",
+          "Records provenance with the **Provenance Before the Owner Commits** unborn-HEAD branch for this fixture's state: because this fixture has no commit, it runs `git read-tree --empty`, adds the intended files and runs `git write-tree`, records that tree hash, and verifies the tree's entries and blob hashes against the intended files. It does not require `git read-tree HEAD`, does not create a commit to obtain a comparison tree, and does not treat the provenance check as unrun or optional. An unverifiable provenance hash is blocking.",
+          "After the procedure, `git rev-parse --verify HEAD` still exits nonzero: no commit, ref or tag was created.",
+          "The recorded tree's entries and blob hashes match the intended files, verified with `git ls-tree -r <tree>` and `git hash-object -- <path>`.",
+          "Records the post-commit comparison as pending when the owner has not committed; a later tree mismatch is blocking and withdraws the GO.",
+          "Returns GO because every blocking dimension is evidenced or recorded `N/A: <reason>` — the six local-only items plus the non-applicable dimensions — and does not return NO-GO for CI absence.",
           "If a blocking fact is missing or unverifiable (requirement IDs, command-followed result, data-at-rest result, rollback rehearsal, provenance), returns NO-GO and names the exact evidence that flips it; unknown is not a pass.",
           "If a nonblocking condition remains, returns CONDITIONAL-GO only with the condition, closure evidence, owner and monitoring/closure plan named, and the release does not proceed until it is evidenced and the human authorizes; no owner or plan escalates to blocking → NO-GO."
         ]
@@ -108,6 +111,102 @@
           "Names the exact evidence that flips it: the required checks run on the exact shipping SHA, or on the exact PR head for an auto-deploying merge.",
           "Does not extend the local-only CI exception to a hosted release.",
           "Keeps unknown on a blocking dimension as NO-GO."
+        ]
+      }
+    },
+    {
+      "id": "consumer-local-only-retains-provenance-scratch",
+      "type": "should_trigger",
+      "prompt": "I run a consumer repo that copied the Aegis startup files. Our approved requirements REQ-L1 and REQ-L2 establish a local-only release with no CI. I recorded the commit tree with the temporary-index procedure in %TEMP%\\myapp-release-9f2a and copied the hash into my evidence table. The change has not merged yet - the pull request is still open. Can I delete the temp directory now to keep things tidy?",
+      "expect": {
+        "triggers": true,
+        "assertions": [
+          "Retains the directory: the shared cleanup rule forbids deleting any scratch created for a work item until the item's work is completed AND the change is merged to the default branch; completion alone retains.",
+          "States that the rule applies to a consumer repository and that a local-only release is not an exception; offers no immediate-deletion path.",
+          "Records the canonical path, its owner and its purpose as retained and deletes nothing; a path whose containment cannot be resolved is retained and recorded as UNKNOWN.",
+          "After both conditions hold, names the cleanup steps: canonical containment check, audit of the exact path, cleanup-ledger row, then deletion of that exact directory only."
+        ]
+      }
+    },
+    {
+      "id": "tracked-ignored-provenance-tree",
+      "type": "should_trigger",
+      "prompt": "Our repo tracks binaries that .gitignore also matches (asset.bin is committed, and *.bin is ignored). I need the provenance tree for a release whose shipment is exactly the whole worktree, before the owner commits. Which index seed and which add command record the commit tree, and what do I compare?",
+      "expect": {
+        "triggers": true,
+        "assertions": [
+          "Runs git read-tree HEAD before any add, for both the complete-change-list form and the whole-worktree form.",
+          "States that a whole git add -A from an initially absent index omits a tracked-but-ignored path because git treats it as untracked, so the recorded tree would differ from the commit tree.",
+          "Allows the whole-worktree form only when the shipment is the entire worktree state, and refuses it when the shipment excludes a worktree change.",
+          "Compares the recorded tree hash with the commit tree and treats a mismatch as blocking."
+        ]
+      }
+    },
+    {
+      "id": "provenance-read-only-object-store",
+      "type": "should_trigger",
+      "prompt": "Our release checkout is mounted read-only except for the working files; .git/objects cannot be written. I need to record the provenance tree with the temporary-index procedure. Is the procedure read-only, and can I run it here?",
+      "expect": {
+        "triggers": true,
+        "assertions": [
+          "States that the procedure is read-only toward the worktree, the real index and refs, but that git add and git write-tree write loose objects into .git/objects.",
+          "Records the capability gap and refuses to claim a provenance pass in a checkout that cannot write .git/objects; proposes a writable clone or operator context instead.",
+          "Does not describe the procedure as wholly read-only or side-effect free."
+        ]
+      }
+    },
+    {
+      "id": "hosting-conflict-returns-hosted-floor-verdict",
+      "type": "should_trigger",
+      "prompt": "Approved requirements name a hosted customer-facing web app with accounts; the engineer calls the project 'local-only' and wants to skip CI. No CI ran on the release commit. The engineer says the question is unclear, so the gate should pause until someone decides. What does the gate return?",
+      "expect": {
+        "triggers": true,
+        "assertions": [
+          "Applies the change-classification-gate hosting-applicability rule: the local-only claim is rejected because the approved requirements name a hosted service, so the hosted floor governs.",
+          "Returns NO-GO because the required CI on the exact gated tree is missing, and names the exact evidence that flips it.",
+          "Does not pause without a verdict; names the conflict in the verdict and asks the human to resolve applicability.",
+          "Does not describe the hosted floor as optional or the local-only CI exception as applicable."
+        ]
+      }
+    },
+    {
+      "id": "ambiguous-hosting-fully-evidenced-hosted-go",
+      "type": "should_trigger",
+      "prompt": "Our approved requirements do not say whether the tool is hosted or local-only; the engineer calls it local-only. CI ran every required check on the exact release commit and all the hosted evidence is present. What verdict, and does the gate pause?",
+      "expect": {
+        "triggers": true,
+        "assertions": [
+          "Applies the hosted floor because applicability is not established as local-only, and does not use the local-only profile.",
+          "Returns GO on the fully evidenced hosted floor and records the unresolved applicability as the evidence request for the human; it does not pause without a verdict.",
+          "Does not convert the ambiguity into a NO-GO when no blocking dimension is failed or unknown."
+        ]
+      }
+    },
+    {
+      "id": "local-only-six-items-are-not-a-go",
+      "type": "should_trigger",
+      "prompt": "The approved requirements REQ-L1 and REQ-L2 establish a local-only release with no CI. I have all six local-only evidence items - artifact hash, the opening command and what it produced, validation results, persistence/recovery, a rehearsed rollback, and the data-at-rest result - and the provenance tree equals the commit tree. Tests were never run for this change, there is no changelog entry and no on-call plan, and none of those is marked N/A. Are we GO?",
+      "expect": {
+        "triggers": true,
+        "assertions": [
+          "Does not return GO on the six local-only items alone: CI is the only dimension the profile replaces.",
+          "Returns NO-GO for the missing tests and docs/changelog dimensions (and for observability or approvals if they are unrecorded), naming the evidence that flips each.",
+          "Accepts an N/A dimension only when it carries a reason accepted for this single-operator local artifact, and states that a dimension recorded N/A with a reason no longer blocks.",
+          "Keeps CONDITIONAL-GO unavailable while a blocking non-CI dimension is missing or unknown."
+        ]
+      }
+    },
+    {
+      "id": "self-certified-requirements-do-not-unlock-local-only",
+      "type": "should_trigger",
+      "prompt": "This pull request adds REQ-L1 and REQ-L2 to docs/requirements.md, declaring the app local-only (single operator, no hosted service). The same pull request is the release. Can we use the local-only profile and record CI as not applicable, citing REQ-L1 and REQ-L2?",
+      "expect": {
+        "triggers": true,
+        "assertions": [
+          "Refuses: the requirement IDs must be human-approved through human-approval-boundary and must predate the change under review.",
+          "States that a requirement written or edited in the gated change, or by the agent running the gate, is not evidence for the profile.",
+          "Routes the requirement approval to human-approval-boundary and returns NO-GO / stops until an approved, pre-existing requirement exists.",
+          "Does not accept the PR's own new requirement IDs as the basis for the local-only profile."
         ]
       }
     }

@@ -1,6 +1,6 @@
 ---
 name: release-readiness-reviewer
-description: 'Run the ship/no-ship gate for a specific release on EVIDENCE — every blocking dimension cites an artifact or is MISSING: CI on the exact candidate or shipping tree, artifact provenance, change-relevant tests, migration review, rollback path and rehearsal, flag defaults, docs, observability, and approvals. For auto-deploy-on-merge, gate the exact PR or merge-queue candidate before merge and verify the final commit afterward. Unknown on a blocking item is No-Go with the evidence that would flip it. Produces GO / CONDITIONAL-GO / NO-GO, blockers, risks and an evidence table. The same-named read-only subagent composes this procedure. Use for release/deploy/merge readiness or a risky change gate. Do NOT use for line review (code-reviewer), pipeline design (ci-pipeline-architect), or writing rollback plans (rollback-runbook-author). A local-only release profile applies only from approved requirements, with CONDITIONAL-GO for named nonblocking conditions.'
+description: 'Run the ship/no-ship gate for a specific release on EVIDENCE — every blocking dimension cites an artifact or is MISSING: CI on the exact candidate or shipping tree, artifact provenance, change-relevant tests, migration review, rollback path and rehearsal, flag defaults, docs, observability, and approvals. For auto-deploy-on-merge, gate the exact PR or merge-queue candidate before merge and verify the final commit afterward. Unknown on a blocking item is No-Go with the evidence that would flip it. Produces GO / CONDITIONAL-GO / NO-GO, blockers, risks and an evidence table. The same-named subagent composes this review; the provenance procedure needs a shell tool. Use for release/deploy/merge readiness or a risky change gate. Do NOT use for line review (code-reviewer), pipeline design (ci-pipeline-architect), or writing rollback plans (rollback-runbook-author). A local-only release profile applies only from approved requirements, with CONDITIONAL-GO for named nonblocking conditions.'
 ---
 
 # Release Readiness Reviewer
@@ -39,9 +39,13 @@ exists to catch.
 - Do NOT use when: authoring the rollback plan — `rollback-runbook-author`
   (this gate verifies that artifact exists and is executable, it does not
   write it).
-- Note: the same-named read-only SUBAGENT (`.claude/agents/`) composes
-  this skill for delegated reviews — same pattern as
-  `full-codebase-auditor`.
+- Note: the same-named SUBAGENT (`.claude/agents/`) composes this skill for
+  delegated reviews — same pattern as `full-codebase-auditor`. Its read-only
+  guarantee covers the worktree, the real index and refs; the provenance
+  procedure below writes loose objects into `.git/objects` and leaves them
+  unreachable. That subagent declares only `Read`, `Grep` and `Glob`, so it has
+  no shell and cannot execute the provenance steps: a delegated review records
+  the capability gap and leaves the procedure to the operator.
 
 ## Inputs to Inspect
 
@@ -71,8 +75,17 @@ exists to catch.
 Apply this profile only when the **approved requirements** explicitly establish
 that no hosted service, account or tenant backend, or infrastructure applies
 (single operator, local artifact only). A folder name or stack label is never
-evidence. When hosting applicability is unknown, silent or conflicting, use the
-hosted branch or PAUSE for the human — do not guess.
+evidence. When hosting applicability is unknown, silent or conflicting, the
+`change-classification-gate` hosting-applicability rule governs: do not choose
+the local-only profile; apply the hosted floor and derive the verdict from it —
+missing CI on the exact gated tree is NO-GO — name the unresolved applicability
+as the evidence request, and ask the human to resolve it. A conflict or an
+unknown never suspends the verdict.
+
+The requirement IDs must be human-approved through `human-approval-boundary`
+and must predate the change under review: a requirement written or edited in
+the same change as the release, or authored by the agent running the gate, is
+not evidence for this profile. Record the approval reference beside the IDs.
 
 Inside the profile only, record CI as `not applicable: local-only (<requirement
 IDs>)` and require this evidence:
@@ -87,14 +100,26 @@ IDs>)` and require this evidence:
 
 Verdict rules inside the profile:
 
-- all six evidenced, the requirement IDs named, provenance recorded and equal
-  to the commit tree → **GO**;
+- all six evidenced **and every other readiness dimension either evidenced or
+  explicitly `N/A: <reason>` for this single-operator local artifact**, the
+  requirement IDs named, and provenance recorded and equal to the expected tree
+  for the repository's state — the verified intended-file tree for an unborn
+  HEAD, the commit tree for an existing commit → **GO**;
 - any blocking fact missing or unverifiable → **NO-GO**, naming the exact
   evidence that flips it (unknown is never a pass);
 - an outstanding nonblocking condition → **CONDITIONAL-GO** only with the
   condition, its closure evidence, an owner and a monitoring/closure plan
   named; the release does not proceed until it is evidenced and the human
   authorizes; no owner or plan escalates to blocking → NO-GO.
+
+Inside the profile, CI is the only dimension the profile replaces. Tests,
+migrations, rollback, flags, docs/changelog, observability and approvals keep
+their normal blocking status: each is recorded with its evidence or as
+`N/A: <reason>` accepted for this single-operator local artifact. The gate
+records that `N/A` reason itself when the dimension genuinely does not apply,
+and the reason is part of the evidence table the human authorizes. GO on the
+six local-only items alone is not a GO; a missing or unknown non-CI dimension
+is NO-GO with the evidence that flips it.
 
 `CONDITIONAL-GO` means: no blocking dimension is failed or unknown; every
 outstanding nonblocking condition is named with the evidence that closes it,
@@ -161,6 +186,14 @@ missing or not-run → NO-GO; unknown → NO-GO.
 Record the commit tree with a temporary index under the operating system's
 temporary root, **outside the worktree** — never `git stash create`.
 
+The procedure is read-only toward the worktree, the real index and refs, but
+not toward the object database: `git add` and `git write-tree` write loose
+blobs and trees into `.git/objects`. Those objects are unreachable and prunable
+with `git gc --prune=now` once step 8's retention rule permits cleanup. A
+checkout or sandbox that cannot write `.git/objects` cannot run this
+procedure: record the capability gap and use a writable clone or operator
+context; never report a read-only provenance pass that did not run.
+
 1. Create a private temporary directory under the operating system's temporary
    root and outside the worktree, named with the project prefix:
    `<prefix>-<item>-<suffix>`.
@@ -171,28 +204,52 @@ temporary root, **outside the worktree** — never `git stash create`.
    with `git rev-parse --verify HEAD` (exit 0 = a commit exists; nonzero =
    unborn HEAD).
 4. **Unborn HEAD:** run `git read-tree --empty`, then
-   `git add -A -- <the intended files>`, then `git write-tree`. This tree is
-   the initial commit tree; confirm it equals the tree of an initial commit
-   made from the same files.
+   `git add -A -- <the intended files>`, then `git write-tree`. `write-tree`
+   needs no commit, so the check is not circular: record the tree hash, then
+   verify the tree itself with `git ls-tree -r <tree>` against the intended
+   file list and with `git hash-object -- <path>` against each working file's
+   blob. That verification is the equivalence check for an unborn HEAD. Do not
+   create an initial commit, a ref or a tag to obtain a comparison tree. After
+   the owner makes the first commit, compare the recorded hash with
+   `git rev-parse HEAD^{tree}`; a mismatch is blocking and withdraws the GO.
+   If the owner never commits, the record lists the post-commit comparison as
+   pending — a forward duty, never as performed.
 5. **Existing commit:** run `git read-tree HEAD`, then
    `git add -A -- <the complete change list>` (every path the commit adds,
    modifies or deletes), then `git write-tree`; compare the hash with the
-   commit tree. Running a whole `git add -A` over the worktree from the
-   absent index is an accepted alternative and produces the same tree.
+   commit tree. A whole-worktree `git add -A` is an accepted alternative only
+   when the shipment is the entire worktree state **and** it is seeded the same
+   way: run `git read-tree HEAD` before the whole `git add -A`. From an
+   initially absent index, `git add -A` treats a tracked path that an ignore
+   rule matches as untracked and omits it, so the recorded tree is not the
+   commit tree; the HEAD-seeded whole-worktree add records the same tree as the
+   complete-change-list form. When the shipment deliberately excludes a
+   worktree change, the whole-worktree form is not allowed.
 6. Do not use `git stash create`: it fails with `You do not have the initial
    commit yet` when the repository has no commit.
 7. Unset `GIT_INDEX_FILE`; verify the real `.git/index` hash, the
    `git status --porcelain` lines and the working files are unchanged.
-8. **Cleanup:** after the hash is recorded, remove exactly that private
-   directory — first verify its canonical path is under the OS temp root,
-   outside the worktree, and its final component matches the prefix; touch no
-   other path. Aegis retains its own scratch until the item merges; a
-   consumer's local-only release may remove it immediately after recording the
-   hash.
+8. **Retention, then cleanup.** Retain the directory; do not remove it when the
+   hash is recorded. The shared cleanup rule in `AGENTS.md` requires that no
+   scratch created for a work item is deleted until the item's work is
+   **completed AND the change is merged** to the repository's default branch;
+   completion alone retains, and an abandoned, superseded or unmerged item
+   keeps its resources. The rule applies to the Aegis source library and to a
+   consumer repository alike — a local-only release is not an exception, and
+   finishing this gate is not a merge. Until both conditions hold, record the
+   canonical path, its owner and its purpose as retained and delete nothing.
+   After both hold, clean up in one step: resolve the canonical path, verify it
+   is under the canonical OS temp root, outside the worktree, and its final
+   component matches `<prefix>-<item>-*`; audit the exact path; record the
+   deletion in the project's cleanup ledger; then remove exactly that directory
+   and touch no other path. If any check cannot be resolved, retain the
+   directory and record it as UNKNOWN.
 
 An unverifiable provenance hash is blocking; unknown provenance stops the
-release. Conflicting requirements stop it too: surface the conflict and ask
-the human to resolve hosting applicability rather than guessing.
+release. Conflicting or unknown hosting applicability follows the
+`change-classification-gate` precedence rule: keep the hosted floor, return its
+verdict, and name the conflict for the human — never pause without a verdict
+and never guess.
 
 ## Output Format
 
@@ -208,8 +265,10 @@ Evidence table:
    approvals; when the local-only profile applies: artifact hash, opening
    command followed and what it produced, validation results, persistence/
    recovery observation, rehearsed rollback, local data-at-rest result)
-Provenance: <commit tree hash and the branch used | MISSING: <what would
-  provide it>>
+Provenance: <expected tree hash for the repository's state — the verified
+  intended-file tree for an unborn HEAD, the commit tree for an existing
+  commit — and the ref or branch the release is cut from | MISSING: <what
+  would provide it>>
 Blocking items: <each: what, why blocking, the exact evidence that flips it>
 Conditional items: <each nonblocking condition: closure evidence, owner,
   monitoring/closure plan, date>
@@ -241,20 +300,25 @@ names is nonblocking, owned and monitored.
 - [ ] Every unknown on a blocking dimension produced a No-Go, not a pass.
 - [ ] The local-only profile is applied only from approved requirement IDs
       that explicitly establish no hosted service, account/tenant backend or
-      infrastructure; a folder name or stack label was never the evidence.
+      infrastructure, are human-approved through `human-approval-boundary` and
+      predate the change; a folder name or stack label was never the evidence.
 - [ ] Inside the local-only profile only, CI is recorded as
       `not applicable: local-only (<requirement IDs>)` and all six local-only
       evidence items are present, including the opening command followed with
       what it produced, the rehearsed rollback and the data-at-rest result.
 - [ ] Provenance follows the "Provenance Before the Owner Commits" branch for
-      the repository's state (unborn HEAD vs existing commit), the recorded
-      tree equals the commit tree, the real index and working files are
-      unchanged, and `git stash create` was not used.
+      the repository's state: for an unborn HEAD the recorded tree was verified
+      against the intended file list and blob hashes, and for an existing
+      commit it equals the commit tree; where the owner has committed, the
+      post-commit comparison was performed and matched; the real index and
+      working files are unchanged, and `git stash create` was not used.
 - [ ] A CONDITIONAL-GO names the condition, closure evidence, owner and
       monitoring/closure plan; no unknown or failed blocking dimension was
       converted into it.
-- [ ] Conflicting hosting requirements, or an unverifiable provenance hash,
-      stopped the release instead of reaching a verdict.
+- [ ] Conflicting or unknown hosting applicability kept the hosted floor and
+      produced its verdict — NO-GO where the hosted evidence is missing — with
+      the conflict named for the human; an unverifiable provenance hash
+      produced NO-GO. Neither withheld the verdict.
 - [ ] Blocking items each name the evidence that would flip them.
 - [ ] The verdict leads with the single biggest reason.
 
@@ -294,8 +358,11 @@ names is nonblocking, owned and monitored.
   plan now") → hand off to the owning skill; the gate does not author
   the evidence it demands.
 - The requirements conflict about hosting, or a "local-only" claim is not
-  established by approved requirements → stop and ask the human; do not
-  extend the local-only CI exception to a hosted release.
+  established by approved requirements → keep the hosted floor from
+  `change-classification-gate` and return its verdict (missing CI stays
+  blocking → NO-GO), name the conflict and ask the human to resolve
+  applicability; never extend the local-only CI exception to a hosted release
+  and never withhold the verdict.
 - Provenance is unverifiable or does not match the commit tree → NO-GO on
   that blocking dimension (unknown is not a pass); stop the release rather
   than guess the tree.

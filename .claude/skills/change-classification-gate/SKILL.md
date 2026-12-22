@@ -95,9 +95,11 @@ not from the agent's "local-only" label, a folder name or a stack label.
 - **Local-only variant:** allowed only when the approved requirements
   explicitly establish that no hosted service, account or tenant backend, or
   infrastructure applies (single operator, local artifact only). Record the
-  requirement IDs; the release gate's local-only evidence criteria then apply
-  instead of the hosted CI floor, and CI is recorded as
-  `not applicable: local-only (<requirement IDs>)`.
+  requirement IDs; the IDs must be human-approved through
+  `human-approval-boundary` and must predate the change, because an ID written
+  or edited in the gated change is not evidence. The release gate's local-only
+  evidence criteria then apply instead of the hosted CI floor, and CI is
+  recorded as `not applicable: local-only (<requirement IDs>)`.
 - **Hosted floor:** when the requirements name a hosted service, accounts, a
   tenant backend or infrastructure, the change stays release-deploy with the
   full CI-green evidence floor. A missing CI run on the exact gated tree
@@ -105,6 +107,12 @@ not from the agent's "local-only" label, a folder name or a stack label.
 - **Unknown, silent or conflicting evidence:** do not choose the local-only
   variant. Surface the conflict and ask the human to resolve host
   applicability rather than guessing; until then apply the hosted floor.
+
+**Precedence.** This section is the single source of the hosting-applicability
+rule; `release-readiness-reviewer` consumes it by pointer. Whatever this section
+decides about the floor, the release gate records that floor's verdict. A
+conflicting or unknown applicability never suspends the release gate's verdict
+and never authorises the local-only variant.
 
 ## Output Format
 
@@ -128,8 +136,9 @@ Scope contract:  <expected files/dirs>
 - [ ] Validation plan meets every class floor, or the gap is escalated.
 - [ ] For release-deploy, hosting applicability is read from the approved
       requirements and artifacts; the local-only variant is used only when
-      they explicitly establish it, and a conflicting claim is surfaced to the
-      human with the hosted floor kept.
+      they explicitly establish it, the requirement IDs are human-approved
+      through `human-approval-boundary` and predate the change, and a
+      conflicting claim is surfaced to the human with the hosted floor kept.
 
 ## Gotchas
 
