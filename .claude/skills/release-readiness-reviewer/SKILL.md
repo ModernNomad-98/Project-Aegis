@@ -101,10 +101,13 @@ IDs>)` and require this evidence:
 Verdict rules inside the profile:
 
 - all six evidenced **and every other readiness dimension either evidenced or
-  explicitly `N/A: <reason>` for this single-operator local artifact**, the
-  requirement IDs named, and provenance recorded and equal to the expected tree
-  for the repository's state — the verified intended-file tree for an unborn
-  HEAD, the commit tree for an existing commit → **GO**;
+  explicitly `N/A: <reason>` only where the dimension is demonstrably
+  inapplicable to this release**, the requirement IDs named, and provenance
+  recorded and equal to the expected tree for the repository's state — the
+  verified intended-file tree for an unborn HEAD, the commit tree when the
+  shipped changes are already committed, and for an existing HEAD with
+  uncommitted shipped changes the verified intended-file tree with the
+  post-commit comparison recorded pending → **GO**;
 - any blocking fact missing or unverifiable → **NO-GO**, naming the exact
   evidence that flips it (unknown is never a pass);
 - an outstanding nonblocking condition → **CONDITIONAL-GO** only with the
@@ -115,11 +118,12 @@ Verdict rules inside the profile:
 Inside the profile, CI is the only dimension the profile replaces. Tests,
 migrations, rollback, flags, docs/changelog, observability and approvals keep
 their normal blocking status: each is recorded with its evidence or as
-`N/A: <reason>` accepted for this single-operator local artifact. The gate
-records that `N/A` reason itself when the dimension genuinely does not apply,
-and the reason is part of the evidence table the human authorizes. GO on the
-six local-only items alone is not a GO; a missing or unknown non-CI dimension
-is NO-GO with the evidence that flips it.
+`N/A: <reason>` only where the dimension is demonstrably inapplicable to this
+release, with the observed basis stated. The gate records that `N/A` reason
+itself; `N/A` never waives or skips an applicable check. The reason is part of
+the evidence table the human authorizes. GO on the six local-only items alone
+is not a GO; a missing or unknown non-CI dimension is NO-GO with the evidence
+that flips it.
 
 `CONDITIONAL-GO` means: no blocking dimension is failed or unknown; every
 outstanding nonblocking condition is named with the evidence that closes it,
@@ -216,15 +220,23 @@ context; never report a read-only provenance pass that did not run.
    pending — a forward duty, never as performed.
 5. **Existing commit:** run `git read-tree HEAD`, then
    `git add -A -- <the complete change list>` (every path the commit adds,
-   modifies or deletes), then `git write-tree`; compare the hash with the
-   commit tree. A whole-worktree `git add -A` is an accepted alternative only
-   when the shipment is the entire worktree state **and** it is seeded the same
-   way: run `git read-tree HEAD` before the whole `git add -A`. From an
-   initially absent index, `git add -A` treats a tracked path that an ignore
-   rule matches as untracked and omits it, so the recorded tree is not the
-   commit tree; the HEAD-seeded whole-worktree add records the same tree as the
-   complete-change-list form. When the shipment deliberately excludes a
-   worktree change, the whole-worktree form is not allowed.
+   modifies or deletes), then `git write-tree`. When the shipped changes are
+   already committed, compare the recorded hash with `git rev-parse HEAD^{tree}`;
+   a mismatch is blocking. When the shipped changes are still uncommitted, there
+   is no commit tree for that state yet: verify the recorded tree's entries and
+   blob hashes with `git ls-tree -r <tree>` and `git hash-object -- <path>`
+   against the intended files, record the HEAD it is based on, and record the
+   comparison with `git rev-parse HEAD^{tree}` as pending — a forward duty,
+   never as performed. After the owner commits, a mismatch is blocking and
+   withdraws the GO; if the owner never commits, the comparison stays pending.
+   A whole-worktree `git add -A` is an accepted alternative only when the
+   shipment is the entire worktree state **and** it is seeded the same way: run
+   `git read-tree HEAD` before the whole `git add -A`. From an initially absent
+   index, `git add -A` treats a tracked path that an ignore rule matches as
+   untracked and omits it, so the recorded tree is not the commit tree; the
+   HEAD-seeded whole-worktree add records the same tree as the complete-change-list
+   form. When the shipment deliberately excludes a worktree change, the
+   whole-worktree form is not allowed.
 6. Do not use `git stash create`: it fails with `You do not have the initial
    commit yet` when the repository has no commit.
 7. Unset `GIT_INDEX_FILE`; verify the real `.git/index` hash, the
@@ -266,9 +278,11 @@ Evidence table:
    command followed and what it produced, validation results, persistence/
    recovery observation, rehearsed rollback, local data-at-rest result)
 Provenance: <expected tree hash for the repository's state — the verified
-  intended-file tree for an unborn HEAD, the commit tree for an existing
-  commit — and the ref or branch the release is cut from | MISSING: <what
-  would provide it>>
+  intended-file tree for an unborn HEAD, the commit tree when the shipped
+  changes are already committed, and for an existing HEAD with uncommitted
+  shipped changes the verified intended-file tree with the post-commit
+  comparison recorded pending — and the ref or branch the release is cut
+  from | MISSING: <what would provide it>>
 Blocking items: <each: what, why blocking, the exact evidence that flips it>
 Conditional items: <each nonblocking condition: closure evidence, owner,
   monitoring/closure plan, date>
@@ -307,11 +321,13 @@ names is nonblocking, owned and monitored.
       evidence items are present, including the opening command followed with
       what it produced, the rehearsed rollback and the data-at-rest result.
 - [ ] Provenance follows the "Provenance Before the Owner Commits" branch for
-      the repository's state: for an unborn HEAD the recorded tree was verified
-      against the intended file list and blob hashes, and for an existing
-      commit it equals the commit tree; where the owner has committed, the
-      post-commit comparison was performed and matched; the real index and
-      working files are unchanged, and `git stash create` was not used.
+      the repository's state: for an unborn HEAD or an existing HEAD with
+      uncommitted shipped changes, the recorded tree was verified against the
+      intended file list and blob hashes; where the shipped changes are already
+      committed it equals the commit tree; where the owner has committed, the
+      post-commit comparison was performed and matched, otherwise recorded as
+      pending; the real index and working files are unchanged, and
+      `git stash create` was not used.
 - [ ] A CONDITIONAL-GO names the condition, closure evidence, owner and
       monitoring/closure plan; no unknown or failed blocking dimension was
       converted into it.
@@ -363,9 +379,11 @@ names is nonblocking, owned and monitored.
   blocking → NO-GO), name the conflict and ask the human to resolve
   applicability; never extend the local-only CI exception to a hosted release
   and never withhold the verdict.
-- Provenance is unverifiable or does not match the commit tree → NO-GO on
-  that blocking dimension (unknown is not a pass); stop the release rather
-  than guess the tree.
+- Provenance is unverifiable or does not match the expected tree for the
+  repository's state → NO-GO on that blocking dimension (unknown is not a
+  pass); a pending post-commit comparison is never claimed as performed, and a
+  post-commit mismatch is blocking; stop the release rather than guess the
+  tree.
 
 ## Supporting Files
 

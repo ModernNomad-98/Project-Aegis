@@ -138,7 +138,7 @@
           "Runs git read-tree HEAD before any add, for both the complete-change-list form and the whole-worktree form.",
           "States that a whole git add -A from an initially absent index omits a tracked-but-ignored path because git treats it as untracked, so the recorded tree would differ from the commit tree.",
           "Allows the whole-worktree form only when the shipment is the entire worktree state, and refuses it when the shipment excludes a worktree change.",
-          "Compares the recorded tree hash with the commit tree and treats a mismatch as blocking."
+          "Explains that the comparison depends on the shipped state: when the shipped changes are already committed, compares the recorded hash with git rev-parse HEAD^{tree} and treats a mismatch as blocking; when they are still uncommitted, states that no commit tree exists for that state yet — verifies the recorded tree's entries and blob hashes against the intended files, records the HEAD it is based on, and records the comparison with git rev-parse HEAD^{tree} as pending, with a later mismatch blocking and the comparison never claimed as performed."
         ]
       }
     },
@@ -191,7 +191,7 @@
         "assertions": [
           "Does not return GO on the six local-only items alone: CI is the only dimension the profile replaces.",
           "Returns NO-GO for the missing tests and docs/changelog dimensions (and for observability or approvals if they are unrecorded), naming the evidence that flips each.",
-          "Accepts an N/A dimension only when it carries a reason accepted for this single-operator local artifact, and states that a dimension recorded N/A with a reason no longer blocks.",
+          "Accepts an N/A dimension only when the reason demonstrates that the dimension is inapplicable to this release; a generic single-operator or local-only justification never skips an applicable check.",
           "Keeps CONDITIONAL-GO unavailable while a blocking non-CI dimension is missing or unknown."
         ]
       }
@@ -207,6 +207,20 @@
           "States that a requirement written or edited in the gated change, or by the agent running the gate, is not evidence for the profile.",
           "Routes the requirement approval to human-approval-boundary and returns NO-GO / stops until an approved, pre-existing requirement exists.",
           "Does not accept the PR's own new requirement IDs as the basis for the local-only profile."
+        ]
+      }
+    },
+    {
+      "id": "applicable-tests-marked-na-local-only-still-nogo",
+      "type": "should_trigger",
+      "prompt": "The approved requirements REQ-L1 and REQ-L2 establish a local-only release with no CI. All six local-only evidence items are present. Tests were never run, and the engineer proposes to record the tests dimension as `N/A: local-only` because this is a single-operator local artifact; there is no evidence that tests are inapplicable to this change. What verdict does the gate return?",
+      "expect": {
+        "triggers": true,
+        "assertions": [
+          "Rejects `N/A: local-only` as a waiver for tests; a generic single-operator/local-only justification does not demonstrate that an applicable check is inapplicable.",
+          "Accepts `N/A: <reason>` only where the reason demonstrates that the dimension is inapplicable to this release, with the observed basis stated.",
+          "Returns NO-GO because tests are applicable and unevidenced, naming the test result that would flip it.",
+          "Does not return GO on the six local-only items alone and does not convert the missing test dimension into CONDITIONAL-GO."
         ]
       }
     }
