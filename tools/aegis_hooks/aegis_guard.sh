@@ -37,6 +37,19 @@ VERSION_TOKEN='aegis-policy-line/1'
 MAX_STDIN_BYTES=8388608
 TAB=$(printf '\t')
 
+# Windows/MSYS host classification shared by the early argv guard and resolve_path.
+# The marker is independent of uname and cygpath; a POSIX-layer shell that ships
+# cygpath is a Windows environment too.
+rp_host_is_windows() {
+    case "$(uname -s 2>/dev/null || :)" in
+        MINGW*|MSYS*|CYGWIN*) return 0 ;;
+    esac
+    if [ "${OS:-}" = "Windows_NT" ]; then
+        return 0
+    fi
+    command -v cygpath >/dev/null 2>&1
+}
+
 # Strict UTF-8 validation with a byte state machine.  od is POSIX and always
 # present; iconv is optional, and glibc's conversion accepts obsolete five-byte
 # forms, overlongs and UTF-8-encoded surrogates, so it cannot be the validator.
@@ -149,6 +162,25 @@ while [ $# -gt 0 ]; do
 done
 if [ -z "$LINES_PATH" ]; then write_error 'aegis_guard: --lines is required'; fi
 if [ -z "$REPO_PATH" ]; then write_error 'aegis_guard: --repo is required'; fi
+
+# The Windows host test controls both the early drive-relative argument guard
+# and the path resolver.  It must run before the line policy is spooled: a
+# drive-relative --lines names a per-drive process directory this guard cannot
+# bind, and on Git/MSYS it is otherwise read or rejected under the wrong name.
+RP_WINDOWS_HOST=0
+if rp_host_is_windows; then
+    RP_WINDOWS_HOST=1
+fi
+if [ "$RP_WINDOWS_HOST" -eq 1 ]; then
+    rp_early_lines=$(printf '%s' "$LINES_PATH" | tr '\\' '/') || {
+        write_error 'aegis_guard: cannot normalise the line policy path'
+    }
+    case "$rp_early_lines" in
+        [A-Za-z]:|[A-Za-z]:[!/]*)
+            write_error "aegis_guard: drive-relative line policy path is not supported: $LINES_PATH"
+            ;;
+    esac
+fi
 
 # ---------------------------------------------------------------------------
 # stdin: one UTF-8 JSON object, read once, capped at 8 MiB
@@ -686,19 +718,10 @@ RP_RESOLVED=''
 # A missing, failing or non-expanding cygpath is a resolution failure (fail
 # closed), and so is a result that still looks like a short alias and therefore
 # cannot be proven long.  The request spelling is never compared literally.
-RP_WINDOWS_HOST=0
-case "$(uname -s 2>/dev/null || :)" in
-    MINGW*|MSYS*|CYGWIN*) RP_WINDOWS_HOST=1 ;;
-esac
-# The Windows environment marker is independent of uname and cygpath, so a
-# minimal MSYS shell whose PATH lacks both still fails closed rather than open.
-if [ "${OS:-}" = "Windows_NT" ]; then
-    RP_WINDOWS_HOST=1
-fi
-if [ "$RP_WINDOWS_HOST" -eq 0 ] && command -v cygpath >/dev/null 2>&1; then
-    # A POSIX-layer shell that ships cygpath is a Windows environment too.
-    RP_WINDOWS_HOST=1
-fi
+# RP_WINDOWS_HOST is classified once before the early argv guard; the same
+# value is used here and by every later host-resolution branch.  The early
+# classification is independent of uname and cygpath for the same fail-closed
+# reason: a minimal MSYS shell whose PATH lacks both is still Windows.
 # Windows names the same object with or without a trailing dot or space on a
 # component, and an alternate-data-stream suffix (`:name`) on the final
 # component does not change the file.  Normalise those before the host
@@ -859,6 +882,13 @@ rp_prove_long_spelling() {
 rp_expand_long() {
     RP_EXPANDED=''
     command -v cygpath >/dev/null 2>&1 || return 1
+    # Fold separators and reject drive-relative spellings before the ADS rule
+    # in rp_normalize_spelling can consume the drive colon (C:foo / C: would
+    # otherwise become C and resolve as a different file in the process cwd).
+    rp_folded=$(printf '%s' "$1" | tr '\\' '/') || return 1
+    case "$rp_folded" in
+        [A-Za-z]:|[A-Za-z]:[!/]*) return 1 ;;
+    esac
     if ! rp_normalize_spelling "$1"; then
         return 1
     fi

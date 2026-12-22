@@ -928,6 +928,192 @@ class TestNativeHostResolution(unittest.TestCase):
                 "the read-back length equals the line-policy fixture length",
             )
 
+    def _run_port_from_directory(
+        self, implementation, lines, repo, cwd, file_path="README.md"
+    ):
+        """Run a port with an explicit cwd for the drive-relative argv cases."""
+        _require_interpreter(implementation)
+        script = matrix._require_implementation(implementation)
+
+        def spelling(value):
+            if (
+                implementation == "sh"
+                and isinstance(value, Path)
+                and os.name == "nt"
+            ):
+                return value.as_posix()
+            return str(value)
+
+        interpreter = _resolved_interpreter(implementation)
+        if implementation == "ps1":
+            argv = [
+                interpreter,
+                "-NoProfile",
+                "-NonInteractive",
+                "-File",
+                str(script),
+                "--lines",
+                spelling(lines),
+                "--repo",
+                spelling(repo),
+            ]
+        else:
+            argv = [
+                interpreter,
+                str(script),
+                "--lines",
+                spelling(lines),
+                "--repo",
+                spelling(repo),
+            ]
+        return subprocess.run(
+            argv,
+            input=_payload("Read", file_path),
+            capture_output=True,
+            timeout=180,
+            cwd=str(cwd),
+        )
+
+    def _sh_has_cygpath(self):
+        completed = subprocess.run(
+            [
+                _resolved_interpreter("sh"),
+                "-c",
+                "command -v cygpath >/dev/null 2>&1",
+            ],
+            capture_output=True,
+            timeout=180,
+        )
+        return completed.returncode == 0
+
+    def _drive_relative_fixture(self):
+        workspace = self.base / "drive-relative"
+        workspace.mkdir()
+        drive = os.path.splitdrive(str(workspace))[0]
+        if not drive:
+            self.fail("the drive-relative fixture requires a Windows drive letter")
+        # sh's normalizer folds C:foo and C: to the single component C; the
+        # ps1 resolver resolves C:foo against the per-drive current directory
+        # (workspace/foo) and C: to that drive's current directory.
+        (workspace / drive[0]).mkdir()
+        (workspace / "foo").mkdir()
+        (workspace / "repo").mkdir()
+        (workspace / "policy").write_bytes(self.original_lines)
+        return workspace, drive
+
+    def _assert_allow_result(self, completed, context):
+        self.assertEqual(
+            completed.returncode,
+            0,
+            f"{context}: exit={completed.returncode} "
+            f"out={completed.stdout!r} err={completed.stderr!r}",
+        )
+        self.assertEqual(completed.stderr, b"")
+        self.assertEqual(
+            json.loads(completed.stdout.decode("utf-8")).get("decision"),
+            "allow",
+            f"{context}: expected allow; out={completed.stdout!r}",
+        )
+
+    def _assert_guard_error(self, completed, context, expected):
+        self.assertEqual(
+            completed.returncode,
+            2,
+            f"{context}: exit={completed.returncode} "
+            f"out={completed.stdout!r} err={completed.stderr!r}",
+        )
+        self.assertEqual(completed.stdout, b"")
+        error = json.loads(completed.stderr.decode("utf-8")).get("error", "")
+        self.assertTrue(
+            error.startswith("aegis_guard: "),
+            f"{context}: not a typed guard error: {error!r}",
+        )
+        self.assertIn(expected, error, f"{context}: error {error!r}")
+        return error
+
+    def test_drive_relative_repo_and_line_paths_are_rejected_both_ports(self):
+        workspace, drive = self._drive_relative_fixture()
+        sh_cygpath = self._sh_has_cygpath()
+        for implementation in ("ps1", "sh"):
+            for repo_spelling in (drive, drive + "foo"):
+                with self.subTest(
+                    implementation=implementation,
+                    kind="repo",
+                    spelling=repo_spelling,
+                ):
+                    if implementation == "sh" and not sh_cygpath:
+                        self.skipTest(
+                            "UNRUN: cygpath is not visible to the sh port, so "
+                            "the H′ rp_expand_long path is not exercised"
+                        )
+                    completed = self._run_port_from_directory(
+                        implementation, self.lines, repo_spelling, workspace
+                    )
+                    expected = (
+                        "drive-relative path is not supported: " + repo_spelling
+                        if implementation == "ps1"
+                        else "cannot resolve path: " + repo_spelling
+                    )
+                    self._assert_guard_error(
+                        completed,
+                        f"{implementation} --repo {repo_spelling}",
+                        expected,
+                    )
+            with self.subTest(implementation=implementation, kind="lines"):
+                lines_spelling = drive + "policy"
+                completed = self._run_port_from_directory(
+                    implementation, lines_spelling, self.repo, workspace
+                )
+                self._assert_guard_error(
+                    completed,
+                    f"{implementation} --lines {lines_spelling}",
+                    "drive-relative line policy path is not supported: "
+                    + lines_spelling,
+                )
+
+    def test_drive_relative_positive_controls_and_missing_line_unchanged(self):
+        workspace, _ = self._drive_relative_fixture()
+        for implementation in ("ps1", "sh"):
+            with self.subTest(
+                implementation=implementation, control="absolute-repo-and-lines"
+            ):
+                self._assert_allow_result(
+                    self._run_port_from_directory(
+                        implementation, self.lines, self.repo, workspace
+                    ),
+                    f"{implementation} absolute --repo and --lines",
+                )
+            with self.subTest(
+                implementation=implementation, control="relative-repo"
+            ):
+                self._assert_allow_result(
+                    self._run_port_from_directory(
+                        implementation, self.lines, "repo", workspace
+                    ),
+                    f"{implementation} relative --repo",
+                )
+            with self.subTest(
+                implementation=implementation, control="relative-lines"
+            ):
+                self._assert_allow_result(
+                    self._run_port_from_directory(
+                        implementation, "policy", self.repo, workspace
+                    ),
+                    f"{implementation} relative --lines",
+                )
+            with self.subTest(
+                implementation=implementation, control="missing-lines"
+            ):
+                missing = workspace / "missing.lines"
+                completed = self._run_port_from_directory(
+                    implementation, missing, self.repo, workspace
+                )
+                self._assert_guard_error(
+                    completed,
+                    f"{implementation} missing --lines",
+                    "line policy not found",
+                )
+
 
 class TestSettingsAdsNames(unittest.TestCase):
     """#29 - the two ADS settings spellings, registered with measured answers.

@@ -388,6 +388,9 @@ function Read-LinePolicy([string]$Path) {
 # ---------------------------------------------------------------------------
 
 function Resolve-HostPath([string]$Path) {
+    if ($IsWindows -and (Test-DriveRelativeSpelling $Path)) {
+        Write-ErrorObject ("aegis_guard: drive-relative path is not supported: " + $Path)
+    }
     $full = [System.IO.Path]::GetFullPath($Path)
     $root = [System.IO.Path]::GetPathRoot($full)
     if ([string]::IsNullOrEmpty($root)) { return $full }
@@ -1061,6 +1064,9 @@ function Invoke-GuardPort {
     param([version]$Version = $PSVersionTable.PSVersion)
     Assert-SupportedPowerShellVersion -Version $Version
     $arguments = Read-Arguments
+    if ($IsWindows -and (Test-DriveRelativeSpelling $arguments['lines'])) {
+        Write-ErrorObject ("aegis_guard: drive-relative line policy path is not supported: " + $arguments['lines'])
+    }
     $policy = Read-LinePolicy $arguments['lines']
     try {
         $script:ProtectedFloor = Read-ProtectedFloor
@@ -1083,7 +1089,7 @@ function Invoke-GuardPort {
     # Get-ProtectedProblem can protect this exact object.
     $payload = Read-HookPayload
     try {
-        $script:ActivePolicyPath = Resolve-HostPath ([System.IO.Path]::GetFullPath($arguments['lines']))
+        $script:ActivePolicyPath = Resolve-HostPath $arguments['lines']
     }
     catch {
         Write-ErrorObject ("aegis_guard: cannot resolve line policy: " + $arguments['lines'])
