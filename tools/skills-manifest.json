@@ -1,6 +1,6 @@
 {
   "schema": "aegis.skills-manifest/1",
-  "source_revision": "fec3f831ebd7a9bcd09817c91c5a874bf2d2f781",
+  "source_revision": "35d2c38f7b89fbfc2777d1632c5a4582b87a13fb",
   "hash_input": "SKILL.md bytes, CRLF->LF normalized",
   "skills": [
     {
@@ -931,7 +931,7 @@
     {
       "name": "release-readiness-reviewer",
       "path": ".claude/skills/release-readiness-reviewer/SKILL.md",
-      "sha256": "b92885950f9fb757e820c3a9893bcb833ebee1efc3c6a1fd79445240e5d88df6"
+      "sha256": "5a5c61324dead3335333fdb774db8515617d7b7d1ee068e31b585ba04feea514"
     },
     {
       "name": "requirements-gathering-facilitator",
