@@ -34,6 +34,7 @@ capability-evidence gates recorded in the
 - [Consumer starter package](consumer-starter-package.md): the fixed, dependency-checked file set for a first product slice — 45 skill-directory files for 21 skills, 2 startup files, the nine path guides and the manifest. It covers the owner record and commit identity it requires, its recording-authority and screenshot-policy handoffs, and lists the remaining UNRUNs in its [evidence record](evidence/consumer-readiness/local-starter-v2.md); the [v1 record](evidence/consumer-readiness/local-starter-v1.md) remains the historical 39-file record.
 - [Skills catalog](skills-catalog.md): implemented capabilities and their boundaries.
 - [Engineering discipline](ZERO_TRUST_AI_ENGINEERING_DISCIPLINE.md): principles and workflow.
+- [ZTAA practice crosswalk](zero-trust-agent-architecture-crosswalk.md): nine practice areas, their owners and four separate states, plus how to route a Zero Trust question.
 - [Skill generation standard](skill-generation-standard.md): current authoring contracts.
 
 ## Maintain the source library
