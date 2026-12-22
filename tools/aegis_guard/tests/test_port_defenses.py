@@ -115,6 +115,13 @@ class _Workspace:
         return self.root.joinpath(*parts)
 
 
+def _symlink_or_skip(case, link, target, *, target_is_directory=False):
+    try:
+        link.symlink_to(target, target_is_directory=target_is_directory)
+    except OSError as exc:
+        case.skipTest(f"UNRUN: symlink creation failed for {link.name!r}: {exc}")
+
+
 def _policy_bytes(*allow):
     lines = [
         "aegis-policy-line/1",
@@ -611,6 +618,126 @@ def _windows_mount_stat_env(case, workspace):
             "UNRUN: the mount-type shim did not report v9fs; observed "
             f"rc={probe.returncode} out={probe.stdout!r} err={probe.stderr!r}"
         )
+    return env
+
+
+def _selective_mount_stat_env(case, workspace, mount_root, *, follow_symlinks=False):
+    """Report a v9fs mount type for *mount_root* only.
+
+    Models a repository on a non-Windows filesystem whose path resolves
+    through a symlink onto a Windows-backed mount such as /mnt/c.  Every stat
+    call outside *mount_root* delegates to the host stat.  The workspace itself
+    must not be Windows-backed, or the original classification would already
+    be v9fs and the case would not exercise the cross-mount path.
+
+    By default the shim matches the literal path, so a symlink to the mount is
+    reported as the source filesystem.  That simulates a pre-resolution probe
+    disagreeing with the resolved mount; it is not GNU statfs, which follows
+    the symlink.  With *follow_symlinks* the shim resolves an existing last
+    argument with realpath -e first, modelling GNU stat -f for existing paths.
+    It does not model GNU stat -f's walk-up to the deepest existing ancestor
+    for a nonexistent target; the current new tests use existing targets.
+    """
+    if os.name == "nt":
+        case.skipTest(
+            "UNRUN: Windows hosts classify as Windows and take the cygpath path"
+        )
+    if shutil.which("cygpath") is not None:
+        case.skipTest(
+            "UNRUN: cygpath is present, so the host long-name path is in use"
+        )
+    real_stat = shutil.which("stat")
+    if real_stat is None:
+        case.skipTest("UNRUN: stat(1) is not available for the mount shim")
+    resolve_lines = ""
+    if follow_symlinks:
+        real_realpath = shutil.which("realpath")
+        if real_realpath is None:
+            case.skipTest(
+                "UNRUN: realpath(1) is required for the target-following shim"
+            )
+        supported = subprocess.run(
+            [real_realpath, "-e", "--", "/"],
+            capture_output=True,
+            timeout=120,
+        )
+        if supported.returncode != 0:
+            case.skipTest(
+                "UNRUN: realpath -e is not supported for the target-following shim"
+            )
+        resolve_lines = (
+            f"  resolved=$({shlex.quote(real_realpath)} -e -- \"$last\" "
+            "2>/dev/null) || resolved=$last\n"
+            "  last=$resolved\n"
+        )
+    host_type = subprocess.run(
+        [real_stat, "-f", "-c", "%T", "--", str(workspace.root)],
+        capture_output=True,
+        timeout=120,
+    )
+    if host_type.returncode != 0 or host_type.stdout.strip() in (
+        b"v9fs",
+        b"9p",
+        b"drvfs",
+    ):
+        case.skipTest(
+            "UNRUN: the workspace filesystem is already Windows-backed; the "
+            "cross-mount case requires a non-Windows source mount"
+        )
+    shim = workspace.path("stat-shim")
+    shim.mkdir()
+    fake = shim / "stat"
+    mount = shlex.quote(str(mount_root))
+    fake.write_text(
+        "#!/bin/sh\n"
+        "is_f=0; is_type=0; last=''\n"
+        'for a in "$@"; do\n'
+        '  [ "$a" = "-f" ] && is_f=1\n'
+        '  [ "$a" = "%T" ] && is_type=1\n'
+        "  last=$a\n"
+        "done\n"
+        'if [ "$is_f" -eq 1 ] && [ "$is_type" -eq 1 ]; then\n'
+        + resolve_lines
+        + '  case "$last" in\n'
+        + f"    {mount}|{mount}/*) printf 'v9fs\\n'; exit 0 ;;\n"
+        + "  esac\n"
+        + "fi\n"
+        + f"exec {shlex.quote(real_stat)} \"$@\"\n",
+        encoding="utf-8",
+        newline="\n",
+    )
+    fake.chmod(0o755)
+    env = dict(os.environ)
+    env["PATH"] = str(shim) + os.pathsep + env.get("PATH", "")
+    probe = subprocess.run(
+        ["sh", "-c", "stat -f -c '%T' -- \"$1\"", "sh", str(mount_root)],
+        cwd=str(workspace.root),
+        env=env,
+        capture_output=True,
+        timeout=120,
+    )
+    if probe.returncode != 0 or probe.stdout.strip() != b"v9fs":
+        case.skipTest(
+            "UNRUN: the mount-type shim did not report v9fs for the "
+            f"cross-mount root; observed rc={probe.returncode} "
+            f"out={probe.stdout!r} err={probe.stderr!r}"
+        )
+    if follow_symlinks:
+        follow_link = workspace.path("mount-follow-link")
+        _symlink_or_skip(case, follow_link, mount_root, target_is_directory=True)
+        follow_probe = subprocess.run(
+            ["sh", "-c", "stat -f -c '%T' -- \"$1\"", "sh", str(follow_link)],
+            cwd=str(workspace.root),
+            env=env,
+            capture_output=True,
+            timeout=120,
+        )
+        if follow_probe.returncode != 0 or follow_probe.stdout.strip() != b"v9fs":
+            case.skipTest(
+                "UNRUN: the target-following mount shim did not resolve a "
+                f"symlink to v9fs; observed rc={follow_probe.returncode} "
+                f"out={follow_probe.stdout!r} err={follow_probe.stderr!r}"
+            )
     return env
 
 
@@ -1428,6 +1555,385 @@ class TestWindowsBackedMountWithoutLongNameResolver(unittest.TestCase):
                 "an alias spelling cannot be proven benign without expanding "
                 "it, so it must fail closed too",
             )
+
+
+class TestCrossMountSymlinkLongNameProof(unittest.TestCase):
+    """A resolved Windows-backed mount must still prove the long spelling.
+
+    Review 6466597302 item 1: resolve_path classified the mount from the
+    pre-resolution spelling only.  The default literal-path stat shim reports
+    the source mount for a symlink, so it models a pre-resolution probe that
+    disagrees with the resolved mount; that condition did not reproduce on
+    real WSL, where GNU stat -f follows the symlink and H2 denies the exact
+    case (H3-REPRO-H2-2026-12-22.md section 4.1).  The resolved-mount check
+    remains as fail-closed defence against a probe disagreement.  The mount-type
+    shim models the 9p/DrvFs classification; the symlink and the resolved path
+    come from the host filesystem and realpath.
+    """
+
+    def _cross_mount_env(self):
+        _require_port(self, "sh")
+        workspace = _Workspace(self, "aegis-cross-mount-")
+        repo = workspace.path("repo")
+        win = workspace.path("win-mount")
+        repo.mkdir()
+        win.mkdir()
+        (win / ".env").write_text("DOTENV\n", encoding="utf-8")
+        (win / "ordinary.txt").write_text("ordinary\n", encoding="utf-8")
+        (win / "archive~2024.txt").write_text("archive\n", encoding="utf-8")
+        (repo / "ordinary.txt").write_text("ordinary\n", encoding="utf-8")
+        workspace.path("policy.lines").write_bytes(_policy_bytes())
+        env = _selective_mount_stat_env(self, workspace, win)
+        _symlink_or_skip(
+            self, repo / "mount-link", win, target_is_directory=True
+        )
+        return workspace, env
+
+    def test_unproven_alias_resolved_through_cross_mount_symlink_fails_closed(self):
+        workspace, env = self._cross_mount_env()
+        result = _run_port(
+            "sh", workspace, "policy.lines",
+            _payload("Write", {"file_path": "mount-link/ENV~1"}),
+            env=env,
+        )
+        _assert_typed_error(
+            self, result,
+            "an alias-shaped path resolved through a symlink onto a "
+            "Windows-backed mount must fail the long-name proof",
+        )
+        error = str(result.error_object.get("error", ""))
+        self.assertIn("cannot resolve path", error)
+        self.assertIn("mount-link/ENV~1", error)
+
+    def test_ordinary_and_genuine_tilde_paths_through_cross_mount_still_allow(self):
+        workspace, env = self._cross_mount_env()
+        with self.subTest(case="ordinary path through the symlink"):
+            _assert_allow(
+                self,
+                _run_port(
+                    "sh", workspace, "policy.lines",
+                    _payload("Write", {"file_path": "mount-link/ordinary.txt"}),
+                    env=env,
+                ),
+                "an ordinary resolved path must still allow through the "
+                "cross-mount symlink",
+            )
+        with self.subTest(case="ordinary path without the symlink"):
+            _assert_allow(
+                self,
+                _run_port(
+                    "sh", workspace, "policy.lines",
+                    _payload("Read", {"file_path": "ordinary.txt"}),
+                    env=env,
+                ),
+                "an ordinary source path must still allow on the source mount",
+            )
+        with self.subTest(case="genuine tilde directory entry"):
+            _assert_allow(
+                self,
+                _run_port(
+                    "sh", workspace, "policy.lines",
+                    _payload("Read", {"file_path": "mount-link/archive~2024.txt"}),
+                    env=env,
+                ),
+                "a genuine directory entry containing '~' must remain allowed",
+            )
+
+
+class TestCrossMountPosixSpellingNormalization(unittest.TestCase):
+    """Pre-resolution POSIX spelling must not be rewritten from the target mount.
+
+    The 9p/DrvFs mount and the statfs classification are simulated by the
+    target-following shim; symlinks, realpath and non-mount stat calls are
+    real.  Real GNU stat -f follows symlinks, and the real-WSL verifier record
+    (H3-REPRO-H2-2026-12-22.md section 11) reproduced the trailing-dot,
+    trailing-space, ADS and dir./ENV~1 normalization cases.  This class
+    exercises the same rewrite with a simulated mount; the backslash and cwd
+    classes below use real POSIX fixtures with no shim.
+    """
+
+    def _normalization_env(self):
+        _require_port(self, "sh")
+        workspace = _Workspace(self, "aegis-cross-mount-norm-")
+        repo = workspace.path("repo")
+        win = workspace.path("win-mount")
+        benign = workspace.path("benign")
+        repo.mkdir()
+        win.mkdir()
+        benign.mkdir()
+        (win / ".env").write_text("DOTENV\n", encoding="utf-8")
+        (win / "README.md").write_text("readme\n", encoding="utf-8")
+        (win / "archive~2024.txt").write_text("archive\n", encoding="utf-8")
+        (win / "ordinary.txt").write_text("ordinary\n", encoding="utf-8")
+        (repo / "ordinary.txt").write_text("ordinary\n", encoding="utf-8")
+        (benign / "ENV~1").write_text("benign\n", encoding="utf-8")
+        workspace.path("policy.lines").write_bytes(_policy_bytes())
+        env = _selective_mount_stat_env(
+            self, workspace, win, follow_symlinks=True
+        )
+        _symlink_or_skip(self, win / "ENV~1", win / ".env")
+        _symlink_or_skip(self, repo / "dotlong.", win / ".env")
+        _symlink_or_skip(self, repo / "dotlong", win / "README.md")
+        _symlink_or_skip(self, repo / "onlydot.", win / ".env")
+        _symlink_or_skip(self, repo / "linkspace ", win / ".env")
+        _symlink_or_skip(self, repo / "linkspace", win / "README.md")
+        _symlink_or_skip(self, repo / "linkads::DATA", win / ".env")
+        _symlink_or_skip(self, repo / "linkads", win / "README.md")
+        _symlink_or_skip(self, repo / "link-tilde", win / "archive~2024.txt")
+        _symlink_or_skip(self, repo / "link-readme", win / "README.md")
+        _symlink_or_skip(self, repo / "dir.", win, target_is_directory=True)
+        _symlink_or_skip(self, repo / "dir", benign, target_is_directory=True)
+        return workspace, env
+
+    def test_windows_spelled_ext4_symlink_to_protected_target_denies(self):
+        workspace, env = self._normalization_env()
+        for spelling in (
+            "dotlong.", "onlydot.", "linkspace ", "linkads::DATA",
+            "dir./ENV~1",
+        ):
+            with self.subTest(case=spelling):
+                result = _run_port(
+                    "sh", workspace, "policy.lines",
+                    _payload("Read", {"file_path": spelling}), env=env,
+                )
+                _assert_deny(
+                    self, result,
+                    f"{spelling}: a POSIX name must not be normalized to a "
+                    "different target before the protected comparison",
+                )
+                self.assertIn(".env", result.reason or "")
+
+    def test_target_following_shim_benign_controls_still_allow(self):
+        workspace, env = self._normalization_env()
+        for label, spelling in (
+            ("ordinary path on the source mount", "ordinary.txt"),
+            ("benign sibling of the trailing-dot symlink", "dotlong"),
+            ("benign sibling of the trailing-space symlink", "linkspace"),
+            ("benign sibling of the ADS-shaped symlink", "linkads"),
+            ("ordinary file through a cross-mount symlink", "link-readme"),
+            ("genuine tilde entry through a cross-mount symlink", "link-tilde"),
+            ("benign intermediate-component path", "dir/ENV~1"),
+        ):
+            with self.subTest(case=label):
+                _assert_allow(
+                    self,
+                    _run_port(
+                        "sh", workspace, "policy.lines",
+                        _payload("Read", {"file_path": spelling}),
+                        env=env,
+                    ),
+                    label,
+                )
+
+
+class TestPosixBackslashLiteralPath(unittest.TestCase):
+    """POSIX backslash is a name character, not a separator.
+
+    These tests use a real ext4 symlink and no stat shim.  They skip before
+    creating any fixture on a Windows-classified host; the literal backslash
+    name cannot be represented as a Windows path.
+    """
+
+    def setUp(self):
+        _require_port(self, "sh")
+        if os.name == "nt":
+            self.skipTest(
+                "UNRUN: POSIX literal-backslash names are not available on Windows"
+            )
+        if shutil.which("cygpath") is not None:
+            self.skipTest(
+                "UNRUN: host classifies as Windows and uses cygpath paths"
+            )
+        self.workspace = _Workspace(self, "aegis-posix-backslash-")
+        repo = self.workspace.path("repo")
+        (repo / "back").mkdir(parents=True)
+        (repo / ".env").write_text("DOTENV\n", encoding="utf-8")
+        (repo / "back" / "dot").write_text("benign\n", encoding="utf-8")
+        _symlink_or_skip(self, repo / "back\\dot", repo / ".env")
+        self.workspace.path("policy.lines").write_bytes(_policy_bytes())
+
+    def test_literal_backslash_symlink_is_checked_as_the_opened_path(self):
+        result = _run_port(
+            "sh", self.workspace, "policy.lines",
+            _payload("Read", {"file_path": "back\\dot"}),
+        )
+        _assert_deny(
+            self, result,
+            "back\\dot: on POSIX the literal backslash name is the opened "
+            "path, so the guard must not fold it to back/dot before resolving",
+        )
+        self.assertIn(".env", result.reason or "")
+
+    def test_folded_benign_sibling_still_allows(self):
+        result = _run_port(
+            "sh", self.workspace, "policy.lines",
+            _payload("Read", {"file_path": "back/dot"}),
+        )
+        _assert_allow(
+            self, result,
+            "back/dot: the benign slash-named sibling must still allow",
+        )
+
+
+class TestPosixCwdBackslashLiteral(unittest.TestCase):
+    """POSIX cwd is the literal spelling, not the backslash-folded one."""
+
+    def setUp(self):
+        _require_port(self, "sh")
+        if os.name == "nt":
+            self.skipTest(
+                "UNRUN: POSIX literal-backslash names are not available on Windows"
+            )
+        if shutil.which("cygpath") is not None:
+            self.skipTest(
+                "UNRUN: host classifies as Windows and uses cygpath paths"
+            )
+        self.workspace = _Workspace(self, "aegis-posix-cwd-bs-")
+        repo = self.workspace.path("repo")
+        (repo / "back" / "bad").mkdir(parents=True)
+        (repo / "back" / "bad" / "link").write_text(
+            "benign\n", encoding="utf-8"
+        )
+        (repo / "back" / "bad" / "ordinary.txt").write_text(
+            "ordinary\n", encoding="utf-8"
+        )
+        (repo / ".env").write_text("DOTENV\n", encoding="utf-8")
+        (repo / "back\\bad").mkdir()
+        (repo / "back\\bad" / "ordinary.txt").write_text(
+            "ordinary\n", encoding="utf-8"
+        )
+        _symlink_or_skip(
+            self, repo / "back\\bad" / "link", repo / ".env"
+        )
+        self.workspace.path("policy.lines").write_bytes(_policy_bytes())
+
+    def _run(self, cwd, file_path):
+        payload = {
+            "hook_event_name": "PreToolUse",
+            "tool_name": "Read",
+            "tool_input": {"file_path": file_path},
+            "cwd": cwd,
+        }
+        return _run_port("sh", self.workspace, "policy.lines", payload)
+
+    def test_literal_backslash_cwd_is_checked_as_the_opened_path(self):
+        cwd = str(self.workspace.path("repo", "back\\bad"))
+        result = self._run(cwd, "link")
+        _assert_deny(
+            self, result,
+            "a cwd containing a literal backslash must resolve to the literal "
+            "cwd and not the backslash-folded cwd",
+        )
+        self.assertIn(".env", result.reason or "")
+
+    def test_folded_benign_cwd_still_allows(self):
+        cwd = str(self.workspace.path("repo", "back", "bad"))
+        result = self._run(cwd, "link")
+        _assert_allow(
+            self, result,
+            "the benign slash-named cwd sibling must still allow",
+        )
+
+    def test_literal_backslash_cwd_ordinary_file_still_allows(self):
+        cwd = str(self.workspace.path("repo", "back\\bad"))
+        result = self._run(cwd, "ordinary.txt")
+        _assert_allow(
+            self, result,
+            "an ordinary file under the literal backslash cwd must still allow",
+        )
+
+
+class TestPosixDriveFormPathBinding(unittest.TestCase):
+    """POSIX drive-form spellings bind to the actual payload target.
+
+    On POSIX a C:/... spelling is relative; check_path candidates bind to the
+    payload cwd and a relative payload cwd binds to the repository, never to
+    the guard process cwd.  These tests use real directories and symlinks with
+    no stat or mount shim.  Windows hosts skip before any fixture.
+    """
+
+    def setUp(self):
+        _require_port(self, "sh")
+        if os.name == "nt":
+            self.skipTest(
+                "UNRUN: POSIX drive-form names are not available on Windows"
+            )
+        if shutil.which("cygpath") is not None:
+            self.skipTest(
+                "UNRUN: host classifies as Windows and uses cygpath paths"
+            )
+        self.workspace = _Workspace(self, "aegis-posix-drive-")
+        repo = self.workspace.path("repo")
+        root_c = self.workspace.path("C:")
+        caller = repo / "caller"
+        (caller / "C:").mkdir(parents=True)
+        (repo / "C:" / "caller").mkdir(parents=True)
+        (repo / "C:" / "caller2").mkdir(parents=True)
+        (root_c / "caller").mkdir(parents=True)
+        (root_c / "caller2").mkdir(parents=True)
+        (repo / ".env").write_text("DOTENV\n", encoding="utf-8")
+        (root_c / "target").write_text("benign\n", encoding="utf-8")
+        (root_c / "caller" / "target").write_text(
+            "benign\n", encoding="utf-8"
+        )
+        (caller / "C:" / "control").write_text(
+            "benign\n", encoding="utf-8"
+        )
+        (repo / "C:" / "caller2" / "target").write_text(
+            "benign\n", encoding="utf-8"
+        )
+        _symlink_or_skip(self, root_c / "control", repo / ".env")
+        _symlink_or_skip(self, root_c / "caller2" / "target", repo / ".env")
+        _symlink_or_skip(self, caller / "C:" / "target", repo / ".env")
+        _symlink_or_skip(
+            self, repo / "C:" / "caller" / "target", repo / ".env"
+        )
+        self.workspace.path("policy.lines").write_bytes(_policy_bytes())
+
+    def _run(self, file_path, cwd):
+        payload = {
+            "hook_event_name": "PreToolUse",
+            "tool_name": "Read",
+            "tool_input": {"file_path": file_path},
+            "cwd": cwd,
+        }
+        return _run_port("sh", self.workspace, "policy.lines", payload)
+
+    def test_file_path_binds_to_payload_cwd_denies_protected_target(self):
+        cwd = str(self.workspace.path("repo", "caller"))
+        result = self._run("C:/target", cwd)
+        _assert_deny(
+            self, result,
+            "C:/target with payload cwd repo/caller must bind to the payload "
+            "cwd and deny the protected .env target",
+        )
+        self.assertIn(".env", result.reason or "")
+
+    def test_file_path_binds_to_payload_cwd_allows_benign_target(self):
+        cwd = str(self.workspace.path("repo", "caller"))
+        result = self._run("C:/control", cwd)
+        _assert_allow(
+            self, result,
+            "C:/control with payload cwd repo/caller must allow the benign "
+            "payload-cwd target even though the guard-process path is protected",
+        )
+
+    def test_payload_cwd_binds_to_repository_denies_protected_target(self):
+        result = self._run("target", "C:/caller")
+        _assert_deny(
+            self, result,
+            "payload cwd C:/caller must bind to the repository and deny the "
+            "protected .env target",
+        )
+        self.assertIn(".env", result.reason or "")
+
+    def test_payload_cwd_binds_to_repository_allows_benign_target(self):
+        result = self._run("target", "C:/caller2")
+        _assert_allow(
+            self, result,
+            "payload cwd C:/caller2 must bind to the repository and allow the "
+            "benign target even though the guard-process path is protected",
+        )
 
 
 class TestActivePolicyFile(unittest.TestCase):

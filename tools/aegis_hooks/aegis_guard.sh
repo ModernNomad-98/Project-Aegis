@@ -973,20 +973,12 @@ resolve_path() {
         fi
         rp_input=$RP_EXPANDED
     else
-        # WSL/DrvFs (and any other 9p Windows-backed mount) resolves NTFS 8.3
-        # aliases in the POSIX namespace, but this shell has no cygpath: the
-        # Windows host test above stayed false.  Classify the mount of the
-        # target and apply the Windows spelling rules ourselves so the alias
-        # does not silently fall through to a literal comparison.  The
-        # long-name proof for what remains runs after physical resolution.
+        # A POSIX host can still name a Windows-backed target (WSL 9p/DrvFs).
+        # Classify the request's mount, but never normalize the POSIX request
+        # spelling: a trailing dot, trailing space or "::DATA" is part of the
+        # name on POSIX, so rewriting it can check a different object than the
+        # caller opens.  The resolved path is classified and proved below.
         rp_windows_mount "$rp_input"
-        if [ "$RP_WINMOUNT" -eq 1 ]; then
-            if ! rp_normalize_spelling "$rp_input"; then
-                return 1
-            fi
-            rp_input=$RP_SPELLING
-            [ -n "$rp_input" ] || return 1
-        fi
     fi
     set -- "$rp_input"
     if ! command -v realpath >/dev/null 2>&1; then
@@ -1090,14 +1082,28 @@ resolve_path() {
         [A-Za-z]:/*) ;;
         *) RP_RESOLVED=''; return 1 ;;
     esac
-    if [ "$RP_WINDOWS_HOST" -eq 0 ] && [ "$RP_WINMOUNT" -eq 1 ]; then
-        # The Windows-backed mount could still name an 8.3 alias after
-        # realpath (realpath does not canonicalise a short name).  Refuse any
-        # spelling whose long-name status cannot be proven; ordinary paths,
-        # including genuine long names that contain a tilde, still resolve.
-        if ! rp_prove_long_spelling "$RP_RESOLVED"; then
-            RP_RESOLVED=''
-            return 1
+    if [ "$RP_WINDOWS_HOST" -eq 0 ]; then
+        # A path that starts on an ordinary filesystem can resolve through a
+        # symlink onto a Windows-backed mount (for example ext4 -> /mnt/c).
+        # Classify the physically resolved mount as well as the original
+        # spelling: the proof below must not be skipped because only the
+        # request's pre-resolution mount was non-9p.  Keep the original
+        # classification in its own variable; rp_windows_mount rewrites
+        # RP_WINMOUNT.
+        rp_winmount_input=$RP_WINMOUNT
+        rp_windows_mount "$RP_RESOLVED"
+        rp_winmount_resolved=$RP_WINMOUNT
+        RP_WINMOUNT=$rp_winmount_input
+        if [ "$rp_winmount_input" -eq 1 ] || [ "$rp_winmount_resolved" -eq 1 ]; then
+            # The Windows-backed mount could still name an 8.3 alias after
+            # realpath (realpath does not canonicalise a short name).  Refuse
+            # any spelling whose long-name status cannot be proven; ordinary
+            # paths, including genuine long names that contain a tilde, still
+            # resolve.
+            if ! rp_prove_long_spelling "$RP_RESOLVED"; then
+                RP_RESOLVED=''
+                return 1
+            fi
         fi
     fi
     return 0
@@ -1116,10 +1122,10 @@ fi
 if [ "$CWD_KIND" = "missing" ] || [ "$CWD_KIND" = "null" ] || [ -z "$CWD_VAL" ]; then
     CWD_REAL=$REPO_REAL
 else
-    # The guard contract folds Windows separators before matching, and the
-    # oracle does the same before it splits a path.  A cwd spelled with
-    # backslashes must resolve to the same components, or a relative
-    # file_path under "sub\.claude" cannot reach the parent-name check.
+    # The oracle folds Windows separators before matching, and a Windows host
+    # resolves cwd in that folded form.  On a POSIX host a backslash is an
+    # ordinary name character, so the raw cwd spelling is what the caller uses
+    # and must be resolved; the fold remains for the F2 check below.
     CWD_SPELLING=$(printf '%s' "$CWD_VAL" | tr '\\' '/')
     # F2: a drive-relative payload cwd names a per-drive process directory the
     # payload cannot bind.  Reject it before it is joined to the repository or
@@ -1129,9 +1135,24 @@ else
             write_error "aegis_guard: drive-relative payload cwd is not supported: $CWD_VAL"
             ;;
     esac
-    case "$CWD_SPELLING" in
-        /*|[A-Za-z]:/*) resolve_required "$CWD_SPELLING"; CWD_REAL=$RP_RESOLVED ;;
-        *) resolve_required "$REPO_REAL/$CWD_SPELLING"; CWD_REAL=$RP_RESOLVED ;;
+    cwd_resolve=$CWD_SPELLING
+    if [ "$RP_WINDOWS_HOST" -eq 0 ]; then
+        cwd_resolve=$CWD_VAL
+    fi
+    # On POSIX a spelling such as C:/caller is a relative name under the
+    # repository, not drive-absolute; only a leading slash is absolute.  A
+    # Windows host keeps the drive-absolute arm.  F2 above already rejected
+    # C: and C:name on both hosts.
+    case "$cwd_resolve" in
+        /*) resolve_required "$cwd_resolve"; CWD_REAL=$RP_RESOLVED ;;
+        [A-Za-z]:/*)
+            if [ "$RP_WINDOWS_HOST" -eq 1 ]; then
+                resolve_required "$cwd_resolve"; CWD_REAL=$RP_RESOLVED
+            else
+                resolve_required "$REPO_REAL/$cwd_resolve"; CWD_REAL=$RP_RESOLVED
+            fi
+            ;;
+        *) resolve_required "$REPO_REAL/$cwd_resolve"; CWD_REAL=$RP_RESOLVED ;;
     esac
 fi
 
@@ -1344,11 +1365,11 @@ check_path() {
             write_error "aegis_guard: argument '$cp_key' must not contain control characters"
             ;;
     esac
-    # The guard matches components after folding "\" to "/", and the oracle
-    # does the same before it splits the path.  A backslash spelling therefore
-    # names the same target as its slash spelling; resolving it literally would
-    # hide ".claude\settings.json" behind one component and skip the check.
-    # A drive-absolute or UNC spelling is absolute after the fold.
+    # The oracle folds "\" to "/" for its protected-name split, and a Windows
+    # host also resolves the folded spelling.  On a POSIX host a backslash is
+    # an ordinary name character: resolve the raw spelling, then fold it only
+    # for the protected-name comparison.  A drive-absolute or UNC spelling is
+    # absolute after the fold.
     cp_spelling=$(printf '%s' "$cp_raw" | tr '\\' '/')
     # F2: a drive-relative spelling (C:, C:name, C:..\name) names a target on
     # the per-drive process current directory, which the hook payload cannot
@@ -1384,9 +1405,22 @@ check_path() {
             return 0
         fi
     done
-    case "$cp_spelling" in
-        /*|[A-Za-z]:/*) cp_candidate=$cp_spelling ;;
-        *) cp_candidate=$CWD_REAL/$cp_spelling ;;
+    cp_resolve=$cp_spelling
+    if [ "$RP_WINDOWS_HOST" -eq 0 ]; then
+        cp_resolve=$cp_raw
+    fi
+    # On POSIX a drive-form spelling such as C:/target is relative to the
+    # payload cwd, not drive-absolute; a Windows host keeps the drive arm.
+    case "$cp_resolve" in
+        /*) cp_candidate=$cp_resolve ;;
+        [A-Za-z]:/*)
+            if [ "$RP_WINDOWS_HOST" -eq 1 ]; then
+                cp_candidate=$cp_resolve
+            else
+                cp_candidate=$CWD_REAL/$cp_resolve
+            fi
+            ;;
+        *) cp_candidate=$CWD_REAL/$cp_resolve ;;
     esac
     if ! resolve_path "$cp_candidate"; then
         write_error "aegis_guard: cannot resolve path for $cp_key: $cp_raw"
@@ -1413,13 +1447,17 @@ check_path() {
         "$REPO_REAL"/*) cp_text=${cp_target#"$REPO_REAL"/} ;;
         *) cp_text=$cp_target ;;
     esac
+    cp_match_text=$cp_text
+    if [ "$RP_WINDOWS_HOST" -eq 0 ]; then
+        cp_match_text=$(printf '%s' "$cp_match_text" | tr '\\' '/')
+    fi
     cp_parts=''
     cp_parent=''
     cp_final=''
     cp_count=0
     old_ifs=$IFS
     IFS=/
-    set -- $cp_text
+    set -- $cp_match_text
     IFS=$old_ifs
     for cp_part in "$@"; do
         [ -z "$cp_part" ] && continue
