@@ -176,6 +176,42 @@ security skills govern identity and containment; the Constrain and Curate
 skills govern execution and context. This page describes the discipline;
 deploying a particular control plane requires its own design and proof.
 
+**How the six pillars relate to the nine ZTAA practice areas.** The six pillars
+are the frame; the nine practice areas of the Zero Trust Agent Architecture
+(ZTAA) — five domains, four cross-cutting areas — are mapped to them, not
+derived from them. Four pillars (Track, Verify, Govern, Hand off) reach the
+governance and visibility areas directly and by policy; two (Constrain, Curate)
+reach their mapped areas by design method only, their subject being an agent
+runtime the project does not itself operate for a consumer. So this is not a
+6 x 5 equivalence: the pillars are not "the Aegis answer to the five domains".
+Each row gives the pillars that reach the area and one state — **Design** (a
+skill or page defines the control), **Implemented** (code or an operative
+procedure performs it), **Tested in scope** (a named test or recorded run
+exercises it, in a stated scope), **Unsupported or unrun** (nothing performs or
+exercises it). Each row scores one system: Identity scores the Role B
+design-method system; the other eight score Aegis's own coding-agent host.
+Evidence or design material from the system a row does not score is context
+only and does not advance that row.
+
+| Practice area | Pillars that reach it | State reached here |
+| --- | --- | --- |
+| Identity | Govern, Constrain | Design |
+| Devices / workloads | Constrain | Tested in scope |
+| Networks | Constrain | Tested in scope |
+| Applications / tools | Constrain, Verify | Tested in scope |
+| Data | Curate, Track | Design |
+| Governance (cross-cutting) | Govern, Track, Hand off | Tested in scope |
+| Visibility / analytics | Verify, Track | Unsupported or unrun |
+| Automation / orchestration | Constrain, Govern | Implemented |
+| Response / recovery | Govern, Hand off | Implemented |
+
+Two Design, two Implemented, four Tested in scope, one Unsupported or unrun: nine of
+nine. A state is how far an area's own control gets, not coverage. The owner, the four
+columns and each area's limitation belong to the crosswalk, not here. **No ZTAA compliance
+is claimed.**
+
+The per-column evidence and the limitation for each area are maintained in the [ZTAA practice crosswalk](zero-trust-agent-architecture-crosswalk.md), which reports the same nine rows; this table is the discipline's summary of the mapping, not a second crosswalk.
+
 ## Proof from this project's own history
 
 Project history includes cases where a verification step was missed:
