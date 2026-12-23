@@ -1,0 +1,19 @@
+Published starter-package v2 (41-row historical) fixture provenance
+====================================================================
+
+The 41 data rows are copied from the published v2 evidence record
+docs/evidence/consumer-readiness/local-starter-v2.md (the table under
+"The 41 rows, in the aggregate's ordinal order"). The summary row
+"| **Total: 41 files** | ... |" is not part of the install record and is
+omitted. The header and metadata lines follow the record excerpt in the same
+page (section 4, "Install-record header, quoted").
+
+This is a reconstruction of the record's 41 real rows, not the original
+record file: that page records the original record as 6,816 B / sha256
+e21e657ea3ba9d021f1f7a6a0b24502e756ecbb04ecd60797df1d38ab64dee5b, which is not
+present in this checkout. The rows, including both startup rows and their
+published SHA-256 values, are the real installed values.
+
+Fixture identity: 6,498 B / sha256 63ecff221b81025970eb24e593c4adf04c8afddf8e731081fb1f3f613d10130f
+Startup pins: AGENTS.md 02628bd7a224ec8dbb1534baccbc18fe1f805b225f644d49b0003b1d42d862fc
+              CLAUDE.md 760afd104f1b058cfe08dac6cf2648c5391eace1db5e7cd86ee7ed6cd8cafb6c
