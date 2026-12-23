@@ -524,7 +524,9 @@ def _starter_receipt_table_rows(text: str) -> list[list[str]]:
     rows: list[list[str]] = []
     for line in text.splitlines():
         stripped = line.strip()
-        if not stripped.startswith("|"):
+        # GFM table rows may omit their outer pipes. A row still needs at
+        # least one pipe to separate cells; bare lines are not table rows.
+        if "|" not in stripped:
             continue
         cells = [
             _starter_receipt_cell(cell)
@@ -610,21 +612,59 @@ def _starter_receipt_message(
             "  receipt: %s (%s; %d rows)"
             % (receipt["relative"], receipt["generation"], receipt["rows"])
         )
-    for name in STARTER_STARTUP_NAMES:
-        pin = next(
-            (receipt["pins"][name] for receipt in receipts
-             if name in receipt["pins"]),
-            None,
+        pins = receipt["pins"]
+        lines.append(
+            "    pins: AGENTS.md %s; CLAUDE.md %s"
+            % (pins.get("AGENTS.md") or "absent",
+               pins.get("CLAUDE.md") or "absent")
         )
+    disagreements: list[str] = []
+    for name in STARTER_STARTUP_NAMES:
+        pinned = [
+            (receipt["relative"], receipt["pins"][name])
+            for receipt in receipts
+            if name in receipt["pins"]
+        ]
+        distinct = {digest for _relative, digest in pinned}
+        if not pinned:
+            pin_text = "absent"
+        elif len(distinct) == 1:
+            pin_text = next(iter(distinct))
+        else:
+            pin_text = "CONFLICT (" + "; ".join(
+                "%s=%s" % (relative, digest)
+                for relative, digest in pinned
+            ) + ")"
+            disagreements.append(name)
         lines.append(
             "  %s: receipt sha256 %s; current %s"
-            % (name, pin or "absent", current.get(name) or "absent")
+            % (name, pin_text, current.get(name) or "absent")
+        )
+    if disagreements:
+        lines.append(
+            "  receipt disagreement: contradictory pins for %s; Adopt refuses "
+            "regardless and does not choose one receipt over the other."
+            % " and ".join(disagreements)
+        )
+    partial = [
+        receipt["relative"]
+        for receipt in receipts
+        if receipt["pins"]
+        and len(receipt["pins"]) < len(STARTER_STARTUP_NAMES)
+    ]
+    if partial:
+        lines.append(
+            "  partial pin: %s names only one startup file; one pinned "
+            "startup file is enough to refuse, and the absent startup pin "
+            "is shown above." % ", ".join(partial)
         )
     lines.extend(
         [
             "Aegis Adopt writes a marked AEGIS block into AGENTS.md and "
-            "CLAUDE.md. That changes both files, so each receipt's aggregate "
-            "identity would no longer match. Nothing was written: both startup "
+            "CLAUDE.md. That changes both files, so each receipt that pins a "
+            "startup file would no longer match its aggregate identity; a "
+            "receipt that pins neither startup file is listed for context only "
+            "and is not invalidated by Adopt. Nothing was written: both startup "
             "files and every receipt named above are byte-identical before and "
             "after this run.",
             "",

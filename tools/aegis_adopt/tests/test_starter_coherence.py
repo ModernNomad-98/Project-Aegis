@@ -19,14 +19,17 @@ HOW IT RUNS
 UNRUN
     A skip is UNRUN, never a pass. The class skips, naming the reason, when the
     host is not Windows, pwsh 7, a POSIX sh, git or the pin is unavailable.
-    Linux/macOS behaviour of the harness is not claimed. -Verify runs are
-    recorded for the fixture they ran on; they are not a general promise that
-    -Verify exits 0 after adopt, unadopt or drift.
+    An unexpected worktree-add or other git setup failure fails the test; only
+    an absent pin commit is a skip. Linux/macOS behaviour of the harness is not
+    claimed. -Verify runs are recorded for the fixture they ran on; they are
+    not a general promise that -Verify exits 0 after adopt, unadopt or drift.
 """
 
 from __future__ import annotations
 
+import contextlib
 import hashlib
+import io
 import os
 import re
 import shutil
@@ -35,6 +38,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
 INSTALLER = REPO_ROOT / "scripts" / "consumer-install" / "install-starter.ps1"
@@ -80,6 +84,32 @@ def _run(argv, *, cwd=None, timeout=600):
 
 def _git(args, *, cwd):
     return _run(["git", "-C", str(cwd)] + list(args))
+
+
+def _require_pin_commit() -> None:
+    """Skip only when the pin object is absent; fail other git errors."""
+    probe = _git(["cat-file", "-e", PIN_COMMIT], cwd=REPO_ROOT)
+    if probe.returncode == 0:
+        return
+    detail = (probe.stderr or probe.stdout).strip()[:200]
+    if probe.returncode == 1:
+        reason = "the pinned commit %s is not in this clone's history" % PIN_COMMIT
+        if detail:
+            reason += ": " + detail
+        _skip(reason)
+    raise AssertionError(
+        "git could not check the pinned commit %s (exit %d): %s"
+        % (PIN_COMMIT, probe.returncode, detail))
+
+
+def _add_pinned_worktree(pin: Path) -> None:
+    """Add the pinned detached worktree; any failure fails test setup."""
+    added = _git(["worktree", "add", "--detach", "--force",
+                  str(pin), PIN_COMMIT], cwd=REPO_ROOT)
+    if added.returncode != 0:
+        raise AssertionError(
+            "git worktree add failed for the pinned source: %s"
+            % (added.stderr or added.stdout).strip()[:200])
 
 
 def _sha256(path: Path) -> str:
@@ -184,12 +214,9 @@ class StarterCoherenceTest(unittest.TestCase):
         cls._tmp = tempfile.TemporaryDirectory()
         cls.addClassCleanup(cls._tmp.cleanup)
         cls.root = Path(cls._tmp.name)
+        _require_pin_commit()
         cls.pin = cls.root / "pinned-source"
-        added = _git(["worktree", "add", "--detach", "--force",
-                      str(cls.pin), PIN_COMMIT], cwd=REPO_ROOT)
-        if added.returncode != 0:
-            _skip("the pinned commit %s is not in this clone's history: %s"
-                  % (PIN_COMMIT, (added.stderr or added.stdout).strip()[:200]))
+        _add_pinned_worktree(cls.pin)
         cls.addClassCleanup(cls._remove_pin)
         head = _git(["rev-parse", "HEAD"], cwd=cls.pin).stdout.strip()
         tree = _git(["rev-parse", "HEAD^{tree}"], cwd=cls.pin).stdout.strip()
@@ -481,6 +508,41 @@ class StarterCoherenceTest(unittest.TestCase):
         self.assertIn(V1_IDENTITY, branch_a)
         self.assertIn("NO -Verify parameter", branch_a)
         self.assertFalse(_invocable_verify(branch_a), branch_a)
+
+
+class StarterCoherenceSetupTest(unittest.TestCase):
+    """Setup classification: only an absent pin skips; other errors fail."""
+
+    @staticmethod
+    def _result(returncode: int, stderr: str = ""):
+        return subprocess.CompletedProcess(
+            [], returncode, stdout="", stderr=stderr)
+
+    def test_pin_probe_skips_only_when_the_object_is_absent(self) -> None:
+        module = sys.modules[__name__]
+        with mock.patch.object(
+                module, "_git", return_value=self._result(1)) as git:
+            with contextlib.redirect_stderr(io.StringIO()):
+                with self.assertRaises(unittest.SkipTest) as caught:
+                    _require_pin_commit()
+        self.assertIn("pinned commit " + PIN_COMMIT, str(caught.exception))
+        self.assertEqual(git.call_args.args[0][:2], ["cat-file", "-e"])
+        with mock.patch.object(
+                module, "_git",
+                return_value=self._result(128, "fatal: not a git repository")):
+            with self.assertRaises(AssertionError):
+                _require_pin_commit()
+        with mock.patch.object(
+                module, "_git", return_value=self._result(0)):
+            self.assertIsNone(_require_pin_commit())
+
+    def test_worktree_add_failure_is_an_error_not_a_skip(self) -> None:
+        module = sys.modules[__name__]
+        failed = self._result(1, "fatal: could not create work tree")
+        with mock.patch.object(module, "_git", return_value=failed):
+            with self.assertRaises(AssertionError) as caught:
+                _add_pinned_worktree(Path("pinned-source"))
+        self.assertIn("git worktree add failed", str(caught.exception))
 
 
 if __name__ == "__main__":

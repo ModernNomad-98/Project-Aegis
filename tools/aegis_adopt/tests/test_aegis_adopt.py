@@ -1089,9 +1089,6 @@ exit /b 0
         self.assertEqual(self.doctor()[0], 0)
 
 
-if __name__ == "__main__":
-    unittest.main(verbosity=2)
-
 # -- starter-package receipt gate (Stage C plan U1-U15) -----------------
 #
 # The published starter package pins AGENTS.md and CLAUDE.md in its install
@@ -1505,3 +1502,108 @@ class StarterReceiptGateTest(unittest.TestCase):
                                  "  2. Undo a previous Aegis Adopt")
         self.assertIn("no supported check; stop and do not adopt", unknown)
         self.assertFalse(invocable_verify(unknown), unknown)
+
+    # -- F-triage P2 regressions: per-receipt pins and optional outer pipes --
+
+    def test_receipt_pin_disagreement_and_partial_absence_are_reported(
+            self) -> None:
+        """Conflicting and partial pins are shown per receipt and still refuse."""
+        with self.subTest(layout="conflicting-pins"):
+            pins = self.pins("AGENTS.md", "CLAUDE.md")
+            other_agents = hashlib.sha256(b"other pin AGENTS.md").hexdigest()
+            self.write_receipt(
+                STARTER_RECEIPT_ORDINARY,
+                starter_receipt_text(STARTER_V2_HEADER, 57, pins))
+            self.write_receipt(
+                STARTER_RECEIPT_V2,
+                starter_receipt_text(
+                    STARTER_V2_HEADER, 41,
+                    {"AGENTS.md": other_agents,
+                     "CLAUDE.md": pins["CLAUDE.md"]}))
+            before = tree_snapshot(self.repo)
+            _out, err = self.refuse()
+            self.assertIn("receipt: " + STARTER_RECEIPT_ORDINARY, err)
+            self.assertIn("receipt: " + STARTER_RECEIPT_V2, err)
+            self.assertIn(
+                "    pins: AGENTS.md %s; CLAUDE.md %s"
+                % (pins["AGENTS.md"], pins["CLAUDE.md"]), err)
+            self.assertIn(
+                "    pins: AGENTS.md %s; CLAUDE.md %s"
+                % (other_agents, pins["CLAUDE.md"]), err)
+            self.assertIn(
+                "AGENTS.md: receipt sha256 CONFLICT (%s=%s; %s=%s)"
+                % (STARTER_RECEIPT_ORDINARY, pins["AGENTS.md"],
+                   STARTER_RECEIPT_V2, other_agents), err)
+            self.assertIn(
+                "CLAUDE.md: receipt sha256 %s" % pins["CLAUDE.md"], err)
+            self.assertIn(
+                "receipt disagreement: contradictory pins for AGENTS.md; "
+                "Adopt refuses regardless and does not choose one receipt "
+                "over the other.", err)
+            self.assertIn(
+                "each receipt that pins a startup file would no longer match "
+                "its aggregate identity", err)
+            self.assert_tree_unchanged(
+                self.repo, before,
+                (STARTER_RECEIPT_ORDINARY, STARTER_RECEIPT_V2))
+
+        with self.subTest(layout="partial-absence"):
+            repo = (self.root / "partial-pins").resolve()
+            repo.mkdir()
+            pins = self.pins("AGENTS.md")
+            self.write_receipt(
+                STARTER_RECEIPT_ORDINARY,
+                starter_receipt_text(STARTER_V2_HEADER, 2, pins), repo=repo)
+            self.write_receipt(
+                STARTER_RECEIPT_V2,
+                starter_receipt_text(STARTER_V2_HEADER, 2, {}), repo=repo)
+            before = tree_snapshot(repo)
+            code, out, err = self.adopt_in(repo)
+            self.assertEqual(code, 1, err)
+            self.assertEqual(out, "")
+            self.assertIn("receipt: " + STARTER_RECEIPT_ORDINARY, err)
+            self.assertIn("receipt: " + STARTER_RECEIPT_V2, err)
+            self.assertIn(
+                "    pins: AGENTS.md %s; CLAUDE.md absent"
+                % pins["AGENTS.md"], err)
+            self.assertIn("    pins: AGENTS.md absent; CLAUDE.md absent", err)
+            self.assertIn(
+                "AGENTS.md: receipt sha256 %s" % pins["AGENTS.md"], err)
+            self.assertIn("CLAUDE.md: receipt sha256 absent", err)
+            self.assertIn(
+                "partial pin: %s names only one startup file"
+                % STARTER_RECEIPT_ORDINARY, err)
+            self.assertIn(
+                "a receipt that pins neither startup file is listed for "
+                "context only and is not invalidated by Adopt", err)
+            self.assert_tree_unchanged(
+                repo, before, (STARTER_RECEIPT_ORDINARY, STARTER_RECEIPT_V2))
+
+    def test_receipt_rows_without_outer_pipes_still_refuse_and_change_nothing(
+            self) -> None:
+        """Optional GFM outer pipes do not hide a named startup pin."""
+        pins = self.pins("AGENTS.md", "CLAUDE.md")
+        with_pipes = starter_receipt_text(STARTER_V2_HEADER, 57, pins)
+        lines = []
+        for line in with_pipes.splitlines():
+            stripped = line.strip()
+            if stripped.startswith("|") and stripped.endswith("|"):
+                stripped = stripped[1:-1].strip()
+            lines.append(stripped)
+        receipt = "\n".join(lines) + "\n"
+        self.assertIn("AGENTS.md |", receipt)
+        self.assertNotIn("| AGENTS.md |", receipt)
+        self.write_receipt(STARTER_RECEIPT_ORDINARY, receipt)
+        before = tree_snapshot(self.repo)
+        _out, err = self.refuse()
+        self.assertIn("(v2; 57 rows)", err)
+        self.assertIn(
+            "AGENTS.md: receipt sha256 %s" % pins["AGENTS.md"], err)
+        self.assertIn(
+            "CLAUDE.md: receipt sha256 %s" % pins["CLAUDE.md"], err)
+        self.assert_tree_unchanged(
+            self.repo, before, (STARTER_RECEIPT_ORDINARY,))
+
+
+if __name__ == "__main__":
+    unittest.main(verbosity=2)
