@@ -10,9 +10,10 @@ JSON object and exits:
   3   policy, environment or internal error
 
 The tool is deliberately local and non-executing: it reads the policy, the
-repository path and the supplied JSON arguments, and writes only stdout and
-stderr. It does not import subprocess, socket or an HTTP client, does not start
-a shell, and does not inspect file contents beyond the session marker. A deny
+repository path and the supplied JSON arguments, plus the built-in
+protected-path floor beside this module, and writes only stdout and stderr. It
+does not import subprocess, socket or an HTTP client, does not start a shell,
+and does not inspect file contents beyond the session marker. A deny
 decision has no effect unless the calling host adapter stops the action, and
 adapters must map 10 and 3 to block, never to allow.
 """
@@ -78,21 +79,12 @@ SHELL_ESCAPE_MARKERS = (
     ('"', "double quote"),
     ("$", "dollar sign"),
 )
-DEFAULT_DENIED_PATHS = (
-    "**/.env",
-    "**/.env.*",
-    "**/.envrc",
-    "**/.envrc.*",
-    "**/.ssh/**",
-    "**/.aws/**",
-    "**/.gnupg/**",
-    "**/.git-credentials",
-    "**/id_rsa*",
-    "**/*.pem",
-    "**/*.key",
-    "**/secrets/**",
-    "**/credentials*",
-)
+#: The built-in protected-path floor is one list shared with the hook ports:
+#: tools/aegis_guard/default-denied-paths.txt.  It lives beside this module so
+#: cli.py, aegis_guard.sh and aegis_guard.ps1 all read the same file and a new
+#: entry cannot drift between them.  It is loaded lazily so importing the
+#: module cannot fail on a packaging error.
+DEFAULT_DENIED_PATHS_FILE = Path(__file__).with_name("default-denied-paths.txt")
 PATH_ARG_KEYS = ("path", "file_path", "notebook_path")
 PATH_REQUIRED_TOOLS = frozenset({"Grep", "Glob"})
 REQUIRED_POLICY_FIELDS = (
@@ -134,6 +126,47 @@ class UsageError(Exception):
 
 class JsonInputError(ValueError):
     """Malformed JSON or a JSON value that is not an object."""
+
+
+_FLOOR_CACHE: tuple[str, ...] | None = None
+
+
+def default_denied_paths() -> tuple[str, ...]:
+    """Return the built-in protected-path floor from its single shared list.
+
+    The file is the same one the sh and ps1 hook ports read, so an entry added
+    there is enforced by every layer. A missing, unreadable, empty or malformed
+    list is a GuardError (exit 3), never an empty floor: an empty floor would
+    turn every credential path back into an allow.
+    """
+
+    global _FLOOR_CACHE
+    if _FLOOR_CACHE is not None:
+        return _FLOOR_CACHE
+    try:
+        raw = DEFAULT_DENIED_PATHS_FILE.read_text(encoding="utf-8")
+    except (OSError, UnicodeDecodeError) as exc:
+        raise GuardError(
+            "cannot read the built-in protected-path floor "
+            f"{DEFAULT_DENIED_PATHS_FILE}: {exc}"
+        ) from None
+    patterns: list[str] = []
+    for number, line in enumerate(raw.split("\n"), start=1):
+        if line.endswith("\r"):
+            line = line[:-1]
+        if not line or line.startswith("#"):
+            continue
+        if any(character.isspace() for character in line):
+            raise GuardError(
+                f"invalid protected-path floor entry on line {number}: {line!r}"
+            )
+        patterns.append(line)
+    if not patterns:
+        raise GuardError(
+            f"the built-in protected-path floor {DEFAULT_DENIED_PATHS_FILE} is empty"
+        )
+    _FLOOR_CACHE = tuple(patterns)
+    return _FLOOR_CACHE
 
 
 @dataclass(frozen=True)
@@ -805,7 +838,7 @@ def _path_problem(
     roots = tuple(_resolve_target(repo, root) for root in policy.allowed_roots)
     if not any(_is_within(target, root) for root in roots):
         return f"path outside allowed roots for {key}: {raw}"
-    patterns = DEFAULT_DENIED_PATHS + policy.denied_paths
+    patterns = default_denied_paths() + policy.denied_paths
     pattern = _denied_path_pattern(target, repo, patterns)
     if pattern is not None:
         return f"path denied by pattern {pattern!r} for {key}: {raw}"
