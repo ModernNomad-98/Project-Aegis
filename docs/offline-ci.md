@@ -70,8 +70,20 @@ unchanged.
 | `gate-guard` on Ubuntu | Detect changes to the merge gate and its enforcement surfaces | Existing required check; PR only | 5 minutes |
 | `tools-tests-linux` on Ubuntu | Host-bridge Node callback tests, setup routing-contract suite, delivery-control suite, readability-acceptance suite, usage-contract suite, skill-reachability suite, skill-preservation suite, plan-preservation suite and context-map suite | Isolated from the gates; not registered as required | 15 minutes |
 | `tools-tests-windows` on Windows | The same nine suite groups, plus a read-only ownership diagnostic (token user, default owner, elevation, temp-root owners) recorded before the delivery-control suite | Isolated from the gates; not registered as required | 20 minutes |
-| `local-tool-tests` on Ubuntu | The seven local-tool self-test suites — manifest ancestry (13 tests), evidence pack (16), scaffold (19), run-record (72), adopt (61), guard (93) and Claude adapter (104) — 378 in total. The first three run directly with `python -P -B`; the four Aegis tool suites run `python -m unittest discover` and need `python` on `PATH` and the runner's `git` binary, not a Git work tree | Advisory: path-filtered to a change under `scripts/`, `tools/` or `.github/workflows/validate-skills.yml`; a pull request touching only other `.github/` paths cannot run it, so there the post-merge push run is the binding proof; not registered as required | 10 minutes |
-| `local-tool-tests-windows` on Windows | The two host-dependent local-tool suites — guard (93 tests) and Claude adapter (104), 197 in total — plus a read-only record of whether the runner can create a file symlink, so the log states which branch of the escape case ran | Advisory: the same `local_tools` selection as `local-tool-tests`, including a change to `.github/workflows/validate-skills.yml`; not registered as required | 10 minutes |
+| `local-tool-tests` on Ubuntu | The eight local-tool self-test suites — manifest ancestry (13 tests), evidence pack (16), scaffold (19), run-record (72), adopt (87 on Ubuntu CI at merged main `2ec773fd`; 61 at `37df3d7e`; 76 Ubuntu / 87 Windows at `23991c45`), guard (383 at `2ec773fd`; 343 at the earlier trees), Claude adapter (170) and resource-audit cleanup guard and hook (301) — 1,061 at merged main `2ec773fd`, 995 at `37df3d7e` and 1,010 at `23991c45`, each figure for the tree and platform it names. The first three run directly with `python -P -B`; the five Aegis tool suites run `python -m unittest discover` and need `python` on `PATH` and the runner's `git` binary, not a Git work tree | Advisory: path-filtered to a change under `scripts/`, `tools/` or `.github/workflows/validate-skills.yml`; a pull request touching only other `.github/` paths cannot run it, so there the post-merge push run is the binding proof; not registered as required | 10 minutes |
+| `local-tool-tests-windows` on Windows | The three host-dependent local-tool suites — guard (383 tests at merged main `2ec773fd`; 343 at the earlier trees), Claude adapter (170) and resource-audit cleanup guard and hook (301), 854 in total at `2ec773fd` (814 at the earlier trees) — plus a read-only record of whether the runner can create a file symlink, so the log states which branch of the escape case ran | Advisory: the same `local_tools` selection as `local-tool-tests`, including a change to `.github/workflows/validate-skills.yml`; not registered as required | 10 minutes |
+
+**Measured counts (2026-12-13; merged-main row added 2026-12-23).** The rows for `37df3d7e`, `23991c45` and `afa9bcee` were re-measured on 2026-12-13 from the `local-tool-tests` job logs and local Windows runs of the same eight suite groups. The merged-main row was measured on 2026-12-23 by the post-merge push run `51368727135` on `main` `2ec773fdbe2a220ec308655e48dc2ac718c91a3e` (`local-tool-tests` job `158707883668`); PR #1370's exact-head run `51362451975` at `6f9ce1161b8af20e345a9aafc89309e0123808a6` (`local-tool-tests` job `158686212490`) reports the same vector. Each figure belongs to the tree named beside it. The numbers are not interchangeable between trees, and the dated updates keep the figures as they stood on their own dates.
+
+| Tree | Platform | Suite vector | Five Aegis tool suites | Job total (eight suite groups) |
+| --- | --- | --- | --- | --- |
+| `main` `37df3d7e` | Ubuntu CI | 13/16/19/72/61/343/170/301 | 947 | 995 |
+| `23991c45` | Ubuntu CI | 13/16/19/72/76/343/170/301 | 962 | 1,010 |
+| `23991c45` | Windows local | 13/16/19/72/87/343/170/301 | 973 | 1,021 |
+| `afa9bcee` | Windows local | 13/16/19/72/94/343/170/301 | 980 | 1,028 |
+| `main` `2ec773fd` | Ubuntu CI | 13/16/19/72/87/383/170/301 | 1,013 | 1,061 |
+
+The suite vector is manifest ancestry / evidence pack / scaffold / run-record / adopt / guard / Claude adapter / resource-audit cleanup guard and hook: the first three are the script suites and all eight are the job. There is no Ubuntu CI run of `afa9bcee`, so that row is a Windows measurement only. Guard is 343 tests across six files at the 2026-12-13 trees and 383 at `2ec773fd`; the Claude adapter is 170 across two in every row here, and the 93 and 104 in the dated notes below are the `626d304` figures of 2026-11-24. Adopt is the tree- and platform-dependent figure: the 2026-12-13 rows add a `StarterCoherenceTest` class that drives the real published starter harness and skips on Ubuntu with a named UNRUN ("the published starter harness is Windows PowerShell 7 only"), so Ubuntu reports 76 where Windows reports 87 at `23991c45`, and the later candidate reports 94 on Windows. At `2ec773fd` Ubuntu CI reports 87 and the full local Windows Adopt suite at the #1370 final head `6f9ce116` reports 98 with no skips. The `local-tool-tests` run at `2ec773fd` reports skips of 1 Adopt, 23 guard, 3 Claude adapter and 7 cleanup tests; its counts include those skips, and a skip is not a pass. The `resource_audit` suite (301) joined the job on 2026-12-09 (`9bea8075`), and no earlier total on this page includes it.
 
 **Update (2026-10-15):** the two `tools-tests-*` rows above now additionally run the readability-acceptance suite (`tools/readability_acceptance/tests`), matching the workflow's `readability-tests` record-check step.
 
@@ -151,13 +163,14 @@ The local-tool self-test suites (`scripts/tests/test_manifest_ancestry.py`,
 `local-tool-tests` job (added 2026-11-21) for the same reason, although their
 paths are inside the `gate-guard` set: that job is advisory, shares no runner
 with a gate, and the suites are test code, not gate code.
-The four Aegis tool suites (`tools/aegis_run/tests`, `tools/aegis_adopt/tests`,
-`tools/aegis_guard/tests` and `tools/aegis_claude/tests`) also run in
-`local-tool-tests` (added 2026-11-24). They are outside the `gate-guard` set,
-so the same isolation rule applies. The Windows companion job
-(`local-tool-tests-windows`, added 2026-12-06) runs the guard and
-Claude-adapter suites in that same local-tool posture: advisory, read-only, no
-secret, no gate code and no runner shared with a gate.
+The Aegis tool suites (`tools/aegis_run/tests`, `tools/aegis_adopt/tests`,
+`tools/aegis_guard/tests`, `tools/aegis_claude/tests` and
+`tools/resource_audit/tests`) also run in `local-tool-tests` (added 2026-11-24;
+the cleanup guard and hook suite joined on 2026-12-09). They are outside the
+`gate-guard` set, so the same isolation rule applies. The Windows companion job
+(`local-tool-tests-windows`, added 2026-12-06) runs the guard, Claude-adapter
+and cleanup guard and hook suites in that same local-tool posture: advisory,
+read-only, no secret, no gate code and no runner shared with a gate.
 
 The tools jobs use a read-only token, reference no secrets and do not persist
 checkout credentials. `scripts/tests/test_offline_ci.py` checks this layout. The
@@ -679,7 +692,7 @@ pack was written, even when the recorded ancestry result is `FAIL` or
 
 ## Local tool self-tests
 
-Seven self-test suites cover the local tools added for the process-overhead work: three script suites and four Aegis tool suites. They run in the advisory `local-tool-tests` job when a change touches
+Eight self-test suites cover the local tools added for the process-overhead work: three script suites and five Aegis tool suites. They run in the advisory `local-tool-tests` job when a change touches
 `scripts/`, `tools/` or `.github/workflows/validate-skills.yml`, and that job is path-filtered and not a required check, so also run them by hand before changing those tools or their docs:
 
 - `python -B -P scripts/tests/test_manifest_ancestry.py` — 13 tests for `scripts/check-manifest-ancestry.py`.
@@ -690,18 +703,22 @@ All 48 passed locally on `main` at `1a871a48` (2026-11-20). The job is advisory 
 
 ### Aegis tool suites (added 2026-11-24)
 
-Four Aegis tool suites also run in `local-tool-tests`:
+Five Aegis tool suites also run in `local-tool-tests`:
 
 - `python -m unittest discover -s tools/aegis_run/tests -v` — 72 tests for the run record.
-- `python -m unittest discover -s tools/aegis_adopt/tests -v` — 61 tests for adopt.
-- `python -m unittest discover -s tools/aegis_guard/tests -v` — 93 tests for the guard.
-- `python -m unittest discover -s tools/aegis_claude/tests -v` — 104 tests for the Claude adapter.
+- `python -m unittest discover -s tools/aegis_adopt/tests -v` — 87 tests for adopt on Ubuntu CI at `2ec773fd` (61 at `37df3d7e`; 76 Ubuntu / 87 Windows at `23991c45`; 98 in the local Windows Adopt suite at `6f9ce116`).
+- `python -m unittest discover -s tools/aegis_guard/tests -v` — 383 tests for the guard at `2ec773fd` (343 at the earlier trees).
+- `python -m unittest discover -s tools/aegis_claude/tests -v` — 170 tests for the Claude adapter.
+- `python -m unittest discover -s tools/resource_audit/tests -p "test_*.py" -v` — 301 tests for the cleanup guard and hook.
 
 They need `python` on `PATH` and the runner's `git` binary; they do not need the
 checkout to be a Git work tree. The adapter's 104 tests arrived with PR #1215
-(merge `626d304`), so no later increment is required. All 330 Aegis tool-suite
-tests were measured at `626d304` on Windows 11 / CPython 3.14.7 and Ubuntu
-24.04 / CPython 3.12.3. Because the job is path-filtered to `scripts/`, `tools/` or
+(merge `626d304`); later increments did follow, so the counts above are the
+2026-12-23 measurement at merged main `2ec773fd`. Counts include the skips
+reported above; a skip is not a pass. The 330 Aegis tool-suite tests measured at `626d304` on
+Windows 11 / CPython 3.14.7 and Ubuntu 24.04 / CPython 3.12.3 are that tree's
+figure and do not describe the current job. Because the job is path-filtered
+to `scripts/`, `tools/` or
 `.github/workflows/validate-skills.yml`, a pull request that changes only other
 `.github/` paths and documentation cannot run these steps at its final head;
 the post-merge push run on `main` is the binding evidence for that case. A
@@ -710,14 +727,21 @@ so a wiring change is proved on its own pull request.
 
 ### Windows companion job (added 2026-12-06)
 
-`local-tool-tests-windows` runs the two host-dependent Aegis tool suites on a
+`local-tool-tests-windows` runs the three host-dependent Aegis tool suites on a
 Windows runner:
 
-- `python -m unittest discover -s tools/aegis_guard/tests -v` — 93 tests.
-- `python -m unittest discover -s tools/aegis_claude/tests -v` — 104 tests.
+- `python -m unittest discover -s tools/aegis_guard/tests -v` — 383 tests.
+- `python -m unittest discover -s tools/aegis_claude/tests -v` — 170 tests.
+- `python -m unittest discover -s tools/resource_audit/tests -p "test_*.py" -v` —
+  301 tests.
 
-197 tests in total. Measured at the item-2 base on Windows 11 / CPython 3.14.7:
-4.2 s for the guard suite and 30.9 s for the adapter suite, both green.
+854 tests in total. The two original suites were timed at the item-2 base on
+Windows 11 / CPython 3.14.7 at 4.2 s (guard, then 93 tests) and 30.9 s (adapter,
+then 104), both green; the cleanup guard and hook suite joined the job on
+2026-12-09 (`9bea8075`), and the counts above are the 2026-12-23 measurement at
+`2ec773fd` (guard skipped 19, Claude adapter no skips, cleanup guard skipped 1).
+Counts include skips; a skip is never a pass. This job does not run the Adopt or
+script suites, so 854 is not an eight-suite total.
 
 The job first records which branch of the escape case the runner will take.
 `test_symlink_or_junction_escape_is_denied` creates a file symlink first and
@@ -732,8 +756,12 @@ under the runner's temp directory and removed again. A green guard run with
 the junction branch is not, and the record must say so. A skipped case is a
 named unavailable, never a pass.
 
-The Ubuntu `local-tool-tests` job is unchanged and still runs all seven suites
-(378 tests). This job is advisory, installs nothing and is not a required
+The Ubuntu `local-tool-tests` job is unchanged by this companion job and still
+runs all eight suite groups — 1,061 tests at merged main `2ec773fd` (the
+2026-12-23 row above), 1,010 at `23991c45` and 995 at `37df3d7e`. The post-merge
+push run `51368727135` on `main` at `2ec773fd` succeeded on 2026-12-23 and is
+the binding count evidence when a docs-only pull request does not run the
+path-filtered job. This job is advisory, installs nothing and is not a required
 check; a hosted run is the only evidence that counts for its own result, and a
 local run is not a substitute.
 
