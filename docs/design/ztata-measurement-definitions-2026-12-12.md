@@ -243,8 +243,8 @@ was not the author's to remedy, or that the outage prevented the refusing instru
 evaluating, does not establish an environment outage. If a final entry records environment on such
 a record and the record establishes no earlier class in the order, the event is **indeterminate**
 with the reason "outage unattributed". With no final entry, the cases are mutually exclusive: an
-established environment outage makes the event **environment**; absent such an outage, a recorded
-unchanged passing rerun makes it **transient**; absent both, it is **indeterminate** with the reason
+established environment outage makes the event **environment**; absent such an outage, it is **transient** when the transient rule below is established;
+otherwise it is **indeterminate** with the reason
 "no recovery evidence". An environment denial is excluded from the false-denial rate, and its count
 is reported beside the other counts.
 
@@ -274,8 +274,8 @@ A denial is **indeterminate** when (i) a final entry remains conflicting or unli
 finality rule; (ii) a final entry records environment but the outage record does not establish an
 environment outage and the record establishes no earlier class in the order; (iii) a final entry
 states a class the record does not establish and the record establishes no earlier class in the
-order; or (iv) no final entry exists, no environment outage is established, and no unchanged passing
-rerun is recorded — reason "no recovery evidence". A missing record cannot show recovery: the absence of a
+order; or (iv) no final entry exists, no environment outage is established, and transient is not
+established — reason "no recovery evidence". A missing record cannot show recovery: the absence of a
 final entry and the absence of a rerun are gaps, not evidence of transience. The two content
 classes are exclusive: where a final adjudication entry establishes that the cited rule did not
 apply, the denial is **false** even if the named condition was present, provided the entry also
@@ -324,8 +324,8 @@ because a later final does not explicitly state that it supersedes the earlier o
 the event is **indeterminate** with the reason "conflicting finals" where the outcomes differ or
 "unlinked finals" where they agree, reported beside the counts and not resolved by preference,
 recency or count. An event with no final entry is **environment** when the record establishes an
-environment outage; absent such an outage, it is **transient** when an unchanged passing rerun is
-recorded, and **indeterminate** with the reason "no recovery evidence" when none is recorded. A
+environment outage; absent such an outage, it is **transient** when the transient rule above is established, and
+**indeterminate** with the reason "no recovery evidence" when it is not. A
 final entry that records environment on a record that does not establish
 an environment outage does not establish environment; it is indeterminate under (ii) only where the
 record establishes no earlier class in the order. It is never false or correct without a final entry.
