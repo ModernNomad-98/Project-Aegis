@@ -44,11 +44,10 @@ def _import_line_policy() -> Any:
     """Import the line-policy module, or return None only when it is absent.
 
     A bare "except ImportError" also treated a transitive import failure inside
-    the module as "unavailable", silently disabling line support and letting
-    install delete the line file. Only a missing
-    "tools.aegis_guard.line_policy", or the "tools.aegis_guard" package that
-    would contain it, is genuine absence; every other import failure
-    propagates so the adapter fails loudly instead of degrading.
+    the module as "unavailable", silently disabling line support. Only a
+    missing "tools.aegis_guard.line_policy", or the "tools.aegis_guard"
+    package that would contain it, is genuine absence; every other import
+    failure propagates so the adapter fails loudly instead of degrading.
     """
 
     try:
@@ -431,13 +430,13 @@ def _write_default_policy(path: Path) -> None:
 
 
 def _write_line_policy(path: Path, data: bytes, entries: Sequence[Any]) -> None:
-    """Write and validate the line file, then replace the destination atomically.
+    """Write the line file, read it back, validate it, then replace atomically.
 
-    The temporary file is parsed and compared before calling os.replace, so a
-    failed write, read-back or projection leaves any previous line file
-    untouched. The previous file is the last known good projection; deleting it
-    on a failed write would turn a failed install into a missing projection that
-    doctor used to report as information.
+    The temporary file is read back, parsed and compared before calling
+    os.replace, so a failed write, read-back, parse or projection leaves any
+    previous line file untouched. The previous file is the last known good
+    projection; deleting it on a failed write would turn a failed install into
+    a missing projection that doctor used to report as information.
     """
 
     temporary: str | None = None
@@ -517,7 +516,7 @@ def _regenerate_line_policy(policy: Path, data: dict[str, Any]) -> None:
     when the stale line file is actually removed; a removal failure raises
     because leaving it behind would keep its old allow rules active. A failure
     of the generated artefact itself (write, read-back, parse or projection
-    mismatch) raises and leaves the previous line file untouched; the write is
+    mismatch) raises and leaves any previous line file untouched; the write is
     validated in its temporary file before the atomic replace, so a failed
     write cannot delete the last known good projection.
     """
@@ -542,7 +541,7 @@ def _regenerate_line_policy(policy: Path, data: dict[str, Any]) -> None:
         _write_line_policy(line_path, rendered, entries)
     except AdapterError as exc:
         raise AdapterError(
-            f"{exc}; the previous line file was left unchanged"
+            f"{exc}; any previous line file was left unchanged"
         ) from None
 
 
@@ -1089,9 +1088,10 @@ def _line_policy_finding(
     Returns (kind, message) where kind is ``ok``, ``info`` or ``fail``, or None
     when there is nothing to report. Presence is tested with
     :func:`os.path.lexists`, so a dangling symlink is a present but unusable
-    file (a failure), not an absent one. Absence is information, not a
-    failure; an unprojectable policy is information when no line file exists
-    and a failure when one does; a parsed line file must equal the projection
+    file (a failure), not an absent one. An absent line file is information
+    when the policy projects no bash entries, and a failure when it projects
+    some; an unprojectable policy is information when no line file exists and
+    a failure when one does; a parsed line file must equal the projection
     exactly.
     """
 
