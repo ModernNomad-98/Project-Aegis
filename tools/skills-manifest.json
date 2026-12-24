@@ -1,6 +1,6 @@
 {
   "schema": "aegis.skills-manifest/1",
-  "source_revision": "6e96e2e1685ad77261d03c4399cbb80a5f4a766c",
+  "source_revision": "43b9f97bca61108829afe2000ca6f41271d81d70",
   "hash_input": "SKILL.md bytes, CRLF->LF normalized",
   "skills": [
     {
@@ -266,7 +266,7 @@
     {
       "name": "change-classification-gate",
       "path": ".claude/skills/change-classification-gate/SKILL.md",
-      "sha256": "b558bfaf94411c8bdc7a5882120b5b8d07b9a7fff7782002e9a8d88836b96d38"
+      "sha256": "29221e291076626e7f11251679e23961b2255590386ce0227b224f6f72f31aab"
     },
     {
       "name": "chat-backlog-reconciliation",
@@ -931,7 +931,7 @@
     {
       "name": "release-readiness-reviewer",
       "path": ".claude/skills/release-readiness-reviewer/SKILL.md",
-      "sha256": "67a5b04d879a4488f91d5bd75572177899a44f04a4bed2e95f381bf6b9a91500"
+      "sha256": "20c9491f85e53bd9ee1484c0bb0e6ed418925040d65ddf068f6296c3dacb5a27"
     },
     {
       "name": "requirements-gathering-facilitator",
