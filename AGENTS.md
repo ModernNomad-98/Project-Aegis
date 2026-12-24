@@ -557,7 +557,7 @@ and candidate govern.
 
    Its record chains the body binding. The **current body binding** is the
    latest item 5 or item 7 record for that unchanged head that states the
-   body's byte count and hash; if no item 5 record exists, it is the body hash
+   body's byte count and hash; if neither record exists, it is the body hash
    at first send, recorded from the body itself. The correction's “before” byte
    count and hash must equal the current binding, and its “after” byte count
    and hash become the current binding and supersede the earlier record for
