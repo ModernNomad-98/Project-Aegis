@@ -344,8 +344,37 @@ class RepositoryLock:
     @classmethod
     def publish_durable(cls, path: Path, holder: dict) -> None:
         """Page section 5.8: the durable rollback record lives outside the
-        lock, uses the same atomic update rule, and survives a lock release."""
+        lock, uses the same atomic update rule, and survives a lock release.
+        An existing durable record is validated before it is replaced; a
+        partial, non-rollback or different-rollback record is refused and
+        left byte-unchanged."""
         cls.validate(holder)
+        if holder["operation"] != "rollback":
+            raise PartialHolderRecord(
+                "durable rollback record must name a rollback: %s" % path
+            )
+        if path.exists() or path.is_symlink():
+            try:
+                existing = cls(path).holder()
+            except (PartialHolderRecord, OSError) as exc:
+                raise PartialHolderRecord(
+                    "durable rollback record is partial; refusing to replace "
+                    "it: %s" % path
+                ) from exc
+            identity = (
+                "operation",
+                "live_ref",
+                "old_receipt_hash",
+                "stage_head",
+                "range",
+            )
+            if existing["operation"] != "rollback" or any(
+                existing[key] != holder[key] for key in identity
+            ):
+                raise PartialHolderRecord(
+                    "durable rollback record is foreign; refusing to replace "
+                    "it: %s" % path
+                )
         data = cls._encode(holder)
         path.parent.mkdir(parents=True, exist_ok=True)
         fd, name = tempfile.mkstemp(
@@ -626,19 +655,91 @@ class GitFixture(unittest.TestCase):
             "files": files,
         }
 
+    def _owned_temp(self, target: Path, data: bytes, suffix: str, mode=None):
+        """Create a same-directory temporary with a fresh exclusive name.
+
+        Page section 6.2: the name is not predictable and creation refuses an
+        existing path instead of truncating it; the file is owned only while
+        lstat still identifies the regular file this call created.
+        """
+        fd, name = tempfile.mkstemp(
+            prefix=target.name + ".",
+            suffix=suffix,
+            dir=str(target.parent),
+        )
+        temporary = Path(name)
+        info = os.fstat(fd)
+        identity = (info.st_dev, info.st_ino)
+        try:
+            with os.fdopen(fd, "wb") as handle:
+                handle.write(data)
+                handle.flush()
+                os.fsync(handle.fileno())
+            if mode is not None:
+                self._assert_owned_temp(temporary, identity)
+                os.chmod(temporary, git_mode_bits(mode))
+            self._assert_owned_temp(temporary, identity)
+            if sha256_bytes(temporary.read_bytes()) != sha256_bytes(data):
+                raise WriteRefused(
+                    "temporary bytes differ for %s" % target.name
+                )
+        except BaseException:
+            self._discard_owned_temp(temporary, identity)
+            raise
+        return temporary, identity
+
+    def _assert_owned_temp(self, path: Path, identity: tuple) -> None:
+        if is_link_or_reparse(path):
+            raise WriteRefused(
+                "refusing to follow a link or reparse point at a temporary "
+                "path: %s" % path
+            )
+        try:
+            info = os.lstat(path)
+        except FileNotFoundError as exc:
+            raise WriteRefused(
+                "temporary path disappeared: %s" % path
+            ) from exc
+        if (
+            not stat.S_ISREG(info.st_mode)
+            or (info.st_dev, info.st_ino) != identity
+        ):
+            raise WriteRefused(
+                "temporary path is not the regular file this write created: "
+                "%s" % path
+            )
+        try:
+            rel = path.relative_to(self.repo).as_posix()
+        except ValueError as exc:
+            raise WriteRefused(
+                "temporary path is outside the worktree: %s" % path
+            ) from exc
+        assert_no_follow(self.repo, rel)
+
+    def _discard_owned_temp(self, path: Path, identity: tuple) -> None:
+        """Remove only the exact regular file this write created; a link,
+        reparse point or swapped path is left untouched and never followed."""
+        try:
+            info = os.lstat(path)
+        except FileNotFoundError:
+            return
+        if (
+            is_link_or_reparse(path)
+            or not stat.S_ISREG(info.st_mode)
+            or (info.st_dev, info.st_ino) != identity
+        ):
+            return
+        path.unlink()
+
     def atomic_create(self, rel: str, data: bytes, mode=None) -> None:
         assert_no_follow(self.repo, rel)
         target = self.repo / rel
         if target.exists():
             raise WriteRefused("create target already exists: %s" % rel)
         target.parent.mkdir(parents=True, exist_ok=True)
-        temporary = target.with_name(target.name + ".ws5-tmp")
+        temporary, identity = self._owned_temp(target, data, ".ws5-tmp", mode)
         try:
-            temporary.write_bytes(data)
-            if mode is not None:
-                os.chmod(temporary, git_mode_bits(mode))
-            if sha256_bytes(temporary.read_bytes()) != sha256_bytes(data):
-                raise WriteRefused("temporary bytes differ for %s" % rel)
+            self._assert_owned_temp(temporary, identity)
             # One atomic create-if-absent publish: the hard link exposes the
             # complete temporary bytes only if the target name is still
             # absent.  A target that appeared after the pre-check is refused,
@@ -654,8 +755,7 @@ class GitFixture(unittest.TestCase):
             if mode is not None:
                 verify_worktree_mode(target, mode, rel)
         finally:
-            if temporary.exists():
-                temporary.unlink()
+            self._discard_owned_temp(temporary, identity)
 
     def atomic_replace(
         self, rel, data, expected_old, expected_new_sha=None, mode=None
@@ -669,26 +769,32 @@ class GitFixture(unittest.TestCase):
             )
         if expected_new_sha is None:
             expected_new_sha = sha256_bytes(data)
-        retained = target.with_name(target.name + ".ws5-retained")
-        retained.write_bytes(current)
-        temporary = target.with_name(target.name + ".ws5-tmp")
+        retained, retained_identity = self._owned_temp(
+            target, current, ".ws5-retained"
+        )
+        temporary = None
+        temp_identity = None
         try:
-            temporary.write_bytes(data)
-            if mode is not None:
-                os.chmod(temporary, git_mode_bits(mode))
+            temporary, temp_identity = self._owned_temp(
+                target, data, ".ws5-tmp", mode
+            )
             if sha256_bytes(temporary.read_bytes()) != expected_new_sha:
                 raise WriteRefused("temporary bytes differ for %s" % rel)
             if target.read_bytes() != expected_old:
-                raise WriteRefused("target changed before the rename for %s" % rel)
+                raise WriteRefused(
+                    "target changed before the rename for %s" % rel
+                )
+            self._assert_owned_temp(temporary, temp_identity)
             os.replace(temporary, target)
             if sha256_bytes(target.read_bytes()) != expected_new_sha:
                 raise WriteRefused("post-rename bytes differ for %s" % rel)
             if mode is not None:
                 verify_worktree_mode(target, mode, rel)
         finally:
-            if temporary.exists():
-                temporary.unlink()
-        retained.unlink()
+            if temporary is not None:
+                self._discard_owned_temp(temporary, temp_identity)
+        self._assert_owned_temp(retained, retained_identity)
+        self._discard_owned_temp(retained, retained_identity)
 
     def materialize_stage(self, info, rel):
         assert_no_follow(self.repo, rel)
@@ -1130,6 +1236,72 @@ class BytePreservingStageCommitTests(GitFixture):
             file_linked = True
         except (OSError, NotImplementedError):
             file_linked = False
+        # M2: a consumer file at an old predictable temporary or retained name
+        # is never overwritten or removed; the write forms use fresh exclusive
+        # names in the target directory.
+        for suffix in (".ws5-tmp", ".ws5-retained"):
+            self.write("skills/a.md" + suffix, ("consumer " + suffix).encode())
+        self.atomic_replace(
+            "skills/a.md", b"stage a\n", b"stage a\n",
+            sha256_bytes(b"stage a\n"), "100755"
+        )
+        for suffix in (".ws5-tmp", ".ws5-retained"):
+            self.assertEqual(
+                self.read("skills/a.md" + suffix),
+                ("consumer " + suffix).encode(),
+            )
+        self.write("skills/new.md.ws5-tmp", b"consumer new tmp\n")
+        self.write("skills/new.md.ws5-retained", b"consumer new retained\n")
+        self.atomic_create("skills/new.md", b"new\n")
+        self.assertEqual(self.read("skills/new.md"), b"new\n")
+        self.assertEqual(self.read("skills/new.md.ws5-tmp"), b"consumer new tmp\n")
+        self.assertEqual(
+            self.read("skills/new.md.ws5-retained"),
+            b"consumer new retained\n",
+        )
+        if file_linked:
+            # A link planted at either predictable name is neither followed
+            # nor removed; its outside target stays byte-unchanged.
+            link_targets = []
+            for rel in (
+                "skills/a.md.ws5-tmp",
+                "skills/a.md.ws5-retained",
+                "skills/new2.md.ws5-tmp",
+            ):
+                target = outside / ("link-" + rel.replace("/", "-"))
+                target.write_bytes(b"outside " + rel.encode())
+                self.write(rel, b"consumer before link " + rel.encode())
+                (self.repo / rel).unlink()
+                os.symlink(target, self.repo / rel)
+                link_targets.append((rel, target))
+            self.atomic_replace(
+                "skills/a.md", b"stage a\n", b"stage a\n",
+                sha256_bytes(b"stage a\n"), "100755"
+            )
+            self.atomic_create("skills/new2.md", b"new2\n")
+            for rel, target in link_targets:
+                self.assertTrue(is_link_or_reparse(self.repo / rel), rel)
+                self.assertEqual(
+                    target.read_bytes(), b"outside " + rel.encode(), rel
+                )
+            # A link at the write's own temporary or retained path is refused
+            # and never followed or removed; its outside target is preserved.
+            for suffix in (".ws5-tmp", ".ws5-retained"):
+                owned_target = outside / ("owned" + suffix)
+                owned_target.write_bytes(b"outside owned " + suffix.encode())
+                owned_link = self.repo / "skills" / ("owned-link" + suffix)
+                os.symlink(owned_target, owned_link)
+                with self.assertRaises(WriteRefused):
+                    self._assert_owned_temp(owned_link, (0, 0))
+                link_info = os.lstat(owned_link)
+                self._discard_owned_temp(
+                    owned_link, (link_info.st_dev, link_info.st_ino)
+                )
+                self.assertTrue(is_link_or_reparse(owned_link))
+                self.assertEqual(
+                    owned_target.read_bytes(),
+                    b"outside owned " + suffix.encode(),
+                )
         if file_linked:
             staged = self.repo / "skills" / "a.md"
             staged.unlink()
@@ -1678,6 +1850,59 @@ class RollbackTests(GitFixture):
         self.assertNotEqual(expected, info["pre"])
         self.assertNotEqual(expected, first)
         lock.release()
+
+        # M3: publication validates an existing durable record before it is
+        # replaced; an empty, invalid, partial, non-rollback or different-
+        # rollback record is refused and its bytes are preserved.
+        durable_before = durable_path.read_bytes()
+        durable_cases = {
+            "empty": b"",
+            "invalid": b'{"operation":"rollback","phase":"revert",',
+            "missing-field": json.dumps(
+                {
+                    key: value
+                    for key, value in final_holder.items()
+                    if key != "range"
+                },
+                sort_keys=True,
+            ).encode(),
+            "foreign-operation": json.dumps(
+                {
+                    "record_version": 1,
+                    "operation": "activation",
+                    "phase": "step 2",
+                    "host": "ws5-probe",
+                    "pid": os.getpid(),
+                    "utc": "2026-12-12T00:00:00Z",
+                },
+                sort_keys=True,
+            ).encode(),
+            "foreign-rollback": json.dumps(
+                dict(final_holder, stage_head="0" * 40), sort_keys=True
+            ).encode(),
+        }
+        for label, raw in durable_cases.items():
+            durable_path.write_bytes(raw)
+            with self.assertRaises(PartialHolderRecord, msg=label):
+                RepositoryLock.publish_durable(
+                    durable_path,
+                    dict(final_holder, stop=None, lock_release=None),
+                )
+            self.assertEqual(durable_path.read_bytes(), raw, label)
+        durable_path.write_bytes(durable_before)
+        self.assertEqual(
+            RepositoryLock(durable_path).holder()["last_revert"], final
+        )
+        updated = dict(
+            final_holder,
+            stop=None,
+            lock_release=None,
+            utc="2026-12-12T00:00:06Z",
+        )
+        RepositoryLock.publish_durable(durable_path, updated)
+        self.assertEqual(
+            RepositoryLock(durable_path).holder()["utc"], updated["utc"]
+        )
 
         # B3/N1/N2: a valid-JSON record that is not a complete rollback
         # record is partial; the reader, an update and an acquire all refuse
