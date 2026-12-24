@@ -301,7 +301,71 @@ class RepositoryLock:
                         raise PartialHolderRecord(
                             "rollback intent has invalid %s" % key
                         )
+            stop = record.get("stop")
+            if stop is not None:
+                if not isinstance(stop, dict):
+                    raise PartialHolderRecord("rollback record has invalid stop")
+                for key in ("reason", "phase", "last_completed_step", "utc"):
+                    if key not in stop:
+                        raise PartialHolderRecord(
+                            "rollback stop record missing %s" % key
+                        )
+                for key in ("reason", "utc"):
+                    if not isinstance(stop[key], str) or not stop[key]:
+                        raise PartialHolderRecord(
+                            "rollback stop record has invalid %s" % key
+                        )
+                if stop["phase"] not in cls.ROLLBACK_PHASES:
+                    raise PartialHolderRecord(
+                        "rollback stop record has invalid phase"
+                    )
+                if (
+                    stop["phase"] != record["phase"]
+                    or type(stop["last_completed_step"]) is not int
+                    or stop["last_completed_step"] != record["step"]
+                ):
+                    raise PartialHolderRecord(
+                        "rollback stop record does not match the record phase "
+                        "and step"
+                    )
+            release = record.get("lock_release")
+            if release is not None:
+                if not isinstance(release, dict):
+                    raise PartialHolderRecord(
+                        "rollback record has invalid lock_release"
+                    )
+                for key in ("reason", "lock_path", "holder_sha256", "utc"):
+                    if not isinstance(release.get(key), str) or not release[key]:
+                        raise PartialHolderRecord(
+                            "rollback lock_release has invalid %s" % key
+                        )
         return record
+
+    @classmethod
+    def publish_durable(cls, path: Path, holder: dict) -> None:
+        """Page section 5.8: the durable rollback record lives outside the
+        lock, uses the same atomic update rule, and survives a lock release."""
+        cls.validate(holder)
+        data = cls._encode(holder)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        fd, name = tempfile.mkstemp(
+            prefix=path.name + ".", suffix=".tmp", dir=str(path.parent)
+        )
+        temporary = Path(name)
+        try:
+            with os.fdopen(fd, "wb") as handle:
+                handle.write(data)
+                handle.flush()
+                os.fsync(handle.fileno())
+            os.replace(str(temporary), str(path))
+            if path.read_bytes() != data:
+                raise PartialHolderRecord(
+                    "durable rollback record read-back differs after the "
+                    "atomic update"
+                )
+        finally:
+            if temporary.exists():
+                temporary.unlink()
 
     def acquire(self, holder: dict) -> None:
         self.validate(holder)
@@ -832,6 +896,32 @@ class DesignContractTests(unittest.TestCase):
         self.assertIn(
             "validates the complete record before publication", self.text
         )
+        # High #2: a deliberate-stop lock release must retain the durable
+        # rollback record, and a resume must read that record rather than
+        # derive missing rollback progress.
+        self.assertIn("durable rollback record", self.text)
+        self.assertIn("ws5-rollback/progress.json", self.text)
+        self.assertIn(
+            "never deleted or replaced backwards by a lock release, a "
+            "refusal release or a stale-lock removal",
+            self.text,
+        )
+        self.assertIn(
+            "A deliberate stop or escalation records the operation in the "
+            "durable record's `operation` field, and the phase, stop reason, "
+            "last completed step and UTC in `stop`, with the lock release "
+            "in `lock_release`, in one atomic durable update before the "
+            "lock is deleted; the durable record is retained.",
+            self.text,
+        )
+        self.assertIn(
+            "re-acquires the lock with a complete holder record derived from it",
+            self.text,
+        )
+        self.assertIn(
+            "removes only the lock file and never the durable rollback record",
+            self.text,
+        )
 
     def test_h6_stage_diff_is_nul_delimited(self) -> None:
         self.assertIn(
@@ -1250,7 +1340,16 @@ class RollbackTests(GitFixture):
             )
         return info
 
-    def _record_intent(self, lock, holder, step, source):
+    def _update_progress(self, lock, holder, durable_path):
+        """Page section 5.8: publish the durable rollback record first, read
+        it back, and only then mirror the progress into the lock holder."""
+        active = dict(holder)
+        active.setdefault("stop", None)
+        active.setdefault("lock_release", None)
+        RepositoryLock.publish_durable(durable_path, active)
+        lock.update(holder)
+
+    def _record_intent(self, lock, holder, step, source, durable_path=None):
         record = dict(holder)
         head = self.rev_parse("HEAD")
         record.update(
@@ -1264,7 +1363,10 @@ class RollbackTests(GitFixture):
                 },
             }
         )
-        lock.update(record)
+        if durable_path is None:
+            lock.update(record)
+        else:
+            self._update_progress(lock, record, durable_path)
         return record
 
     def _derive_revert_commit(self, holder, start_head=None):
@@ -1386,6 +1488,12 @@ class RollbackTests(GitFixture):
             "utc": "2026-12-12T00:00:00Z",
         }
         lock.acquire(holder)
+        # High #2: the durable rollback record is published before the first
+        # rollback write and is independent of the lock file.
+        durable_path = self.root / "ws5-rollback" / "progress.json"
+        RepositoryLock.publish_durable(
+            durable_path, dict(holder, stop=None, lock_release=None)
+        )
 
         # M2: with neither marker, the live ref must still be the recorded
         # revert path start - here the later consumer commit, which is the
@@ -1399,7 +1507,9 @@ class RollbackTests(GitFixture):
             self._derive_revert_commit(lock.holder(), start_head=info["stage"])
 
         # B1/M2 crash window 1: intent recorded, revert commit not created.
-        holder = self._record_intent(lock, holder, 0, info["stage"])
+        holder = self._record_intent(
+            lock, holder, 0, info["stage"], durable_path=durable_path
+        )
         pending = lock.holder()
         self.assertEqual((pending["step"], pending["intent"]["step"]), (0, 0))
         # M2: a dirty worktree and a dirty index both stop the resume.
@@ -1447,7 +1557,7 @@ class RollbackTests(GitFixture):
                 "step": 1,
             }
         )
-        lock.update(holder)
+        self._update_progress(lock, holder, durable_path)
         self.assertEqual(lock.holder()["last_revert"], first)
 
         # The pre-fix rule would create the first revert again. Git refuses
@@ -1457,10 +1567,76 @@ class RollbackTests(GitFixture):
         self.assertNotEqual(duplicate.returncode, 0)
         self.assertEqual(self.rev_parse("HEAD"), first)
 
+        # High #2: a deliberate stop publishes the complete rollback
+        # progress record outside the lock before deleting the lock file.
+        # The lock is released but the durable rollback record is retained,
+        # so a retry can resume instead of treating the partial revert as
+        # unstarted.
+        holder_sha = sha256_bytes(lock.path.read_bytes())
+        stopped = dict(holder)
+        stopped.update(
+            {
+                "stop": {
+                    "reason": "revert-conflict",
+                    "phase": "revert",
+                    "last_completed_step": 1,
+                    "utc": "2026-12-12T00:00:01Z",
+                },
+                "lock_release": {
+                    "reason": "deliberate-stop",
+                    "lock_path": str(lock.path),
+                    "holder_sha256": holder_sha,
+                    "utc": "2026-12-12T00:00:02Z",
+                },
+            }
+        )
+        RepositoryLock.publish_durable(durable_path, stopped)
+        lock_path = lock.path
+        lock.release()
+        self.assertFalse(lock_path.exists())
+        durable = RepositoryLock(durable_path).holder()
+        self.assertEqual(durable["last_revert"], first)
+        self.assertEqual(durable["step"], 1)
+        self.assertEqual(durable["stop"]["reason"], "revert-conflict")
+        self.assertEqual(durable["stop"]["phase"], "revert")
+        self.assertEqual(durable["stop"]["last_completed_step"], 1)
+        self.assertEqual(durable["lock_release"]["reason"], "deliberate-stop")
+        self.assertEqual(durable["lock_release"]["lock_path"], str(lock_path))
+        self.assertEqual(durable["lock_release"]["holder_sha256"], holder_sha)
+
+        # Resume from the durable record, not from a default holder: the
+        # lock is re-acquired with the recorded progress, the stop markers
+        # are cleared in the durable record, and the already-completed
+        # revert commit is still the recorded last_revert.
+        resumed = {
+            key: value
+            for key, value in durable.items()
+            if key not in ("stop", "lock_release")
+        }
+        resumed.update(
+            {
+                "host": "ws5-probe-resume",
+                "pid": os.getpid() + 1,
+                "utc": "2026-12-12T00:00:03Z",
+            }
+        )
+        lock = RepositoryLock(lock_path)
+        lock.acquire(resumed)
+        self.assertEqual(
+            self._derive_revert_commit(lock.holder()), (first, "recorded")
+        )
+        RepositoryLock.publish_durable(
+            durable_path, dict(resumed, stop=None, lock_release=None)
+        )
+        self.assertIsNone(RepositoryLock(durable_path).holder()["stop"])
+        holder = resumed
+
         # M2: step 1 intent before its commit.  last_revert names the first
         # commit; the pending intent must still resolve to "not-created" for
         # step 1, not be read as "recorded" and skipped.
-        holder = self._record_intent(lock, holder, 1, info["clear"])
+        holder = self._record_intent(
+            lock, holder, 1, info["clear"], durable_path=durable_path
+        )
         pending = lock.holder()
         self.assertEqual((pending["last_revert"], pending["step"]), (first, 1))
         self.assertEqual(
@@ -1494,7 +1670,7 @@ class RollbackTests(GitFixture):
                 "expected_post_rollback_head": final,
             }
         )
-        lock.update(final_holder)
+        self._update_progress(lock, final_holder, durable_path)
         recorded = lock.holder()
         self.assertEqual(recorded["last_revert"], final)
         self.assertEqual(recorded["expected_post_rollback_head"], final)
@@ -1750,10 +1926,14 @@ class RollbackTests(GitFixture):
         expected = self.rev_parse("HEAD")
         self.assertEqual(expected, info["pre"])
 
-        # Deliberate-stop lock release: exclusive create, refusal while held,
-        # release, and re-acquire with the holder record readable.
+        # Deliberate-stop lock release and resume: exclusive create, refusal
+        # while held, progress retained in the durable rollback record, and a
+        # resume from that record.  The stale-lock step removes only the lock
+        # file and records the removal in the same durable record.
         lock_path = self.root / "ws5-upgrade.lock"
         lock = RepositoryLock(lock_path)
+        durable_path = self.root / "ws5-rollback" / "progress.json"
+        durable_path.parent.mkdir(exist_ok=True)
         holder = {
             "record_version": 1,
             "operation": "rollback",
@@ -1773,6 +1953,9 @@ class RollbackTests(GitFixture):
             "utc": "2026-12-12T00:00:00Z",
         }
         lock.acquire(holder)
+        RepositoryLock.publish_durable(
+            durable_path, dict(holder, stop=None, lock_release=None)
+        )
         self.assertEqual(lock.holder()["phase"], "worktree")
         with self.assertRaises(LockHeld):
             RepositoryLock(lock_path).acquire(
@@ -1785,8 +1968,82 @@ class RollbackTests(GitFixture):
                     "utc": "2026-12-12T00:00:00Z",
                 }
             )
+        # Deliberate stop: update the durable record first, then delete the
+        # lock.  The durable record keeps the compare-and-swap path's phase,
+        # step and expected-head rule.
+        holder_sha = sha256_bytes(lock_path.read_bytes())
+        stopped = dict(holder)
+        stopped.update(
+            {
+                "stop": {
+                    "reason": "deliberate-stop",
+                    "phase": "worktree",
+                    "last_completed_step": 0,
+                    "utc": "2026-12-12T00:00:01Z",
+                },
+                "lock_release": {
+                    "reason": "deliberate-stop",
+                    "lock_path": str(lock_path),
+                    "holder_sha256": holder_sha,
+                    "utc": "2026-12-12T00:00:02Z",
+                },
+            }
+        )
+        RepositoryLock.publish_durable(durable_path, stopped)
         lock.release()
-        lock.acquire(holder)
+        self.assertFalse(lock_path.exists())
+        durable = RepositoryLock(durable_path).holder()
+        self.assertEqual(durable["phase"], "worktree")
+        self.assertEqual(durable["step"], 0)
+        self.assertEqual(durable["stop"]["last_completed_step"], 0)
+        self.assertEqual(durable["lock_release"]["holder_sha256"], holder_sha)
+        # Resume from the durable record, then simulate a crash that leaves
+        # the lock file behind; the stale-lock removal preserves the durable
+        # record and records the removal in it.
+        resumed = {
+            key: value
+            for key, value in durable.items()
+            if key not in ("stop", "lock_release")
+        }
+        resumed.update(
+            {
+                "host": "ws5-probe-resume",
+                "pid": os.getpid() + 1,
+                "utc": "2026-12-12T00:00:03Z",
+            }
+        )
+        lock = RepositoryLock(lock_path)
+        lock.acquire(resumed)
+        active = dict(resumed, stop=None, lock_release=None)
+        RepositoryLock.publish_durable(durable_path, active)
+        stale = dict(active)
+        stale["lock_release"] = {
+            "reason": "stale-lock",
+            "lock_path": str(lock_path),
+            "holder_sha256": sha256_bytes(lock_path.read_bytes()),
+            "utc": "2026-12-12T00:00:04Z",
+        }
+        RepositoryLock.publish_durable(durable_path, stale)
+        lock_path.unlink()
+        self.assertFalse(lock_path.exists())
+        recovered = RepositoryLock(durable_path).holder()
+        self.assertEqual(recovered["phase"], "worktree")
+        self.assertEqual(recovered["range"], holder["range"])
+        self.assertEqual(recovered["lock_release"]["reason"], "stale-lock")
+        resumed_again = {
+            key: value
+            for key, value in recovered.items()
+            if key not in ("stop", "lock_release")
+        }
+        resumed_again.update(
+            {
+                "host": "ws5-probe-resume-2",
+                "pid": os.getpid() + 2,
+                "utc": "2026-12-12T00:00:05Z",
+            }
+        )
+        lock = RepositoryLock(lock_path)
+        lock.acquire(resumed_again)
         lock.release()
 
         # Ownership/compare-and-swap: release and update validate the complete
