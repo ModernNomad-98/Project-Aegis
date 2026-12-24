@@ -4,10 +4,11 @@ Companion to docs/design/consumer-native-install-v1.md (WS5). These test
 methods exercise the git procedures the page specifies for H1 (record path),
 H2 (index/worktree repair), H4 (byte-preserving stage-install), H5 (rollback
 restore), H6 (NUL-safe stage-diff set) and H7 (literal pathspecs). Twelve are
-executable probes in disposable repositories under the OS temp root with an
-aegis-ws5- prefix; seven are document checks (six page-substring checks and
-one page link/section check). The rollback probe includes the holder-record
-crash windows for the first and later steps (intent before each revert,
+executable probes in retained scratch repositories under the OS temp root with
+an aegis-ws5- prefix; their scratch is retained until the change is completed
+and merged, and no automatic cleanup is registered. Seven are document checks
+(six page-substring checks and one page link/section check). The rollback
+probe includes the holder-record crash windows for the first and later steps (intent before each revert,
 derivation of an existing commit after it, the pending-intent step index and
 the initial no-intent start) and the partial/schema-incomplete record refusal,
 including acquire-on-partial. They do not implement an installer, a lifecycle
@@ -23,9 +24,11 @@ import json
 import os
 import re
 import shutil
+import stat
 import subprocess
 import tempfile
 import unittest
+from unittest import mock
 from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
@@ -85,6 +88,91 @@ class PartialHolderRecord(RuntimeError):
     """The lock file is empty, not JSON, or not a complete holder record."""
 
 
+def is_link_or_reparse(path: Path) -> bool:
+    """True for a symlink, a Windows junction or another reparse point."""
+    try:
+        info = os.lstat(path)
+    except FileNotFoundError:
+        return False
+    if stat.S_ISLNK(info.st_mode):
+        return True
+    attributes = getattr(info, "st_file_attributes", 0)
+    if attributes & getattr(stat, "FILE_ATTRIBUTE_REPARSE_POINT", 0):
+        return True
+    is_junction = getattr(path, "is_junction", None)
+    return bool(is_junction()) if is_junction is not None else False
+
+
+def assert_no_follow(root: Path, rel: str) -> None:
+    """Refuse a target or ancestor that is a link/reparse point or leaves root.
+
+    Page sections 6.2 and 7.2: lstat the target and every ancestor, check the
+    host's reparse-point attribute as well as lstat, and require the resolved
+    location to stay under the worktree.  Read and write helpers call this
+    before following a path.
+    """
+    root = root.resolve()
+    target = root / rel
+    current = root
+    for part in Path(rel).parts:
+        if part in ("", "."):
+            continue
+        current = current / part
+        if is_link_or_reparse(current):
+            raise WriteRefused(
+                "refusing to follow a link or reparse point: %s" % rel
+            )
+    try:
+        resolved = target.resolve(strict=False)
+    except OSError as exc:
+        raise WriteRefused("cannot resolve write target: %s" % rel) from exc
+    if not resolved.is_relative_to(root):
+        raise WriteRefused(
+            "write target resolves outside the worktree: %s" % rel
+        )
+
+
+def git_mode_bits(mode: str) -> int:
+    return int(mode, 8) & 0o777
+
+
+def verify_worktree_mode(target: Path, git_mode: str, rel: str) -> None:
+    """Post-rename mode check where the host represents an executable bit."""
+    if os.name != "posix":
+        return
+    expected = git_mode_bits(git_mode)
+    actual = stat.S_IMODE(os.stat(target).st_mode)
+    if actual != expected:
+        raise WriteRefused(
+            "worktree mode %o does not match recorded %s for %s"
+            % (actual, git_mode, rel)
+        )
+
+
+def path_collides(candidate: str, targets) -> bool:
+    """An exact, ancestor or descendant collision against the write set."""
+    candidate_parts = tuple(
+        part
+        for part in candidate.replace("\\", "/").split("/")
+        if part not in ("", ".")
+    )
+    if not candidate_parts:
+        return False
+    for target in targets:
+        target_parts = tuple(
+            part
+            for part in target.replace("\\", "/").split("/")
+            if part not in ("", ".")
+        )
+        if not target_parts:
+            continue
+        if candidate_parts[: len(target_parts)] == target_parts:
+            return True
+        if target_parts[: len(candidate_parts)] == candidate_parts:
+            return True
+    return False
+
+
 class RepositoryLock:
     """Lock file whose complete holder record is published and updated atomically.
 
@@ -119,6 +207,7 @@ class RepositoryLock:
 
     def __init__(self, path: Path) -> None:
         self.path = path
+        self._held = None
 
     @staticmethod
     def _encode(holder: dict) -> bytes:
@@ -237,12 +326,26 @@ class RepositoryLock:
                 raise LockHeld(
                     "repository lock already held: %s" % self.path
                 ) from exc
+            else:
+                self._held = holder
         finally:
             if temporary.exists():
                 temporary.unlink()
 
     def release(self) -> None:
+        if not self.path.exists():
+            raise LockHeld("cannot release a lock that is not held: %s" % self.path)
+        # A partial record is a defined state and is never removed by a
+        # holder; a complete record is removable only by the holder that last
+        # published it.  holder() raises PartialHolderRecord for the former.
+        current = self.holder()
+        if self._held is None or current != self._held:
+            raise LockHeld(
+                "refusing to release a foreign or changed holder record: %s"
+                % self.path
+            )
         self.path.unlink()
+        self._held = None
 
     def update(self, holder: dict) -> None:
         if not self.path.exists():
@@ -251,7 +354,12 @@ class RepositoryLock:
         # lock, and stop on a partial current record rather than writing
         # over the evidence.
         self.validate(holder)
-        self.holder()
+        current = self.holder()
+        if self._held is None or current != self._held:
+            raise LockHeld(
+                "refusing to update a foreign or changed holder record: %s"
+                % self.path
+            )
         data = self._encode(holder)
         fd, temporary = self._temporary()
         try:
@@ -264,6 +372,7 @@ class RepositoryLock:
                 raise PartialHolderRecord(
                     "holder record read-back differs after the atomic update"
                 )
+            self._held = holder
         finally:
             if temporary.exists():
                 temporary.unlink()
@@ -283,19 +392,25 @@ class RepositoryLock:
 
 @unittest.skipUnless(GIT, "git is required for the WS5 scratch probes")
 class GitFixture(unittest.TestCase):
-    def setUp(self) -> None:
-        self._tmp = Path(tempfile.mkdtemp(prefix="aegis-ws5-test-"))
-        self.addCleanup(shutil.rmtree, str(self._tmp), True)
-        self.root = self._tmp
-        self.repo = self.root / "repo"
-        self.repo.mkdir()
-        self._global_config = self.root / "gitconfig"
-        self._global_config.write_text("", encoding="utf-8")
-        self.env = os.environ.copy()
-        self.env.update(
+    @staticmethod
+    def probe_env(global_config: Path) -> dict:
+        """An invoking hook or CI environment must not redirect the probe.
+
+        AGENTS.md requires repository-local Git selectors to be cleared: strip
+        every inherited GIT_* name (GIT_DIR, GIT_WORK_TREE, GIT_INDEX_FILE,
+        GIT_COMMON_DIR, GIT_OBJECT_DIRECTORY, GIT_ALTERNATE_OBJECT_DIRECTORIES,
+        GIT_CONFIG*, GIT_ATTR*, ...) before applying only the probe's explicit
+        overrides.
+        """
+        env = {
+            key: value
+            for key, value in os.environ.items()
+            if not key.startswith("GIT_")
+        }
+        env.update(
             {
                 "GIT_CONFIG_NOSYSTEM": "1",
-                "GIT_CONFIG_GLOBAL": str(self._global_config),
+                "GIT_CONFIG_GLOBAL": str(global_config),
                 "GIT_TERMINAL_PROMPT": "0",
                 "GIT_AUTHOR_NAME": "WS5 Probe",
                 "GIT_AUTHOR_EMAIL": "ws5@example.invalid",
@@ -303,6 +418,20 @@ class GitFixture(unittest.TestCase):
                 "GIT_COMMITTER_EMAIL": "ws5@example.invalid",
             }
         )
+        return env
+
+    def setUp(self) -> None:
+        self._tmp = Path(tempfile.mkdtemp(prefix="aegis-ws5-test-"))
+        # AGENTS.md: a work item retains its scratch until the work is
+        # completed AND merged; cleanup is a separate, recorded, audited
+        # action.  No cleanup hook is registered for the scratch directory.
+        print("[ws5] scratch retained: %s" % self._tmp)
+        self.root = self._tmp
+        self.repo = self.root / "repo"
+        self.repo.mkdir()
+        self._global_config = self.root / "gitconfig"
+        self._global_config.write_text("", encoding="utf-8")
+        self.env = self.probe_env(self._global_config)
         self.git("init", "-q")
         self.git("symbolic-ref", "HEAD", "refs/heads/main")
         for key, value in (
@@ -397,6 +526,14 @@ class GitFixture(unittest.TestCase):
                     % (mode, rel)
                 )
         pre = self.rev_parse("main")
+        for rel in files:
+            if rel in old_paths:
+                continue
+            if self.tree_entry(pre, rel) is not None:
+                raise WriteRefused(
+                    "new declared path %s already exists at PRE without an "
+                    "old receipt row" % rel
+                )
         clear = self.build_stage_clear(pre, old_paths)
         index = self.root / "stage-index"
         env = {"GIT_INDEX_FILE": str(index)}
@@ -425,22 +562,41 @@ class GitFixture(unittest.TestCase):
             "files": files,
         }
 
-    def atomic_create(self, rel: str, data: bytes) -> None:
+    def atomic_create(self, rel: str, data: bytes, mode=None) -> None:
+        assert_no_follow(self.repo, rel)
         target = self.repo / rel
+        if target.exists():
+            raise WriteRefused("create target already exists: %s" % rel)
         target.parent.mkdir(parents=True, exist_ok=True)
         temporary = target.with_name(target.name + ".ws5-tmp")
         try:
             temporary.write_bytes(data)
+            if mode is not None:
+                os.chmod(temporary, git_mode_bits(mode))
             if sha256_bytes(temporary.read_bytes()) != sha256_bytes(data):
                 raise WriteRefused("temporary bytes differ for %s" % rel)
-            os.replace(temporary, target)
+            # One atomic create-if-absent publish: the hard link exposes the
+            # complete temporary bytes only if the target name is still
+            # absent.  A target that appeared after the pre-check is refused,
+            # never replaced.
+            try:
+                os.link(str(temporary), str(target))
+            except FileExistsError as exc:
+                raise WriteRefused(
+                    "create target already exists: %s" % rel
+                ) from exc
             if sha256_bytes(target.read_bytes()) != sha256_bytes(data):
-                raise WriteRefused("post-rename bytes differ for %s" % rel)
+                raise WriteRefused("post-create bytes differ for %s" % rel)
+            if mode is not None:
+                verify_worktree_mode(target, mode, rel)
         finally:
             if temporary.exists():
                 temporary.unlink()
 
-    def atomic_replace(self, rel, data, expected_old, expected_new_sha=None):
+    def atomic_replace(
+        self, rel, data, expected_old, expected_new_sha=None, mode=None
+    ):
+        assert_no_follow(self.repo, rel)
         target = self.repo / rel
         current = target.read_bytes()
         if current != expected_old:
@@ -454,6 +610,8 @@ class GitFixture(unittest.TestCase):
         temporary = target.with_name(target.name + ".ws5-tmp")
         try:
             temporary.write_bytes(data)
+            if mode is not None:
+                os.chmod(temporary, git_mode_bits(mode))
             if sha256_bytes(temporary.read_bytes()) != expected_new_sha:
                 raise WriteRefused("temporary bytes differ for %s" % rel)
             if target.read_bytes() != expected_old:
@@ -461,22 +619,29 @@ class GitFixture(unittest.TestCase):
             os.replace(temporary, target)
             if sha256_bytes(target.read_bytes()) != expected_new_sha:
                 raise WriteRefused("post-rename bytes differ for %s" % rel)
+            if mode is not None:
+                verify_worktree_mode(target, mode, rel)
         finally:
             if temporary.exists():
                 temporary.unlink()
         retained.unlink()
 
     def materialize_stage(self, info, rel):
+        assert_no_follow(self.repo, rel)
         pre_entry = self.tree_entry(info["pre"], rel)
+        stage_entry = self.tree_entry(info["stage"], rel)
         stage_bytes = self.cat_file("%s:%s" % (info["stage"], rel))
         target = self.repo / rel
         if pre_entry is None:
-            self.atomic_create(rel, stage_bytes)
+            self.atomic_create(rel, stage_bytes, stage_entry[0])
             return "created"
         old_bytes = self.cat_file("%s:%s" % (info["pre"], rel))
         if target.exists() and target.read_bytes() == stage_bytes:
+            verify_worktree_mode(target, stage_entry[0], rel)
             return "already-stage"
-        self.atomic_replace(rel, stage_bytes, old_bytes, sha256_bytes(stage_bytes))
+        self.atomic_replace(
+            rel, stage_bytes, old_bytes, sha256_bytes(stage_bytes), stage_entry[0]
+        )
         return "replaced"
 
     def activate(self, info) -> dict:
@@ -531,10 +696,10 @@ class GitFixture(unittest.TestCase):
             status = record[:2]
             path = record[3:].decode("utf-8", "surrogateescape")
             if status in (b"??", b"!!"):
-                if path in revert_paths:
+                if path_collides(path, revert_paths):
                     raise WriteRefused(
-                        "untracked or ignored path in the revert write set: %s"
-                        % path
+                        "untracked or ignored path collides with the revert "
+                        "write set: %s" % path
                     )
             else:
                 raise WriteRefused("dirty tracked path: %s" % path)
@@ -557,18 +722,45 @@ class DesignContractTests(unittest.TestCase):
             "PRE_UPGRADE_COMMIT",
             self.text,
         )
+        # Current-advisory: a PRE-tracked path with no old receipt row is an
+        # ownership/collision case, and revalidation covers only old rows.
+        self.assertIn(
+            "ownership/collision case, refused before staging", self.text
+        )
+        self.assertIn(
+            "only old-declared paths with an old receipt row are revalidated",
+            self.text,
+        )
 
     def test_h2_index_and_worktree_repair_are_explicit(self) -> None:
         self.assertIn("git read-tree STAGE_HEAD", self.text)
         self.assertIn("Ref advanced, files or index lag", self.text)
         self.assertIn("set it to the recorded stage blob", self.text)
         self.assertIn("create it by writing the recorded stage bytes", self.text)
+        self.assertIn(
+            "a path that exists at the pre-upgrade tree and is missing from "
+            "the worktree or index is a deletion made during the interruption",
+            self.text,
+        )
+        self.assertIn(
+            "an existing target discovered by the create form stops the step",
+            self.text,
+        )
 
     def test_h4_stage_install_is_built_from_raw_blobs(self) -> None:
         self.assertIn("git hash-object -w --no-filters -- PATH", self.text)
         self.assertIn("git update-index --add --cacheinfo", self.text)
         self.assertIn("git read-tree -m -u PRE_UPGRADE_COMMIT STAGE_CLEAR", self.text)
         self.assertIn("a 120000 symlink entry", self.text)
+        self.assertIn(
+            "a host or repository that does not represent the worktree "
+            "executable bit",
+            self.text,
+        )
+        self.assertIn("atomic create-if-absent publish", self.text)
+        self.assertIn(
+            "an existing target at that path stops the write", self.text
+        )
 
     def test_h5_rollback_uses_expected_head_and_later_commits_survive(self) -> None:
         self.assertIn("rollback range and rule", self.text)
@@ -618,6 +810,18 @@ class DesignContractTests(unittest.TestCase):
             self.text,
         )
         self.assertIn("revert write set", self.text)
+        # Current-advisory: parent/descendant collisions, --no-reference
+        # revert messages, and expected-holder lock validation.
+        self.assertIn("ancestor or descendant", self.text)
+        self.assertIn(
+            "git revert --no-reference --no-edit <source>", self.text
+        )
+        self.assertIn("foreign holder", self.text)
+        self.assertIn(
+            "Every update and the release step compare the current on-disk "
+            "record",
+            self.text,
+        )
         # B4: the clean-tree verdict is git's clean test plus a scoped
         # raw-byte check, not a whole-tree raw-byte test.
         self.assertIn("it is not a whole-tree raw-byte test", self.text)
@@ -672,6 +876,46 @@ class StageClearTests(GitFixture):
             ).stdout,
             b"",
         )
+        # AGENTS.md: no automatic scratch cleanup is registered; the work item
+        # retains its scratch until it is completed and merged.
+        self.assertEqual(self._cleanups, [])
+        # AGENTS.md: inherited repository-local Git selectors never reach the
+        # scratch fixture's environment.
+        with mock.patch.dict(
+            os.environ,
+            {
+                "GIT_DIR": str(self.root / "victim" / ".git"),
+                "GIT_WORK_TREE": str(self.root / "victim"),
+                "GIT_INDEX_FILE": str(self.root / "victim-index"),
+                "GIT_COMMON_DIR": str(self.root / "victim" / ".git"),
+                "GIT_OBJECT_DIRECTORY": str(
+                    self.root / "victim" / ".git" / "objects"
+                ),
+                "GIT_ALTERNATE_OBJECT_DIRECTORIES": str(self.root / "objects"),
+                "GIT_CONFIG_COUNT": "1",
+                "GIT_CONFIG_KEY_0": "core.autocrlf",
+                "GIT_CONFIG_VALUE_0": "true",
+                "GIT_ATTR_NOSYSTEM": "1",
+            },
+        ):
+            sanitized = self.probe_env(self._global_config)
+        for key in (
+            "GIT_DIR",
+            "GIT_WORK_TREE",
+            "GIT_INDEX_FILE",
+            "GIT_COMMON_DIR",
+            "GIT_OBJECT_DIRECTORY",
+            "GIT_ALTERNATE_OBJECT_DIRECTORIES",
+            "GIT_CONFIG_COUNT",
+            "GIT_CONFIG_KEY_0",
+            "GIT_CONFIG_VALUE_0",
+            "GIT_ATTR_NOSYSTEM",
+        ):
+            self.assertFalse(key in sanitized, key)
+        self.assertEqual(
+            sanitized["GIT_CONFIG_GLOBAL"], str(self._global_config)
+        )
+        self.assertEqual(sanitized["GIT_AUTHOR_NAME"], "WS5 Probe")
 
     def test_old_read_tree_u_form_is_invalid_without_m_or_reset(self) -> None:
         self.write("skills/a.md", b"a\n")
@@ -725,13 +969,95 @@ class BytePreservingStageCommitTests(GitFixture):
             0,
         )
         self.assertIn("a 120000 symlink entry", PAGE.read_text(encoding="utf-8"))
+        # A path tracked at PRE but absent from the old receipt is not a new
+        # A path: it is an ownership/collision case refused before staging.
+        self.write("skills/owned.md", b"consumer\n")
+        self.commit_all("tracked but not in the old receipt")
+        with self.assertRaises(WriteRefused):
+            self.build_stage(
+                ["skills/a.md"], {"skills/owned.md": b"package\n"}
+            )
+        self.assertEqual(self.read("skills/owned.md"), b"consumer\n")
+        self.assertNotEqual(
+            self.git(
+                "rev-parse", "--verify", "refs/heads/stage", check=False
+            ).returncode,
+            0,
+        )
         accepted = self.build_stage(
-            ["skills/a.md"], {"skills/a.md": b"a\n"},
+            ["skills/a.md"], {"skills/a.md": b"stage a\n"},
             modes={"skills/a.md": "100755"},
         )
         self.assertEqual(
             self.tree_entry(accepted["stage"], "skills/a.md")[0], "100755"
         )
+        forms = self.activate(accepted)
+        self.assertEqual(forms["skills/a.md"], "replaced")
+        self.assertEqual(
+            self.index_entry("skills/a.md"),
+            ("100755", accepted["blobs"]["skills/a.md"][1]),
+        )
+        # The recorded mode is set on the rename temporary file and verified
+        # in the worktree where the host represents an executable bit.
+        if os.name == "posix":
+            self.assertEqual(
+                stat.S_IMODE(os.stat(self.repo / "skills/a.md").st_mode),
+                0o755,
+            )
+        # A link or reparse point at an ancestor is refused and the outside
+        # bytes are preserved; where the host cannot create the link, that
+        # check is UNRUN here.
+        outside = self.root / "outside"
+        outside.mkdir()
+        (outside / "x.txt").write_bytes(b"outside\n")
+        link_dir = self.repo / "linked-dir"
+        if os.name == "nt":
+            made = subprocess.run(
+                ["cmd", "/c", "mklink", "/J", str(link_dir), str(outside)],
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+            )
+            linked = made.returncode == 0
+        else:
+            try:
+                os.symlink(outside, link_dir, target_is_directory=True)
+                linked = True
+            except OSError:
+                linked = False
+        if linked:
+            with self.assertRaises(WriteRefused):
+                self.atomic_replace(
+                    "linked-dir/x.txt", b"stage\n", b"outside\n"
+                )
+            self.assertEqual((outside / "x.txt").read_bytes(), b"outside\n")
+        # A symlink target holding the stage bytes must not be mistaken for
+        # the already-stage state, and a file symlink is never followed.
+        stage_bytes_path = self.root / "stage-bytes.md"
+        stage_bytes_path.write_bytes(b"stage a\n")
+        capability_link = self.repo / "link-capability.txt"
+        try:
+            os.symlink(stage_bytes_path, capability_link)
+            file_linked = True
+        except (OSError, NotImplementedError):
+            file_linked = False
+        if file_linked:
+            staged = self.repo / "skills" / "a.md"
+            staged.unlink()
+            os.symlink(stage_bytes_path, staged)
+            with self.assertRaises(WriteRefused):
+                self.materialize_stage(accepted, "skills/a.md")
+            self.assertEqual(stage_bytes_path.read_bytes(), b"stage a\n")
+            outside_target = outside / "target.txt"
+            outside_target.write_bytes(b"outside target\n")
+            outside_link = self.repo / "linked.txt"
+            os.symlink(outside_target, outside_link)
+            with self.assertRaises(WriteRefused):
+                self.atomic_replace(
+                    "linked.txt", b"stage\n", b"outside target\n"
+                )
+            self.assertEqual(
+                outside_target.read_bytes(), b"outside target\n"
+            )
 
 
 class RecordPathActivationTests(GitFixture):
@@ -750,6 +1076,14 @@ class RecordPathActivationTests(GitFixture):
                 "records/new.json": b"new receipt\n",
             },
         )
+        # DeepSeek #4: a target that appears after the gate/build and before
+        # the create form is refused, not overwritten; the consumer bytes are
+        # preserved.  The new record path is a PRE-absent A path.
+        self.write("records/new.json", b"consumer appeared\n")
+        with self.assertRaises(WriteRefused):
+            self.materialize_stage(info, "records/new.json")
+        self.assertEqual(self.read("records/new.json"), b"consumer appeared\n")
+        (self.repo / "records/new.json").unlink()
         forms = self.activate(info)
         self.assertEqual(forms["skills/a.md"], "replaced")
         self.assertEqual(forms["skills/same.md"], "already-stage")
@@ -797,34 +1131,52 @@ class IndexWorktreeRepairTests(GitFixture):
             stage_entry = self.tree_entry(stage, rel)
             pre_entry = self.tree_entry(info["pre"], rel)
             index_entry = self.index_entry(rel)
-            if index_entry is None:
-                self.git(
-                    "update-index", "--add", "--cacheinfo",
-                    "%s,%s,%s" % (stage_entry[0], stage_entry[2], rel),
-                )
-            elif pre_entry and index_entry == (pre_entry[0], pre_entry[2]):
-                self.git(
-                    "update-index", "--add", "--cacheinfo",
-                    "%s,%s,%s" % (stage_entry[0], stage_entry[2], rel),
-                )
-            elif index_entry != (stage_entry[0], stage_entry[2]):
-                return False
+            assert_no_follow(self.repo, rel)
             target = self.repo / rel
-            current = target.read_bytes() if target.exists() else None
             stage_bytes = self.cat_file("%s:%s" % (stage, rel))
             pre_bytes = (
                 self.cat_file("%s:%s" % (info["pre"], rel)) if pre_entry else None
             )
-            if current is None:
-                self.atomic_create(rel, stage_bytes)
-            elif current == stage_bytes:
+            current = target.read_bytes() if target.exists() else None
+            stage_oid = (stage_entry[0], stage_entry[2])
+            if pre_entry is None:
+                # A PRE-absent path may be created; a missing index entry or
+                # missing worktree file is the normal lag there.
+                if index_entry is not None and index_entry != stage_oid:
+                    return False
+                if current is not None and current != stage_bytes:
+                    return False
+                if index_entry is None:
+                    self.git(
+                        "update-index", "--add", "--cacheinfo",
+                        "%s,%s,%s" % (stage_entry[0], stage_entry[2], rel),
+                    )
+                if current is None:
+                    self.atomic_create(rel, stage_bytes, stage_entry[0])
+                else:
+                    verify_worktree_mode(target, stage_entry[0], rel)
                 continue
-            elif pre_bytes is not None and current == pre_bytes:
+            # A PRE-existing path that is deleted or has no index entry is an
+            # unexpected user edit, not a lagging file to recreate.
+            pre_oid = (pre_entry[0], pre_entry[2])
+            if index_entry is None or current is None:
+                return False
+            if index_entry not in (pre_oid, stage_oid):
+                return False
+            if current not in (pre_bytes, stage_bytes):
+                return False
+            if index_entry == pre_oid and pre_oid != stage_oid:
+                self.git(
+                    "update-index", "--add", "--cacheinfo",
+                    "%s,%s,%s" % (stage_entry[0], stage_entry[2], rel),
+                )
+            if current == pre_bytes and pre_bytes != stage_bytes:
                 self.atomic_replace(
-                    rel, stage_bytes, pre_bytes, sha256_bytes(stage_bytes)
+                    rel, stage_bytes, pre_bytes, sha256_bytes(stage_bytes),
+                    stage_entry[0],
                 )
             else:
-                return False
+                verify_worktree_mode(target, stage_entry[0], rel)
         return True
 
     def _setup(self):
@@ -859,6 +1211,18 @@ class IndexWorktreeRepairTests(GitFixture):
         self.write("skills/a.md", b"user edit\n")
         self.assertFalse(self._repair(info))
         self.assertEqual(self.read("skills/a.md"), b"user edit\n")
+        # A PRE-existing path that was deleted during the interruption is a
+        # user edit too: ref-lag recovery must not recreate it from STAGE.
+        self.write("skills/a.md", b"pre a\n")
+        (self.repo / "skills/a.md").unlink()
+        self.assertFalse(self._repair(info))
+        self.assertFalse((self.repo / "skills/a.md").exists())
+        # The same stop applies when only the index entry is missing.
+        self.write("skills/a.md", b"pre a\n")
+        self.git("rm", "--cached", "-q", "--", "skills/a.md")
+        self.assertFalse(self._repair(info))
+        self.assertTrue((self.repo / "skills/a.md").exists())
+        self.assertIsNone(self.index_entry("skills/a.md"))
 
 
 class RollbackTests(GitFixture):
@@ -873,8 +1237,17 @@ class RollbackTests(GitFixture):
                 "skills/a.md": b"stage a\n",
                 "records/new.json": b"new receipt\n",
             },
+            modes={"skills/a.md": "100755"},
         )
         self.activate(info)
+        # The recorded stage mode is exercised on activation; the rollback
+        # loop below restores the pre-upgrade mode.  Where the host does not
+        # represent the executable bit, these mode checks are UNRUN.
+        if os.name == "posix":
+            self.assertEqual(
+                stat.S_IMODE(os.stat(self.repo / "skills/a.md").st_mode),
+                0o755,
+            )
         return info
 
     def _record_intent(self, lock, holder, step, source):
@@ -957,11 +1330,19 @@ class RollbackTests(GitFixture):
         directory.mkdir(exist_ok=True)
         manifest = {}
         for rel in sorted(rels):
+            assert_no_follow(root, rel)
             target = root / rel
-            if target.is_file():
-                data = target.read_bytes()
-                (directory / rel.replace("/", "__")).write_bytes(data)
-                manifest[rel] = sha256_bytes(data)
+            try:
+                info = os.lstat(target)
+            except FileNotFoundError:
+                continue
+            if not stat.S_ISREG(info.st_mode):
+                raise WriteRefused(
+                    "backup target is not a regular file: %s" % rel
+                )
+            data = target.read_bytes()
+            (directory / rel.replace("/", "__")).write_bytes(data)
+            manifest[rel] = sha256_bytes(data)
         return manifest
 
     def test_revert_range_expected_head_is_last_revert_and_restores_converted_path(self) -> None:
@@ -1037,9 +1418,20 @@ class RollbackTests(GitFixture):
         )
 
         # Crash window 2: the first revert commit exists, but the holder
-        # record still carries only the intent (last_revert is null).
-        self.git("revert", "--no-edit", info["stage"])
+        # record still carries only the intent (last_revert is null).  The
+        # consumer's revert.reference=true must not change the recorded
+        # message: the recorded revert uses --no-reference.
+        self.git("config", "revert.reference", "true")
+        self.assertEqual(
+            self.git("config", "--bool", "revert.reference").stdout.strip(),
+            b"true",
+        )
+        self.git("revert", "--no-reference", "--no-edit", info["stage"])
         first = self.rev_parse("HEAD")
+        message = self.git("log", "-1", "--format=%B").stdout.decode(
+            "utf-8", "replace"
+        )
+        self.assertIn("This reverts commit %s." % info["stage"], message)
         after_commit = lock.holder()
         self.assertEqual(after_commit["last_revert"], None)
         self.assertEqual(after_commit["intent"]["source"], info["stage"])
@@ -1079,7 +1471,7 @@ class RollbackTests(GitFixture):
         # the record still names the previous last_revert and carries the
         # step-1 intent.  The intent branch derives the existing commit; the
         # pre-fix last_revert-first branch refused this state.
-        self.git("revert", "--no-edit", info["clear"])
+        self.git("revert", "--no-reference", "--no-edit", info["clear"])
         final = self.rev_parse("HEAD")
         after_later = lock.holder()
         self.assertEqual(after_later["last_revert"], first)
@@ -1320,6 +1712,38 @@ class RollbackTests(GitFixture):
             (ignored_repo / "other-ignored.txt").read_bytes(), b"other\n"
         )
 
+        # An ignored file at a parent of a revert-written path collides too:
+        # git status reports only the parent (!! skills), not skills/a.md, so
+        # exact membership would let the revert destroy the file.
+        (ignored_repo / ".gitignore").write_text(
+            "*.txt\nskills\n", encoding="utf-8"
+        )
+        self.git("add", "-A", cwd=ignored_repo)
+        self.git("commit", "-q", "-m", "ignore parent pattern", cwd=ignored_repo)
+        (ignored_repo / "skills").mkdir()
+        (ignored_repo / "skills" / "a.md").write_bytes(b"pre a\n")
+        self.git("add", "-f", "skills/a.md", cwd=ignored_repo)
+        self.git("commit", "-q", "-m", "parent path history", cwd=ignored_repo)
+        (ignored_repo / "skills" / "a.md").unlink()
+        (ignored_repo / "skills").rmdir()
+        self.git("add", "-A", cwd=ignored_repo)
+        self.git("commit", "-q", "-m", "remove parent path", cwd=ignored_repo)
+        (ignored_repo / "skills").write_bytes(b"consumer parent file\n")
+        ignored_parent_rows = self.git(
+            "status", "--porcelain=v1", "-z", "--untracked-files=all",
+            "--ignored", cwd=ignored_repo,
+        ).stdout
+        self.assertIn(b"!! skills", ignored_parent_rows)
+        with self.assertRaises(WriteRefused):
+            self.assert_revert_precondition({"skills/a.md"}, cwd=ignored_repo)
+        self.assertEqual(
+            (ignored_repo / "skills").read_bytes(), b"consumer parent file\n"
+        )
+        # The backup helper does not silently skip a non-regular path it was
+        # asked to preserve.
+        with self.assertRaises(WriteRefused):
+            self._backup_paths({"skills"}, label="directory-target")
+
         # Compare-and-swap path: the expected head is the pre-upgrade commit.
         self.git("update-ref", "refs/heads/main", info["pre"], info["stage"])
         self.git("read-tree", info["pre"])
@@ -1365,6 +1789,38 @@ class RollbackTests(GitFixture):
         lock.acquire(holder)
         lock.release()
 
+        # Ownership/compare-and-swap: release and update validate the complete
+        # current holder they last published; a partial, changed or foreign
+        # record is refused and its bytes are preserved.
+        partial_lock_path = self.root / "ws5-partial.lock"
+        partial_lock = RepositoryLock(partial_lock_path)
+        partial_holder = dict(holder)
+        partial_lock.acquire(partial_holder)
+        partial_lock_path.write_bytes(b"")
+        with self.assertRaises(PartialHolderRecord):
+            partial_lock.update(dict(partial_holder, host="partial-update"))
+        self.assertEqual(partial_lock_path.read_bytes(), b"")
+        with self.assertRaises(PartialHolderRecord):
+            partial_lock.release()
+        self.assertEqual(partial_lock_path.read_bytes(), b"")
+
+        late_path = self.root / "ws5-late.lock"
+        late = RepositoryLock(late_path)
+        late.acquire(holder)
+        late_path.unlink()
+        successor = RepositoryLock(late_path)
+        successor_holder = dict(holder, pid=os.getpid() + 1)
+        successor.acquire(successor_holder)
+        successor_bytes = late_path.read_bytes()
+        with self.assertRaises(LockHeld):
+            late.update(dict(holder, host="late-update"))
+        with self.assertRaises(LockHeld):
+            late.release()
+        with self.assertRaises(LockHeld):
+            RepositoryLock(late_path).release()
+        self.assertEqual(late_path.read_bytes(), successor_bytes)
+        successor.release()
+
         # Interrupted rollback after the ref moved back: finish the worktree
         # leg from the stage bytes, then verify the expected head.
         for rel in info["files"]:
@@ -1375,8 +1831,14 @@ class RollbackTests(GitFixture):
                 pre_bytes = self.cat_file("%s:%s" % (info["pre"], rel))
                 stage_bytes = self.cat_file("%s:%s" % (info["stage"], rel))
                 self.atomic_replace(
-                    rel, pre_bytes, stage_bytes, sha256_bytes(pre_bytes)
+                    rel, pre_bytes, stage_bytes, sha256_bytes(pre_bytes),
+                    pre_entry[0],
                 )
+        if os.name == "posix":
+            self.assertEqual(
+                stat.S_IMODE(os.stat(self.repo / "skills/a.md").st_mode),
+                0o644,
+            )
         self.assertEqual(self.git("diff", "--quiet", expected).returncode, 0)
         self.assertEqual(
             self.git("diff", "--cached", "--quiet", expected).returncode, 0
