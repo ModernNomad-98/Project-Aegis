@@ -818,6 +818,8 @@ def _hard_link_problem(path: Path) -> str | None:
     stream-folded base is checked as well. Refusing every such target is
     deliberately fail-closed; a legitimate hard-linked file inside the
     repository must be replaced by a regular file before it can be edited.
+    Only a genuinely missing target is skipped: any other stat failure leaves
+    the link count unverified and is refused as well.
     """
 
     candidates: list[Path] = []
@@ -828,8 +830,17 @@ def _hard_link_problem(path: Path) -> str | None:
     for candidate in candidates:
         try:
             status = candidate.stat()
-        except (OSError, ValueError):
+        except FileNotFoundError:
+            # A genuinely new target, including a new Windows stream whose
+            # base does not exist yet, has no existing inode to share. This is
+            # the only stat failure that may skip the check: every other
+            # error leaves the hard-link state unverified and fails closed.
             continue
+        except (OSError, ValueError) as exc:
+            return (
+                f"write target could not be checked for hard links: {candidate} "
+                f"({type(exc).__name__}: {exc})"
+            )
         if not stat.S_ISREG(status.st_mode):
             continue
         if status.st_nlink <= 1:
