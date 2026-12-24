@@ -44,11 +44,10 @@ def _import_line_policy() -> Any:
     """Import the line-policy module, or return None only when it is absent.
 
     A bare "except ImportError" also treated a transitive import failure inside
-    the module as "unavailable", silently disabling line support and letting
-    install delete the line file. Only a missing
-    "tools.aegis_guard.line_policy", or the "tools.aegis_guard" package that
-    would contain it, is genuine absence; every other import failure
-    propagates so the adapter fails loudly instead of degrading.
+    the module as "unavailable", silently disabling line support. Only a
+    missing "tools.aegis_guard.line_policy", or the "tools.aegis_guard"
+    package that would contain it, is genuine absence; every other import
+    failure propagates so the adapter fails loudly instead of degrading.
     """
 
     try:
@@ -430,8 +429,15 @@ def _write_default_policy(path: Path) -> None:
     _write_bytes(path, text.encode("utf-8"))
 
 
-def _write_line_policy(path: Path, data: bytes) -> None:
-    """Write the line file atomically: same-directory temp, then replace."""
+def _write_line_policy(path: Path, data: bytes, entries: Sequence[Any]) -> None:
+    """Write the line file, read it back, validate it, then replace atomically.
+
+    The temporary file is read back, parsed and compared before calling
+    os.replace, so a failed write, read-back, parse or projection leaves any
+    previous line file untouched. The previous file is the last known good
+    projection; deleting it on a failed write would turn a failed install into
+    a missing projection that doctor used to report as information.
+    """
 
     temporary: str | None = None
     try:
@@ -443,8 +449,25 @@ def _write_line_policy(path: Path, data: bytes) -> None:
             handle.write(data)
             handle.flush()
             os.fsync(handle.fileno())
+        readback = Path(temporary).read_bytes()
+        if readback != data:
+            raise AdapterError(
+                "line policy: read-back bytes differ from the projection"
+            )
+        try:
+            parsed = line_policy.parse(readback)
+        except line_policy.LinePolicyError as exc:
+            raise AdapterError(
+                f"line policy: read-back is not a valid line file: {exc}"
+            ) from None
+        if parsed.allow_bash != tuple(entries):
+            raise AdapterError(
+                "line policy: read-back projection differs from the JSON allow list"
+            )
         os.replace(temporary, path)
         temporary = None
+    except AdapterError:
+        raise
     except (OSError, ValueError) as exc:
         detail = getattr(exc, "strerror", None) or str(exc)
         raise AdapterError(f"cannot write line policy {path}: {detail}") from None
@@ -493,7 +516,9 @@ def _regenerate_line_policy(policy: Path, data: dict[str, Any]) -> None:
     when the stale line file is actually removed; a removal failure raises
     because leaving it behind would keep its old allow rules active. A failure
     of the generated artefact itself (write, read-back, parse or projection
-    mismatch) removes the file and raises, because it is not a policy failure.
+    mismatch) raises and leaves any previous line file untouched; the write is
+    validated in its temporary file before the atomic replace, so a failed
+    write cannot delete the last known good projection.
     """
 
     line_path = line_policy_path(policy)
@@ -513,30 +538,11 @@ def _regenerate_line_policy(policy: Path, data: dict[str, Any]) -> None:
         print(message, file=sys.stderr)
         return
     try:
-        _write_line_policy(line_path, rendered)
-        readback = line_path.read_bytes()
-        parsed = line_policy.parse(readback)
-    except (OSError, ValueError, AdapterError) as exc:
-        detail = _remove_line_policy(line_path)
-        message = f"line policy: {exc}"
-        if detail is not None:
-            message += f"; could not remove stale line file: {detail}"
-        raise AdapterError(message) from None
-    if readback != rendered:
-        detail = _remove_line_policy(line_path)
-        message = "line policy: read-back bytes differ from the projection"
-        if detail is not None:
-            message += f"; could not remove stale line file: {detail}"
-        raise AdapterError(message)
-    if parsed.allow_bash != tuple(entries):
-        detail = _remove_line_policy(line_path)
-        message = (
-            "line policy: read-back projection differs from the JSON "
-            "allow list"
-        )
-        if detail is not None:
-            message += f"; could not remove stale line file: {detail}"
-        raise AdapterError(message)
+        _write_line_policy(line_path, rendered, entries)
+    except AdapterError as exc:
+        raise AdapterError(
+            f"{exc}; any previous line file was left unchanged"
+        ) from None
 
 
 def _timestamp() -> str:
@@ -1082,9 +1088,10 @@ def _line_policy_finding(
     Returns (kind, message) where kind is ``ok``, ``info`` or ``fail``, or None
     when there is nothing to report. Presence is tested with
     :func:`os.path.lexists`, so a dangling symlink is a present but unusable
-    file (a failure), not an absent one. Absence is information, not a
-    failure; an unprojectable policy is information when no line file exists
-    and a failure when one does; a parsed line file must equal the projection
+    file (a failure), not an absent one. An absent line file is information
+    when the policy projects no bash entries, and a failure when it projects
+    some; an unprojectable policy is information when no line file exists and
+    a failure when one does; a parsed line file must equal the projection
     exactly.
     """
 
@@ -1120,6 +1127,11 @@ def _line_policy_finding(
         message = f"line policy: not projectable: {exc}"
         return ("fail" if exists else "info"), message
     if not exists:
+        if entries:
+            return (
+                "fail",
+                f"line policy: missing for a non-empty allow list: {line_path}",
+            )
         return "info", f"line policy not installed: {line_path}"
     if not line_path.is_file():
         return "fail", f"line policy: not a file: {line_path}"

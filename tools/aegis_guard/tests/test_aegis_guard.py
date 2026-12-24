@@ -13,6 +13,7 @@ import tempfile
 import unittest
 from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
+from unittest import mock
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
 if str(REPO_ROOT) not in sys.path:
@@ -306,6 +307,177 @@ class AegisGuardTests(unittest.TestCase):
                     self.check("Write", {"file_path": raw}),
                     "denied by pattern",
                 )
+
+    def test_hard_linked_write_target_is_denied(self) -> None:
+        outside = self.outside / "hard-target.txt"
+        outside.write_text("outside\n", encoding="utf-8")
+        link = self.repo / "hard-link.txt"
+        if os.name == "nt":
+            completed = subprocess.run(
+                ["cmd", "/c", "mklink", "/H", str(link), str(outside)],
+                capture_output=True, text=True, encoding="utf-8",
+                errors="replace", timeout=120,
+            )
+            if completed.returncode != 0:
+                self.skipTest(
+                    "could not create a hard link: "
+                    + (completed.stderr or completed.stdout)
+                )
+        else:
+            try:
+                os.link(outside, link)
+            except OSError as exc:
+                self.skipTest(f"could not create a hard link: {exc}")
+
+        # Reads are still allowed: the refusal is scoped to tools that write.
+        self.assert_allow(self.check("Read", {"file_path": "hard-link.txt"}))
+        self.assert_deny(
+            self.check("Write", {"file_path": "hard-link.txt"}),
+            "hard-linked file rejected for a write",
+        )
+        self.assertEqual(
+            outside.read_text(encoding="utf-8"), "outside\n",
+            "the guard or the test wrote through the hard link",
+        )
+
+    @unittest.skipUnless(
+        os.name == "nt", "NTFS alternate data streams are Windows-only"
+    )
+    def test_hard_linked_stream_write_targets_are_denied(self) -> None:
+        """Every stream spelling of a hard link writes the outside inode.
+
+        A new stream does not exist at the literal path, so the stream-folded
+        base's link count is the only evidence. All four write tools must fold
+        to that base; a single-link stream stays allowed as the control.
+        """
+        outside = self.outside / "hard-stream-target.txt"
+        outside.write_text("outside\n", encoding="utf-8")
+        try:
+            os.link(outside, self.repo / "hard-stream.txt")
+        except OSError as exc:
+            self.skipTest(f"could not create a hard link: {exc}")
+        self.write_policy(
+            allowed_tools=[
+                "Read", "Write", "Edit", "MultiEdit", "NotebookEdit"
+            ]
+        )
+        (self.repo / "plain.txt").write_text("plain\n", encoding="utf-8")
+
+        for tool in ("Write", "Edit", "MultiEdit", "NotebookEdit"):
+            key = "notebook_path" if tool == "NotebookEdit" else "file_path"
+            for stream in ("", ":newstream", ":secret", "::$DATA"):
+                with self.subTest(tool=tool, stream=stream):
+                    self.assert_deny(
+                        self.check(tool, {key: "hard-stream.txt" + stream}),
+                        "hard-linked file rejected for a write",
+                    )
+            with self.subTest(tool=tool, benign_stream=True):
+                self.assert_allow(
+                    self.check(tool, {key: "plain.txt:newstream"})
+                )
+
+        # The stream now exists, so the literal stat also reports the base's
+        # link count; this pins the present-stream spelling as well.
+        with open(str(outside) + ":secret", "w", encoding="utf-8") as handle:
+            handle.write("kept\n")
+        for tool in ("Write", "Edit", "MultiEdit", "NotebookEdit"):
+            key = "notebook_path" if tool == "NotebookEdit" else "file_path"
+            with self.subTest(tool=tool, stream=":secret-present"):
+                self.assert_deny(
+                    self.check(tool, {key: "hard-stream.txt:secret"}),
+                    "hard-linked file rejected for a write",
+                )
+
+        self.assertEqual(
+            outside.read_text(encoding="utf-8"), "outside\n",
+            "the guard or the test wrote the outside default stream",
+        )
+        self.assertEqual(
+            Path(str(outside) + ":secret").read_text(encoding="utf-8"),
+            "kept\n",
+            "the guard or the test changed the existing outside stream",
+        )
+        self.assertFalse(
+            os.path.exists(str(outside) + ":newstream"),
+            "the guard or the test created a stream on the outside file",
+        )
+
+    def test_write_target_stat_failure_fails_closed(self) -> None:
+        # An unexpected stat() failure must never skip the hard-link check. A
+        # host adapter may still be able to write a target the guard cannot
+        # stat, so only FileNotFoundError (the target genuinely does not exist
+        # yet) may be treated as a new file.
+        target = self.repo / "stat-target.txt"
+        target.write_text("target\n", encoding="utf-8")
+        original_stat = Path.stat
+
+        for error in (
+            PermissionError("synthetic stat denial"),
+            OSError("synthetic stat failure"),
+            ValueError("synthetic stat value error"),
+        ):
+            with self.subTest(error=type(error).__name__):
+
+                def failing_stat(path, *args, _error=error, **kwargs):
+                    if path.name == target.name:
+                        raise _error
+                    return original_stat(path, *args, **kwargs)
+
+                with mock.patch.object(Path, "stat", failing_stat):
+                    self.assert_deny(
+                        self.check("Write", {"file_path": target.name}),
+                        "could not be checked for hard links",
+                    )
+
+    def test_ads_base_stat_failure_fails_closed(self) -> None:
+        # On Windows a stream spelling is stat'ed through its folded base. A
+        # base the guard cannot stat is not a new-file case. Simulate that
+        # folded-base failure on every host so CI pins the branch off Windows
+        # too; the Windows host hook has the native fold.
+        base = self.repo / "ads-stat-base.txt"
+        base.write_text("base\n", encoding="utf-8")
+        target = self.repo / "ads-stat-base.txt:secret"
+        original_stat = Path.stat
+        original_fold = cli._stream_folded_path
+
+        def folded(path):
+            if path.name == target.name:
+                return base
+            return original_fold(path)
+
+        def failing_stat(path, *args, **kwargs):
+            if path.name == base.name:
+                raise PermissionError("synthetic ADS base stat denial")
+            return original_stat(path, *args, **kwargs)
+
+        with mock.patch.object(cli, "_stream_folded_path", folded), mock.patch.object(
+            Path, "stat", failing_stat
+        ):
+            self.assert_deny(
+                self.check("Write", {"file_path": target.name}),
+                "could not be checked for hard links",
+            )
+
+    def test_new_file_and_new_stream_need_no_hard_link_check(self) -> None:
+        # A target that genuinely does not exist cannot already share an
+        # inode. Both the literal new-file case and a new Windows stream on a
+        # genuinely absent base must remain allowed.
+        self.assert_allow(
+            self.check("Write", {"file_path": "new-stat-target.txt"})
+        )
+        original_fold = cli._stream_folded_path
+
+        def folded(path):
+            if path.name == "new-ads-stat-base.txt:secret":
+                return self.repo / "new-ads-stat-base.txt"
+            return original_fold(path)
+
+        with mock.patch.object(cli, "_stream_folded_path", folded):
+            self.assert_allow(
+                self.check(
+                    "Write", {"file_path": "new-ads-stat-base.txt:secret"}
+                )
+            )
 
     @unittest.skipUnless(
         os.name == "nt", "NTFS alternate data streams are Windows-only"
