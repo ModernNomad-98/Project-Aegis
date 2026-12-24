@@ -2,11 +2,11 @@
 """Offline validator for the orchestrator trace contract (ber-orchestrator-trace/1.0.0).
 
 WHY THIS EXISTS
-    The three orchestrators claim which specialist ran, in what order, and why a
-    conditional step was skipped. Today that claim is prose: a conductor's line
-    is self-reported and no machine can check it. This module defines the data
-    contract and validates it offline. It never executes an orchestrator, never
-    calls a model and never claims a behavioural PASS.
+    The supported orchestrators claim which specialist ran, in what order, and
+    why a conditional step was skipped. Today that claim is prose: a
+    conductor's line is self-reported and no machine can check it. This module
+    defines the data contract and validates it offline. It never executes an
+    orchestrator, never calls a model and never claims a behavioural PASS.
 
 TEN VALIDATOR CODES (and only ten)
     SCHEMA_MISMATCH, UNKNOWN_CASE, UNKNOWN_SKILL, HOP_ORDER,
@@ -52,7 +52,12 @@ SKIP_FIELDS = (
     "decisive_input",
     "evaluated_at",
 )
-ORCHESTRATORS = ("design-orchestrator", "qa-orchestrator", "security-scan-orchestrator")
+ORCHESTRATORS = (
+    "design-orchestrator",
+    "qa-orchestrator",
+    "security-scan-orchestrator",
+    "project-orchestrator",
+)
 TRACE_ID_RE = re.compile(r"^[A-Za-z0-9._-]{1,64}$")
 HEX40_RE = re.compile(r"^[0-9a-f]{40}$")
 HEX64_RE = re.compile(r"^[0-9a-f]{64}$")
@@ -86,18 +91,114 @@ CONDITION_RULES = {
             "condition": "Play C: applies only when a sharded suite exists"},
     },
     "security-scan-orchestrator": {},
+    # WS6 X2 binds a floor of twelve project-orchestrator rules, authored from
+    # the SKILL.md condition table. The skill states further conditional routes,
+    # and an unbound one fails PROSE_SKIP rather than passing silently.
+    "project-orchestrator": {
+        "stage2.prioritization-frame-picker-signals": {
+            "skill": "prioritization-frame-picker",
+            "condition": (
+                "Stage 2 prioritization: applies only on evidence of competing "
+                "capabilities, initiatives or release choices, a real ranking or "
+                "scope trade-off, or genuine unclarity about what matters most"
+            ),
+        },
+        "stage2.roadmap-under-uncertainty-planner-signals": {
+            "skill": "roadmap-under-uncertainty-planner",
+            "condition": (
+                "Stage 2 roadmap: applies only on evidence of sequencing "
+                "uncertainty, multiple horizons or releases, or timing pressure "
+                "that genuinely needs an uncertainty-aware sequence"
+            ),
+        },
+        "stage2.roadmap-to-commitments-translator-readiness": {
+            "skill": "roadmap-to-commitments-translator",
+            "condition": (
+                "Stage 2 commitment readiness: applies only when a stakeholder "
+                "asks for a deadline, promise or feasibility/readiness decision "
+                "that must be assessed honestly"
+            ),
+        },
+        "stage3.architecture-advisor-open-paradigm": {
+            "skill": "architecture-advisor",
+            "condition": (
+                "Stage 3: applies only when the slice makes a significant "
+                "architecture decision whose style or paradigm is genuinely open"
+            ),
+        },
+        "stage3.adr-writer-durable-decision": {
+            "skill": "adr-writer",
+            "condition": (
+                "Stage 3: applies only when a decision must be recorded durably "
+                "as an ADR"
+            ),
+        },
+        "stage3.saas-platform-architect-on-evidence": {
+            "skill": "saas-platform-architect",
+            "condition": (
+                "Stage 3: applies only on evidence of a software-as-a-service, "
+                "multi-customer product"
+            ),
+        },
+        "stage3.feature-flag-architect-rollout-intent": {
+            "skill": "feature-flag-architect",
+            "condition": (
+                "Stage 3: applies only when the spec's rollout intent needs a "
+                "feature turned on for a few customers first, or switched off "
+                "within minutes without a release"
+            ),
+        },
+        "stage5.ai-task-decomposer-too-big": {
+            "skill": "ai-task-decomposer",
+            "condition": (
+                "Stage 5: applies only when the change is too big for one "
+                "reviewable change"
+            ),
+        },
+        "stage6.security-pr-reviewer-class-requires": {
+            "skill": "security-pr-reviewer",
+            "condition": (
+                "Stage 6: applies only when the declared change class requires "
+                "the security lens"
+            ),
+        },
+        "stage6.ai-closeout-reporter-merged-or-stopped": {
+            "skill": "ai-closeout-reporter",
+            "condition": (
+                "Stage 6: applies only when the change is merged, or the work is "
+                "stopped and a closeout report is required"
+            ),
+        },
+        "stage7.qa-strategy-architect-needs-strategy": {
+            "skill": "qa-strategy-architect",
+            "condition": (
+                "Stage 7: applies only when the project needs a test strategy, "
+                "not just test cases"
+            ),
+        },
+        "stage8.iac-reviewer-artifact-exists": {
+            "skill": "iac-reviewer",
+            "condition": (
+                "Stage 8: applies only when an actual infrastructure-as-code or "
+                "config-as-code artifact exists"
+            ),
+        },
+    },
 }
 
 #: Skills whose committed SKILL.md description begins MANUAL-ONLY (measured from
 #: the skill headers at the implementation head; only the ones used by fixtures
 #: are listed, and the validator treats an unlisted MANUAL_ONLY hop as invalid).
 MANUAL_ONLY_SKILLS = frozenset({
+    "aegis-setup",
+    "ci-pipeline-architect",
     "clickthrough-test-engineer",
     "playwright-e2e-engineer",
     "vitest-unit-component-engineer",
     "test-tenant-provisioner",
     "systematic-debugger",
     "local-ci-mirror-preflight",
+    "observability-operator",
 })
 
 SCANNER_ARTIFACT_FIELDS = ("scanner", "version", "ruleset", "pinned_ref", "exit_code")
@@ -302,7 +403,7 @@ def validate_trace(trace, *, case_ids: set[str] | None = None,
         return _fail("SCHEMA_MISMATCH", detail="trace_id is not a bounded identifier")
     orchestrator = trace.get("orchestrator")
     if orchestrator not in ORCHESTRATORS:
-        return _fail("SCHEMA_MISMATCH", detail=f"orchestrator {orchestrator!r} is not one of the three")
+        return _fail("SCHEMA_MISMATCH", detail=f"orchestrator {orchestrator!r} is not one of the supported orchestrators")
     case_id = trace.get("case_id")
     if not isinstance(case_id, str):
         return _fail("SCHEMA_MISMATCH", detail="case_id must be a string")

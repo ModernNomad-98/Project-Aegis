@@ -17,7 +17,8 @@ inputs; they do not run a live model evaluation.
    `requirements-ci.in` or `requirements-ci.txt`, and `tools-tests-linux` and
    `tools-tests-windows` only when it touches `tools/` or
    `docs/instrumentation/workflow-outcomes-v1.schema.json`, and
-   `local-tool-tests` only when it touches `scripts/` or `tools/`. A later
+   `local-tool-tests` and `local-tool-tests-windows` only when it touches
+   `scripts/`, `tools/` or `.github/workflows/validate-skills.yml`. A later
    push starts new checks; older green results do not cover the new head.
 3. Read the job logs and retained evidence if a check fails. Fix a test or
    environment failure and rerun the new candidate. A documented protected
@@ -30,7 +31,7 @@ inputs; they do not run a live model evaluation.
    have passed. A skipped capability remains unproven.
 
 The `validate-skills` workflow runs on every pull request targeting `main` and
-every push to `main`. Inside it, a path filter decides whether four advisory
+every push to `main`. Inside it, a path filter decides whether five advisory
 jobs run. On a pull request, the `changes` job lists the paths the pull
 request changes against `main` (a three-dot `git diff --name-only` against
 the base branch) and selects:
@@ -39,33 +40,50 @@ the base branch) and selects:
   `requirements-ci.in` or `requirements-ci.txt`;
 - `tools-tests-linux` and `tools-tests-windows` only when it touches
   `tools/` or `docs/instrumentation/workflow-outcomes-v1.schema.json`;
-- `local-tool-tests` only when it touches `scripts/` or `tools/`.
+- `local-tool-tests` and `local-tool-tests-windows` only when it touches
+  `scripts/`, `tools/` or `.github/workflows/validate-skills.yml`.
 
 A job the filter does not select is skipped. A pull request that touches
-none of those inputs skips all four, whatever else it changes — with one
-exception: `docs/instrumentation/workflow-outcomes-v1.schema.json` is a tools
+none of those inputs skips all five, whatever else it changes — with two
+exceptions. `docs/instrumentation/workflow-outcomes-v1.schema.json` is a tools
 input, so a change touching only that file runs `tools-tests-linux` and
-`tools-tests-windows` while `windows-offline-checks` stays skipped. Skills,
-other documentation or `.github/` alone run none of the advisory jobs; a
-change touching `scripts/` runs `local-tool-tests` but neither the Windows
-verification job nor the tools-test jobs. On a push to
-`main` the `changes` job selects all four, so the post-merge run is the
-full suite. `validate-skills` and `gate-guard` have no path filter. The four
-selected jobs need `changes`, so they are also skipped when `changes` itself
-does not succeed; [Reading a failure](#reading-a-failure) says how to tell
-the two apart. Record a skipped job as skipped, not as passed. The existing
-required check names stay `validate-skills` and `gate-guard`; branch
-protection is unchanged.
+`tools-tests-windows` while `windows-offline-checks` stays skipped.
+`.github/workflows/validate-skills.yml` is a local-tools input: a change touching
+only that file runs both local-tool jobs, which is how the workflow's own
+wiring is proved on the pull request that changes it. Skills, other
+documentation and other `.github/` paths run none of the advisory jobs; a change
+touching `scripts/` runs both local-tool jobs but neither the Windows
+verification job nor the tools-test jobs. On a push to `main` the `changes`
+job selects all five, so the post-merge run is the full suite.
+`validate-skills` and `gate-guard` have no path filter. The five selected jobs
+need `changes`, so they are also skipped when `changes` itself does not
+succeed; [Reading a failure](#reading-a-failure) says how to tell the two
+apart. Record a skipped job as skipped, not as passed. The existing required
+check names stay `validate-skills` and `gate-guard`; branch protection is
+unchanged.
 
 | Job | Coverage | Merge role | Timeout |
 | --- | --- | --- | --- |
-| `changes` on Ubuntu | Lists the pull request's changed paths and selects the Windows verification, tools-test and local-tool-test jobs (on a push to `main`, all four); those jobs need it, so they are skipped if it does not succeed | Not registered as required; runs on every pull request and push | 5 minutes |
+| `changes` on Ubuntu | Lists the pull request's changed paths and selects the Windows verification, tools-test and both local-tool jobs (on a push to `main`, all five); those jobs need it, so they are skipped if it does not succeed | Not registered as required; runs on every pull request and push | 5 minutes |
 | `validate-skills` on Ubuntu | CI recorder/guard regressions, validator, audit and link-checker self-tests, skill validation, BER self-check and full suite, PowerShell Core Scenario A acceptance, pull-request-only Developer Certificate of Origin (DCO) check, the Markdown link checker over the repository's own tracked pages (the corpus step, with its 600-path floor), and the pull-request body bound-field check (`Run PR-body bound-field checker self-tests` plus `pr-body-skills-check`) | Existing required check | 15 minutes |
 | `windows-offline-checks` on Windows | Recorder regressions, validator, audit and link-checker self-tests, skill validation, BER self-check and full suite, sequential PowerShell Desktop 5.1 and Core acceptance | Additional visible coverage; not registered as required | 20 minutes |
 | `gate-guard` on Ubuntu | Detect changes to the merge gate and its enforcement surfaces | Existing required check; PR only | 5 minutes |
 | `tools-tests-linux` on Ubuntu | Host-bridge Node callback tests, setup routing-contract suite, delivery-control suite, readability-acceptance suite, usage-contract suite, skill-reachability suite, skill-preservation suite, plan-preservation suite and context-map suite | Isolated from the gates; not registered as required | 15 minutes |
 | `tools-tests-windows` on Windows | The same nine suite groups, plus a read-only ownership diagnostic (token user, default owner, elevation, temp-root owners) recorded before the delivery-control suite | Isolated from the gates; not registered as required | 20 minutes |
-| `local-tool-tests` on Ubuntu | The seven local-tool self-test suites — manifest ancestry (13 tests), evidence pack (16), scaffold (19), run-record (72), adopt (61), guard (93) and Claude adapter (104) — 378 in total. The first three run directly with `python -P -B`; the four Aegis tool suites run `python -m unittest discover` and need `python` on `PATH` and the runner's `git` binary, not a Git work tree | Advisory: path-filtered to a change under `scripts/` or `tools/`; a `.github`-only pull request cannot run it, so the post-merge push run is the binding proof; not registered as required | 10 minutes |
+| `local-tool-tests` on Ubuntu | The eight local-tool self-test suites — manifest ancestry (13 tests), evidence pack (16), scaffold (19), run-record (72), adopt (87 on Ubuntu CI at merged main `2ec773fd`; 61 at `37df3d7e`; 76 Ubuntu / 87 Windows at `23991c45`), guard (383 at `2ec773fd`; 343 at the earlier trees), Claude adapter (170) and resource-audit cleanup guard and hook (301) — 1,061 at merged main `2ec773fd`, 995 at `37df3d7e` and 1,010 at `23991c45`, each figure for the tree and platform it names. The first three run directly with `python -P -B`; the five Aegis tool suites run `python -m unittest discover` and need `python` on `PATH` and the runner's `git` binary, not a Git work tree | Advisory: path-filtered to a change under `scripts/`, `tools/` or `.github/workflows/validate-skills.yml`; a pull request touching only other `.github/` paths cannot run it, so there the post-merge push run is the binding proof; not registered as required | 10 minutes |
+| `local-tool-tests-windows` on Windows | The three host-dependent local-tool suites — guard (383 tests at merged main `2ec773fd`; 343 at the earlier trees), Claude adapter (170) and resource-audit cleanup guard and hook (301), 854 in total at `2ec773fd` (814 at the earlier trees) — plus a read-only record of whether the runner can create a file symlink, so the log states which branch of the escape case ran | Advisory: the same `local_tools` selection as `local-tool-tests`, including a change to `.github/workflows/validate-skills.yml`; not registered as required | 10 minutes |
+
+**Measured counts (2026-12-13; merged-main row added 2026-12-23).** The rows for `37df3d7e`, `23991c45` and `afa9bcee` were re-measured on 2026-12-13 from the `local-tool-tests` job logs and local Windows runs of the same eight suite groups. The merged-main row was measured on 2026-12-23 by the post-merge push run `51368727135` on `main` `2ec773fdbe2a220ec308655e48dc2ac718c91a3e` (`local-tool-tests` job `158707883668`); PR #1370's exact-head run `51362451975` at `6f9ce1161b8af20e345a9aafc89309e0123808a6` (`local-tool-tests` job `158686212490`) reports the same vector. Each figure belongs to the tree named beside it. The numbers are not interchangeable between trees, and the dated updates keep the figures as they stood on their own dates.
+
+| Tree | Platform | Suite vector | Five Aegis tool suites | Job total (eight suite groups) |
+| --- | --- | --- | --- | --- |
+| `main` `37df3d7e` | Ubuntu CI | 13/16/19/72/61/343/170/301 | 947 | 995 |
+| `23991c45` | Ubuntu CI | 13/16/19/72/76/343/170/301 | 962 | 1,010 |
+| `23991c45` | Windows local | 13/16/19/72/87/343/170/301 | 973 | 1,021 |
+| `afa9bcee` | Windows local | 13/16/19/72/94/343/170/301 | 980 | 1,028 |
+| `main` `2ec773fd` | Ubuntu CI | 13/16/19/72/87/383/170/301 | 1,013 | 1,061 |
+
+The suite vector is manifest ancestry / evidence pack / scaffold / run-record / adopt / guard / Claude adapter / resource-audit cleanup guard and hook: the first three are the script suites and all eight are the job. There is no Ubuntu CI run of `afa9bcee`, so that row is a Windows measurement only. Guard is 343 tests across six files at the 2026-12-13 trees and 383 at `2ec773fd`; the Claude adapter is 170 across two in every row here, and the 93 and 104 in the dated notes below are the `626d304` figures of 2026-11-24. Adopt is the tree- and platform-dependent figure: the 2026-12-13 rows add a `StarterCoherenceTest` class that drives the real published starter harness and skips on Ubuntu with a named UNRUN ("the published starter harness is Windows PowerShell 7 only"), so Ubuntu reports 76 where Windows reports 87 at `23991c45`, and the later candidate reports 94 on Windows. At `2ec773fd` Ubuntu CI reports 87 and the full local Windows Adopt suite at the #1370 final head `6f9ce116` reports 98 with no skips. The `local-tool-tests` run at `2ec773fd` reports skips of 1 Adopt, 23 guard, 3 Claude adapter and 7 cleanup tests; its counts include those skips, and a skip is not a pass. The `resource_audit` suite (301) joined the job on 2026-12-09 (`9bea8075`), and no earlier total on this page includes it.
 
 **Update (2026-10-15):** the two `tools-tests-*` rows above now additionally run the readability-acceptance suite (`tools/readability_acceptance/tests`), matching the workflow's `readability-tests` record-check step.
 
@@ -103,6 +121,16 @@ push run on `main` is the binding proof that they execute.
 the context-map suite (`tools/context_map/tests`, 29 tests), matching the
 workflow's `context-map` record-check step (issue #1238).
 
+**Update (2026-12-06):** `local-tool-tests` gains a Windows companion job,
+`local-tool-tests-windows`, which runs the guard (93 tests) and Claude-adapter
+(104 tests) suites on a Windows runner and records whether the runner can
+create a file symlink, so the log states whether the escape case exercised its
+symlink or junction branch. It is advisory, installs nothing, has no secret, and
+is not a required check. The `changes` filter now also selects the two
+local-tool jobs on a change to `.github/workflows/validate-skills.yml`; this
+supersedes the 2026-11-24 note above that a `.github`-only change cannot run the
+job. The Ubuntu `local-tool-tests` job and its 378 tests are unchanged.
+
 The two verification jobs run independently, without cross-platform fail-fast,
 automatic retries, quarantine or `continue-on-error`. A delivery closeout waits
 for each verification job that runs on the head. Record a skipped job as
@@ -135,10 +163,14 @@ The local-tool self-test suites (`scripts/tests/test_manifest_ancestry.py`,
 `local-tool-tests` job (added 2026-11-21) for the same reason, although their
 paths are inside the `gate-guard` set: that job is advisory, shares no runner
 with a gate, and the suites are test code, not gate code.
-The four Aegis tool suites (`tools/aegis_run/tests`, `tools/aegis_adopt/tests`,
-`tools/aegis_guard/tests` and `tools/aegis_claude/tests`) also run in
-`local-tool-tests` (added 2026-11-24). They are outside the `gate-guard` set,
-so the same isolation rule applies.
+The Aegis tool suites (`tools/aegis_run/tests`, `tools/aegis_adopt/tests`,
+`tools/aegis_guard/tests`, `tools/aegis_claude/tests` and
+`tools/resource_audit/tests`) also run in `local-tool-tests` (added 2026-11-24;
+the cleanup guard and hook suite joined on 2026-12-09). They are outside the
+`gate-guard` set, so the same isolation rule applies. The Windows companion job
+(`local-tool-tests-windows`, added 2026-12-06) runs the guard, Claude-adapter
+and cleanup guard and hook suites in that same local-tool posture: advisory,
+read-only, no secret, no gate code and no runner shared with a gate.
 
 The tools jobs use a read-only token, reference no secrets and do not persist
 checkout credentials. `scripts/tests/test_offline_ci.py` checks this layout. The
@@ -660,7 +692,8 @@ pack was written, even when the recorded ancestry result is `FAIL` or
 
 ## Local tool self-tests
 
-Seven self-test suites cover the local tools added for the process-overhead work: three script suites and four Aegis tool suites. They run in the advisory `local-tool-tests` job when a change touches `scripts/` or `tools/`, and that job is path-filtered and not a required check, so also run them by hand before changing those tools or their docs:
+Eight self-test suites cover the local tools added for the process-overhead work: three script suites and five Aegis tool suites. They run in the advisory `local-tool-tests` job when a change touches
+`scripts/`, `tools/` or `.github/workflows/validate-skills.yml`, and that job is path-filtered and not a required check, so also run them by hand before changing those tools or their docs:
 
 - `python -B -P scripts/tests/test_manifest_ancestry.py` — 13 tests for `scripts/check-manifest-ancestry.py`.
 - `python -B -P scripts/tests/test_generate_evidence_pack.py` — 16 tests for `scripts/generate-evidence-pack.py`.
@@ -670,35 +703,84 @@ All 48 passed locally on `main` at `1a871a48` (2026-11-20). The job is advisory 
 
 ### Aegis tool suites (added 2026-11-24)
 
-Four Aegis tool suites also run in `local-tool-tests`:
+Five Aegis tool suites also run in `local-tool-tests`:
 
 - `python -m unittest discover -s tools/aegis_run/tests -v` — 72 tests for the run record.
-- `python -m unittest discover -s tools/aegis_adopt/tests -v` — 61 tests for adopt.
-- `python -m unittest discover -s tools/aegis_guard/tests -v` — 93 tests for the guard.
-- `python -m unittest discover -s tools/aegis_claude/tests -v` — 104 tests for the Claude adapter.
+- `python -m unittest discover -s tools/aegis_adopt/tests -v` — 87 tests for adopt on Ubuntu CI at `2ec773fd` (61 at `37df3d7e`; 76 Ubuntu / 87 Windows at `23991c45`; 98 in the local Windows Adopt suite at `6f9ce116`).
+- `python -m unittest discover -s tools/aegis_guard/tests -v` — 383 tests for the guard at `2ec773fd` (343 at the earlier trees).
+- `python -m unittest discover -s tools/aegis_claude/tests -v` — 170 tests for the Claude adapter.
+- `python -m unittest discover -s tools/resource_audit/tests -p "test_*.py" -v` — 301 tests for the cleanup guard and hook.
 
 They need `python` on `PATH` and the runner's `git` binary; they do not need the
 checkout to be a Git work tree. The adapter's 104 tests arrived with PR #1215
-(merge `626d304`), so no later increment is required. All 330 Aegis tool-suite
-tests were measured at `626d304` on Windows 11 / CPython 3.14.7 and Ubuntu
-24.04 / CPython 3.12.3. Because the job is path-filtered to `scripts/` or
-`tools/`, a pull request that changes only `.github/` and documentation cannot
-run these steps at its final head; the post-merge push run on `main` is the
-binding evidence for this wiring.
+(merge `626d304`); later increments did follow, so the counts above are the
+2026-12-23 measurement at merged main `2ec773fd`. Counts include the skips
+reported above; a skip is not a pass. The 330 Aegis tool-suite tests measured at `626d304` on
+Windows 11 / CPython 3.14.7 and Ubuntu 24.04 / CPython 3.12.3 are that tree's
+figure and do not describe the current job. Because the job is path-filtered
+to `scripts/`, `tools/` or
+`.github/workflows/validate-skills.yml`, a pull request that changes only other
+`.github/` paths and documentation cannot run these steps at its final head;
+the post-merge push run on `main` is the binding evidence for that case. A
+pull request that changes the workflow itself now runs both local-tool jobs,
+so a wiring change is proved on its own pull request.
+
+### Windows companion job (added 2026-12-06)
+
+`local-tool-tests-windows` runs the three host-dependent Aegis tool suites on a
+Windows runner:
+
+- `python -m unittest discover -s tools/aegis_guard/tests -v` — 383 tests.
+- `python -m unittest discover -s tools/aegis_claude/tests -v` — 170 tests.
+- `python -m unittest discover -s tools/resource_audit/tests -p "test_*.py" -v` —
+  301 tests.
+
+854 tests in total. The two original suites were timed at the item-2 base on
+Windows 11 / CPython 3.14.7 at 4.2 s (guard, then 93 tests) and 30.9 s (adapter,
+then 104), both green; the cleanup guard and hook suite joined the job on
+2026-12-09 (`9bea8075`), and the counts above are the 2026-12-23 measurement at
+`2ec773fd` (guard skipped 19, Claude adapter no skips, cleanup guard skipped 1).
+Counts include skips; a skip is never a pass. This job does not run the Adopt or
+script suites, so 854 is not an eight-suite total.
+
+The job first records which branch of the escape case the runner will take.
+`test_symlink_or_junction_escape_is_denied` creates a file symlink first and
+falls back to `cmd /c mklink /J` only when that fails, so a runner that can create
+symlinks passes the case without reaching the junction branch. The step prints
+`symlink_creation=available|unavailable` and
+`escape_case_branch=symlink; junction_untaken=true` or
+`escape_case_branch=junction; junction_untaken=false`, using a link created
+under the runner's temp directory and removed again. A green guard run with
+`junction_untaken=false` is the full closure. A green run with
+`junction_untaken=true` is a **partial closure**: the symlink branch is proved,
+the junction branch is not, and the record must say so. A skipped case is a
+named unavailable, never a pass.
+
+The Ubuntu `local-tool-tests` job is unchanged by this companion job and still
+runs all eight suite groups — 1,061 tests at merged main `2ec773fd` (the
+2026-12-23 row above), 1,010 at `23991c45` and 995 at `37df3d7e`. The post-merge
+push run `51368727135` on `main` at `2ec773fd` succeeded on 2026-12-23 and is
+the binding count evidence when a docs-only pull request does not run the
+path-filtered job. This job is advisory, installs nothing and is not a required
+check; a hosted run is the only evidence that counts for its own result, and a
+local run is not a substitute.
 
 ## Review packet (machine-readable)
 
 `scripts/build-review-packet.py` records the mechanical facts of one pull
 request as JSON: the base and head commits, the optional PR number, the body's
-size and bound-fields hash, and every reported check run with the required
-checks resolved. It is offline and deterministic, and it is a reviewer aid,
-not a gate: nothing runs it automatically.
+size and bound-fields hash, every reported check run with the required checks
+resolved, and — in schema `aegis.review-packet/2` — a `check_evidence` record
+that says whether the check evidence is bound to the requested candidate. It is
+offline and deterministic, and it is a reviewer aid, not a gate: nothing runs it
+automatically.
 
 ```text
 python -P scripts/build-review-packet.py --body body.md \
     --head 0123456789abcdef0123456789abcdef01234567 \
     --base f37fd8f43b1a974d8700014246c0466a837f88c9 \
-    --checks checks.json --pr 123 --out ../review-packet.json
+    --checks checks.json --check-envelope envelope.json \
+    --pr 123 --out ../review-packet.json
 ```
 
 `--checks` is required, so a packet can never assert an assumed check state.
@@ -706,45 +788,125 @@ python -P scripts/build-review-packet.py --body body.md \
 `gate-guard` and `validate-skills` (passing it replaces the default list).
 `--pr` is optional and must be a positive integer. An existing `--out` is
 refused unless `--force` is given, and its parent directory must exist.
+`--check-envelope` is optional and names a separately captured envelope.
 
 `--checks` accepts a JSON list of check-run objects or the `gh api` shape
-`{"check_runs": [...]}`. Each object has a string `name`, and `status` and
-`conclusion` values that are strings or null.
+`{"total_count": N, "check_runs": [...]}`. Each object has a string `name`,
+`status` and `conclusion` values that are strings or null, and may supply the
+check-run provenance `head_sha`, `id` and `app` (`app.id` and
+`app.slug`). Supplied provenance is validated; absent provenance is recorded
+as null and is never invented.
 
-The packet uses schema `aegis.review-packet/1` and these fields:
+The optional envelope is the caller's assertion about the capture:
 
-- `pr`, `head`, `base` — the pull request number (or null) and the two
-  40-character lowercase hexadecimal commit ids.
+```json
+{
+  "schema": "aegis.check-evidence-envelope/1",
+  "repository": {"full_name": "ModernNomad-98/Project-Aegis", "id": 147000001},
+  "candidate_head": "0123456789abcdef0123456789abcdef01234567",
+  "capture": {"complete": true},
+  "expected_producers": {
+    "gate-guard": {"app_id": 15368, "slug": "github-actions"},
+    "validate-skills": {"app_id": 15368, "slug": "github-actions"}
+  }
+}
+```
+
+`repository`, `capture` and `expected_producers` may be null or absent to
+record that the fact is unknown. An omitted producer name remains unknown for
+that name, so a required name absent from the map is `UNVERIFIED`, not bound.
+A malformed envelope (non-object JSON, wrong schema, missing or invalid candidate
+head, malformed repository, capture or producer map) is an input error.
+
+The packet uses schema `aegis.review-packet/2`. Every v1 top-level key is
+retained with its v1 meaning: `pr`, `head`, `base`, body facts and checks.
+The fields are:
+
 - `body` — `bytes`, `lines`, `sha256` and `bound_fields` (`hash16`,
   `sha256`, `method`, `tool`, `version`), the five bound-field values
-  reused from `scripts/ci/bound_fields_hash.py`'s `report(text)`.
-- `checks.entries` — every check-run entry as `name`, `status`,
-  `conclusion` and the derived booleans `is_success` and `is_failure`.
-- `checks.required` — one record per required name with `name`, `present`
-  and `success`.
-- `checks.all_required_success` — true only when every required name is
-  present and successful.
+  reused from `scripts/ci/bound_fields_hash.py`'s `report(text)`. These
+  values and their keys are byte-for-byte the v1 shape.
+- `checks.entries` — every check-run entry, in input order, retaining
+  `name`, `status`, `conclusion`, `is_success` and `is_failure`, plus
+  `head_sha`, `run_id`, `app_id`, `app_slug`, `candidate_bound_success`,
+  `identity` and `reason`. Duplicates are all preserved.
+- `checks.required` — one record per required name with the v1 `name`,
+  `present` and `success`, plus `candidate_bound_success`, `identity` and
+  `reason`.
+- `checks.all_required_success` — the v1 raw aggregate: true only when every
+  required name is present and every entry for it has conclusion `success`.
+- `checks.all_required_candidate_bound_success` — true only when the aggregate
+  identity is `CANDIDATE_BOUND`.
 - `checks.failures`, `checks.skipped`, `checks.cancelled` — unique, sorted
-  name lists.
+  name lists, unchanged.
+- `check_evidence` — `source` (`bytes`, `sha256` of the checks input),
+  `envelope` (`bytes`, `sha256` of the envelope, or null), `repository`,
+  `candidate_head`, `capture` (`complete`, `declared_total`,
+  `supplied_entries`), the aggregate `identity` and `reason`, and a
+  `digest_scope` sentence.
+
+Identity is tri-state, and every record uses exactly one value:
+
+- `CANDIDATE_BOUND` — every required name is present, every entry for it
+  names the exact requested `--head` and the envelope's expected producer for
+  that name, every conclusion is `success`, and the envelope declares this
+  candidate, a known repository and a complete capture.
+- `NOT_CANDIDATE_BOUND` — a known contradiction: a different or mixed head, a
+  different producer, an incomplete capture, or a non-success conclusion.
+- `UNVERIFIED` — no envelope (unless a self-contradictory checks input is
+  already known), or missing/unknown provenance such as a missing head or app,
+  an unknown repository, or an unknown expected producer. Unknown is never
+  promoted to success.
+
+Precedence is conservative: any `NOT_CANDIDATE_BOUND` defeats the aggregate,
+otherwise any `UNVERIFIED` makes it `UNVERIFIED`; only an all-bound packet
+is `CANDIDATE_BOUND`. A known contradiction is still evaluated when another
+provenance fact is missing; an unknown verdict never hides a contradiction. A
+duplicate name is bound only when every entry for it
+is bound to the same expected producer and the same candidate head; one entry
+from a different app defeats the name. The aggregate is over the required
+names; a non-required entry is annotated but does not change
+`check_evidence.identity`. `app.id` is authoritative; `app.slug` is compared
+only when both the entry and the expected producer supply it. The `reason`
+field is a stable code
+(`MATCH`, `HEAD_MISMATCH`, `APP_MISMATCH`, `CAPTURE_INCOMPLETE`,
+`CONCLUSION_NOT_SUCCESS`, `ENVELOPE_MISSING`, `HEAD_MISSING`, and so on),
+not free text.
+
+A legacy v1-shaped checks input is still accepted and displayed. Without
+`--check-envelope`, or without the provenance a check entry needs, its
+`check_evidence.identity` is normally `UNVERIFIED`; the exception is a
+self-contradictory checks input (for example a declared `total_count` that
+differs from the supplied entries), which is `NOT_CANDIDATE_BOUND` even
+without an envelope. A known contradiction is determined from the available
+facts, not hidden by a missing envelope. The raw
+`checks.all_required_success` is retained, but the entry is never promoted
+to candidate-bound success. The packet never rewrites a raw `conclusion` or
+`status` to reflect an identity verdict.
 
 Only the literal conclusion `success` is a success. A null conclusion is
 recorded as `pending`; `neutral`, `stale`, `queued`, `in_progress`,
 `cancelled`, `skipped` and any unlisted conclusion are not success.
-`failure`, `timed_out`, `action_required` and `startup_failure` are the
-failure conclusions. Duplicate names are all kept, and a name counts as a
-success only when every entry for it is `success`; one non-success duplicate
-fails the name. A required name that is missing fails
-`all_required_success`.
+`failure`, `timed_out`, `action_required` and `startup_failure` are
+the failure conclusions. A required name that is missing fails both aggregates.
 
 A body must be strict UTF-8 and contain the three bound-field sentinels
 (witness, skills, security); an invalid or unterminated body is an input
 error. Errors print one line and exit 2; success exits 0.
 
+`check_evidence` records byte identity and provenance; it is **not
+authentication**, a signature, or proof that GitHub produced a run. The
+envelope is the caller's assertion: the packet proves the supplied checks are
+consistent with it, not that the assertion is true, and an envelope from the
+same untrusted source as the checks is consistency evidence only. There is no
+network call, signature check or credential.
+
 Two runs with the same inputs produce byte-identical output: there are no
-timestamps, run ids or absolute paths, keys are sorted, and the file uses LF.
+generated timestamps or absolute paths; an input check-run `id` is copied as
+`run_id` but no new id is generated. Keys are sorted, and the file uses LF.
 The builder makes no network calls and starts no subprocesses; it imports the
 bound-fields module in-process and writes nothing except `--out`.
 
-The suite `scripts/tests/test_build_review_packet.py` covers the packet shape
-and these rules; run it with
+The suite `scripts/tests/test_build_review_packet.py` covers the packet shape,
+the v1 compatibility facts and these identity rules; run it with
 `python -B -P scripts/tests/test_build_review_packet.py`.

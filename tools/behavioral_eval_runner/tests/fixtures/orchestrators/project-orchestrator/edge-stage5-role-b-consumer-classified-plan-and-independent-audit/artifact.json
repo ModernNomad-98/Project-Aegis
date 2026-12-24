@@ -1,0 +1,13 @@
+{
+  "schema": "ber-orchestrator-hop/1.0.0",
+  "trace_id": "tproject-65",
+  "index": 1,
+  "skill": "ai-task-decomposer",
+  "started_at": "2026-12-07T00:00:00Z",
+  "ended_at": "2026-12-07T00:00:01Z",
+  "inputs": [],
+  "outputs": [],
+  "findings": [],
+  "evidence_refs": [],
+  "skip_evidence": null
+}

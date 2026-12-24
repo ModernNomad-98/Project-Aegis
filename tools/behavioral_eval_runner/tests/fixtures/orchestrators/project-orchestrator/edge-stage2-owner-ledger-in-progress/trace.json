@@ -1,0 +1,23 @@
+{
+  "schema": "ber-orchestrator-trace/1.0.0",
+  "trace_id": "tproject-16",
+  "case_id": "edge-stage2-owner-ledger-in-progress",
+  "orchestrator": "project-orchestrator",
+  "subject_revision": "UNBOUND",
+  "subject_revision_reason": "offline contract fixture: no orchestrator execution",
+  "hops": [
+    {
+      "index": 1,
+      "skill": "product-spec-writer",
+      "status": "RUN",
+      "artifact": {
+        "path": "artifacts/orchestrator-traces/tproject-16/1-product-spec-writer.json",
+        "sha256": "3cfb9b2c2a2e9bae9ddff17a9e5c760faa137f4a568b392bbf78dfd49c916ee7",
+        "bytes": 253
+      }
+    }
+  ],
+  "verdict": {
+    "state": "PROCEED"
+  }
+}

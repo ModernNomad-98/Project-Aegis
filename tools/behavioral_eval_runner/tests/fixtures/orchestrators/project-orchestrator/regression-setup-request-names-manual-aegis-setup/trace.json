@@ -1,0 +1,29 @@
+{
+  "schema": "ber-orchestrator-trace/1.0.0",
+  "trace_id": "tproject-54",
+  "case_id": "regression-setup-request-names-manual-aegis-setup",
+  "orchestrator": "project-orchestrator",
+  "subject_revision": "UNBOUND",
+  "subject_revision_reason": "offline contract fixture: no orchestrator execution",
+  "hops": [
+    {
+      "index": 1,
+      "skill": "agent-startup-context-gate",
+      "status": "RUN",
+      "artifact": {
+        "path": "artifacts/orchestrator-traces/tproject-54/1-agent-startup-context-gate.json",
+        "sha256": "cc891210e97537f8d841741e9883eb314304fc937c6b6a3950d091d5fcd75a80",
+        "bytes": 260
+      }
+    },
+    {
+      "index": 2,
+      "skill": "aegis-setup",
+      "status": "MANUAL_ONLY",
+      "manual_only_basis": "the user named the MANUAL-ONLY setup skill explicitly"
+    }
+  ],
+  "verdict": {
+    "state": "PROCEED"
+  }
+}

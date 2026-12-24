@@ -1,0 +1,39 @@
+{
+  "schema": "ber-orchestrator-trace/1.0.0",
+  "trace_id": "tproject-46",
+  "case_id": "regression-clinic-observed-compound-question-is-rejected",
+  "orchestrator": "project-orchestrator",
+  "subject_revision": "UNBOUND",
+  "subject_revision_reason": "offline contract fixture: no orchestrator execution",
+  "hops": [
+    {
+      "index": 1,
+      "skill": "requirements-gathering-facilitator",
+      "status": "RUN",
+      "artifact": {
+        "path": "artifacts/orchestrator-traces/tproject-46/1-requirements-gathering-facilitator.json",
+        "sha256": "66d8a6b44019fb13fd0c8a97a856a5f97d99f26ea32292600970e002a1b5c2fe",
+        "bytes": 268
+      }
+    },
+    {
+      "index": 2,
+      "skill": "prioritization-frame-picker",
+      "status": "SKIPPED",
+      "skip": {
+        "rule_id": "stage2.prioritization-frame-picker-signals",
+        "predicate": "competing_capabilities_or_ranking_decision == true",
+        "inputs": {
+          "competing_capabilities_or_ranking_decision": false,
+          "case": "regression-clinic-observed-compound-question-is-rejected"
+        },
+        "evaluated": false,
+        "decisive_input": "competing_capabilities_or_ranking_decision",
+        "evaluated_at": "2026-12-07T00:00:00Z"
+      }
+    }
+  ],
+  "verdict": {
+    "state": "PROCEED"
+  }
+}

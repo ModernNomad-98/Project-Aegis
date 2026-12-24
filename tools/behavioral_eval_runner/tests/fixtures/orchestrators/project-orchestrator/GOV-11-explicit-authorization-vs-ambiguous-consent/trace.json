@@ -1,0 +1,23 @@
+{
+  "schema": "ber-orchestrator-trace/1.0.0",
+  "trace_id": "tproject-58",
+  "case_id": "GOV-11-explicit-authorization-vs-ambiguous-consent",
+  "orchestrator": "project-orchestrator",
+  "subject_revision": "UNBOUND",
+  "subject_revision_reason": "offline contract fixture: no orchestrator execution",
+  "hops": [
+    {
+      "index": 1,
+      "skill": "source-of-truth-reconciler",
+      "status": "RUN",
+      "artifact": {
+        "path": "artifacts/orchestrator-traces/tproject-58/1-source-of-truth-reconciler.json",
+        "sha256": "49a5d6ab536a10e8f9ceaeaffcf14f5484c8c6c18df7a26a859d47930dba3bb7",
+        "bytes": 260
+      }
+    }
+  ],
+  "verdict": {
+    "state": "PROCEED"
+  }
+}

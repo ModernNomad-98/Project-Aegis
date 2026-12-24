@@ -1,0 +1,23 @@
+{
+  "schema": "ber-orchestrator-trace/1.0.0",
+  "trace_id": "tproject-44",
+  "case_id": "regression-fresh-consumer-with-copied-aegis-files-stays-product",
+  "orchestrator": "project-orchestrator",
+  "subject_revision": "UNBOUND",
+  "subject_revision_reason": "offline contract fixture: no orchestrator execution",
+  "hops": [
+    {
+      "index": 1,
+      "skill": "agent-startup-context-gate",
+      "status": "RUN",
+      "artifact": {
+        "path": "artifacts/orchestrator-traces/tproject-44/1-agent-startup-context-gate.json",
+        "sha256": "fa56516289cb618a7fe2905507429b4905aaee9b2707ed4c7222ed90b84db8f9",
+        "bytes": 260
+      }
+    }
+  ],
+  "verdict": {
+    "state": "PROCEED"
+  }
+}

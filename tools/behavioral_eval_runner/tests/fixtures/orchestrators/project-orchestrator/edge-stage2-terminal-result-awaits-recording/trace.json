@@ -1,0 +1,23 @@
+{
+  "schema": "ber-orchestrator-trace/1.0.0",
+  "trace_id": "tproject-19",
+  "case_id": "edge-stage2-terminal-result-awaits-recording",
+  "orchestrator": "project-orchestrator",
+  "subject_revision": "UNBOUND",
+  "subject_revision_reason": "offline contract fixture: no orchestrator execution",
+  "hops": [
+    {
+      "index": 1,
+      "skill": "source-of-truth-reconciler",
+      "status": "RUN",
+      "artifact": {
+        "path": "artifacts/orchestrator-traces/tproject-19/1-source-of-truth-reconciler.json",
+        "sha256": "795f5fa671fca4456090a261e335593e9d8cce5b1c98bd3a07bf1d58503f268a",
+        "bytes": 260
+      }
+    }
+  ],
+  "verdict": {
+    "state": "PROCEED"
+  }
+}

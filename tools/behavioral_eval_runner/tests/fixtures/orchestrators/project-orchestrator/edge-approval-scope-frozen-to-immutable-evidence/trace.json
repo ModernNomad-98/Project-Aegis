@@ -1,0 +1,23 @@
+{
+  "schema": "ber-orchestrator-trace/1.0.0",
+  "trace_id": "tproject-38",
+  "case_id": "edge-approval-scope-frozen-to-immutable-evidence",
+  "orchestrator": "project-orchestrator",
+  "subject_revision": "UNBOUND",
+  "subject_revision_reason": "offline contract fixture: no orchestrator execution",
+  "hops": [
+    {
+      "index": 1,
+      "skill": "source-of-truth-reconciler",
+      "status": "RUN",
+      "artifact": {
+        "path": "artifacts/orchestrator-traces/tproject-38/1-source-of-truth-reconciler.json",
+        "sha256": "8ad4557b627888b811286a7f4dbc109d6c1057ceada4e2c20f8abb5d7f8a9558",
+        "bytes": 260
+      }
+    }
+  ],
+  "verdict": {
+    "state": "PROCEED"
+  }
+}

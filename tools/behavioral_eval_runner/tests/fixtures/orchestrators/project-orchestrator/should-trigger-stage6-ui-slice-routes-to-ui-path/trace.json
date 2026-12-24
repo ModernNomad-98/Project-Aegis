@@ -1,0 +1,39 @@
+{
+  "schema": "ber-orchestrator-trace/1.0.0",
+  "trace_id": "tproject-56",
+  "case_id": "should-trigger-stage6-ui-slice-routes-to-ui-path",
+  "orchestrator": "project-orchestrator",
+  "subject_revision": "UNBOUND",
+  "subject_revision_reason": "offline contract fixture: no orchestrator execution",
+  "hops": [
+    {
+      "index": 1,
+      "skill": "screen-composition-designer",
+      "status": "RUN",
+      "artifact": {
+        "path": "artifacts/orchestrator-traces/tproject-56/1-screen-composition-designer.json",
+        "sha256": "12843e6310c37e1d76948a800452c256af78a901b89bf4079c3c0d7fb1f982be",
+        "bytes": 261
+      }
+    },
+    {
+      "index": 2,
+      "skill": "qa-strategy-architect",
+      "status": "SKIPPED",
+      "skip": {
+        "rule_id": "stage7.qa-strategy-architect-needs-strategy",
+        "predicate": "project_needs_test_strategy == true",
+        "inputs": {
+          "project_needs_test_strategy": false,
+          "case": "should-trigger-stage6-ui-slice-routes-to-ui-path"
+        },
+        "evaluated": false,
+        "decisive_input": "project_needs_test_strategy",
+        "evaluated_at": "2026-12-07T00:00:00Z"
+      }
+    }
+  ],
+  "verdict": {
+    "state": "PROCEED"
+  }
+}

@@ -97,8 +97,8 @@ Cross-check: the recorded stage must match repo reality; a mismatch is
 surfaced to the user, not silently resolved. Output a one-line "you are here"
 in plain language. No repo, or a zero-commit product repo without app files
 or state, means stage zero (nothing started yet) → discovery, which is Stage 1 below. Propose opening `docs/project-state.md`
-through Capability 4's approved-create leg — the COMPLETE initial document
-previewed, an explicit yes, only then created (template below).
+through Capability 4's approved-create leg — after the first discovery answer,
+preview the COMPLETE initial document, obtain an explicit yes, and only then create it (template below).
 **A setup request is not a product stage:** when the user asks to set up or change Aegis itself (Aegis only, or a future local or online helper), not to build a product, first say plainly that setup is the manual-only `aegis-setup` skill, started by typing `/aegis-setup`; do not run or read it, and start no product discovery before offering that.
 
 **Capability 3 — Translate the next decision into ONE plain-language business

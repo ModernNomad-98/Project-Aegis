@@ -163,6 +163,10 @@ dispatch when the matching skill row is absent. This status update is made in
 the docs-sync change, which is one instance, not a verified fix. Status: open
 for Aegis.
 
+(Correction 2026-12-08: the rule text this entry cites moved from `AGENTS.md` to
+`docs/role-a-source-library-rules.md`; the entry above is preserved as written, per the
+tracker’s never-rewrite rule.)
+
 ### B-013 — Enforcement stopped at L2 partial (2026-11-22)
 What happened: the Claude Code 2.1.311 adapter was proven in a disposable repo: Bash, .env reads and policy writes were blocked; Read was allowed; SessionStart exit 2 did **not** block startup. Codex CLI's account rejects every tested model; Gemini is not installed; the VS Code extensions and Cursor are unqualified. There is no OS sandbox.
 Effect: one L2 tool gate, not containment. A host that ignores hooks bypasses it; allowlisted commands can still run arbitrary code.

@@ -1,0 +1,23 @@
+{
+  "schema": "ber-orchestrator-trace/1.0.0",
+  "trace_id": "tproject-36",
+  "case_id": "edge-product-spec-owner-needs-user-acceptance-anchored-to-artifact",
+  "orchestrator": "project-orchestrator",
+  "subject_revision": "UNBOUND",
+  "subject_revision_reason": "offline contract fixture: no orchestrator execution",
+  "hops": [
+    {
+      "index": 1,
+      "skill": "product-spec-writer",
+      "status": "RUN",
+      "artifact": {
+        "path": "artifacts/orchestrator-traces/tproject-36/1-product-spec-writer.json",
+        "sha256": "e484f84fdbf35279d7b5396de1fa14bdc290e13fbce91f493deeb2a3294ac8bf",
+        "bytes": 253
+      }
+    }
+  ],
+  "verdict": {
+    "state": "PROCEED"
+  }
+}

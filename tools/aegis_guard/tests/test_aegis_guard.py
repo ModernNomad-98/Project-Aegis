@@ -272,6 +272,237 @@ class AegisGuardTests(unittest.TestCase):
                     self.check("Read", {"path": raw}), "denied by pattern"
                 )
 
+    @unittest.skipUnless(
+        os.name == "nt", "NTFS alternate data streams are Windows-only"
+    )
+    def test_deny_dotenv_alternate_data_stream_spellings(self) -> None:
+        # A stream suffix names the same file on NTFS, so every spelling must
+        # reach the built-in '**/.env' floor.
+        for raw in (
+            ".env",
+            ".env::$DATA",
+            ".env:$DATA",
+            ".env:secret",
+            ".env:config",
+        ):
+            with self.subTest(raw=raw):
+                self.assert_deny(
+                    self.check("Write", {"file_path": raw}),
+                    "denied by pattern",
+                )
+
+    @unittest.skipUnless(
+        os.name == "nt", "NTFS alternate data streams are Windows-only"
+    )
+    def test_deny_envrc_alternate_data_stream_spellings(self) -> None:
+        for raw in (
+            ".envrc",
+            ".envrc::$DATA",
+            ".envrc:$DATA",
+            ".envrc:secret",
+        ):
+            with self.subTest(raw=raw):
+                self.assert_deny(
+                    self.check("Write", {"file_path": raw}),
+                    "denied by pattern",
+                )
+
+    @unittest.skipUnless(
+        os.name == "nt", "NTFS alternate data streams are Windows-only"
+    )
+    def test_deny_stream_spelling_of_protected_policy(self) -> None:
+        # The ports fold the stream for the active-policy identity check too.
+        inner = self.repo / "inner-policy.json"
+        inner.write_text(
+            self.policy_path.read_text(encoding="utf-8"), encoding="utf-8"
+        )
+        code, out, err = self.invoke(
+            "check",
+            "--policy",
+            str(inner),
+            "--repo",
+            str(self.repo),
+            "--cwd",
+            str(self.repo),
+            "--tool",
+            "Write",
+            "--args-json",
+            json.dumps({"file_path": "inner-policy.json:$DATA"}),
+        )
+        payload = json.loads(out)
+        self.assertEqual(code, cli.EXIT_DENY, err)
+        self.assertIn("policy file is protected", payload["reason"])
+
+    def test_allow_benign_path_and_its_streams(self) -> None:
+        # The fold must not blanket-deny every name containing a colon.
+        (self.repo / "notes.txt").write_text("notes\n", encoding="utf-8")
+        for raw in ("notes.txt", "notes.txt:stream", "notes.txt::$DATA"):
+            with self.subTest(raw=raw):
+                self.assert_allow(self.check("Write", {"file_path": raw}))
+
+    def test_literal_colon_deny_is_not_lost(self) -> None:
+        # The fold adds a candidate; it must not replace the literal one, so
+        # a policy pattern that names a colon spelling keeps denying it.
+        self.write_policy(denied_paths=["**/*:stream"])
+        self.assert_deny(
+            self.check("Write", {"file_path": "notes.txt:stream"}),
+            "denied by pattern",
+        )
+
+    def test_strip_alternate_data_stream_uses_the_first_colon(self) -> None:
+        # The caller passes one final path component, never a whole path, so a
+        # colon at index 1 starts the stream suffix instead of a drive letter.
+        # A one-character base name must fold like any other.
+        for part, base in (
+            ("a:$DATA", "a"),
+            ("a::$DATA", "a"),
+            ("a:secret", "a"),
+            (".env:$DATA", ".env"),
+            (".env::$DATA", ".env"),
+            ("notes.txt:2026", "notes.txt"),
+            ("notes.txt", "notes.txt"),
+        ):
+            with self.subTest(part=part):
+                self.assertEqual(cli._strip_alternate_data_stream(part), base)
+
+    @unittest.skipUnless(
+        os.name == "nt", "NTFS alternate data streams are Windows-only"
+    )
+    def test_deny_one_character_denied_path_stream_spellings(self) -> None:
+        # A one-character base name is still a file name.  Every stream
+        # spelling of the denied path must reach the same 'a' deny as the
+        # literal name, so the fold cannot be skipped by the name's length.
+        (self.repo / "a").write_text("short\n", encoding="utf-8")
+        self.write_policy(denied_paths=["a"])
+        for raw in ("a", ".\\a:$DATA", ".\\a::$DATA", ".\\a:secret"):
+            with self.subTest(raw=raw):
+                self.assert_deny(
+                    self.check("Write", {"file_path": raw}),
+                    "denied by pattern 'a'",
+                )
+
+    @unittest.skipUnless(
+        os.name == "nt", "NTFS alternate data streams are Windows-only"
+    )
+    def test_deny_stream_spelling_of_one_character_protected_policy(self) -> None:
+        # The active policy file stays protected under every spelling of its
+        # name, including a one-character name whose first colon a drive-letter
+        # exception used to swallow.
+        inner = self.repo / "a"
+        inner.write_text(
+            self.policy_path.read_text(encoding="utf-8"), encoding="utf-8"
+        )
+        for raw in (".\\a:$DATA", ".\\a::$DATA"):
+            with self.subTest(raw=raw):
+                code, out, err = self.invoke(
+                    "check",
+                    "--policy",
+                    str(inner),
+                    "--repo",
+                    str(self.repo),
+                    "--cwd",
+                    str(self.repo),
+                    "--tool",
+                    "Write",
+                    "--args-json",
+                    json.dumps({"file_path": raw}),
+                )
+                payload = json.loads(out)
+                self.assertEqual(code, cli.EXIT_DENY, err)
+                self.assertIn("policy file is protected", payload["reason"])
+
+    @unittest.skipUnless(
+        os.name == "nt", "NTFS alternate data streams are Windows-only"
+    )
+    def test_deny_one_character_stream_through_directory_link(self) -> None:
+        # The fold must not skip the target's parent resolution: a junction or
+        # symlink to a directory outside the repository still escapes
+        # containment when the final component is a one-character stream.
+        directory_link = self.repo / "docs" / "escape_dir"
+        try:
+            directory_link.symlink_to(self.outside, target_is_directory=True)
+            made = True
+        except (OSError, NotImplementedError):
+            created = subprocess.run(
+                [
+                    "cmd",
+                    "/c",
+                    "mklink",
+                    "/J",
+                    str(directory_link),
+                    str(self.outside),
+                ],
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            made = created.returncode == 0
+        if not made:
+            self.skipTest("symlink and junction creation are unavailable")
+        for raw in (
+            "docs/escape_dir/a:$DATA",
+            "docs/escape_dir/a::$DATA",
+            "docs/escape_dir/a:secret",
+        ):
+            with self.subTest(raw=raw):
+                self.assert_deny(
+                    self.check("Write", {"file_path": raw}),
+                    "outside repository",
+                )
+
+    @unittest.skipUnless(
+        os.name == "nt", "NTFS alternate data streams are Windows-only"
+    )
+    def test_deny_stream_of_directory_junction_base(self) -> None:
+        # The stream base itself must be resolved: a junction used as the base
+        # of "link:stream" names a target outside the repository.
+        link = self.repo / "link"
+        created = subprocess.run(
+            ["cmd", "/c", "mklink", "/J", str(link), str(self.outside)],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        if created.returncode != 0:
+            self.skipTest("junction creation is unavailable")
+        for raw in ("link:secret", "link:$DATA", "link::$DATA"):
+            with self.subTest(raw=raw):
+                self.assert_deny(
+                    self.check("Write", {"file_path": raw}),
+                    "outside repository",
+                )
+
+    @unittest.skipUnless(
+        os.name == "nt", "NTFS alternate data streams are Windows-only"
+    )
+    def test_deny_stream_of_file_symlink_base(self) -> None:
+        # A file symlink used as the stream base must not hide its target.
+        link = self.repo / "file-link.txt"
+        try:
+            link.symlink_to(self.outside / "secret.txt")
+        except (OSError, NotImplementedError) as exc:
+            self.skipTest(
+                "file symlink creation requires SeCreateSymbolicLinkPrivilege "
+                f"or Developer Mode: {exc}"
+            )
+        for raw in ("file-link.txt:secret", "file-link.txt:$DATA"):
+            with self.subTest(raw=raw):
+                self.assert_deny(
+                    self.check("Write", {"file_path": raw}),
+                    "outside repository",
+                )
+
+    @unittest.skipIf(
+        os.name == "nt", "POSIX keeps ':' as an ordinary filename character"
+    )
+    def test_posix_keeps_colon_as_a_filename_character(self) -> None:
+        # Without alternate data streams the fold must stay disabled.
+        (self.repo / "notes.txt").write_text("notes\n", encoding="utf-8")
+        self.assertIsNone(cli._stream_folded_path(Path("notes.txt:stream")))
+        self.assert_allow(
+            self.check("Write", {"file_path": "notes.txt:stream"})
+        )
+
     def test_deny_ssh_paths(self) -> None:
         for raw in (".ssh/id_test", ".ssh", ".ssh/config"):
             with self.subTest(raw=raw):

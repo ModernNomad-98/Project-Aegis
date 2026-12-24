@@ -33,12 +33,16 @@ allow-or-deny decision.
 
 The adapter installs exactly two repository-local hooks:
 
-- **SessionStart** requires <code>.aegis/project.json</code> and the policy to
-  be present and readable, and exits <code>2</code> when either is missing. It
-  is advisory on Claude Code 2.1.311: the observed session continued after
+- **SessionStart** evaluates the same session prerequisites as
+  <code>PreToolUse</code>: <code>.aegis/project.json</code> must be a regular
+  UTF-8 JSON object with schema <code>aegis.adopt/1</code>, and every
+  <code>required_session_files</code> entry must exist inside the repository.
+  It exits <code>2</code> with one cause and one recovery line otherwise. It
+  remains advisory on Claude Code 2.1.311: the observed session continued after
   exit <code>2</code>. It is not an L1 session gate.
-- **PreToolUse** asks Aegis Guard about one proposed tool call and maps the
-  guard result to a hook exit code. This is the effective L2 tool gate.
+- **PreToolUse** first evaluates those session prerequisites and only then asks
+  Aegis Guard about the proposed tool call, mapping the guard result to a hook
+  exit code. This is the effective L2 tool gate.
 
 The hooks live in the repository's own <code>.claude/settings.json</code>.
 There is no global, user-level, plugin or extension installation, and the
@@ -124,31 +128,48 @@ call, with their own authority. Independently of these patterns, Aegis Guard
 always denies a Read, Write or Edit whose resolved path is exactly the loaded
 <code>--policy</code> file, compared case-insensitively, or whose file identity
 (<code>st_dev</code>, <code>st_ino</code>) matches it, which also denies a hard
-link to the policy at another path, wherever that file lives. The SessionStart hook reads the marker and policy directly and does not
-pass them through the Guard path check.
+link to the policy at another path, wherever that file lives. The
+<code>SessionStart</code> hook and the PreToolUse session step load the policy
+as configuration and read the marker directly; they do not treat either as a
+tool path. The session prerequisite is separate: every
+<code>required_session_files</code> entry must resolve inside the repository
+and exist as a regular file.
 
 ## Hook contract
 
 The hook reads one JSON object from standard input.
 
-<code>SessionStart</code> exits <code>0</code> only when both
-<code>R/.aegis/project.json</code> and the policy can be opened and read. A
-missing or unreadable file exits <code>2</code> with a reason on standard
-error. On Claude Code 2.1.311, that exit <code>2</code> did not stop the
-session; see the L1 note below.
+<code>SessionStart</code> exits <code>0</code> only when
+<code>R/.aegis/project.json</code> is a regular UTF-8 JSON object with schema
+<code>aegis.adopt/1</code>, every <code>required_session_files</code> entry
+exists inside the repository, and the policy parses. Any other outcome, a
+timeout or a spawn failure exits <code>2</code> with one cause and one
+<code>aegis_claude: recovery:</code> line on standard error. The recovery line
+names an owner-run action performed outside the guarded session. On Claude Code
+2.1.311, that exit <code>2</code> did not stop the session; see the L1 note
+below.
 
-<code>PreToolUse</code> runs:
+<code>PreToolUse</code> runs the same session command first:
+
+~~~text
+python -P -m tools.aegis_guard session --policy P --repo R
+~~~
+
+Only a session exit <code>0</code> continues. The hook then runs:
 
 ~~~text
 python -P -m tools.aegis_guard check --policy P --repo R \
   --tool <tool_name> --args-json <tool_input JSON> --cwd <event cwd>
 ~~~
 
-with <code>PYTHONPATH=A</code>. Exit <code>0</code> allows. Exit
-<code>10</code> (deny), <code>3</code> (policy or environment error) and
-<code>2</code> (guard usage error) become hook exit <code>2</code>; the reason
-is printed to standard error. Every other nonzero guard result also fails
-closed. The hook does not execute the proposed tool, does not use a shell, and
+with <code>PYTHONPATH=A</code>. A session denial, usage error, policy or
+environment error, timeout or spawn failure becomes hook exit <code>2</code>
+with one cause and one recovery line; no error becomes an allow. For a
+satisfied session, check exit <code>0</code> allows; exits <code>10</code>
+(deny), <code>3</code> (policy or environment error) and <code>2</code> (usage
+error) become hook exit <code>2</code>; every other nonzero result fails
+closed. The session prerequisite is re-evaluated on every call and is not
+cached. The hook does not execute the proposed tool, does not use a shell, and
 makes no network call.
 
 The default policy does not allow <code>Grep</code> or <code>Glob</code>. If a
@@ -163,7 +184,10 @@ This residual limitation is reported, not covered by a heuristic.
 ## SessionStart (L1) is UNRUN
 
 The adapter's <code>SessionStart</code> contract is only the process exit code.
-It is not an L1 session gate. In Claude Code 2.1.311, a
+The hook evaluates the full session definition before returning it — marker
+UTF-8/JSON/schema and every <code>required_session_files</code> entry — but
+strengthening that check does not change the observed host result, and it is
+still not an L1 session gate. In Claude Code 2.1.311, a
 <code>SessionStart</code> hook exiting <code>2</code> did not block the
 session; the session started and continued without
 <code>.aegis/project.json</code>. The L1 result is therefore **UNRUN and not
@@ -218,10 +242,46 @@ command.
 hook events, the <code>PreToolUse</code> matcher, the command's
 <code>--repo</code> and <code>--policy</code>, the policy schema and fields,
 and the presence of the guard and hook modules in the named Aegis checkout.
-Doctor always warns that <code>SessionStart</code> is advisory and may be
-ignored; it names the observed Claude Code 2.1.311 behavior and states that L1
-is UNRUN. A missing <code>.aegis/project.json</code> is also a warning; it is
-not a doctor failure and does not imply session enforcement.
+After the configuration checks, doctor runs the same read-only Guard session
+command once — but only when the named checkout is the checkout doctor is
+running from and is not inside the repository — and reports one of three
+states: configuration invalid (exit
+<code>1</code>, the existing <code>FAIL</code> lines); configuration valid but
+the session prerequisite is missing, invalid or could not be evaluated (exit
+<code>1</code>, a <code>FAIL session prerequisite...</code> line, one
+<code>aegis_claude: recovery:</code> line and
+<code>configuration valid; session prerequisite not satisfied</code>); or
+configuration valid and session prerequisites satisfied (exit <code>0</code>,
+<code>configuration valid; session prerequisites satisfied</code>). Doctor
+never prints <code>doctor passed</code> or <code>ready</code>, never repairs
+anything and does not retry a failed session check. It always warns that
+<code>SessionStart</code> is advisory and may be ignored; it names the observed
+Claude Code 2.1.311 behavior and states that L1 is UNRUN.
+
+Doctor evaluates every Aegis hook in both events. It does not start the session
+check when any hook names a different checkout or one inside the repository,
+the running checkout is itself inside the repository, an event has more than one
+Aegis hook, or the hooks name different policies: it prints a
+<code>FAIL session prerequisite could not be evaluated</code> line naming the
+offending event and checkout, one <code>aegis_claude: recovery:</code> line,
+prints <code>configuration valid; session prerequisite not satisfied</code>,
+exits <code>1</code> and starts no session or guard process.
+
+For any hook configuration that does not name the running checkout — including
+a uniform set of hooks naming one different-but-trusted external checkout — the
+recovery installs from the trusted running checkout so every hook names it. Run
+it from A and pin the interpreter to A
+(<code>PYTHONPATH=A python -P -m tools.aegis_claude install --repo R --aegis-path A --policy P --force</code>;
+<code>PYTHONPATH=A</code> and <code>--aegis-path A</code> pin the install to A;
+<code>--force</code> replaces the settings-named hooks), then re-run doctor.
+Doctor never advises running doctor from a settings-named checkout: that would
+let the configuration under test choose the validator that judges it. When the
+running checkout is inside the repository, doctor never suggests installing
+from it; it directs the operator to an independently trusted checkout outside
+the repository, runs the install from that external checkout, and re-runs
+doctor from it. This is a recorded narrowing of the plan's SC-08 ("run the
+parsed checkout"): the trusted checkout is the independent external one, never
+a checkout the repository can supply.
 
 The adapter's test suite covers install merge, foreign-hook preservation,
 idempotence, backups, forced replacement, uninstall, the default policy,
@@ -231,7 +291,12 @@ read-only doctor behavior, <code>SessionStart</code> presence and absence,
 Read/Write/Edit of a non-default policy path, a hard link to the policy
 path, default Grep/Glob denial, custom-policy Grep/Glob explicit-path rules,
 vendored-checkout rejection, malformed and invalid-UTF-8 stdin, and no
-<code>__pycache__</code> residue.
+<code>__pycache__</code> residue. Session coverage includes a missing,
+malformed and wrong-schema marker, a missing required file, traversal,
+junction/symlink escape, marker removal between calls, an unparseable policy,
+session-runner timeout and spawn failure, all three event aliases, positive
+Read/Write/Edit controls, a fake-executor observer and a bypass-once drill;
+doctor's three states and its runner-failure state are covered too.
 
 ~~~bash
 python -B -m unittest discover -s tools/aegis_claude/tests -v
@@ -247,6 +312,14 @@ python scripts/ci/check-markdown-links.py \
   2.1.311: exit <code>2</code> did not block the session. Only the L2
   <code>PreToolUse</code> tool gate is effective, and only when the host blocks
   on it.
+- **No session cache.** Every supported <code>PreToolUse</code> re-evaluates the
+  session prerequisites, so it starts two bounded Guard processes. The R3 base
+  capture measured a median 1,043.1 ms per <code>PreToolUse</code> on one
+  loaded Windows host; historical captures recorded 562.5 ms (R2) and 452.1 ms
+  (R1), and re-runs under load ranged from 382.8 ms to over 2.6 s. Post-change
+  latency is recorded, not promised, and no host result is claimed.
+- **Time-of-check, not a lock.** A marker or required file changed between two
+  calls is re-read on the next call; it is not frozen for a tool call.
 - The policy is a lexical local check. It cannot prove that a tool call is
   safe, detect secrets inside file contents, intercept a process already
   running, or replace an OS sandbox.
@@ -282,7 +355,9 @@ python scripts/ci/check-markdown-links.py \
 ## Provenance
 
 Drafted by DeepSeek (DeepSeek Harness; configured route
-<code>deepseek-flash</code>) on 2026-11-22. The pilot plan is the lane brief in the authoring session (not shipped). Live evidence was produced on Claude
+<code>deepseek-flash</code>) on 2026-11-22. Updated 2026-12-06 by DeepSeek
+Harness (configured route <code>deepseek-flash</code>; serving model
+DeepSeek-V4.1-Flash) to document the per-call session prerequisite. The pilot plan is the lane brief in the authoring session (not shipped). Live evidence was produced on Claude
 Code 2.1.311 for Windows against a disposable repository; the L1 observation
 was supplied for the earlier status update. The local verification evidence is
 the adapter's test suite and the read-only repository checks listed above.

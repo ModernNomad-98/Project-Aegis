@@ -75,7 +75,7 @@ table is not. Do not create a separate document for this table.
 
 ## Aegis skills applied (required — owner rule 2026-10-19)
 
-The owner made this section mandatory for every PR on 2026-10-19. The rule's normative text is stated once in [AGENTS.md](https://github.com/ModernNomad-98/Project-Aegis/blob/main/AGENTS.md) under "Source-library owner rule: Aegis skills applied and review evidence"; this template supplies the owner-mandated form and a non-normative summary of its requirements, and the AGENTS.md section governs if the two ever diverge.
+The owner made this section mandatory for every PR on 2026-10-19. The rule's normative text is stated once in [docs/role-a-source-library-rules.md](https://github.com/ModernNomad-98/Project-Aegis/blob/main/docs/role-a-source-library-rules.md) under "Source-library owner rule: Aegis skills applied and review evidence"; this template supplies the owner-mandated form and a non-normative summary of its requirements, and that page governs if the two ever diverge.
 
 Record the actual use of Aegis skills across the relevant stages of this work, in the owner's five-column format:
 

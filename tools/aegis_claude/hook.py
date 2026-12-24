@@ -4,16 +4,21 @@ Claude Code starts one command for each configured hook event and passes the
 event as a JSON object on standard input. This module reads that object once
 and returns a process exit code:
 
-* `SessionStart` requires `<repo>/.aegis/project.json` and the policy file to
-  exist and be readable. A missing or unreadable file exits 2.
-* `PreToolUse` runs
+* `SessionStart` evaluates the repository's session prerequisites with
+  `python -P -m tools.aegis_guard session ...`: `.aegis/project.json` must
+  be a regular UTF-8 JSON object with schema `aegis.adopt/1`, and every
+  `required_session_files` entry must exist inside the repository. A missing
+  or invalid prerequisite exits 2.
+* `PreToolUse` evaluates the same session prerequisites before it runs
   `python -P -m tools.aegis_guard check ...` for the proposed tool call with
-  `PYTHONPATH` set to this Aegis checkout. Aegis Guard exit 0 maps to 0;
-  every other outcome maps to 2.
+  `PYTHONPATH` set to this Aegis checkout. Aegis Guard session exit 0 is
+  required first; then the check's exit 0 maps to 0 and every other outcome
+  maps to 2. No error, timeout or spawn failure becomes an allow.
 
 Malformed input, an unsupported event, a missing tool name or a non-object
-`tool_input` also exits 2. No network call is made, and the hook writes no
-files.
+`tool_input` also exits 2. The session prerequisite is re-evaluated on every
+supported call and no session state is cached. No network call is made, and
+the hook writes no files.
 
 SessionStart is advisory on Claude Code 2.1.311: an observed session continued
 after this hook exited 2, so the adapter makes no L1 session-gate claim. Only
@@ -35,6 +40,7 @@ EXIT_BLOCK = 2
 
 HOOK_MARKER = "tools.aegis_claude.hook"
 GUARD_MODULE = "tools.aegis_guard"
+ADOPT_MODULE = "tools.aegis_adopt"
 MAX_STDIN_BYTES = 8 * 1024 * 1024
 GUARD_TIMEOUT_SECONDS = 120
 AEGIS_ROOT = Path(__file__).resolve().parents[2]
@@ -42,6 +48,17 @@ AEGIS_ROOT = Path(__file__).resolve().parents[2]
 
 class HookError(Exception):
     """A malformed event or an environment problem. The hook exits 2."""
+
+
+class SessionRunnerError(HookError):
+    """A session check could not run.
+
+    main() prints the documented blocked line and one recovery line for it.
+    """
+
+    def __init__(self, reason: str) -> None:
+        super().__init__(reason)
+        self.reason = reason
 
 
 def _object_pairs(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
@@ -115,23 +132,58 @@ def _policy_path(raw: str | None) -> Path:
         raise HookError(f"cannot resolve policy path {raw}: {exc}") from None
 
 
-def _require_readable(path: Path, label: str) -> None:
-    try:
-        with path.open("rb") as handle:
-            handle.read(1)
-    except FileNotFoundError:
-        raise HookError(f"{label} is missing: {path}") from None
-    except IsADirectoryError:
-        raise HookError(f"{label} is not a file: {path}") from None
-    except (OSError, ValueError) as exc:
-        detail = getattr(exc, "strerror", None) or str(exc)
-        raise HookError(f"{label} is unreadable: {path}: {detail}") from None
+def _session_text(value: str, limit: int = 500) -> str:
+    """Strip C0/C1 control characters from one stderr fragment."""
+
+    stripped = "".join(
+        character
+        for character in value
+        if not (ord(character) < 0x20 or 0x7F <= ord(character) <= 0x9F)
+    )
+    collapsed = " ".join(stripped.split())
+    if len(collapsed) > limit:
+        collapsed = collapsed[: limit - 3] + "..."
+    return collapsed
 
 
-def _session_start(repo: Path, policy: Path) -> int:
-    _require_readable(repo / ".aegis" / "project.json", "session marker")
-    _require_readable(policy, "policy")
-    return EXIT_ALLOW
+def _session_recovery(reason: str) -> str:
+    """Return the one safe owner-run recovery action for a session denial.
+
+    The line names the plan's placeholders (R for the repository, A for the
+    Aegis checkout, P for the policy). It never interpolates a raw path, so a
+    path with spaces or shell metacharacters cannot reach the command. The
+    printed command sets PYTHONPATH and uses -P, so it runs from any directory.
+    The hook only prints this line; it never runs setup or repair.
+    """
+
+    reason = _session_text(reason)
+    lowered = reason.lower()
+    if "timed out" in lowered or "cannot run aegis_guard" in lowered:
+        return "confirm the Aegis checkout and Python used by the hook are available"
+    if "missing session file:" in lowered:
+        name = reason.split(":", 1)[1].strip() if ":" in reason else "F"
+        return f"restore the required session file {_session_text(name, 120)}"
+    if "session marker" in lowered:
+        return (
+            f'run "PYTHONPATH=A python -P -m {ADOPT_MODULE} adopt '
+            '--repo R --aegis-path A" (POSIX) or '
+            f'"$env:PYTHONPATH=A; python -P -m {ADOPT_MODULE} adopt '
+            '--repo R --aegis-path A" (PowerShell) from any directory'
+        )
+    if "session file" in lowered:
+        return "repair the required_session_files entries in policy P"
+    return "repair policy P"
+
+
+def _block_session(reason: str) -> int:
+    reason = _session_text(reason)
+    print(f"aegis_claude: blocked: {reason}", file=sys.stderr)
+    print(
+        f"aegis_claude: recovery: {_session_recovery(reason)}; "
+        "run it outside the guarded session (the hook never runs setup or repair)",
+        file=sys.stderr,
+    )
+    return EXIT_BLOCK
 
 
 def _event_cwd(payload: dict[str, Any], repo: Path) -> Path:
@@ -178,6 +230,68 @@ def _guard_reason(stdout: str, stderr: str, returncode: int) -> str:
     return f"aegis_guard exited {returncode}"
 
 
+def _guard_environment() -> dict[str, str]:
+    env = os.environ.copy()
+    env["PYTHONPATH"] = str(AEGIS_ROOT)
+    # The guard is a read-only check; do not leave bytecode caches in the
+    # Aegis checkout as a side effect of a host hook.
+    env["PYTHONDONTWRITEBYTECODE"] = "1"
+    return env
+
+
+def _run_guard_module(command: list[str]) -> tuple[int, str, str]:
+    try:
+        result = subprocess.run(
+            command,
+            cwd=str(AEGIS_ROOT),
+            env=_guard_environment(),
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            timeout=GUARD_TIMEOUT_SECONDS,
+            check=False,
+            shell=False,
+        )
+    except subprocess.TimeoutExpired:
+        raise HookError(
+            f"aegis_guard timed out after {GUARD_TIMEOUT_SECONDS} seconds"
+        ) from None
+    except OSError as exc:
+        raise HookError(f"cannot run aegis_guard: {exc}") from None
+    return result.returncode, result.stdout or "", result.stderr or ""
+
+
+def _run_session(repo: Path, policy: Path) -> tuple[int, str, str]:
+    return _run_guard_module(
+        [
+            sys.executable or "python",
+            "-P",
+            "-m",
+            GUARD_MODULE,
+            "session",
+            "--policy",
+            str(policy),
+            "--repo",
+            str(repo),
+        ]
+    )
+
+
+def _session_problem(repo: Path, policy: Path) -> str | None:
+    """Return the session block reason, or None when the prerequisites hold."""
+
+    try:
+        returncode, stdout, stderr = _run_session(repo, policy)
+    except HookError as exc:
+        # A timeout or spawn failure is fail-closed too. main() prints the
+        # documented blocked line and exactly one recovery line for it.
+        raise SessionRunnerError(str(exc)) from None
+    if returncode == 0:
+        return None
+    return _guard_reason(stdout, stderr, returncode)
+
+
 def _run_guard(
     repo: Path, policy: Path, tool: str, tool_input: dict[str, Any], cwd: Path
 ) -> tuple[int, str, str]:
@@ -205,31 +319,16 @@ def _run_guard(
         "--cwd",
         str(cwd),
     ]
-    env = os.environ.copy()
-    env["PYTHONPATH"] = str(AEGIS_ROOT)
-    # The guard is a read-only check; do not leave bytecode caches in the
-    # Aegis checkout as a side effect of a host hook.
-    env["PYTHONDONTWRITEBYTECODE"] = "1"
-    try:
-        result = subprocess.run(
-            command,
-            cwd=str(AEGIS_ROOT),
-            env=env,
-            capture_output=True,
-            text=True,
-            encoding="utf-8",
-            errors="replace",
-            timeout=GUARD_TIMEOUT_SECONDS,
-            check=False,
-            shell=False,
-        )
-    except subprocess.TimeoutExpired:
-        raise HookError(
-            f"aegis_guard timed out after {GUARD_TIMEOUT_SECONDS} seconds"
-        ) from None
-    except OSError as exc:
-        raise HookError(f"cannot run aegis_guard: {exc}") from None
-    return result.returncode, result.stdout or "", result.stderr or ""
+    return _run_guard_module(command)
+
+
+def _session_start(repo: Path, policy: Path) -> int:
+    """Advisory SessionStart check: exit 0 only when the session is satisfied."""
+
+    problem = _session_problem(repo, policy)
+    if problem is not None:
+        return _block_session(problem)
+    return EXIT_ALLOW
 
 
 def _pre_tool_use(payload: dict[str, Any], repo: Path, policy: Path) -> int:
@@ -241,6 +340,10 @@ def _pre_tool_use(payload: dict[str, Any], repo: Path, policy: Path) -> int:
     if not isinstance(tool_input, dict):
         raise HookError("hook input field 'tool_input' must be a JSON object")
     cwd = _event_cwd(payload, repo)
+
+    problem = _session_problem(repo, policy)
+    if problem is not None:
+        return _block_session(problem)
 
     returncode, stdout, stderr = _run_guard(
         repo, policy, tool, tool_input, cwd
@@ -304,10 +407,13 @@ def main(argv: Sequence[str] | None = None) -> int:
         policy = _policy_path(namespace.policy)
         payload = _read_payload()
         return run(payload, repo, policy)
+    except SessionRunnerError as exc:
+        return _block_session(exc.reason)
     except HookError as exc:
         print(f"aegis_claude: {exc}", file=sys.stderr)
         return EXIT_BLOCK
-    except (OSError, ValueError, RuntimeError) as exc:
+    except Exception as exc:
+        # Fail closed on any unexpected exception, not only the known types.
         print(f"aegis_claude: unexpected hook error: {exc}", file=sys.stderr)
         return EXIT_BLOCK
 

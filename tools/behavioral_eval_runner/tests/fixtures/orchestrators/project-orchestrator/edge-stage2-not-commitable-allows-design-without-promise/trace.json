@@ -1,0 +1,23 @@
+{
+  "schema": "ber-orchestrator-trace/1.0.0",
+  "trace_id": "tproject-17",
+  "case_id": "edge-stage2-not-commitable-allows-design-without-promise",
+  "orchestrator": "project-orchestrator",
+  "subject_revision": "UNBOUND",
+  "subject_revision_reason": "offline contract fixture: no orchestrator execution",
+  "hops": [
+    {
+      "index": 1,
+      "skill": "product-spec-writer",
+      "status": "RUN",
+      "artifact": {
+        "path": "artifacts/orchestrator-traces/tproject-17/1-product-spec-writer.json",
+        "sha256": "cc3327a9d6e5319f77193a02bdd4c4586ad2c2022bab1d38574f0bf30b83b452",
+        "bytes": 253
+      }
+    }
+  ],
+  "verdict": {
+    "state": "PROCEED"
+  }
+}

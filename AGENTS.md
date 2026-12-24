@@ -59,6 +59,273 @@ Verification here is read-only: re-run the check, never the action. Quote only t
 A rule written down is not a behavior change: it holds only if it is executed as commands at the moment of reporting, not recalled as an intention.
 - **Report the gap, never fill it.** Do not guess, invent, or fabricate a value, figure, command output, or citation. When you are not certain, do the read, run the check, and cite the artifact — investigate and verify before answering. If it still cannot be verified, `unsure`, `unknown`, or `not derivable` is a required and acceptable answer; an unverified guess presented as fact is worse than an admitted gap.
 
+**Local resources: project prefix, naming and cleanup (binding now, on every new resource).**
+This section is a binding rule for every Docker container, volume, network,
+Compose stack and scratch file or directory created after it takes effect. It
+takes effect when the change that adds it is merged to the default branch and
+is prospective from that point: it applies to new resources in every project,
+including projects that already exist, and it never requires an existing
+resource to be renamed, relabelled, restarted, stopped or deleted. Existing
+resources are left intact under "Existing resources are grandfathered" below.
+**Project prefix.** The project prefix is the product's own name written as one
+lower-case slug matching `^[a-z0-9]+(?:-[a-z0-9]+)*$`; it MUST identify the app
+or project, not a host, role, lane, agent or generic label. A product repository
+records it as `project_prefix` in the project-identity current-view area of
+`docs/project-state.md` when the project is created; a project that has not
+recorded one MUST record it before creating a resource. In the Project Aegis
+source-library checkout the recorded product slug is `aegis`, so a resource
+created there uses `<prefix>=aegis`; a consumer/product repository uses its own
+recorded `project_prefix`. The prefix MUST NOT be changed except by a dated
+DECISION in that project's decision log; a changed value is refreshed into
+`project_prefix` only after that DECISION is recorded. The three label keys are
+fixed as `aegis.project`, `aegis.item` and `aegis.owner`; `aegis.` is the
+audit namespace, and the prefix is the value of `aegis.project`, never a
+different key per project.
+**Defer creation when the prefix cannot be set.** If the product prefix is not
+recorded, or the tool cannot set the required `<prefix>-<item>` name, the agent
+MUST NOT create the resource. Creation is DEFERRED until the prefix and name can
+be set; the deferral and the blocked tool are recorded in the project's Local
+resources ledger. A wrong, unprefixed or directory-derived name is not an
+exception and MUST NOT be accepted.
+**Container naming and labels.** Every new Docker container MUST be named
+`<prefix>-<item>`, where `<item>` is a short lower-case slug naming what the
+container serves, and MUST carry all three labels (a scaled Compose service is
+the one exception and uses Compose's generated name below, with the item
+carried by the labels):
+`aegis.project=<prefix>`, `aegis.item=<item>` and
+`aegis.owner=<agent/session>` (the agent and session that own it). The labels
+are the audit handle because a container name can be renamed; a container whose
+name matches but whose labels are missing is not compliant. If a tool can set
+the correct `<prefix>-<item>` name but genuinely cannot attach labels, that is
+the only permitted naming exception: record a LABEL-ONLY exception in the Local
+resources ledger with the exact container ID, owner, item, tool, why labels
+cannot be set and a review date; classify the container UNKNOWN and retain it.
+A label-only exception MUST NOT be used for a container whose name is not
+`<prefix>-<item>`, and it never authorises deleting the container.
+**Compose project, fixed names and scaling.** A Compose definition MUST set its
+Compose project name to `<prefix>` using the top-level `name:` field
+(preferred) or `COMPOSE_PROJECT_NAME` (or `-p`), and MUST NOT rely on the
+directory name. An unscaled single-container service MUST set
+`container_name: <prefix>-<item>` and the three labels. A service that may be
+scaled MUST NOT set `container_name:`: Compose generates
+`<prefix>-<service>-<index>`, which stays prefix-identifiable, and the labels
+distinguish the item. A fixed `container_name` is incompatible with
+`--scale`, and Compose refuses to scale a service that has one. Two agents
+using the same `<prefix>` project and the same `<item>` collide: both resolve
+to the same fixed container name, or to the same generated
+`<prefix>-<service>-<index>` when the service matches. Require item uniqueness
+per live task or session (for example
+`<item>-<short-session>`) or a distinct Compose project name
+`<prefix>-<item>`, and never run `docker compose down` or
+`--remove-orphans` against a shared project another live task uses.
+**Scratch is only outside the repository.** Scratch files and directories
+created outside the repository MUST be in the operating system's temporary
+root, in a path whose final component matches `<prefix>-<item>-*` (for example
+`%TEMP%\aegis-api-7f3a-tmp` on Windows, or `$TMPDIR/aegis-api-7f3a-tmp` on
+POSIX), so they can be attributed without opening them. A task MUST NOT create
+scratch inside the repository. A repo-relative `.tmp/` path is NOT scratch and
+MUST NOT be used. Before any cleanup, resolve the path to its canonical form and
+verify it is under the canonical OS temp root, outside the repository root, and
+its final component matches `<prefix>-<item>-*`; a path that fails any check, or
+that cannot be resolved, is UNKNOWN and is retained, not deleted. Untracked
+in-repository work is not a cleanup candidate.
+**Cleanup only after completed AND merged; completion alone retains.** No
+scratch file, scratch directory, container, volume or Compose stack created for
+a work item may be deleted until the item's work is completed AND the change is
+merged to the repository's default branch. A completed but unmerged item
+retains every resource; completion alone MUST NOT trigger cleanup. An abandoned,
+superseded or unmerged item keeps its resources. Once both conditions hold, the
+agent MUST clean up every scratch or temporary file/directory and its container
+that the work item no longer needs, and MUST record each deletion in the ledger;
+a resource still needed is recorded as retained with the reason. Before any
+deletion, the agent MUST complete and record an audit of: exact object ownership
+(the exact container ID, volume ID, network ID or canonical path, plus its name,
+all three labels and the agent/session that created it); merge evidence (the
+merge commit or PR merge evidence naming the default branch); canonical scratch
+containment (for every scratch path); dependencies (nothing else still uses,
+mounts or references it); uncommitted work (no uncommitted change depends on
+it); and evidence (the exact IDs and commands to be used). The audit MUST be a
+read-only inventory by default: it MUST NOT delete, stop, rename, relabel or
+prune anything. Cleanup is a separate, explicit action (for example an explicit
+`--cleanup` option), never the default. Immediately before each deletion,
+re-read the exact object by its recorded ID and verify that its name, labels,
+owner, project and identity still match the audited record; if anything changed
+or the object is gone, abort that deletion, retain the object and record the
+changed identity as UNKNOWN. The audit result MUST be recorded in the project's
+cleanup ledger in `docs/project-state.md` before the delete command runs, and
+the ledger MUST record what was deleted, when, by whom, and that audit result.
+**Delete exact IDs only.** A deletion MUST name the exact container ID, volume
+ID, network ID, file path or directory path recorded in the ledger.
+`docker system prune`, `docker rm -a`, `docker container prune`,
+`docker volume prune`, `docker network prune`, `docker compose down` for a
+project you do not own, `--remove-orphans` against a shared project, wildcard
+or name-pattern deletion, and deleting another project's containers or stack
+are forbidden. If any audit item is UNKNOWN — including an unlabelled container,
+an unclear owner, an unproven merge, an unclear dependency or a changed
+identity — the resource MUST be retained and recorded in the ledger as UNKNOWN;
+UNKNOWN is never a reason to delete.
+**Destructive cleanup is a hard stop — AEGIS-DESTRUCTIVE-CLEANUP-001 (not advisory).**
+A destructive cleanup may only target resources identified by an explicit
+immutable project ID and resource list, verified against a pre-cleanup inventory
+and approved by the coordinator. Configuration/environment-derived targets,
+`--all`, wildcards, and volume deletion without separate approval are
+prohibited. The rule covers `supabase stop`, `docker rm`, `docker volume rm`,
+`docker system prune`, `docker volume prune`, `docker compose down -v`, and any
+`--no-backup` / `--volumes` / `-v` / `--prune`. Before any such call:
+1. **Explicit target.** Name `--project-id` or the exact container/volume IDs.
+   A target that would come from `supabase/config.toml`, an environment variable
+   or a default is denied.
+2. **Pre-cleanup inventory, filtered by the target.** Every row must match the
+   approved app prefix and lane. Any foreign, shared or UNKNOWN row denies the
+   cleanup.
+3. **Cleanup permit.** The coordinator approves a permit carrying the issuer's
+   GitHub login and immutable issue/PR comment record, a unique nonce,
+   `one_use: true`, the absolute intended checkout, `created_at`, an expiry, the
+   target ID, the exact resource list and whether volumes are allowed. At
+   execution the guard or hook fetches that comment and requires its author to
+   equal the issuer login and its repository to be this project's repo; an
+   unavailable fetch denies. An approver name alone is not an identity. No
+   permit, no call.
+4. **Volumes preserved by default.** `--no-backup`, `-v`, `volume rm` and
+   `compose down -v` require `permit.volumes=true` and an explicit target; they
+   are never run against a shared, default or other-lane stack.
+5. **Before/after proof.** Record the before and after snapshots and a ledger row
+   proving only the named resources disappeared.
+Hard denials, regardless of permit: a repo-default or non-prefix target; `--all`;
+`docker system prune`; `docker volume prune`; wildcard volume removal; a target
+read from config after creation; and shared/default/other-lane cleanup by a
+lane.
+**Incident provenance (reported, not independently verified).** On 2026-12-09 a
+lane ran `supabase stop --workdir . --no-backup` after restoring
+`supabase/config.toml` to the repository default. The CLI resolved the
+repo-default project instead of the lane project, and `--no-backup` deleted the
+wrong stack's data volumes. The owner reported the incident; this repository has
+not independently verified it. Evidence path:
+`C:/agents/reports/chronos/CLEANUP-INCIDENT-20261209T1735Z.md`.
+
+**Cleanup guard is the only permitted path (reference).**
+`tools/resource_audit/cleanup_guard.py` is the only permitted way to perform a
+destructive cleanup under this rule. Its commands are `inventory --target`,
+`permit --target --resources --resource-identity --volumes --checkout
+--issuer-login --issuer-record-url --expiry --signing-key-file`,
+`migrate-ledger --checkout --expect-rows`, `run --permit --checkout`
+(which re-validates the signature, the exact command, the checkout binding, the
+one-use ledger and the exact object identity immediately before execution) and
+`audit`; `inventory` and `audit` are read-only by default and `run` executes
+only under a valid, unexpired, one-use permit. A permit must carry a
+coordinator-only Ed25519 signature over the exact operation (`permit_id`,
+`target`, the ordered `resources`, the inventory-derived `resource_kinds`
+for each resource, the expected `resource_identities` hash captured at
+issuance for each volume, `volumes`, the signed
+`scope`, `expiry` and `nonce`), verified against an active coordinator key in
+a trust store outside every checkout; a self-generated, unregistered, revoked
+or mismatched key denies before the fetch, inventory or execution. Lane agents
+do not hold the coordinator private seed. The permit also carries a verifiable issuer (a GitHub
+login plus an immutable issue/PR comment URL and numeric comment ID), a unique
+nonce, `one_use: true`, `created_at` and an expiry; at execution the guard
+fetches the comment and requires the fields the real issue-comment payload
+contains (`id`, `user.login`, `html_url`, `issue_url`, `body`), with
+`repository_url` optional and checked only when present. An unavailable fetch
+denies. An approver name alone is not an identity. The guard never chooses a
+target from configuration, requires the explicit `--project-id` or exact IDs,
+inventories before and after, records the permit use in the shared trusted
+ledger immediately before execution, and writes the ledger. The ledger must be
+exactly `<fixed-state-root>/cleanup-ledger.json` in the fixed coordinator state
+directory outside every checkout (`%PROGRAMDATA%\Aegis\cleanup-state` on
+Windows, `/var/lib/aegis/cleanup-state` elsewhere). The state root cannot be
+selected: `--state-dir` and the `AEGIS_CLEANUP_STATE_DIR` environment variable
+are refused. The fixed coordinator root (`%PROGRAMDATA%\Aegis` on Windows)
+and the state root, anchor directory, anchor file, trust store and anchor key
+below it are checked for a coordinator owner and no lane write/delete ACE; only
+the root's immediate parent is checked, and only for a `FILE_DELETE_CHILD`
+grant, so `C:\` and `C:\ProgramData` need not be coordinator-owned. A
+lane-owned state root denies. A checkout-local, redirected or different
+`--ledger` is denied,
+and reservation is serialized by an `O_CREAT|O_EXCL` lock file so two
+processes, including two checkouts addressing the same resources, cannot both
+consume one permit. The forward-integrity anchor lives in the separate fixed
+coordinator directory `%PROGRAMDATA%\Aegis\cleanup-anchors` (or
+`/etc/aegis/cleanup-anchors`), not in the state root; a missing anchor denies
+and is never recreated implicitly; `migrate-ledger` backfills an existing
+hash-chain-verified ledger once, requires `--expect-rows`, and refuses a
+missing or empty ledger unless `--allow-empty-genesis` is explicit. A principal
+that can write the coordinator
+anchor directory or replace the anchor key is outside the enforced threat
+model.
+Good example: inventory the lane stack before touching `config.toml`; run
+`supabase stop --project-id <prefix>-<lane>-<purpose>` with volumes preserved;
+delete volumes only under a separate permit that sets `volumes=true` and names
+the exact volume IDs.
+A raw destructive cleanup command is denied by the closeout gate (the closeout
+cannot pass while the breach stands) and, in phase 2, by a PreToolUse hook; that
+hook is **NOT wired yet**. See
+[tools/resource_audit/README.md](tools/resource_audit/README.md).
+**Cleanup ledger.** `docs/project-state.md` MUST carry a Local resources
+section that lists containers (item, exact ID, name, Compose project and
+service, all three labels, owner and status), volumes and networks created for
+an item, scratch (item, canonical path and owner), label-only exceptions (exact
+ID, tool, why labels cannot be set, owner, review date, UNKNOWN status), deferred creations,
+retained resources with the reason, and one cleanup-ledger row per deletion with
+the audit evidence above. A deletion with no pre-deletion ledger row is a rule
+breach. A label-only exception with a missing or unparseable review date stays
+UNKNOWN and retained, and cannot be treated as reviewed. The source-library
+evidence ledger is external to the repository: the evidence custodian supplies
+exactly one pointer (absolute path or HTTPS URL plus a `sha256:` digest) or
+records it as unverified, and a missing or malformed pointer is `unverified`,
+never evidence.
+**Existing resources are grandfathered.** Containers, volumes, networks and
+scratch created before this rule took effect MAY keep their existing names and
+labels and MUST NOT be renamed, relabelled, restarted, stopped or deleted solely
+to comply. They remain subject to the audit, exact-ID, canonical-containment and
+UNKNOWN-retained rules above, and a new resource created for the same project
+MUST follow this section.
+**Compose/scaling/collision reference (exact examples).**
+Unscaled single container — fixed name and labels:
+
+```yaml
+name: aegis
+services:
+  api:
+    image: nginx:alpine
+    container_name: aegis-api
+    labels:
+      aegis.project: aegis
+      aegis.item: api
+      aegis.owner: <agent>/<session>
+```
+
+`docker compose config` renders `name: aegis` and
+`container_name: aegis-api`; `docker compose --dry-run up -d` resolves to
+`aegis-api`.
+
+Scalable service — no `container_name`:
+
+```yaml
+name: aegis
+services:
+  api:
+    image: nginx:alpine
+    labels:
+      aegis.project: aegis
+      aegis.item: api
+      aegis.owner: <agent>/<session>
+```
+
+`docker compose --dry-run up -d --scale api=3` resolves to `aegis-api-1`,
+`aegis-api-2` and `aegis-api-3`; the label `aegis.item=api` identifies the
+item. Adding `container_name: aegis-api` to that service and scaling it is
+refused: `WARNING: The "api" service is using the custom container name
+"aegis-api". Docker requires each container to have a unique name. Remove the
+custom name to scale the service` (exit 1).
+
+Two tasks with the same `aegis` project and the same item `api` both resolve
+to `aegis-api` (or `aegis-api-1` when scaled); Docker refuses the duplicate
+name (`Conflict. The container name ... is already in use`). Use
+`aegis-api-7f3a` and `aegis-api-9c21`, or a distinct project name such as
+`name: aegis-api` for one task (service `web` resolves to
+`aegis-api-web-1`). A distinct project name does not make a duplicate fixed
+`container_name` safe; a duplicate item still needs a session suffix.
+
 **Coordinator role: assign, verify and hand off — do not perform the work.** In
 Role A, when an agent acts as coordinator for this repository, its job is to
 decompose the work, assign it, confirm it was completed, and route it onward;
@@ -225,6 +492,9 @@ and candidate govern.
    the paragraph above decides it; this paragraph adds no class and lowers no
    threshold.
 
+   A current dated status register is
+   `docs/roadmaps/aegis-backlog-register-2026-12-11.md`; it records audit
+   status but does not replace the GitHub issue queue or grant any authority.
 3. **Keep the same reviewer.** The agent that reviewed a stage re-reviews the
    later rounds of that stage on the same change. A new reviewer is assigned,
    and the reason recorded, only when that agent is unavailable, has edited
@@ -422,105 +692,16 @@ and candidate govern.
    or the single agent where there is no coordinator, checks the limits at
    every handoff.
 
-**Source-library owner preference: never report a bare label to the owner.** In
-Role A, every internal label that appears in anything the owner reads as a
-report — a final report, a status line, a to-do or progress panel entry, or a
-summary inside a pull request (PR) body — carries a one-line plain-English
-description beside it, in the same item: what the thing is, in words a reader
-who does not already know the label can act on. A gate ID, lane ID, follow-up
-ID, decision ID or record ID is never shown alone. The owner made this a
-permanent rule for all agents on 2026-10-13, in these words: *"this should be a
-permantent rule for all agents working on this repo: instead of reporting like
-BER-G1 or FU3 - I need you to add a on line description next to it so I know
-what it is."* (The owner's spelling is preserved.) As relayed and accepted,
-that means: every internal label — gate ID, lane ID, follow-up ID, decision ID
-or record ID — reported to the owner carries a one-line plain-English
-description beside it in the same item, never bare, in every final report,
-status line, to-do panel entry and pull-request body summary the owner may
-read. This is a reporting-style rule: it changes no stage, gate, check,
-receipt or bound field, and it grants no new execution, write, publication or
-merge authority.
+## Role A (source-library) rules
 
-**Source-library owner approvals.** For work on `ModernNomad-98/Project-Aegis` in
-Role A, read [the owner approval register](docs/approvals/APPROVAL_REGISTER.md)
-before asking for an approval already granted. Apply the recorded human scope and
-later lifecycle events. These are this source repository's owner instructions;
-consumer/product repositories and unrelated forks do not inherit them by copying
-Aegis files. Current direct user instructions retain their authority before they
-are transcribed into the register.
-**Source-library owner rule: name the AI that wrote it.** In Role A, any text an
-agent publishes under the owner account — a pull-request comment, a review, a PR body,
-or a commit message — states which AI model produced it. **If the work was not done by
-DeepSeek, the text names the model that did it** — for example Claude names Claude. A
-reader must never have to guess which system is speaking, and must never be left to
-assume the owner wrote it. The owner made this a permanent rule for all agents on
-2026-10-13, in these words: *"make it a permanent rule for all agents, so if it's not
-deepseek doing the work and claude is then claude mention itself in the comment."* As
-relayed and accepted, that means: every agent states its own model honestly and
-specifically; a generic phrase such as "an AI agent" is not enough where the model is
-known; and where an agent cannot establish which model produced existing text, it says
-so rather than attributing it. **A review that stands in for a named tool that could not
-run also says so**: that it is a stopgap, why the named tool could not run, and that it
-does not discharge the gate that required that tool. This is a disclosure rule: it
-changes no stage, gate, check, receipt or bound field, and it grants no new execution,
-write, publication or merge authority.
+**Role A (source-library checkout):** before acting, read
+[docs/role-a-source-library-rules.md](docs/role-a-source-library-rules.md) in full. It is the
+single authoritative copy of the six Role A owner rules: never report a bare label; owner
+approvals; name the AI that wrote it; the PR #766 correction; Aegis skills applied and review
+evidence; and Aegis Maturity Package naming.
 
-**Correction to 2026-10-13 records:** comments posted on PR #766 before this rule were
-published under the owner account without naming the model that drafted them. They are
-recorded as unattributed rather than retroactively attributed, because the model that
-drafted each one was not established at the time.
-
-**Source-library owner rule: Aegis skills applied and review evidence (owner directive 2026-10-19 — permanent).**
-The repository owner made this a permanent, version-controlled rule by direct instruction on 2026-10-19. The repository owner's instruction of 2026-10-19 takes precedence over repository conventions that conflict with it. This section is the single authoritative, normative copy of the rule. The other active entry points (CLAUDE.md, .github/pull_request_template.md, docs/delivery-workflow.md and CONTRIBUTING.md) reference it with pointers or short guidance; any summary or form they carry is non-normative, must agree with this section, and this section governs if they diverge. This section renders the owner's instruction faithfully but not verbatim; the rendering was reviewed against the captured owner text (2026-10-19) and preserves every obligation — if the rendering and the owner's captured text ever appear to conflict, the owner's text governs. It applies to all agents, contributors and future sessions working on this project, and it remains in force until the project owner explicitly changes it. It grants no additional authority to merge, deploy, publish, execute production SQL or change settings; this repository's existing authorization, merge, deployment and production rules still decide those actions.
-
-1. **Store the rule in the repository.** This AGENTS.md section is the authoritative location. CLAUDE.md, the PR template, docs/delivery-workflow.md and CONTRIBUTING.md reference it consistently. Maintain one authoritative version rather than conflicting copies; session memory may reference the rule but must not be its only location. Persist changes to this rule through the project's authorized contribution process, read back the saved instructions, verify the references, and report the exact file paths and whether the change is committed or still pending.
-
-2. **Apply relevant Aegis skills.** Before starting work: confirm the repository identity, task scope and governing instructions; locate the authoritative Project-Aegis skill catalog (docs/skills-catalog.md and .claude/skills/<name>/SKILL.md); select skills relevant to the work and its risks; and read each applicable SKILL.md completely, including referenced material needed to perform its procedures. Apply the relevant skills throughout planning, implementation, troubleshooting, validation, independent review and final verification, including evidence-first preflight, source-of-truth reconciliation and self-audit procedures where applicable. Use appropriate specialist skills for database migrations, security, row-level security (RLS) and production-sensitive changes. Use actual skill names and record the source revision; do not claim a skill was applied merely because it was listed or skimmed. If a required skill is unavailable, state what could not be accessed, how that limits the work, and what can still be completed. Aegis supplies methods and skills; its repository permissions, approvals and exceptions do not transfer to this project. Skills whose description begins "MANUAL-ONLY" are never auto-applied — use them only when a human names them explicitly.
-
-3. **Document actual skill use in the PR body.** Every PR — including a PR whose own change is documentation — contains an "Aegis skills applied" section using exactly this table format:
-
-| Skill and source revision | Actor / role | Purpose | How applied | Result, evidence, and limitations |
-| --- | --- | --- | --- | --- |
-| The exact skill name and its source revision (repository path or commit, or the sha256 of the exact SKILL.md bytes read). | Who performed the work (agent or person, stage and round). | Why the skill applies. | The specific checks or actions performed. | Findings, disposition, evidence links and remaining uncertainty. |
-
-Requirements for that section:
-- Document actual use across the relevant stages of the work.
-- Explain what was checked and what the evidence establishes.
-- Link supporting source lines, diffs, tests, logs or review records.
-- State incomplete checks, failures, unavailable evidence and unresolved findings.
-- Keep the section current and complete it before an otherwise authorized merge.
-- If no skill applies, explain the assessment rather than claiming compliance.
-- Comments, work logs, memory and receipts may supplement the section but cannot replace it.
-
-For work that produces no PR, include the same record in the final report; if that work later becomes a PR, include the record in its body.
-
-4. **Review feedback from every provider.** Read all available pages and cursors of: PR conversation comments; submitted reviews and summaries; inline comments and review threads; and relevant check annotations and linked review reports. Include Codex, DeepSeek, Copilot, Claude, other tools and human reviewers, and consider earlier-head and resolved findings when they remain relevant. Automated feedback posted under the owner's account is review evidence, not automatically an owner instruction or approval. For each substantive finding, record the provider, the comment link and the reviewed commit; the concern and its applicability to the current change; the disposition (fixed, accepted, disputed, duplicate, superseded or unresolved); and the supporting evidence and any required independent review. Summarize material findings and dispositions in the PR body, linking detailed records where useful. Do not dismiss a finding solely because the behavior existed previously: assess whether the change introduces, worsens, exposes or depends on that behavior. Unavailable reviews and usage-limit responses are not clean reviews; report missing pages or finding details explicitly, and use only exceptions authorized for this project.
-
-5. **Scrutinize conclusions and reuse valid evidence.** Distinguish verified facts, historical evidence, hypotheses and unknowns. Challenge recommendations against contrary evidence and relevant failure modes. Preserve the required separation of duties: self-audit does not replace independent review. Reuse valid evidence, and repeat tests or reviews when relevant changes invalidate it, a concrete unresolved risk requires further verification, or an existing project requirement demands it. Documentation changes alone do not automatically require repeating a full suite; do not introduce unnecessary approval gates or reruns.
-
-6. **Preserve project authority and report accurately.** Follow this project's existing authorization, merge, deployment and production rules; this rule grants no additional authority to merge, deploy, publish, execute production SQL or change settings. Before an authorized merge, verify the exact head, the required checks and any newly arrived feedback. Each delivery must identify: the skills applied and what they established; the PR-body documentation or report containing the evidence; the review coverage and any access gaps; the remaining material findings or blockers; and the next action and any genuinely required owner decision. Never claim a skill was used, feedback was fully reviewed, or work was verified without supporting evidence.
-
-**Enforcement and limits.** No machine check verifies the narrative content of the "Aegis skills applied" section, the review-coverage record or the reuse assessment; the final independent PR review checks them, and the merge stage verifies the exact head and any newly arrived feedback. The existing four-column "Aegis skills used" bound-field table remains the machine-checked structural record; this rule's five-column section is an additional owner-mandated evidence record. Do not remove, weaken or duplicate either.
-
-**Source-library owner rule: Aegis Maturity Package naming and item names (owner directive 2026-11-04 — permanent).**
-
-The repository owner made this a permanent naming rule by direct instruction on 2026-11-04. The owner's instruction, verbatim: "name this Aegis improvement work as "Aegis Maturity Package". Items being worked on must have a readable name, not AM3-xx. Register this into the repo and rules permanently". This section is the authoritative, normative copy of the rule; the program record at `docs/roadmaps/aegis-maturity-package.md` carries the canonical readable item list and the program's phases, boundaries and status, and the rule here governs if the two ever diverge. This rendering was drafted by a DeepSeek teammate (DeepSeek Harness; configured route `deepseek-flash`; serving model not observable) from the owner's captured instruction; if the rendering and the owner's captured text appear to conflict, the owner's text governs. It applies to all agents, contributors and future sessions working on this project, and remains in force until the project owner explicitly changes it.
-
-1. **Program name.** The improvement work is always called the **Aegis Maturity Package**. An abbreviation-only label is not the program's name; where an administrative label is needed, it appears beside the name, never instead of it.
-
-2. **Readable item names.** Every item being worked on has a readable, plain-language name (for example "Requirements-to-Evidence Conformance Catalog" or "Consumer Packaging Manifest and Read-Only Verification"). Code-like item names such as `AM3-xx`, `AM3-01` or `WP-02A` are prohibited as item names. Where an identifier is operationally unavoidable - a file slug, a task-board field, a technical work-package label on a control - it appears beside the readable name, never instead of it.
-
-3. **References are not names.** Existing decision, gate, stage and approval identifiers (`D-*`, `Q-*`, `H*`, `MG*`, `SD-*`, `AEGIS-APR-*`, and blueprint work-package labels) remain valid references, but they are never used as an item's name and, whenever reported, carry the plain-English description required by the "never report a bare label to the owner" preference above. This rule does not restate that preference; it points to it.
-
-4. **Owner-facing reporting.** Reports, status lines, to-do panel entries, ETA tables and pull-request summaries that the owner may read use the readable name plus a one-line description of what the item is. Task-board ids are tracking fields only.
-
-5. **Canonical list.** The canonical list of the program's readable item names, with one-line descriptions and phase assignments, is maintained in `docs/roadmaps/aegis-maturity-package.md`. That record is the single maintained copy; do not fork a second list into this file or into another entry point.
-
-6. **No authority change.** This naming rule changes no review stage, gate, approval requirement, protected path, evidence obligation, merge condition or bound field, and it grants no new authority to plan, edit, test, commit, merge, publish, deploy, dispatch, spend, access credentials or remove a skill. Existing authorization and skill-preservation rules continue to decide those actions.
-
-**Effective on merge.** This rule becomes effective when the change that adds it is merged to the default branch. Until that merge it is staged in the local isolated worktree and grants nothing.
-
-**Enforcement and limits.** The readable-name requirement is a documented rule: no machine check verifies that a report or item actually uses a readable name, and none is claimed. The independent plan, implementation and final reviewers check it as part of their existing duties. The rule's presence and the item list's presence are machine-checkable only as text; their semantic use remains procedural. A malformed or code-like report is corrected by its author, not by a machine gate.
+**Role B (consumer/product repository):** none of those six rules binds a consumer copy, and the
+starter package does not ship that page. Start from the shared rules above without it.
 
 ## Consumer copies: source-only links
 

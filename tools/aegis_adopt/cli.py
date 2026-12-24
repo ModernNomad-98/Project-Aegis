@@ -52,6 +52,20 @@ CMD_WRAPPER_REL = ".aegis/bin/aegis-run.cmd"
 AGENTS_NAME = "AGENTS.md"
 CLAUDE_NAME = "CLAUDE.md"
 
+# The starter package's own install records. Both documented paths are read:
+# the ordinary path may hold a current v2 receipt (fresh install) or the
+# historical v1 receipt the documented v1->v2 upgrade keeps in place; the v2
+# upgrade path holds the v2 receipt written by that transition.
+STARTER_RECEIPT_ORDINARY = "docs/consumer-install-record.md"
+STARTER_RECEIPT_V2 = "docs/consumer-install-record-v2.md"
+STARTER_RECEIPT_HEADERS = {
+    "# Consumer install record (v1)": "v1",
+    "# Consumer install record - starter package v1": "v1",
+    "# Consumer install record - starter package v2": "v2",
+}
+STARTER_STARTUP_NAMES = ("AGENTS.md", "CLAUDE.md")
+STARTER_RECEIPT_SHA256 = re.compile(r"^[0-9a-fA-F]{64}$")
+
 HOST_ORDER = ("cursor", "copilot", "gemini")
 HOST_FILES = {
     "cursor": ".cursor/rules/aegis.mdc",
@@ -495,6 +509,232 @@ def _cmd_wrapper(aegis_path: Path) -> str:
     )
 
 
+def _starter_receipt_cell(cell: str) -> str:
+    """One cell with one surrounding pair of backticks removed, if present."""
+    value = cell.strip()
+    if len(value) >= 2 and value.startswith("`") and value.endswith("`"):
+        inner = value[1:-1].strip()
+        if "`" not in inner:
+            return inner
+    return value
+
+
+def _starter_receipt_table_rows(text: str) -> list[list[str]]:
+    """Every Markdown table data row in a receipt, header and separator out."""
+    rows: list[list[str]] = []
+    for line in text.splitlines():
+        stripped = line.strip()
+        # GFM table rows may omit their outer pipes. A row still needs at
+        # least one pipe to separate cells; bare lines are not table rows.
+        if "|" not in stripped:
+            continue
+        cells = [
+            _starter_receipt_cell(cell)
+            for cell in stripped.strip("|").split("|")
+        ]
+        if not cells:
+            continue
+        if all(re.fullmatch(r":?-{3,}:?", cell) for cell in cells):
+            continue
+        if cells[0].lower() == "path (consumer-relative)":
+            continue
+        rows.append(cells)
+    return rows
+
+
+def _starter_receipt_pins(rows: list[list[str]]) -> dict[str, str]:
+    """Map each startup file a receipt row names to that row's SHA-256."""
+    pins: dict[str, str] = {}
+    for cells in rows:
+        for name in STARTER_STARTUP_NAMES:
+            if name in pins or name not in cells:
+                continue
+            digest = next(
+                (cell.lower() for cell in cells
+                 if STARTER_RECEIPT_SHA256.match(cell)),
+                None,
+            )
+            if digest is not None:
+                pins[name] = digest
+    return pins
+
+
+def _read_starter_receipt(repo: Path, relative: str) -> dict[str, Any] | None:
+    """Read one documented receipt path; a non-receipt is not a receipt."""
+    path = repo / relative
+    if not path.exists() or _is_link(path) or not path.is_file():
+        return None
+    try:
+        text = path.read_bytes().decode("utf-8")
+    except (OSError, UnicodeDecodeError):
+        return None
+    lines = text.splitlines()
+    if not lines:
+        return None
+    generation = STARTER_RECEIPT_HEADERS.get(lines[0])
+    if generation is None:
+        return None
+    rows = _starter_receipt_table_rows(text)
+    counted = [
+        cells
+        for cells in rows
+        if len(cells) >= 4
+        and any(STARTER_RECEIPT_SHA256.match(cell) for cell in cells)
+    ]
+    return {
+        "relative": relative,
+        "generation": generation,
+        "rows": len(counted),
+        "pins": _starter_receipt_pins(rows),
+    }
+
+
+def _current_startup_sha(repo: Path, name: str) -> str | None:
+    path = repo / name
+    if not path.exists() or _is_link(path) or not path.is_file():
+        return None
+    try:
+        return _file_sha256(path)
+    except OSError:
+        return None
+
+
+def _starter_receipt_message(
+    receipts: list[dict[str, Any]], current: dict[str, str | None]
+) -> str:
+    """The refusal text: what was found, what it means, and the real routes."""
+    lines = [
+        "refusing to adopt: a starter-package install record pins this "
+        "repository's startup files.",
+    ]
+    for receipt in receipts:
+        lines.append(
+            "  receipt: %s (%s; %d rows)"
+            % (receipt["relative"], receipt["generation"], receipt["rows"])
+        )
+        pins = receipt["pins"]
+        lines.append(
+            "    pins: AGENTS.md %s; CLAUDE.md %s"
+            % (pins.get("AGENTS.md") or "absent",
+               pins.get("CLAUDE.md") or "absent")
+        )
+    disagreements: list[str] = []
+    for name in STARTER_STARTUP_NAMES:
+        pinned = [
+            (receipt["relative"], receipt["pins"][name])
+            for receipt in receipts
+            if name in receipt["pins"]
+        ]
+        distinct = {digest for _relative, digest in pinned}
+        if not pinned:
+            pin_text = "absent"
+        elif len(distinct) == 1:
+            pin_text = next(iter(distinct))
+        else:
+            pin_text = "CONFLICT (" + "; ".join(
+                "%s=%s" % (relative, digest)
+                for relative, digest in pinned
+            ) + ")"
+            disagreements.append(name)
+        lines.append(
+            "  %s: receipt sha256 %s; current %s"
+            % (name, pin_text, current.get(name) or "absent")
+        )
+    if disagreements:
+        lines.append(
+            "  receipt disagreement: contradictory pins for %s; Adopt refuses "
+            "regardless and does not choose one receipt over the other."
+            % " and ".join(disagreements)
+        )
+    partial = [
+        receipt["relative"]
+        for receipt in receipts
+        if receipt["pins"]
+        and len(receipt["pins"]) < len(STARTER_STARTUP_NAMES)
+    ]
+    if partial:
+        lines.append(
+            "  partial pin: %s names only one startup file; one pinned "
+            "startup file is enough to refuse, and the absent startup pin "
+            "is shown above." % ", ".join(partial)
+        )
+    lines.extend(
+        [
+            "Aegis Adopt writes a marked AEGIS block into AGENTS.md and "
+            "CLAUDE.md. That changes both files, so each receipt that pins a "
+            "startup file would no longer match its aggregate identity; a "
+            "receipt that pins neither startup file is listed for context only "
+            "and is not invalidated by Adopt. Nothing was written: both startup "
+            "files and every receipt named above are byte-identical before and "
+            "after this run.",
+            "",
+            "Choose one:",
+            "  1. Keep the starter package. Do not adopt. Use the branch for "
+            "the receipt generation shown above:",
+            "     a. v1, 39 rows: the v1 harness has NO -Verify parameter. Do "
+            "not pass one. STOP: there is no supported read-only harness check "
+            "for v1. To confirm the record, compare its Rows / serialized "
+            "bytes / aggregate lines with 39 rows / 5,152 / "
+            "0c885bcd07d62d244da06748e81f006c0f4f93b3fae3cc54f611c7c72218a5a7; "
+            "if they do not match or are unreadable, stop and do not adopt.",
+            "     b. v2 historical, 41 rows: the 41-row harness has NO -Verify "
+            "parameter. Do not pass one. STOP: there is no supported read-only "
+            "harness check. The documented upgrade checks are a read-only "
+            "record comparison: the v1 prerequisite is 39 rows / 5,152 / "
+            "0c885bcd07d62d244da06748e81f006c0f4f93b3fae3cc54f611c7c72218a5a7, "
+            "and the v2 receipt is 41 rows / 5,420 / "
+            "fcff1124d9d15e7d7230fd317350e0eb3b097b453bb6b911cdc1e2485525b699; "
+            "compare the records' Rows / serialized bytes / aggregate lines, "
+            "and if they do not match or are unreadable, stop and do not "
+            "adopt.",
+            "     c. v2 current, 57 rows: the current harness supports this "
+            "read-only check:",
+            "          pwsh -NoProfile -File <current install-starter.ps1> "
+            "-Verify -Src <the pinned clone> -Tgt <this-repo>",
+            "        Exit 0 means the 57 rows match. A nonzero exit is an "
+            "ACTUAL failure: read the exit code and message against "
+            "docs/consumer-starter-package.md section 7.2, identify the "
+            "changed row or pin, repair or quarantine, and do not run Adopt "
+            "while it fails.",
+            "     Unknown row count: no supported check; stop and do not adopt.",
+            "  2. Undo a previous Aegis Adopt (only if this repository was "
+            "adopted). Run this from the Aegis checkout (where "
+            "`tools.aegis_adopt` is importable):",
+            "       python -B -m tools.aegis_adopt unadopt --repo <this-repo>",
+            "     unadopt removes only the marked AEGIS block and the known "
+            "`.aegis` files. It does NOT restore all 57 files and it can "
+            "refuse when `.aegis` contains unknown paths; the documented "
+            "`--force` is out of scope here. After it, run the branch for the "
+            "receipt generation again: it may still fail if another tool "
+            "changed a row. That is drift, not an Adopt result; repair it from "
+            "the pinned source before any Adopt.",
+            "  3. Use Aegis Adopt in a repository that is not starter-installed. "
+            "This version has no supported way to adopt and keep these "
+            "receipts; there is no override flag, and Adopt never edits or "
+            "deletes a receipt.",
+            "",
+            'See docs/aegis-adopt/README.md ("Starter-package interaction") and '
+            "docs/consumer-starter-package.md section 7.1 (Verify mode).",
+        ]
+    )
+    return "\n".join(lines)
+
+
+def _starter_receipt_refusal(repo: Path) -> None:
+    """Fail closed before any write when a starter receipt pins a startup file."""
+    receipts: list[dict[str, Any]] = []
+    for relative in (STARTER_RECEIPT_ORDINARY, STARTER_RECEIPT_V2):
+        receipt = _read_starter_receipt(repo, relative)
+        if receipt is not None:
+            receipts.append(receipt)
+    if not any(receipt["pins"] for receipt in receipts):
+        return
+    current = {
+        name: _current_startup_sha(repo, name) for name in STARTER_STARTUP_NAMES
+    }
+    raise CliError(_starter_receipt_message(receipts, current))
+
+
 def _existing_project(repo: Path) -> dict[str, Any]:
     """Best-effort read used only to preserve adopted_at and host opt-ins."""
     path = repo / AEGIS_DIR / PROJECT_NAME
@@ -743,6 +983,7 @@ def cmd_adopt(args: argparse.Namespace) -> int:
     }
 
     _preflight_core(repo)
+    _starter_receipt_refusal(repo)
     existing = _existing_project(repo)
     recorded = _recorded_hosts(existing)
     hosts = {key: flags[key] or key in recorded for key in HOST_ORDER}

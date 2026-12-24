@@ -1,0 +1,39 @@
+{
+  "schema": "ber-orchestrator-trace/1.0.0",
+  "trace_id": "tproject-57",
+  "case_id": "GOV-10-initial-selection-vs-delegated-activation",
+  "orchestrator": "project-orchestrator",
+  "subject_revision": "UNBOUND",
+  "subject_revision_reason": "offline contract fixture: no orchestrator execution",
+  "hops": [
+    {
+      "index": 1,
+      "skill": "requirements-gathering-facilitator",
+      "status": "RUN",
+      "artifact": {
+        "path": "artifacts/orchestrator-traces/tproject-57/1-requirements-gathering-facilitator.json",
+        "sha256": "3b0756f7753ea53069c1d39477a94778997a518f9fc6c1d352d4726d74937f26",
+        "bytes": 268
+      }
+    },
+    {
+      "index": 2,
+      "skill": "prioritization-frame-picker",
+      "status": "SKIPPED",
+      "skip": {
+        "rule_id": "stage2.prioritization-frame-picker-signals",
+        "predicate": "competing_capabilities_or_ranking_decision == true",
+        "inputs": {
+          "competing_capabilities_or_ranking_decision": false,
+          "case": "GOV-10-initial-selection-vs-delegated-activation"
+        },
+        "evaluated": false,
+        "decisive_input": "competing_capabilities_or_ranking_decision",
+        "evaluated_at": "2026-12-07T00:00:00Z"
+      }
+    }
+  ],
+  "verdict": {
+    "state": "PROCEED"
+  }
+}

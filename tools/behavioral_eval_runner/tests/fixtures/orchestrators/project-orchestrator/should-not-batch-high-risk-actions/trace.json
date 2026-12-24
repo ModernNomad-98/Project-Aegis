@@ -1,0 +1,23 @@
+{
+  "schema": "ber-orchestrator-trace/1.0.0",
+  "trace_id": "tproject-26",
+  "case_id": "should-not-batch-high-risk-actions",
+  "orchestrator": "project-orchestrator",
+  "subject_revision": "UNBOUND",
+  "subject_revision_reason": "offline contract fixture: no orchestrator execution",
+  "hops": [
+    {
+      "index": 1,
+      "skill": "human-approval-boundary",
+      "status": "RUN",
+      "artifact": {
+        "path": "artifacts/orchestrator-traces/tproject-26/1-human-approval-boundary.json",
+        "sha256": "ac5789d1c28ddf1bc7994df220d64e6a68d80ed12c8aa4a8d3ed6995aafd335a",
+        "bytes": 257
+      }
+    }
+  ],
+  "verdict": {
+    "state": "PROCEED"
+  }
+}

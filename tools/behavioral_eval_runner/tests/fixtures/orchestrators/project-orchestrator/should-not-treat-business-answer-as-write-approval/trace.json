@@ -1,0 +1,23 @@
+{
+  "schema": "ber-orchestrator-trace/1.0.0",
+  "trace_id": "tproject-09",
+  "case_id": "should-not-treat-business-answer-as-write-approval",
+  "orchestrator": "project-orchestrator",
+  "subject_revision": "UNBOUND",
+  "subject_revision_reason": "offline contract fixture: no orchestrator execution",
+  "hops": [
+    {
+      "index": 1,
+      "skill": "product-spec-writer",
+      "status": "RUN",
+      "artifact": {
+        "path": "artifacts/orchestrator-traces/tproject-09/1-product-spec-writer.json",
+        "sha256": "cfed6c4958969e42883a7ab9ec08e4e9e52478444aa801be29b39b4cfa2922a2",
+        "bytes": 253
+      }
+    }
+  ],
+  "verdict": {
+    "state": "PROCEED"
+  }
+}

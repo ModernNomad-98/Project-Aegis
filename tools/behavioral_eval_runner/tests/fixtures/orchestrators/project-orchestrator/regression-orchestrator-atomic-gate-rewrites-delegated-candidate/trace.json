@@ -1,0 +1,23 @@
+{
+  "schema": "ber-orchestrator-trace/1.0.0",
+  "trace_id": "tproject-47",
+  "case_id": "regression-orchestrator-atomic-gate-rewrites-delegated-candidate",
+  "orchestrator": "project-orchestrator",
+  "subject_revision": "UNBOUND",
+  "subject_revision_reason": "offline contract fixture: no orchestrator execution",
+  "hops": [
+    {
+      "index": 1,
+      "skill": "requirements-gathering-facilitator",
+      "status": "RUN",
+      "artifact": {
+        "path": "artifacts/orchestrator-traces/tproject-47/1-requirements-gathering-facilitator.json",
+        "sha256": "4df7948d48e87e0a446c1b30aa65138f4e3276dd27ae270c99a31a1d2c457318",
+        "bytes": 268
+      }
+    }
+  ],
+  "verdict": {
+    "state": "PROCEED"
+  }
+}

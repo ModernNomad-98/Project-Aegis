@@ -9,23 +9,484 @@ The library does not itself build, deploy or operate an application.
 
 ## Start here
 
-1. **Choose your workspace.** For an application idea, bug or security question,
-   use the [guided paths](#start-here-pick-your-path) in your **own product
-   repository**. To maintain the Aegis library itself, work in this source
-   checkout and begin with the [documentation index](docs/README.md).
-2. **Get the skills.** Install Git. There are three installation routes, and
-   they prove different things: the [starter package](docs/consumer-starter-package.md)
-   — a fixed, dependency-checked set of 53 files (41 skill-directory files for 20 skills, 2 startup files, 9 guides and the manifest) for a first product slice; the documented allow-list copy of the skills you choose;
-   and the full source checkout, which is for maintaining the library and for
-   reading the skills before choosing. [Getting started](#getting-started) walks
-   through each one.
+**Before step 1: install Git and PowerShell 7.** Open a **PowerShell 7** window (on Windows: press
+the Windows key, type "PowerShell 7", press Enter) and check that
+`$PSVersionTable.PSVersion.Major -ge 7` prints `True`. If it prints `False` (the major version
+is `5`), you are in Windows PowerShell 5.1, not PowerShell 7: install PowerShell 7 from
+[Microsoft's PowerShell install page](https://learn.microsoft.com/powershell/scripting/install/installing-powershell-on-windows)
+if needed, then close that window and open "PowerShell 7". The scripted install — the starter
+package's install procedure, run as a script whose exit codes report the result — uses
+**PowerShell 7 on Windows**. If `git --version` does not print a version, install Git from
+[git-scm.com/downloads](https://git-scm.com/downloads), close and reopen the PowerShell 7 window,
+and run `git --version` again. The not-found message tells you which shell you are in: PowerShell 7
+prints `git: The term 'git' is not recognized ...`; Windows PowerShell 5.1 prints
+`git : The term 'git' is not recognized ... as the name of a cmdlet`. If you see the 5.1 form, you
+are in the wrong shell. If PowerShell 7 still prints either form after a Git install, Git is not on
+that window's PATH: reopen the window, and if that fails, reinstall Git and keep the option that
+adds Git to your PATH. **macOS is UNKNOWN** (not run). The scripted install is specific to
+PowerShell 7 on Windows, so a macOS reader should stop here rather than run these blocks. Linux,
+macOS and the evidence limits are recorded in the starter package's
+[prerequisites and platform section](docs/consumer-starter-package.md#6-before-you-install-prerequisites).
 
-   ```bash
-   git clone https://github.com/ModernNomad-98/Project-Aegis.git
-   cd Project-Aegis
+1. **Create or open your product folder.** This is where all product work happens. Run the code
+   block (the boxed commands you paste into PowerShell 7 and run) for your starting point; both
+   stop at the first failure. In these blocks, `Set-Location` means "change to this folder",
+   `-LiteralPath` means "use this path exactly as written", and `-ErrorAction Stop` means "stop
+   the block if this command fails".
+
+   **Do not use the library checkout as your product folder.** The folder you cloned or downloaded
+   to read these skills is the Project Aegis source library: it is the maintainers' checkout of the
+   library, not a product repository. The **If you already have a product folder** block below
+   stops if it recognizes that checkout, and installing the skills there would put them inside the
+   library. Open your own product repository, or use the **If you are starting a new one** block
+   below to create a separate `$HOME\my-product` folder.
+
+   **If you already have a product folder:** open it and prove it is the repository root (the top
+   folder of your Git repository). The path `'C:\path\to\your-product'` in the `Set-Location`
+   command is a placeholder: replace this with the path to your folder. For example, if your folder is
+   `C:\Users\Alex\Projects\acme-app`, that command becomes
+   `Set-Location -LiteralPath 'C:\Users\Alex\Projects\acme-app' -ErrorAction Stop`. In File
+   Explorer, hold Shift, right-click the folder and choose **Copy as path** to copy the exact text.
+
+   ```powershell
+   $ErrorActionPreference = 'Stop'
+   $gitOk = $false
+   try {
+       $gitVersion = (& git --version 2>$null | Out-String).Trim()
+       if ($LASTEXITCODE -eq 0 -and $gitVersion.StartsWith('git version ')) { $gitOk = $true }
+   } catch { $gitOk = $false }
+   if (-not $gitOk) {
+       Write-Host 'STOP: Git is not installed, or not working in this window.'
+       Write-Host 'Install Git from https://git-scm.com/downloads, close and reopen this PowerShell 7 window, then run this block again.'
+       return
+   }
+   if ($env:GIT_DIR -or $env:GIT_WORK_TREE) {
+       Write-Host 'STOP: GIT_DIR or GIT_WORK_TREE is set in this window.'
+       Write-Host 'These variables make Git use another repository. Remove them, open a new window, then run this block again. Nothing was created.'
+       return
+   }
+   try {
+       Set-Location -LiteralPath 'C:\path\to\your-product' -ErrorAction Stop
+       $null = Get-ChildItem -LiteralPath . -Force -ErrorAction Stop | Select-Object -First 1
+   } catch {
+       Write-Host 'STOP: this folder cannot be opened.'
+       Write-Host 'It may be a broken link or a path that no longer exists; check the folder path, then run this block again.'
+       return
+   }
+   $aegisDocs = Test-Path -LiteralPath 'docs\skills-catalog.md'
+   $aegisValidator = Test-Path -LiteralPath 'scripts\validate-skills.py'
+   $aegisBaseline = Test-Path -LiteralPath 'artifacts\audits\skill-contract-audit-baseline.json'
+   $aegisFirstLine = (Get-Content -LiteralPath 'README.md' -TotalCount 1 -ErrorAction SilentlyContinue)
+   $aegisReadme = $aegisFirstLine -eq '# Project Aegis'
+   if ($aegisDocs -and $aegisValidator -and $aegisBaseline -and $aegisReadme) {
+       Write-Host 'STOP: this is the Project Aegis source-library checkout, not your product folder.'
+       Write-Host 'The library is for reading and maintenance; open or create your own product folder instead.'
+       return
+   }
+   $workTree = (& git rev-parse --is-inside-work-tree 2>&1 | Out-String).Trim()
+   $probeExit = $LASTEXITCODE
+   if ($probeExit -ne 0) {
+       if ($workTree -match '(?m)^fatal: not a git repository' -and -not (Test-Path -LiteralPath '.git')) {
+           Write-Host 'STOP: this folder is not a Git repository.'
+           Write-Host ('Git reported: {0}' -f $workTree)
+       } else {
+           Write-Host 'STOP: Git could not read this folder as a Git repository.'
+           Write-Host ('Git reported: {0}' -f $workTree)
+           Write-Host 'Do not run git init for this error: fix the Git problem above, then run this block again.'
+       }
+       return
+   }
+   if ($workTree -ne 'true') {
+       Write-Host 'STOP: this folder is a Git repository, but it has no working tree (it is a bare repository).'
+       Write-Host 'A bare repository has no working-tree folder: clone it into a normal repository instead.'
+       return
+   }
+   $prefix = "$(git rev-parse --show-prefix)"
+   if ($LASTEXITCODE -ne 0) { Write-Host 'STOP: git rev-parse failed.'; return }
+   if ($prefix.Trim()) {
+       Write-Host 'STOP: not at the repository root. Run git rev-parse --show-toplevel, go there, or stop.'
+       return
+   }
+   if (-not (Test-Path -LiteralPath '.git')) {
+       Write-Host 'STOP: this folder is the root Git reports, but it has no .git entry.'
+       Write-Host 'A real repository root has a .git entry: a folder, or a file in a linked worktree. Check the folder path and any GIT_DIR or GIT_WORK_TREE setting, then run this block again.'
+       return
+   }
+   Write-Host 'OK: this folder is the repository root.'
    ```
 
-3. **Describe your task in the right repository.** Open your product repository
+   **If the block stops:** the first check is Git itself, and it runs before anything else. If
+   it prints `STOP: Git is not installed, or not working in this window.`, the block changed
+   nothing: install Git from [git-scm.com/downloads](https://git-scm.com/downloads), close and
+   reopen the PowerShell 7 window, then run the block again. If it prints
+   `STOP: GIT_DIR or GIT_WORK_TREE is set in this window.`, a Git environment variable is
+   pointing Git at another repository; the block changed nothing. Remove `GIT_DIR` and
+   `GIT_WORK_TREE` from the window, or open a new PowerShell 7 window, then run the block
+   again. If it prints
+   `STOP: this folder cannot be opened.`, the folder path is wrong or is a broken link: check
+   the path, then run the block again. If it prints
+   `STOP: this is the Project Aegis source-library checkout, not your product folder.`, you
+   opened the library checkout, not a product folder: open your own product repository, or use the
+   **If you are starting a new one** block below. If it prints
+   `STOP: this folder is a Git repository, but it has no working tree`, the folder is a bare
+   repository (a Git repository with no working tree) or inside one. A bare repository has no
+   working-tree folder to open, so clone it into a normal repository. If it prints
+   `STOP: Git could not read this folder as a Git repository.`, Git found a repository entry but
+   could not read it; the next line repeats Git's own diagnostic (for example a malformed
+   `.git\config`). This is not proof that the folder is not a Git repository: the block changed
+   no files, and you should not run `git init`; fix the Git error, then run the block again. If
+   it prints `STOP: this folder is not a Git repository.`, Git itself confirmed that no
+   repository was found here or in a parent folder; the next line repeats Git's diagnostic. The
+   block changed no files and does not create a repository in your folder. Safe next choices:
+   use a folder that is already a Git repository (for example a clone), or use the **If you are
+   starting a new one** block below, which starts in a new `$HOME\my-product` folder. If your
+   files must stay in this folder, make it a Git repository first: run `git init` in this folder
+   (it creates only `.git\` and changes no product file), then run this block again. The starter
+   package's [guided walkthrough](docs/consumer-starter-package.md#the-guided-walkthrough)
+   requires the same repository; the decision to create it is yours, and this block does not
+   create it for you. If it prints
+   `STOP: this folder is the root Git reports, but it has no .git entry.`, Git reported this
+   folder as the repository root but the folder has no `.git` entry, so that report cannot be
+   trusted; the block changed no files. Check the folder path and any `GIT_DIR` or
+   `GIT_WORK_TREE` setting, then run the block again.
+
+   **If you are starting a new one:** create the folder **`my-product`** inside your user home
+   folder. The block builds the path `$HOME\my-product`, where `$HOME` is your user profile, so
+   on Windows the folder is `C:\Users\<you>\my-product` (for example
+   `C:\Users\Alex\my-product`). If that path already exists at all — even as an empty folder, a
+   folder holding only hidden files, a link, or a file — the block stops before creating or
+   changing anything and tells you to choose an unused name, for example `my-product-2`. An empty
+   folder can still belong to someone, so the block never reuses or initialises an existing path.
+   Otherwise it creates the folder, enters it, and initialises a repository only when Git
+   finds no repository there or in a parent folder:
+
+   ```powershell
+   $ErrorActionPreference = 'Stop'
+   # Keep this block identical to the other "If you are starting a new one" block.
+   function Invoke-GitCommand {
+       param([Parameter(ValueFromRemainingArguments = $true)][string[]]$Arguments)
+       $result = [pscustomobject]@{
+           Failure = $null
+           ExitCode = $null
+           StdOut = ''
+           StdErr = ''
+       }
+       $outFile = $null
+       $errFile = $null
+       try {
+           try {
+               $outFile = [System.IO.Path]::GetTempFileName()
+               $errFile = [System.IO.Path]::GetTempFileName()
+           } catch {
+               $result.Failure = 'Capture'
+               $result.StdErr = $_.Exception.Message
+               return $result
+           }
+           try {
+               $process = Start-Process -FilePath $gitExe -ArgumentList $Arguments -NoNewWindow -Wait -PassThru -RedirectStandardOutput $outFile -RedirectStandardError $errFile
+           } catch {
+               $result.Failure = 'Launch'
+               $result.StdErr = $_.Exception.Message
+               return $result
+           }
+           $result.ExitCode = $process.ExitCode
+           try {
+               $result.StdOut = ([System.IO.File]::ReadAllText($outFile, [System.Text.Encoding]::UTF8)).Trim()
+               $result.StdErr = ([System.IO.File]::ReadAllText($errFile, [System.Text.Encoding]::UTF8)).Trim()
+           } catch {
+               $result.Failure = 'Capture'
+               $result.StdOut = ''
+               $result.StdErr = $_.Exception.Message
+               return $result
+           }
+           return $result
+       } finally {
+           if ($outFile) { Remove-Item -LiteralPath $outFile -Force -ErrorAction SilentlyContinue }
+           if ($errFile) { Remove-Item -LiteralPath $errFile -Force -ErrorAction SilentlyContinue }
+       }
+   }
+   function Remove-EmptyCreatedFolder {
+       param([string]$Folder)
+       try {
+           Set-Location -LiteralPath (Split-Path -Parent $Folder) -ErrorAction Stop
+           $entries = @(Get-ChildItem -LiteralPath $Folder -Force -ErrorAction Stop)
+           if ($entries.Count -eq 0) {
+               Remove-Item -LiteralPath $Folder -Force -ErrorAction Stop
+               Write-Host ('Removed the empty folder this block created: {0}' -f $Folder)
+           } else {
+               Write-Host ('Left the folder this block created in place because it is not empty; remove it before retrying: {0}' -f $Folder)
+           }
+       } catch {
+           Write-Host ('Could not remove the folder this block created; remove it manually before retrying: {0}' -f $Folder)
+       }
+   }
+   function Write-CreatedFolderRecovery {
+       param([bool]$InitRan, [string]$Folder)
+       if ($InitRan) {
+           Write-Host ('The block ran git init and left {0} in place. Remove that folder (including any partial .git inside it) before running this block again.' -f $Folder)
+       } else {
+           Write-Host ('The block created {0} and did not run git init.' -f $Folder)
+           Remove-EmptyCreatedFolder $Folder
+       }
+   }
+   function Get-GitEntryState {
+       param([string]$Folder)
+       try {
+           $null = Get-Item -LiteralPath (Join-Path $Folder '.git') -Force -ErrorAction Stop
+           return 'Exists'
+       } catch [System.Management.Automation.ItemNotFoundException] {
+           return 'NotFound'
+       } catch {
+           return 'Unknown'
+       }
+   }
+   $gitExe = 'git'
+   $gitCommand = Get-Command git -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
+   if ($null -eq $gitCommand) {
+       Write-Host 'STOP: Git is not installed, or no Git executable is on PATH in this window.'
+       Write-Host 'Install Git from https://git-scm.com/downloads, close and reopen this PowerShell 7 window, then run this block again.'
+       return
+   }
+   $gitExe = $gitCommand.Source
+   $gitVersion = Invoke-GitCommand --version
+   if ($gitVersion.Failure) {
+       if ($gitVersion.Failure -eq 'Launch') {
+           Write-Host 'STOP: Git could not be started (the launch failed), so the version check did not run.'
+       } else {
+           Write-Host 'STOP: this block could not capture the version check output; the version is unknown.'
+       }
+       if ($gitVersion.StdErr) { Write-Host ('Detail: {0}' -f $gitVersion.StdErr) }
+       if ($gitVersion.Failure -eq 'Launch') {
+           Write-Host 'Install Git from https://git-scm.com/downloads, close and reopen this PowerShell 7 window, then run this block again.'
+       } else {
+           Write-Host 'Nothing was created. Check that Git works in this window, then run this block again.'
+       }
+       return
+   }
+   if ($gitVersion.ExitCode -ne 0 -or -not $gitVersion.StdOut.StartsWith('git version ')) {
+       Write-Host 'STOP: Git is installed but could not run in this window.'
+       if ($gitVersion.StdOut) { Write-Host ('Git reported: {0}' -f $gitVersion.StdOut) }
+       if ($gitVersion.StdErr) { Write-Host ('Git reported: {0}' -f $gitVersion.StdErr) }
+       return
+   }
+   if ($env:GIT_DIR -or $env:GIT_WORK_TREE) {
+       Write-Host 'STOP: GIT_DIR or GIT_WORK_TREE is set in this window.'
+       Write-Host 'These variables make Git use another repository. Remove them, open a new window, then run this block again. Nothing was created.'
+       return
+   }
+   $product = Join-Path $HOME 'my-product'
+   if (Test-Path -LiteralPath $product) {
+       Write-Host ('STOP: {0} already exists. Nothing was created or changed.' -f $product)
+       $example = Join-Path $HOME 'my-product-2'
+       Write-Host ('The name is my-product inside your home folder; change the last part of the path to an unused name, for example {0}.' -f $example)
+       return
+   }
+   $created = $false
+   try {
+       New-Item -ItemType Directory -Path $product -ErrorAction Stop | Out-Null
+       $created = $true
+       Set-Location -LiteralPath $product -ErrorAction Stop
+   } catch {
+       Write-Host ('STOP: {0} could not be created or opened. Check your home folder, then run this block again.' -f $product)
+       if ($created) { Remove-EmptyCreatedFolder $product }
+       return
+   }
+   $initRan = $false
+   $probe = Invoke-GitCommand rev-parse --is-inside-work-tree
+   if ($probe.Failure) {
+       if ($probe.Failure -eq 'Launch') {
+           Write-Host 'STOP: Git could not be started for the repository check (the launch failed).'
+       } else {
+           Write-Host 'STOP: this block could not capture the repository check output; the result is unknown.'
+       }
+       if ($probe.StdErr) { Write-Host ('Detail: {0}' -f $probe.StdErr) }
+       Write-Host 'Do not run git init. Check that Git works in this window, then run this block again.'
+       Write-CreatedFolderRecovery $false $product
+       return
+   }
+   if ($probe.ExitCode -ne 0) {
+       $hereState = Get-GitEntryState (Get-Location).Path
+       $parent = (Get-Item -LiteralPath (Get-Location).Path).Parent
+       $parentEntry = $null
+       $parentUnknown = $null
+       while ($null -ne $parent) {
+           $state = Get-GitEntryState $parent.FullName
+           if ($state -eq 'Exists') { $parentEntry = $parent.FullName; break }
+           if ($state -eq 'Unknown') { $parentUnknown = $parent.FullName; break }
+           $parent = $parent.Parent
+       }
+       if ($hereState -eq 'Unknown') {
+           Write-Host 'STOP: could not determine whether a .git entry exists in this folder.'
+           Write-Host ('Git reported: {0}' -f $probe.StdErr)
+           Write-CreatedFolderRecovery $false $product
+           return
+       }
+       if ($hereState -eq 'Exists') {
+           Write-Host 'STOP: Git could not read this folder as a Git repository.'
+           Write-Host ('Git reported: {0}' -f $probe.StdErr)
+           Write-Host ('A .git entry already exists here; the block created {0} and did not run git init.' -f $product)
+           Write-Host ('Remove or repair {0} and its .git entry before running this block again.' -f $product)
+           Remove-EmptyCreatedFolder $product
+           return
+       }
+       if ($null -ne $parentUnknown) {
+           Write-Host ('STOP: could not determine whether a parent folder has a .git entry: {0}' -f $parentUnknown)
+           Write-Host ('Git reported: {0}' -f $probe.StdErr)
+           Write-CreatedFolderRecovery $false $product
+           return
+       }
+       if ($null -ne $parentEntry) {
+           Write-Host ('STOP: a parent folder contains a physical .git entry: {0}' -f $parentEntry)
+           Write-Host ('Git reported: {0}' -f $probe.StdErr)
+           Write-CreatedFolderRecovery $false $product
+           return
+       }
+       $initRan = $true
+       $init = Invoke-GitCommand init
+       if ($init.Failure) {
+           if ($init.Failure -eq 'Launch') {
+               Write-Host 'STOP: the block tried to run git init, but Git could not be started (the launch failed).'
+           } else {
+               Write-Host 'STOP: the block tried to run git init, but could not capture its output; the init result is unknown.'
+           }
+           if ($init.StdErr) { Write-Host ('Detail: {0}' -f $init.StdErr) }
+           Write-CreatedFolderRecovery $true $product
+           return
+       }
+       if ($init.ExitCode -ne 0) {
+           Write-Host 'STOP: git init did not create a repository.'
+           if ($init.StdOut) { Write-Host ('Git reported: {0}' -f $init.StdOut) }
+           if ($init.StdErr) { Write-Host ('Git reported: {0}' -f $init.StdErr) }
+           Write-CreatedFolderRecovery $true $product
+           return
+       }
+       if ($init.StdOut) { Write-Host $init.StdOut }
+       if ($init.StdErr) { Write-Host $init.StdErr }
+       $probe = Invoke-GitCommand rev-parse --is-inside-work-tree
+       if ($probe.Failure) {
+           if ($probe.Failure -eq 'Launch') {
+               Write-Host 'STOP: the block ran git init, but Git could not be started for the repository check (the launch failed).'
+           } else {
+               Write-Host 'STOP: the block ran git init, but could not capture the repository-check output; the result is unknown.'
+           }
+           if ($probe.StdErr) { Write-Host ('Detail: {0}' -f $probe.StdErr) }
+           Write-CreatedFolderRecovery $true $product
+           return
+       }
+       if ($probe.ExitCode -ne 0) {
+           Write-Host 'STOP: git init did not create a repository.'
+           if ($probe.StdOut) { Write-Host ('Git reported: {0}' -f $probe.StdOut) }
+           if ($probe.StdErr) { Write-Host ('Git reported: {0}' -f $probe.StdErr) }
+           Write-CreatedFolderRecovery $true $product
+           return
+       }
+   }
+   if ($probe.StdOut -ceq 'false') {
+       Write-Host 'STOP: this folder has no working tree (for example, it is a bare repository).'
+       Write-Host 'A bare repository has no working-tree folder: clone it into a normal repository instead.'
+       Write-CreatedFolderRecovery $initRan $product
+       return
+   }
+   if ($probe.StdOut -cne 'true') {
+       Write-Host 'STOP: unexpected output from git rev-parse --is-inside-work-tree.'
+       Write-Host ('Git reported: {0}' -f $probe.StdOut)
+       if ($probe.StdErr) { Write-Host ('Git diagnostic: {0}' -f $probe.StdErr) }
+       Write-CreatedFolderRecovery $initRan $product
+       return
+   }
+   $prefix = Invoke-GitCommand rev-parse --show-prefix
+   if ($prefix.Failure) {
+       if ($prefix.Failure -eq 'Launch') {
+           Write-Host 'STOP: Git could not be started for the repository-root check (the launch failed).'
+       } else {
+           Write-Host 'STOP: this block could not capture the repository-root check output; the result is unknown.'
+       }
+       if ($prefix.StdErr) { Write-Host ('Detail: {0}' -f $prefix.StdErr) }
+       Write-CreatedFolderRecovery $initRan $product
+       return
+   }
+   if ($prefix.ExitCode -ne 0) {
+       Write-Host 'STOP: git rev-parse --show-prefix failed.'
+       if ($prefix.StdErr) { Write-Host ('Git reported: {0}' -f $prefix.StdErr) }
+       Write-CreatedFolderRecovery $initRan $product
+       return
+   }
+   if ($prefix.StdOut) {
+       Write-Host 'STOP: not at the repository root. Run git rev-parse --show-toplevel, go there, or stop.'
+       Write-CreatedFolderRecovery $initRan $product
+       return
+   }
+   Write-Host 'OK: this folder is the repository root.'
+   ```
+
+   `git rev-parse --show-prefix` prints nothing at the repository root and a relative path below
+   it; the block stops if the folder cannot be opened, has no working tree (for example a bare
+   repository), the prefix is non-empty, or a Git command that must succeed fails. If `$HOME` is
+   itself inside a Git repository, the new folder is not the repository root, and the block stops
+   instead of creating a nested repository. The parent check looks for a physical `.git` entry and
+   is deliberately conservative; it does not honor Git discovery controls such as
+   `GIT_CEILING_DIRECTORIES`. The block reads Git's standard output and standard error separately
+   and decides from the exit code, the literal `true`/`false` value, and whether a physical `.git`
+   entry exists; it does not interpret or depend on Git's diagnostic text, so a translated Git
+   takes the same path. Each Git command reports one of three outcomes: a start (launch) failure,
+   a failure to capture the output, or Git's own exit code and streams. A launch
+   or capture failure on the first repository check is indeterminate: the block stops before it
+   considers `git init`, so it makes no init attempt and creates no `.git`. A capture failure
+   after a `git init` attempt keeps the ran-`git init` advice, leaves the folder and any content
+   in place, and does not call the pre-init cleanup. It runs `git init` only when the worktree
+   probe fails, no `.git` entry exists in the folder or any parent folder, and
+   `GIT_DIR`/`GIT_WORK_TREE` are not set. On a stop before `git init`, it removes the empty
+   `my-product` folder it just created and says so; if the folder is not empty or cannot be
+   removed, it leaves it and says why. If a check after `git init` fails, it leaves the folder
+   and any `.git` in place and tells you to remove them before retrying. If it prints
+   `STOP: Git could not read this folder as a Git repository.`, a `.git`
+   entry exists here but Git could not read it (for example a malformed `.git\config`); the next
+   line repeats Git's own diagnostic, and the block did not run `git init`. The folder is not empty,
+   so it is left in place; remove or repair it before retrying. If a `STOP` line says Git could
+   not be started (the launch failed) or that the block could not capture the output,
+   that command's result is unknown. Before `git init`, the block stops without running init and
+   follows the pre-init cleanup above; after an init attempt, it keeps the ran-`git init` advice
+   and leaves the folder and any content in place. If it prints
+   `STOP: git init did not create a repository.`, the block already ran `git init`; it leaves the
+   folder and any partial `.git` in place and tells you to remove them before retrying. Safe stop:
+   no product or package files have changed (`git init` creates only `.git\`).
+   All product-work commands run from this folder; the installer uses a separate helper clone
+   (the step labelled P3 in the starter package's install procedure).
+2. **Install the skills into your product folder.** Follow the
+   [starter package's install procedure](docs/consumer-starter-package.md#7-the-install-procedure)
+   — section 7, steps P0 to P9 in that order (P0 is the first install step; these are step labels,
+   not priority levels) — or, if you are new to Git, terminals and Aegis, start at the
+   [guided walkthrough](docs/consumer-starter-package.md#the-guided-walkthrough) and keep the
+   [one-page Route B card](docs/consumer-route-b-card.md) beside you (the card restates section 7;
+   section 7 remains the procedure). The library's own checkout is for maintenance; the
+   [Maintainer reading routes](#maintainer-reading-routes) are separate.
+
+   **After a successful install (CP6), optional: the `aegis-setup` preference.**
+   The starter install is complete without this step. If you want to save an
+   Aegis-only preference by hand, follow the
+   [manual setup guide](docs/consumer-manual-setup.md) (UNRUN end to end; read its limits before using it). It records the opt-in
+   without creating `docs/project-state.md`, gives a preference-only one-file
+   copy (`scripts/selection.ps1`, 10,173 B) that adds no `SKILL.md` for a host
+   to load, and gives the three required skill files (20,933 B; 28,314 B
+   with the optional self-test) when you also want the setup conversation.
+   `MANUAL-ONLY` is a policy, not an enforcement gate: copying `SKILL.md` into
+   `.claude/skills` can make a host list it, and the guide explains the
+   host-discovery check and the one-file alternative. The skill's saved-state
+   writer is tested only on single-user **Windows PowerShell 5.1** (one local
+   checkout); the manual page itself has not been run end to end. The by-hand
+   preference steps do not invoke the skill and do not require the manual-only
+   policy. Only for the setup conversation, if you have adopted that policy,
+   record the named invocation in your own authority register first. If you
+   have not adopted it, do not invoke the skill at all. Only the Aegis-alone
+   selection can currently be completed and remembered; local and online
+   helpers remain unavailable; no provider is connected and no token saving is
+   measured. Ordinary project work still starts with `project-orchestrator`.
+   `aegis-setup` is MANUAL-ONLY and not installed by the starter package: it is
+   an optional setup conversation,
+   not an installation route, and a completed starter install does not include
+   it.
+
+3. **Describe your task in the right repository.** Open your product folder
    for product work, or this source checkout for Aegis maintenance. For example:
    "Review this change for customer-data access problems and explain your
    evidence." The assistant selects a relevant skill when its host supports
@@ -40,6 +501,21 @@ Both doors use the same [starter package](docs/consumer-starter-package.md), the
 - **Route B — you are new to Git, terminals and Aegis.** Start at the starter package's [guided walkthrough](docs/consumer-starter-package.md#the-guided-walkthrough), which explains the concepts first, says where each action runs, gives the expected output per step and marks safe stopping points (CP1–CP8, plus the failure-only CP9) before the same actions. You may stop at a checkpoint and resume there later; do not stop in the middle of a step.
 
 The first useful task both doors share is a small, fictional local requirements brief (Stage 1 only). It is described in the guided walkthrough, is not executed by this page and does not complete J1 or claim readiness. The [consumer readiness guide](docs/consumer-readiness/consumer-guide-v1.md) is a DRAFT / EVIDENCE-ONLY page that explains the evidence and limits; it is not an installation instruction.
+
+### Host status: what is shipped and what is proven
+
+| Host | Host-specific instruction file | Generic AGENTS.md / CLAUDE.md | Block-before-tool evidence | Capability label | Supported here? |
+| --- | --- | --- | --- | --- | --- |
+| Claude Code CLI | `CLAUDE.md`, which imports `AGENTS.md` | Yes — reads both | `PreToolUse` hook; the raw denial result is logged in [the enforcement host matrix](docs/aegis-enforcement/README.md#host-status-matrix). On CLI 2.1.311 it denied a protected Write and a Bash call. | `tool gate proven` | **Yes — CLI 2.1.311** |
+| Codex | `AGENTS.md` | Yes — reads it natively | None native: no tested pre-tool hook, and the container profile does not apply Aegis tool policy. | `instruction only` | **Yes — instruction only** |
+| DeepSeek Harness | **no host-specific instruction file** | **documented to read; loading unverified** | No test recorded; no row in the enforcement host matrix. | `instruction only` | **Yes — instruction only, loading unverified** |
+| Gemini | **no host-specific instruction file** | **loading unverified** | The adapter accepts `BeforeTool`, but no Gemini hook is installed; L2 UNKNOWN. | `instruction only` | **No — no proven compatibility** |
+| Copilot | **no host-specific instruction file** | **loading unverified** | None. | `instruction only` | **No — no proven compatibility** |
+A **status** table, not a supported-host list: only Claude Code CLI 2.1.311 has a proven tool gate. Codex and DeepSeek Harness have an instruction file here but no proven gate (`instruction only`); Gemini and Copilot are **not supported here** — no proven compatibility. `SessionStart is not a block-before-tool gate (did not block, as expected)`.
+
+**Rules.** This table is a status table, not a supported-host list. A host is listed as supported only after a native WS6 run shows its agent loaded the routing rules; a label moves to `tool gate proven` only after a native hook denies a protected write and logs the raw result. Which file Gemini, Copilot or DeepSeek Harness actually loads is UNVERIFIED.
+
+**Protection statement (B-025).** **No claim that a hook is installed in your product folder or by this README.** For Claude Code **CLI 2.1.311** under the qualified **L3 container profile**, real protection requires that profile and its L3 pages. Instruction-only hosts have **no proven tool gate**. Whether DeepSeek Harness loads its instruction file is **unverified**. See [docs/aegis-enforcement/README.md](docs/aegis-enforcement/README.md).
 
 ### Plain-language approvals (for guided work)
 
@@ -73,15 +549,6 @@ Agent self-check before a technical question: Would a non-technical person under
 
 This guidance changes no package behaviour and adds no capability. It is not an approval, authority, readiness or human-usability claim. If an actual step differs, describe the actual change instead of replaying the example.
 
-For an optional setup conversation, explicitly say **"Help me set up Aegis"**
-or **"Help me change my Aegis setup"** and invoke the manual-only
-[`aegis-setup`](.claude/skills/aegis-setup/SKILL.md) skill. It offers Aegis only,
-a local helper, an online helper, and help choosing. Only Aegis-only selection
-can currently be completed and remembered, on tested single-user Windows
-PowerShell. Local and online helpers remain unavailable; no provider is
-connected and no token saving is measured. Ordinary project work still starts
-with `project-orchestrator`. `aegis-setup` is MANUAL-ONLY and is **not** installed by the starter package: it is an optional setup conversation, not an installation route, and a completed starter install does not include it.
-
 **Optional, off by default: local workflow-outcomes reporting.** The opt-in, offline reporter in [the instrumentation directory](docs/instrumentation/README.md) lets a participant record locally whether a workflow reaches delivery, using allowlisted enums and day-precision dates only — no prompts, output, code, file or repository names, URLs or identities, and no network. It is **off by default**; nothing is recorded unless a workflow is explicitly opted in. An **owner-local pilot** is active with the owner as first participant: **no external-participant intake, no Aegis-operated or hosted service and no publication** are authorised, and **external reporting is not yet available**. **Owner-local names the data scope only** — owner-only (single-owner) workflow data with no external-participant data — and does **not** mean the data never leaves this machine. **Channel policy:** the **primary channel is the owner-controlled Google Drive folder** (a **third-party provider**), designated, access-reviewed and privately rehearsed for the owner's own rehearsal; the **fallback is a local non-synced folder**, with no external-participant intake and external participation closed. The owner may keep data in a local non-synced folder instead of using the Drive channel. If the Drive folder is used, the **sync client — not the tool — transmits the files, and the provider can access, log, retain and back up them** (not only metadata). The reporter tool itself makes no network call, and this pointer makes no adoption, readiness or human-evidence claim and claims no copyable template or answer options.
 
 ## What is included
@@ -94,7 +561,7 @@ with `project-orchestrator`. `aegis-setup` is MANUAL-ONLY and is **not** install
 | [Offline setup routing advice](tools/aegis_setup/README.md) | Offline package that validates a small agent-and-skill offer and a proposed selection for the optional conversational setup path. | Synthetic facts only: it has no host hook, provider, network client, credential, write or dispatch function. |
 | [Documentation readability acceptance index](tools/readability_acceptance/README.md) | Maintainer instrument that maps each reader page to the revision at which it was last accepted full-page. | It decides nothing, accepts no page and replaces no independent review; since the index-repair switch it prints the official pending count at the pinned ref. |
 
-The consumer companions are documented separately: [Aegis Adopt](docs/aegis-adopt/README.md) (record a local Aegis checkout in an existing repository), [Aegis Run Record](docs/aegis-run/README.md) (record one run and export a hashed, verifiable pair) and [Aegis Guard](docs/aegis-enforcement/README.md) (the local policy check and its deliberately narrow host status).
+The consumer companions are documented separately: [Aegis Adopt](docs/aegis-adopt/README.md) (record a local Aegis checkout in an existing repository), [Aegis Run Record](docs/aegis-run/README.md) (record one run and export a hashed, verifiable pair) and [Aegis Guard](docs/aegis-enforcement/README.md) (the local policy check and its deliberately narrow host status). None of the three is part of the starter package's fixed 57-file set, and Aegis Adopt refuses before writing, with no override and no second command that proceeds, only when a receipt at either documented path — including the published v1 receipt — is in the gate's recognised format and already pins `AGENTS.md` or `CLAUDE.md`; it writes nothing on refusal, and the [Adopt page](docs/aegis-adopt/README.md) carries the detail, the recognised formats and the generation-specific recovery.
 
 For the engineering principles, read
 [Zero Trust AI Engineering Discipline](docs/ZERO_TRUST_AI_ENGINEERING_DISCIPLINE.md).
@@ -320,33 +787,454 @@ with discipline and backed by evidence.
 
 ### Getting started
 
-Step 1 gets you the repo; then pick the option that matches how you work. The options below
+Step 1 creates or opens your product folder; Step 2 installs the skills into it. Then pick the
+option that matches how you work. The options below
 are the **Claude Code path** (the reference surface): Options 1–5 all run Claude Code, and
 Option 6 is the honest fallback for when you can't run Claude Code at all. **Using a different
-Agent Skills tool** (OpenAI Codex, Cursor, Gemini CLI, …)? Step 1 is shared by every tool;
+Agent Skills tool** (OpenAI Codex, Cursor, Gemini CLI, …)? The same files are copied for every tool;
+whether a host reads them is in the [host status table](#host-status-what-is-shipped-and-what-is-proven);
 then skip to [Using Aegis with Codex CLI and other Agent Skills
 tools](#using-aegis-with-codex-cli-and-other-agent-skills-tools) below.
 
-**Step 1 — get the repo** (every option starts here):
+**Step 1 — create or open your product folder** (every option starts here):
 
-You'll need a terminal for this step (a window where you type commands). On Windows: press
-the Windows key, type "terminal", press Enter. On Mac: press Cmd+Space, type "terminal",
-press Enter. If typing `git` in it says the command isn't found, install Git first from
-[https://git-scm.com/downloads](https://git-scm.com/downloads).
+You'll need a PowerShell 7 window for this step. On Windows: press the Windows key, type
+"PowerShell 7", press Enter, and check `$PSVersionTable.PSVersion.Major -ge 7`; it prints `True` in
+PowerShell 7 and `False` in Windows PowerShell 5.1. If you see `False`, install PowerShell 7 from
+[Microsoft's install page](https://learn.microsoft.com/powershell/scripting/install/installing-powershell-on-windows)
+and open "PowerShell 7". If `git --version` says it is not recognized, install Git from
+[https://git-scm.com/downloads](https://git-scm.com/downloads), close and reopen the window, and
+run `git --version` again. PowerShell 7 prints `git: The term 'git' is not recognized ...`; Windows
+PowerShell 5.1 prints `git : The term 'git' is not recognized ... as the name of a cmdlet`, so the
+message also tells you which shell you are in. **macOS is UNKNOWN** (not run) in this revision: the
+scripted install is specific to PowerShell 7 on Windows, so a macOS reader should stop here rather
+than run these blocks.
 
-```bash
-git clone https://github.com/ModernNomad-98/Project-Aegis.git
-cd Project-Aegis
+**Do not use the library checkout as your product folder.** The folder you cloned or downloaded to
+read these skills is the Project Aegis source library: it is the maintainers' checkout of the
+library, not a product repository. The **If you already have a product folder** block below stops
+if it recognizes that checkout, and installing the skills there would put them inside the library.
+Open your own product repository, or use the **If you are starting a new one** block below to
+create a separate `$HOME\my-product` folder.
+
+**If you already have a product folder:** open it and prove it is the repository root (the top
+folder of your Git repository). The path `'C:\path\to\your-product'` is the same placeholder as in
+[Start here](#start-here): replace this with the path to your folder, for example
+`C:\Users\Alex\Projects\acme-app`.
+
+```powershell
+$ErrorActionPreference = 'Stop'
+$gitOk = $false
+try {
+    $gitVersion = (& git --version 2>$null | Out-String).Trim()
+    if ($LASTEXITCODE -eq 0 -and $gitVersion.StartsWith('git version ')) { $gitOk = $true }
+} catch { $gitOk = $false }
+if (-not $gitOk) {
+    Write-Host 'STOP: Git is not installed, or not working in this window.'
+    Write-Host 'Install Git from https://git-scm.com/downloads, close and reopen this PowerShell 7 window, then run this block again.'
+    return
+}
+if ($env:GIT_DIR -or $env:GIT_WORK_TREE) {
+    Write-Host 'STOP: GIT_DIR or GIT_WORK_TREE is set in this window.'
+    Write-Host 'These variables make Git use another repository. Remove them, open a new window, then run this block again. Nothing was created.'
+    return
+}
+try {
+    Set-Location -LiteralPath 'C:\path\to\your-product' -ErrorAction Stop
+    $null = Get-ChildItem -LiteralPath . -Force -ErrorAction Stop | Select-Object -First 1
+} catch {
+    Write-Host 'STOP: this folder cannot be opened.'
+    Write-Host 'It may be a broken link or a path that no longer exists; check the folder path, then run this block again.'
+    return
+}
+$aegisDocs = Test-Path -LiteralPath 'docs\skills-catalog.md'
+$aegisValidator = Test-Path -LiteralPath 'scripts\validate-skills.py'
+$aegisBaseline = Test-Path -LiteralPath 'artifacts\audits\skill-contract-audit-baseline.json'
+$aegisFirstLine = (Get-Content -LiteralPath 'README.md' -TotalCount 1 -ErrorAction SilentlyContinue)
+$aegisReadme = $aegisFirstLine -eq '# Project Aegis'
+if ($aegisDocs -and $aegisValidator -and $aegisBaseline -and $aegisReadme) {
+    Write-Host 'STOP: this is the Project Aegis source-library checkout, not your product folder.'
+    Write-Host 'The library is for reading and maintenance; open or create your own product folder instead.'
+    return
+}
+$workTree = (& git rev-parse --is-inside-work-tree 2>&1 | Out-String).Trim()
+$probeExit = $LASTEXITCODE
+if ($probeExit -ne 0) {
+    if ($workTree -match '(?m)^fatal: not a git repository' -and -not (Test-Path -LiteralPath '.git')) {
+        Write-Host 'STOP: this folder is not a Git repository.'
+        Write-Host ('Git reported: {0}' -f $workTree)
+    } else {
+        Write-Host 'STOP: Git could not read this folder as a Git repository.'
+        Write-Host ('Git reported: {0}' -f $workTree)
+        Write-Host 'Do not run git init for this error: fix the Git problem above, then run this block again.'
+    }
+    return
+}
+if ($workTree -ne 'true') {
+    Write-Host 'STOP: this folder is a Git repository, but it has no working tree (it is a bare repository).'
+    Write-Host 'A bare repository has no working-tree folder: clone it into a normal repository instead.'
+    return
+}
+$prefix = "$(git rev-parse --show-prefix)"
+if ($LASTEXITCODE -ne 0) { Write-Host 'STOP: git rev-parse failed.'; return }
+if ($prefix.Trim()) {
+    Write-Host 'STOP: not at the repository root. Run git rev-parse --show-toplevel, go there, or stop.'
+    return
+}
+if (-not (Test-Path -LiteralPath '.git')) {
+    Write-Host 'STOP: this folder is the root Git reports, but it has no .git entry.'
+    Write-Host 'A real repository root has a .git entry: a folder, or a file in a linked worktree. Check the folder path and any GIT_DIR or GIT_WORK_TREE setting, then run this block again.'
+    return
+}
+Write-Host 'OK: this folder is the repository root.'
 ```
 
-`git clone` copies the library to your machine; `cd` puts you in the folder every option
-below starts from. Later, run `git pull` from the same folder to update to the latest skills.
+**If the block stops:** the first check is Git itself, and it runs before the folder check. If it
+prints `STOP: Git is not installed, or not working in this window.`, no folder was opened and
+nothing changed: install Git from [git-scm.com/downloads](https://git-scm.com/downloads), close
+and reopen the PowerShell 7 window, then run the block again. If it prints
+`STOP: GIT_DIR or GIT_WORK_TREE is set in this window.`, a Git environment variable is
+pointing Git at another repository; the block changed nothing. Remove `GIT_DIR` and
+`GIT_WORK_TREE` from the window, or open a new PowerShell 7 window, then run the block again.
+If it prints
+`STOP: this folder cannot be opened.`, the folder path is wrong or is a broken link: check the
+path, then run the block again. If it prints
+`STOP: this is the Project Aegis source-library checkout, not your product folder.`, you opened
+the library checkout, not a product folder: open your own product repository, or use the **If you
+are starting a new one** block below. If it prints
+`STOP: this folder is a Git repository, but it has no working tree`, the folder is a bare
+repository (a Git repository with no working tree) or inside one. A bare repository has no
+working-tree folder to open, so clone it into a normal repository. If it prints
+`STOP: Git could not read this folder as a Git repository.`, Git found a repository entry but
+could not read it; the next line repeats Git's own diagnostic (for example a malformed
+`.git\config`). This is not proof that the folder is not a Git repository: the block changed no
+files, and you should not run `git init`; fix the Git error, then run the block again. If it
+prints `STOP: this folder is not a Git repository.`, Git itself confirmed that no repository was
+found here or in a parent folder; the next line repeats Git's diagnostic. No files were changed
+and no repository was created. Safe next choices: use a folder that is already a Git repository,
+or use the **If you are starting a new one** block below, which starts in a new
+`$HOME\my-product` folder. If your files must stay in this folder, make it a Git repository
+first: run `git init` in this folder (it creates only `.git\` and changes no product file), then
+run this block again. The starter package's
+[guided walkthrough](docs/consumer-starter-package.md#the-guided-walkthrough) requires the same
+repository; the decision to create it is yours, and this block does not create it for you. If
+it prints `STOP: this folder is the root Git reports, but it has no .git entry.`, Git reported
+this folder as the repository root but the folder has no `.git` entry, so that report cannot be
+trusted; the block changed no files. Check the folder path and any `GIT_DIR` or
+`GIT_WORK_TREE` setting, then run the block again.
 
-**Choose your installation route before you start a project.**
+**If you are starting a new one:** create `$HOME\my-product` (the folder `my-product` inside your
+user home folder, for example `C:\Users\Alex\my-product`). If that path already exists at all —
+even as an empty folder, a folder holding only hidden files, a link, or a file — the block stops
+before creating or changing anything and tells you to choose an unused name, for example
+`my-product-2`. An empty folder can still belong to someone, so the block never reuses or
+initialises an existing path. Otherwise it creates the folder, enters it, and initialises a
+repository only when Git finds no repository there or in a parent folder:
 
-- **Starter package (first product slice).** [docs/consumer-starter-package.md](docs/consumer-starter-package.md) defines the fixed 53-file set (41 skill-directory files for 20 skills, 2 startup files, the nine path guides and the manifest), its dependency ledger, the one Windows PowerShell install procedure with a runnable harness, its fail-closed checks, the owner record it requires, the explicit `human-only`/`agent-commit` install mode, and the commit identity the startup gate checks and requires. The install writes the full 53-file set (20 skill directories / 41 skill-directory files, the two startup files, the nine path guides and the manifest) plus the optional install record at the `-RecordPath` you pass; your repository's other files are outside its scope, and the clone must be an LF checkout (the procedure checks it).
+```powershell
+$ErrorActionPreference = 'Stop'
+# Keep this block identical to the other "If you are starting a new one" block.
+function Invoke-GitCommand {
+    param([Parameter(ValueFromRemainingArguments = $true)][string[]]$Arguments)
+    $result = [pscustomobject]@{
+        Failure = $null
+        ExitCode = $null
+        StdOut = ''
+        StdErr = ''
+    }
+    $outFile = $null
+    $errFile = $null
+    try {
+        try {
+            $outFile = [System.IO.Path]::GetTempFileName()
+            $errFile = [System.IO.Path]::GetTempFileName()
+        } catch {
+            $result.Failure = 'Capture'
+            $result.StdErr = $_.Exception.Message
+            return $result
+        }
+        try {
+            $process = Start-Process -FilePath $gitExe -ArgumentList $Arguments -NoNewWindow -Wait -PassThru -RedirectStandardOutput $outFile -RedirectStandardError $errFile
+        } catch {
+            $result.Failure = 'Launch'
+            $result.StdErr = $_.Exception.Message
+            return $result
+        }
+        $result.ExitCode = $process.ExitCode
+        try {
+            $result.StdOut = ([System.IO.File]::ReadAllText($outFile, [System.Text.Encoding]::UTF8)).Trim()
+            $result.StdErr = ([System.IO.File]::ReadAllText($errFile, [System.Text.Encoding]::UTF8)).Trim()
+        } catch {
+            $result.Failure = 'Capture'
+            $result.StdOut = ''
+            $result.StdErr = $_.Exception.Message
+            return $result
+        }
+        return $result
+    } finally {
+        if ($outFile) { Remove-Item -LiteralPath $outFile -Force -ErrorAction SilentlyContinue }
+        if ($errFile) { Remove-Item -LiteralPath $errFile -Force -ErrorAction SilentlyContinue }
+    }
+}
+function Remove-EmptyCreatedFolder {
+    param([string]$Folder)
+    try {
+        Set-Location -LiteralPath (Split-Path -Parent $Folder) -ErrorAction Stop
+        $entries = @(Get-ChildItem -LiteralPath $Folder -Force -ErrorAction Stop)
+        if ($entries.Count -eq 0) {
+            Remove-Item -LiteralPath $Folder -Force -ErrorAction Stop
+            Write-Host ('Removed the empty folder this block created: {0}' -f $Folder)
+        } else {
+            Write-Host ('Left the folder this block created in place because it is not empty; remove it before retrying: {0}' -f $Folder)
+        }
+    } catch {
+        Write-Host ('Could not remove the folder this block created; remove it manually before retrying: {0}' -f $Folder)
+    }
+}
+function Write-CreatedFolderRecovery {
+    param([bool]$InitRan, [string]$Folder)
+    if ($InitRan) {
+        Write-Host ('The block ran git init and left {0} in place. Remove that folder (including any partial .git inside it) before running this block again.' -f $Folder)
+    } else {
+        Write-Host ('The block created {0} and did not run git init.' -f $Folder)
+        Remove-EmptyCreatedFolder $Folder
+    }
+}
+function Get-GitEntryState {
+    param([string]$Folder)
+    try {
+        $null = Get-Item -LiteralPath (Join-Path $Folder '.git') -Force -ErrorAction Stop
+        return 'Exists'
+    } catch [System.Management.Automation.ItemNotFoundException] {
+        return 'NotFound'
+    } catch {
+        return 'Unknown'
+    }
+}
+$gitExe = 'git'
+$gitCommand = Get-Command git -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
+if ($null -eq $gitCommand) {
+    Write-Host 'STOP: Git is not installed, or no Git executable is on PATH in this window.'
+    Write-Host 'Install Git from https://git-scm.com/downloads, close and reopen this PowerShell 7 window, then run this block again.'
+    return
+}
+$gitExe = $gitCommand.Source
+$gitVersion = Invoke-GitCommand --version
+if ($gitVersion.Failure) {
+    if ($gitVersion.Failure -eq 'Launch') {
+        Write-Host 'STOP: Git could not be started (the launch failed), so the version check did not run.'
+    } else {
+        Write-Host 'STOP: this block could not capture the version check output; the version is unknown.'
+    }
+    if ($gitVersion.StdErr) { Write-Host ('Detail: {0}' -f $gitVersion.StdErr) }
+    if ($gitVersion.Failure -eq 'Launch') {
+        Write-Host 'Install Git from https://git-scm.com/downloads, close and reopen this PowerShell 7 window, then run this block again.'
+    } else {
+        Write-Host 'Nothing was created. Check that Git works in this window, then run this block again.'
+    }
+    return
+}
+if ($gitVersion.ExitCode -ne 0 -or -not $gitVersion.StdOut.StartsWith('git version ')) {
+    Write-Host 'STOP: Git is installed but could not run in this window.'
+    if ($gitVersion.StdOut) { Write-Host ('Git reported: {0}' -f $gitVersion.StdOut) }
+    if ($gitVersion.StdErr) { Write-Host ('Git reported: {0}' -f $gitVersion.StdErr) }
+    return
+}
+if ($env:GIT_DIR -or $env:GIT_WORK_TREE) {
+    Write-Host 'STOP: GIT_DIR or GIT_WORK_TREE is set in this window.'
+    Write-Host 'These variables make Git use another repository. Remove them, open a new window, then run this block again. Nothing was created.'
+    return
+}
+$product = Join-Path $HOME 'my-product'
+if (Test-Path -LiteralPath $product) {
+    Write-Host ('STOP: {0} already exists. Nothing was created or changed.' -f $product)
+    $example = Join-Path $HOME 'my-product-2'
+    Write-Host ('The name is my-product inside your home folder; change the last part of the path to an unused name, for example {0}.' -f $example)
+    return
+}
+$created = $false
+try {
+    New-Item -ItemType Directory -Path $product -ErrorAction Stop | Out-Null
+    $created = $true
+    Set-Location -LiteralPath $product -ErrorAction Stop
+} catch {
+    Write-Host ('STOP: {0} could not be created or opened. Check your home folder, then run this block again.' -f $product)
+    if ($created) { Remove-EmptyCreatedFolder $product }
+    return
+}
+$initRan = $false
+$probe = Invoke-GitCommand rev-parse --is-inside-work-tree
+if ($probe.Failure) {
+    if ($probe.Failure -eq 'Launch') {
+        Write-Host 'STOP: Git could not be started for the repository check (the launch failed).'
+    } else {
+        Write-Host 'STOP: this block could not capture the repository check output; the result is unknown.'
+    }
+    if ($probe.StdErr) { Write-Host ('Detail: {0}' -f $probe.StdErr) }
+    Write-Host 'Do not run git init. Check that Git works in this window, then run this block again.'
+    Write-CreatedFolderRecovery $false $product
+    return
+}
+if ($probe.ExitCode -ne 0) {
+    $hereState = Get-GitEntryState (Get-Location).Path
+    $parent = (Get-Item -LiteralPath (Get-Location).Path).Parent
+    $parentEntry = $null
+    $parentUnknown = $null
+    while ($null -ne $parent) {
+        $state = Get-GitEntryState $parent.FullName
+        if ($state -eq 'Exists') { $parentEntry = $parent.FullName; break }
+        if ($state -eq 'Unknown') { $parentUnknown = $parent.FullName; break }
+        $parent = $parent.Parent
+    }
+    if ($hereState -eq 'Unknown') {
+        Write-Host 'STOP: could not determine whether a .git entry exists in this folder.'
+        Write-Host ('Git reported: {0}' -f $probe.StdErr)
+        Write-CreatedFolderRecovery $false $product
+        return
+    }
+    if ($hereState -eq 'Exists') {
+        Write-Host 'STOP: Git could not read this folder as a Git repository.'
+        Write-Host ('Git reported: {0}' -f $probe.StdErr)
+        Write-Host ('A .git entry already exists here; the block created {0} and did not run git init.' -f $product)
+        Write-Host ('Remove or repair {0} and its .git entry before running this block again.' -f $product)
+        Remove-EmptyCreatedFolder $product
+        return
+    }
+    if ($null -ne $parentUnknown) {
+        Write-Host ('STOP: could not determine whether a parent folder has a .git entry: {0}' -f $parentUnknown)
+        Write-Host ('Git reported: {0}' -f $probe.StdErr)
+        Write-CreatedFolderRecovery $false $product
+        return
+    }
+    if ($null -ne $parentEntry) {
+        Write-Host ('STOP: a parent folder contains a physical .git entry: {0}' -f $parentEntry)
+        Write-Host ('Git reported: {0}' -f $probe.StdErr)
+        Write-CreatedFolderRecovery $false $product
+        return
+    }
+    $initRan = $true
+    $init = Invoke-GitCommand init
+    if ($init.Failure) {
+        if ($init.Failure -eq 'Launch') {
+            Write-Host 'STOP: the block tried to run git init, but Git could not be started (the launch failed).'
+        } else {
+            Write-Host 'STOP: the block tried to run git init, but could not capture its output; the init result is unknown.'
+        }
+        if ($init.StdErr) { Write-Host ('Detail: {0}' -f $init.StdErr) }
+        Write-CreatedFolderRecovery $true $product
+        return
+    }
+    if ($init.ExitCode -ne 0) {
+        Write-Host 'STOP: git init did not create a repository.'
+        if ($init.StdOut) { Write-Host ('Git reported: {0}' -f $init.StdOut) }
+        if ($init.StdErr) { Write-Host ('Git reported: {0}' -f $init.StdErr) }
+        Write-CreatedFolderRecovery $true $product
+        return
+    }
+    if ($init.StdOut) { Write-Host $init.StdOut }
+    if ($init.StdErr) { Write-Host $init.StdErr }
+    $probe = Invoke-GitCommand rev-parse --is-inside-work-tree
+    if ($probe.Failure) {
+        if ($probe.Failure -eq 'Launch') {
+            Write-Host 'STOP: the block ran git init, but Git could not be started for the repository check (the launch failed).'
+        } else {
+            Write-Host 'STOP: the block ran git init, but could not capture the repository-check output; the result is unknown.'
+        }
+        if ($probe.StdErr) { Write-Host ('Detail: {0}' -f $probe.StdErr) }
+        Write-CreatedFolderRecovery $true $product
+        return
+    }
+    if ($probe.ExitCode -ne 0) {
+        Write-Host 'STOP: git init did not create a repository.'
+        if ($probe.StdOut) { Write-Host ('Git reported: {0}' -f $probe.StdOut) }
+        if ($probe.StdErr) { Write-Host ('Git reported: {0}' -f $probe.StdErr) }
+        Write-CreatedFolderRecovery $true $product
+        return
+    }
+}
+if ($probe.StdOut -ceq 'false') {
+    Write-Host 'STOP: this folder has no working tree (for example, it is a bare repository).'
+    Write-Host 'A bare repository has no working-tree folder: clone it into a normal repository instead.'
+    Write-CreatedFolderRecovery $initRan $product
+    return
+}
+if ($probe.StdOut -cne 'true') {
+    Write-Host 'STOP: unexpected output from git rev-parse --is-inside-work-tree.'
+    Write-Host ('Git reported: {0}' -f $probe.StdOut)
+    if ($probe.StdErr) { Write-Host ('Git diagnostic: {0}' -f $probe.StdErr) }
+    Write-CreatedFolderRecovery $initRan $product
+    return
+}
+$prefix = Invoke-GitCommand rev-parse --show-prefix
+if ($prefix.Failure) {
+    if ($prefix.Failure -eq 'Launch') {
+        Write-Host 'STOP: Git could not be started for the repository-root check (the launch failed).'
+    } else {
+        Write-Host 'STOP: this block could not capture the repository-root check output; the result is unknown.'
+    }
+    if ($prefix.StdErr) { Write-Host ('Detail: {0}' -f $prefix.StdErr) }
+    Write-CreatedFolderRecovery $initRan $product
+    return
+}
+if ($prefix.ExitCode -ne 0) {
+    Write-Host 'STOP: git rev-parse --show-prefix failed.'
+    if ($prefix.StdErr) { Write-Host ('Git reported: {0}' -f $prefix.StdErr) }
+    Write-CreatedFolderRecovery $initRan $product
+    return
+}
+if ($prefix.StdOut) {
+    Write-Host 'STOP: not at the repository root. Run git rev-parse --show-toplevel, go there, or stop.'
+    Write-CreatedFolderRecovery $initRan $product
+    return
+}
+Write-Host 'OK: this folder is the repository root.'
+```
+
+The check prints `OK: this folder is the repository root.` at the root; it stops if the folder
+cannot be opened, has no working tree (for example a bare repository), the prefix is non-empty,
+or a Git command that must succeed fails. If `$HOME` is itself inside a Git repository, the new
+folder is not the repository root, and the block stops instead of creating a nested repository.
+The parent check is a conservative physical `.git` scan and does not honor Git discovery controls
+such as `GIT_CEILING_DIRECTORIES`. The block reads Git's standard output and standard error
+separately and decides from the exit code, the literal `true`/`false` value, and whether a
+physical `.git` entry exists; it does not interpret or depend on Git's diagnostic text, so a
+translated Git takes the same path. Each Git command reports one of three outcomes: a start
+(launch) failure, a failure to capture the output, or Git's own exit code and
+streams. A launch or capture failure on the first repository check is indeterminate: the block
+stops before it considers `git init`, so it makes no init attempt and creates no `.git`. A capture
+failure after a `git init` attempt keeps the ran-`git init` advice, leaves the folder and any
+content in place, and does not call the pre-init cleanup. It runs `git init` only when the
+worktree probe fails, no `.git` entry exists in the folder or any parent folder, and
+`GIT_DIR`/`GIT_WORK_TREE` are not set.
+On a stop before `git init`, it removes the empty folder it just created and says so; if the
+folder is not empty or cannot be removed, it leaves it and says why. If a check after `git init`
+fails, it leaves the folder and any `.git` in place and tells you to remove them before retrying.
+If it prints `STOP: Git could not read this folder as a Git repository.`, a `.git` entry exists
+here but Git could not read it; the next line repeats Git's own diagnostic, and the block did not
+run `git init`. The folder is not empty, so it is left in place; remove or repair it before
+retrying. If a `STOP` line says Git could not be started (the launch failed) or that the block
+could not capture the output, that command's result is unknown. Before `git init`, the
+block stops without running init and follows the pre-init cleanup above; after an init attempt,
+it keeps the ran-`git init` advice and leaves the folder and any content in place. If it prints
+`STOP: git init did not create a repository.`, the block already ran
+`git init`; it leaves the folder and any partial `.git` in place and tells you to remove them
+before retrying. Safe stop: no product or package files have changed (`git init` creates only
+`.git\`). Every local option below opens this folder; none of them opens a copy of the Aegis
+library.
+
+**Step 2 — install the skills into your product folder.** Follow the
+[starter package's install procedure](docs/consumer-starter-package.md#7-the-install-procedure)
+— section 7, steps P0 to P9 in that order (P0 is the first install step; these are step labels,
+not priority levels) — or, if you are new to Git, terminals and Aegis, start at the
+[guided walkthrough](docs/consumer-starter-package.md#the-guided-walkthrough) with the
+[one-page Route B card](docs/consumer-route-b-card.md) beside you (the card restates section 7;
+section 7 remains the procedure). Before you start a project, choose one installation route:
+
+- **Starter package (first product slice).** [docs/consumer-starter-package.md](docs/consumer-starter-package.md) defines the fixed 57-file set (45 skill-directory files for 21 skills, 2 startup files, the nine path guides and the manifest), its dependency ledger, the one PowerShell 7 on Windows install procedure with a runnable harness, its fail-closed checks, the owner record it requires, the explicit `human-only`/`agent-commit` install mode, and the commit identity the startup gate checks and requires. The install writes the full 57-file set (21 skill directories / 45 skill-directory files, the two startup files, the nine path guides and the manifest) plus the optional install record at the `-RecordPath` you pass; your repository's other files are outside its scope, and the **helper clone of this library** must be an LF checkout (the procedure checks it).
 - **Selected skills (any product slice).** Copy only the skills a slice needs with the allow-list block in [Using the skills in your own project](#using-the-skills-in-your-own-project); this is also how you extend the starter package.
-- **Full source checkout (library maintenance).** Keep this clone and work in it; only this route runs the repository's own validator and CI-equivalent checks.
+- **Maintenance route (not a product installation route).** Use the library clone described in [Maintainer reading routes](#maintainer-reading-routes).
+
+**Updating to a newer pin.** Create a **fresh helper clone at the new pin** and follow the documented reinstall or migration route; **in-place updates are not supported in this revision** (the upgrade step is not shipped). A fresh run against an existing install refuses at exit 22 or 31; do not edit installed files by hand.
 
 *Host facts below checked 2026-09-26 against the official
 [platforms](https://code.claude.com/docs/en/platforms),
@@ -371,9 +1259,9 @@ local surface, so pick whichever matches how you work. The current full list is 
    subscription (Pro/Max/Team/Enterprise), a Claude Console account, or access through a
    supported cloud provider. (Install commands change
    over time; the official page is always current, so we link instead of copying them here.)
-2. From the cloned repo folder, run:
+2. From your product folder, run:
 
-   ```bash
+   ```powershell
    claude
    ```
 
@@ -397,7 +1285,7 @@ local surface, so pick whichever matches how you work. The current full list is 
 1. Install the official **Claude Code** extension by Anthropic: open the Extensions view
    (`Ctrl+Shift+X` / `Cmd+Shift+X`), search "Claude Code", and install the one from verified
    publisher Anthropic.
-2. **File → Open Folder** → the cloned `Project-Aegis` folder. Claude Code works on the
+2. **File → Open Folder** → your product folder. Claude Code works on the
    workspace root, so the skills under `.claude/` are picked up from there.
 3. Open the panel via the Spark icon in the editor toolbar (or Command Palette →
    "Claude Code"). First launch signs you in via your browser.
@@ -420,24 +1308,25 @@ local surface, so pick whichever matches how you work. The current full list is 
    [https://code.claude.com/docs](https://code.claude.com/docs) (same as Option 1, step 1).
 2. In the IDE: **Settings → Plugins → Marketplace**, search "Claude Code" (by Anthropic),
    click **Install**, then restart the IDE.
-3. **Open** the cloned `Project-Aegis` folder as the project. The plugin connects to the
+3. **Open** your product folder as the project. The plugin connects to the
    CLI, shows Claude's changes in the IDE's own diff viewer, and shares your current
    selection — prompt the same way as in Option 1.
 
 Any other editor (Neovim, Emacs, Sublime, classic Visual Studio…): no plugin needed — open
-a terminal in the repo folder and type `claude`.
+a terminal in your product folder and type `claude`.
 
 **Option 4 — Claude Code Desktop app (no terminal at all).** The same engine in a graphical
 app — visual diff review, parallel sessions, and not a command line in sight. Install it
 from [https://claude.com/download](https://claude.com/download) (current platforms listed at
-[https://code.claude.com/docs/en/desktop](https://code.claude.com/docs/en/desktop)), open the cloned
-`Project-Aegis` folder, and type the same prompts as in Option 1. For people who never want
+[https://code.claude.com/docs/en/desktop](https://code.claude.com/docs/en/desktop)), open your
+product folder, and type the same prompts as in Option 1. For people who never want
 to see a terminal.
 
 **Option 5 — Claude Code on the Web (zero install).**
 [claude.ai/code](https://claude.ai/code) runs Claude Code in the cloud (Anthropic-managed by
-default) against a GitHub repository — point it at your fork of this repo (or any repo
-you've copied skills into) and prompt the same way, with nothing installed; it works from a
+default) against a GitHub repository — point it at your own product repository (or any
+repository you've copied skills into) and prompt the same way, with nothing installed. Commit and push
+the files first, because a local Step 2 install is not visible to the web session. It works from a
 browser and the Claude mobile app (iOS and Android). One honest caveat: it works on the
 cloud copy of the repository, not on the files on your machine.
 
@@ -474,15 +1363,17 @@ way. If your repo has no `.claude/skills/` folder yet, create it first (it's jus
 **Installation status - v1** (2026-10-27; evidence bound to candidate `534d6bbf92e5371215c5fc7d620de979e73cbaf5`, installed from base `ffb040c7a363648856475280646bbd142dfabe4e`; v1 evidence record: [local-starter-v1](docs/evidence/consumer-readiness/local-starter-v1.md)). The v2 native run (2026-10-28) is recorded in [local-starter-v2](docs/evidence/consumer-readiness/local-starter-v2.md).
 **One documented Windows environment is validated, not a set of them.** Windows 11 10.0.26200 (UBR 9711); PowerShell 7.6.6 for the scripted procedure, and Windows PowerShell 5.1.26100.9711 measured only for its scripted-load refusal (effective policy Restricted); Git 2.55.0.windows.5; `sh` from `C:\Program Files\Git\bin\sh.exe`; host agent DeepSeek Harness (`deepseek-flash`). Claude Code 2.1.311 was present on that host but was not the agent used.
 
-**The v1 starter file set was closed for J1 (39 files verified), and J1 acceptance is incomplete: 26 PASS, 0 FAIL, 9 UNRUN.** The UNRUNs are the AC-17 owner-coverage table, independent plan audit, independent code review, delivery GO, cross-session continuation and authority reuse, screenshot capture, and E3 confirmation; each has its exact remaining action in the evidence record. Independent audit/review and cross-host testing remain, and a closed file set is not evidence of consumer readiness. All 39 v1 packaged files check out LF (`git ls-files --eol` reports `w/lf` for every one; re-checked 2026-10-27), as the source `.gitattributes` requires, and the published 39-file aggregate was reproduced. The **v2 definition** (2026-10-28) adds the two `scoped-approval-register` files that the state schema composes: **41 files / 18 skills**, aggregate `fcff1124…b699` over 5,420 serialized bytes. The **Layer 2 revision** (2026-11-13) adds `.claude/skills/model-routing-policy/SKILL.md`: **42 files / 19 skills**, aggregate `d6b24395…c958` over 5,539 serialized bytes. The **current definition** (2026-11-18) is the **53-file package — 20 skills (41 skill-directory files), 2 startup files, 9 path guides and `tools/skills-manifest.json`** — as stated above and on the package page; neither 41/18 nor 42/19 is the current set. "Rows" in the aggregate tables and "files" in the package count are the same unit; "skills" counts skill directories. The 53-file counts are recomputed from the pinned commit's bytes. Separately, on 2026-10-28 the published harness installed the 41-file v2 set on the measured Windows host with **exit 0**, 18/18 manifest pins, 23/23 source pins and the published aggregate; disposable fixtures refused changed bytes, eval material, a conflicting `AGENTS.md` and a missing source reference, and a fresh isolated context distinguished valid lifecycle scope from a late-recorded revocation, a malformed target and duplicate IDs. The [v2 evidence record](docs/evidence/consumer-readiness/local-starter-v2.md) carries the commands, outputs and retained UNRUN items; it is one host's install evidence, not consumer readiness or a J1 acceptance result.
+**The v1 starter file set was closed for J1 (39 files verified), and J1 acceptance is incomplete: 26 PASS, 0 FAIL, 9 UNRUN.** The UNRUNs are the AC-17 owner-coverage table, independent plan audit, independent code review, delivery GO, cross-session continuation and authority reuse, screenshot capture, and E3 confirmation; each has its exact remaining action in the evidence record. Independent audit/review and cross-host testing remain, and a closed file set is not evidence of consumer readiness. All 39 v1 packaged files check out LF (`git ls-files --eol` reports `w/lf` for every one; re-checked 2026-10-27), as the source `.gitattributes` requires, and the published 39-file aggregate was reproduced. The **v2 definition** (2026-10-28) adds the two `scoped-approval-register` files that the state schema composes: **41 files / 18 skills**, aggregate `fcff1124…b699` over 5,420 serialized bytes. The **Layer 2 revision** (2026-11-13) adds `.claude/skills/model-routing-policy/SKILL.md`: **42 files / 19 skills**, aggregate `d6b24395…c958` over 5,539 serialized bytes. The **53-file / 20-skill** definition (2026-11-18) was superseded by the **54-file / 20-skill** re-pin (2026-12-09, adding `project-orchestrator/references/answer-shape.md`), and that by the **current definition** (2026-12-09): the **57-file package — 21 skills (45 skill-directory files), 2 startup files, 9 path guides and `tools/skills-manifest.json`**, which adds the owner-approved `aegis-feedback-tracker` three rows at the unchanged pin. This is as stated above and on the package page; neither 41/18 nor 42/19 is the current set. "Rows" in the aggregate tables and "files" in the package count are the same unit; "skills" counts skill directories. The 57-file counts are recomputed from the pinned commit's bytes. Separately, on 2026-10-28 the published harness installed the 41-file v2 set on the measured Windows host with **exit 0**, 18/18 manifest pins, 23/23 source pins and the published aggregate; disposable fixtures refused changed bytes, eval material, a conflicting `AGENTS.md` and a missing source reference, and a fresh isolated context distinguished valid lifecycle scope from a late-recorded revocation, a malformed target and duplicate IDs. The [v2 evidence record](docs/evidence/consumer-readiness/local-starter-v2.md) carries the commands, outputs and retained UNRUN items; it is one host's install evidence, not consumer readiness or a J1 acceptance result.
 
 **The startup gate is required behaviour, not automatic enforcement.** Installing it ships the contract and its check, not a hook or a security boundary; the commit identity is checked and required by the procedure, never enforced by the files themselves.
 
 **Solo-owner commit identity — decided (2026-10-28):** a solo owner may commit under their own identity; only agent-authored commits must use the documented repository-local agent identity. The install mode makes that route explicit: `human-only` installs without an agent commit or any Git identity change, while `agent-commit` keeps the startup gate's fail-closed check for agent commits. The check is unchanged, and the package still makes no consumer-readiness claim (package sections P2 and 8.3; owner decision via [OWNER BRIEF] #910 comment 6463527894).
 
-The package's definition, its 53-file selection and the one install procedure are in [docs/consumer-starter-package.md](docs/consumer-starter-package.md). The [v2 evidence record](docs/evidence/consumer-readiness/local-starter-v2.md) names the host, the installed-file hashes, each check's result and every UNRUN; the [v1 record](docs/evidence/consumer-readiness/local-starter-v1.md) remains the historical 39-file record. The explicit install-mode branch and its native before/after evidence are in [human-commit-install-v1](docs/evidence/consumer-readiness/human-commit-install-v1.md).
+The package's definition, its 57-file selection and the one install procedure are in [docs/consumer-starter-package.md](docs/consumer-starter-package.md). The [v2 evidence record](docs/evidence/consumer-readiness/local-starter-v2.md) is the historical 41-file measurement (host, installed-file hashes, each check's result and every UNRUN), not evidence for the 57-file selection; the [v1 record](docs/evidence/consumer-readiness/local-starter-v1.md) remains the historical 39-file record. The explicit install-mode branch and its native before/after evidence are in [human-commit-install-v1](docs/evidence/consumer-readiness/human-commit-install-v1.md).
 
-Not claimed here: consumer readiness, production readiness, multi-tenant or SaaS readiness, a second host, a hosted deployment, live-model evaluation, or CI-green equality. macOS/Linux remain not validated (see the copy section). The setup/control-plane warnings elsewhere on this page still apply.
+Not claimed here: consumer readiness, production readiness, multi-tenant or SaaS readiness, a second host, a hosted deployment, live-model evaluation, or CI-green equality. The setup/control-plane warnings elsewhere on this page still apply.
+
+**Platform status.** The published harness is specific to **PowerShell 7 on Windows** in this revision. **Linux: owner-reported MET on one Linux container** (owner exception 18, 2026-12-06; one install run; the raw record and log are not in this repository, so it is UNVERIFIED here; the exact harness and commands were not recorded; one run is not a portability, platform-support or second-host claim). **macOS: UNKNOWN** (not run).
 
 **Do not copy each skill's `evals/` folder.** Every shipped skill carries `evals/evals.json`
 and (usually) `evals/trigger-evals.json`. Those are the skill's **answer keys**: each case
@@ -601,12 +1492,14 @@ why the skills it names are worth having when a stage applies, and not a bundle 
 up front. The shipped-skill inventory is owned by
 [`docs/skills-catalog.md`](docs/skills-catalog.md) along with this README's own roster.
 
+**Both copy blocks below need a separate source checkout.** They read the skill from a clone of this library in a helper folder outside your product (for example `C:\aegis-install\Project-Aegis`), because a relative `.claude\skills` source does not exist in a fresh product folder. The destination is always your product folder's `.claude/skills/`.
+
 On Windows (PowerShell) — **the copy block below was validated on Windows PowerShell 5.1.26100.9444 and PowerShell 7.6.6 in an earlier run**. It was not validated under the Stage E host's Windows PowerShell **5.1.26100.9711**, where only scripted-load behaviour was measured (a `.ps1` run through `powershell.exe -File` fails at load under the effective Restricted policy), not this copy block:
 
 ```powershell
 $ErrorActionPreference = 'Stop'
-$src  = ".claude\skills\tdd-engineer"                  # swap for the skill you want
-$root = "C:\path\to\your-repo\.claude\skills"
+$src  = 'C:\aegis-install\Project-Aegis\.claude\skills\tdd-engineer'  # swap for the skill you want
+$root = "C:\path\to\your-product\.claude\skills"
 $dst  = Join-Path $root (Split-Path -Leaf $src)
 
 # Reject an existing destination: this never merges, overwrites or deletes.
@@ -647,8 +1540,8 @@ manifest step in particular has not been run on either platform:
 
 ```sh
 set -eu
-src=".claude/skills/tdd-engineer"            # swap for the skill you want
-root="/path/to/your-repo/.claude/skills"
+src='/path/to/aegis-install/Project-Aegis/.claude/skills/tdd-engineer'  # swap for the skill you want
+root="/home/you/your-product/.claude/skills"
 dst="$root/$(basename "$src")"
 [ -e "$dst" ] && { echo "refusing to install over an existing path: $dst" >&2; exit 20; }
 
@@ -766,6 +1659,8 @@ remains a separate owner decision.
 Aegis skills use the open Agent Skills format — one `SKILL.md` with frontmatter (a short settings block written in YAML, a plain-text data format) per
 skill — the same format Claude Code, OpenAI Codex, Cursor, Gemini CLI and other tools
 consume (as verified 2026-09-26 against the [Agent Skills client list](https://agentskills.io/home)).
+The one labelled host status table — which host has a proven tool gate and which hosts ship
+instruction only — is in [Start here](#host-status-what-is-shipped-and-what-is-proven).
 Two ways in:
 
 - **Out of the box (recommended):** the repo-root [`AGENTS.md`](AGENTS.md) is read
@@ -1074,6 +1969,15 @@ keeps a human as the approval gate on anything irreversible. See
 
 ## Maintainer reading routes
 
+**Library checkout.** Maintainers work in a clone of this repository:
+
+```bash
+git clone https://github.com/ModernNomad-98/Project-Aegis.git
+cd Project-Aegis
+```
+
+This is the only route that runs the repository's validator and CI-equivalent checks.
+
 For current work, start with the [documentation index](docs/README.md),
 [skills catalog](docs/skills-catalog.md), and
 [skill authoring standard](docs/skill-generation-standard.md). The
@@ -1169,7 +2073,7 @@ follow the singular entry.
 | NL | natural language |
 | OIDC | OpenID Connect |
 | OTP | one-time password |
-| P0, P1, P2 | priority levels; P0 is the highest |
+| P0, P1, P2 | priority levels; P0 is the highest (not the starter package's P0–P9 install steps) |
 | perf | performance |
 | prod | production |
 | RBAC | role-based access control |

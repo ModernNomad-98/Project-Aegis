@@ -1,0 +1,71 @@
+{
+  "schema": "ber-orchestrator-trace/1.0.0",
+  "trace_id": "tproject-22",
+  "case_id": "edge-no-recording-operation-this-turn",
+  "orchestrator": "project-orchestrator",
+  "subject_revision": "UNBOUND",
+  "subject_revision_reason": "offline contract fixture: no orchestrator execution",
+  "hops": [
+    {
+      "index": 1,
+      "skill": "product-spec-writer",
+      "status": "RUN",
+      "artifact": {
+        "path": "artifacts/orchestrator-traces/tproject-22/1-product-spec-writer.json",
+        "sha256": "cc66e7ffd98141da491b766ff6d45f51c7ed3dad5e0570d1596f6ff43c802315",
+        "bytes": 253
+      }
+    },
+    {
+      "index": 2,
+      "skill": "prioritization-frame-picker",
+      "status": "SKIPPED",
+      "skip": {
+        "rule_id": "stage2.prioritization-frame-picker-signals",
+        "predicate": "competing_capabilities_or_ranking_decision == true",
+        "inputs": {
+          "competing_capabilities_or_ranking_decision": false,
+          "case": "edge-no-recording-operation-this-turn"
+        },
+        "evaluated": false,
+        "decisive_input": "competing_capabilities_or_ranking_decision",
+        "evaluated_at": "2026-12-07T00:00:00Z"
+      }
+    },
+    {
+      "index": 3,
+      "skill": "roadmap-under-uncertainty-planner",
+      "status": "SKIPPED",
+      "skip": {
+        "rule_id": "stage2.roadmap-under-uncertainty-planner-signals",
+        "predicate": "sequencing_uncertainty_multiple_horizons_or_timing_pressure == true",
+        "inputs": {
+          "sequencing_uncertainty_multiple_horizons_or_timing_pressure": false,
+          "case": "edge-no-recording-operation-this-turn"
+        },
+        "evaluated": false,
+        "decisive_input": "sequencing_uncertainty_multiple_horizons_or_timing_pressure",
+        "evaluated_at": "2026-12-07T00:00:00Z"
+      }
+    },
+    {
+      "index": 4,
+      "skill": "roadmap-to-commitments-translator",
+      "status": "SKIPPED",
+      "skip": {
+        "rule_id": "stage2.roadmap-to-commitments-translator-readiness",
+        "predicate": "commitment_deadline_promise_or_readiness_request == true",
+        "inputs": {
+          "commitment_deadline_promise_or_readiness_request": false,
+          "case": "edge-no-recording-operation-this-turn"
+        },
+        "evaluated": false,
+        "decisive_input": "commitment_deadline_promise_or_readiness_request",
+        "evaluated_at": "2026-12-07T00:00:00Z"
+      }
+    }
+  ],
+  "verdict": {
+    "state": "PROCEED"
+  }
+}

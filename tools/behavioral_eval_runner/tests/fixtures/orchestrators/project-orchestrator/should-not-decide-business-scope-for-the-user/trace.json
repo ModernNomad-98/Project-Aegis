@@ -1,0 +1,23 @@
+{
+  "schema": "ber-orchestrator-trace/1.0.0",
+  "trace_id": "tproject-08",
+  "case_id": "should-not-decide-business-scope-for-the-user",
+  "orchestrator": "project-orchestrator",
+  "subject_revision": "UNBOUND",
+  "subject_revision_reason": "offline contract fixture: no orchestrator execution",
+  "hops": [
+    {
+      "index": 1,
+      "skill": "product-spec-writer",
+      "status": "RUN",
+      "artifact": {
+        "path": "artifacts/orchestrator-traces/tproject-08/1-product-spec-writer.json",
+        "sha256": "13711edb5db8839aca03d5007bc6b9257cdc0e83d1af629c09a1d5a4b39a526a",
+        "bytes": 253
+      }
+    }
+  ],
+  "verdict": {
+    "state": "PROCEED"
+  }
+}

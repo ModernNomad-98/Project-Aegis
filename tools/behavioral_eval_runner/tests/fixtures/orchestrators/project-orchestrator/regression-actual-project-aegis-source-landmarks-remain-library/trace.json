@@ -1,0 +1,23 @@
+{
+  "schema": "ber-orchestrator-trace/1.0.0",
+  "trace_id": "tproject-45",
+  "case_id": "regression-actual-project-aegis-source-landmarks-remain-library",
+  "orchestrator": "project-orchestrator",
+  "subject_revision": "UNBOUND",
+  "subject_revision_reason": "offline contract fixture: no orchestrator execution",
+  "hops": [
+    {
+      "index": 1,
+      "skill": "agent-startup-context-gate",
+      "status": "RUN",
+      "artifact": {
+        "path": "artifacts/orchestrator-traces/tproject-45/1-agent-startup-context-gate.json",
+        "sha256": "606ddf47f5bebfcbba8802fab3b166a3c753a765ba985f96e9b1954b6ba4a236",
+        "bytes": 260
+      }
+    }
+  ],
+  "verdict": {
+    "state": "PROCEED"
+  }
+}

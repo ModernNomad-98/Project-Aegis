@@ -1,0 +1,39 @@
+{
+  "schema": "ber-orchestrator-trace/1.0.0",
+  "trace_id": "tproject-03",
+  "case_id": "edge-stage8-managed-platform-no-cloud-mapper",
+  "orchestrator": "project-orchestrator",
+  "subject_revision": "UNBOUND",
+  "subject_revision_reason": "offline contract fixture: no orchestrator execution",
+  "hops": [
+    {
+      "index": 1,
+      "skill": "cloud-architecture-decider",
+      "status": "RUN",
+      "artifact": {
+        "path": "artifacts/orchestrator-traces/tproject-03/1-cloud-architecture-decider.json",
+        "sha256": "45bd5b316da44ef0812fbb7079c60062abd3a601e287e6ef619f9b849c2bfbe9",
+        "bytes": 260
+      }
+    },
+    {
+      "index": 2,
+      "skill": "iac-reviewer",
+      "status": "SKIPPED",
+      "skip": {
+        "rule_id": "stage8.iac-reviewer-artifact-exists",
+        "predicate": "iac_or_config_as_code_artifact_exists == true",
+        "inputs": {
+          "iac_or_config_as_code_artifact_exists": false,
+          "case": "edge-stage8-managed-platform-no-cloud-mapper"
+        },
+        "evaluated": false,
+        "decisive_input": "iac_or_config_as_code_artifact_exists",
+        "evaluated_at": "2026-12-07T00:00:00Z"
+      }
+    }
+  ],
+  "verdict": {
+    "state": "PROCEED"
+  }
+}

@@ -1,0 +1,23 @@
+{
+  "schema": "ber-orchestrator-trace/1.0.0",
+  "trace_id": "tproject-55",
+  "case_id": "should-not-trigger-known-next-step-ui-extension",
+  "orchestrator": "project-orchestrator",
+  "subject_revision": "UNBOUND",
+  "subject_revision_reason": "offline contract fixture: no orchestrator execution",
+  "hops": [
+    {
+      "index": 1,
+      "skill": "frontend-architecture-mapper",
+      "status": "RUN",
+      "artifact": {
+        "path": "artifacts/orchestrator-traces/tproject-55/1-frontend-architecture-mapper.json",
+        "sha256": "ef9d0cc6da76f65b2c60aa4874e23f1d4fcbfa8a3622eda81f4ee1e0f5f97bac",
+        "bytes": 262
+      }
+    }
+  ],
+  "verdict": {
+    "state": "PROCEED"
+  }
+}

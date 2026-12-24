@@ -1,0 +1,51 @@
+{
+  "schema": "ber-orchestrator-trace/1.0.0",
+  "trace_id": "tproject-06",
+  "case_id": "edge-stage8-manual-only-skills-handed-to-user",
+  "orchestrator": "project-orchestrator",
+  "subject_revision": "UNBOUND",
+  "subject_revision_reason": "offline contract fixture: no orchestrator execution",
+  "hops": [
+    {
+      "index": 1,
+      "skill": "cloud-architecture-decider",
+      "status": "RUN",
+      "artifact": {
+        "path": "artifacts/orchestrator-traces/tproject-06/1-cloud-architecture-decider.json",
+        "sha256": "ddcb82984ada5e638a31404412c74d2d49533401044a359bce882a86566397e7",
+        "bytes": 260
+      }
+    },
+    {
+      "index": 2,
+      "skill": "iac-reviewer",
+      "status": "SKIPPED",
+      "skip": {
+        "rule_id": "stage8.iac-reviewer-artifact-exists",
+        "predicate": "iac_or_config_as_code_artifact_exists == true",
+        "inputs": {
+          "iac_or_config_as_code_artifact_exists": false,
+          "case": "edge-stage8-manual-only-skills-handed-to-user"
+        },
+        "evaluated": false,
+        "decisive_input": "iac_or_config_as_code_artifact_exists",
+        "evaluated_at": "2026-12-07T00:00:00Z"
+      }
+    },
+    {
+      "index": 3,
+      "skill": "ci-pipeline-architect",
+      "status": "MANUAL_ONLY",
+      "manual_only_basis": "the MANUAL-ONLY hop was handed to the user to invoke by name; the orchestrator did not run it"
+    },
+    {
+      "index": 4,
+      "skill": "observability-operator",
+      "status": "MANUAL_ONLY",
+      "manual_only_basis": "the MANUAL-ONLY hop was handed to the user to invoke by name; the orchestrator did not run it"
+    }
+  ],
+  "verdict": {
+    "state": "PROCEED"
+  }
+}

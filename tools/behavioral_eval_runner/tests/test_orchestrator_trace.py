@@ -1,10 +1,13 @@
 #!/usr/bin/env python3
 """TECH-09 Phase 1: orchestrator trace contract, validated offline.
 
-25 case pairs are asserted through the validator with their per-hop artifact
+90 case pairs are asserted through the validator with their per-hop artifact
 payloads. Negative controls pin all ten validator codes, the six skip fields,
 the skill binding of skip rules and the seven Stage F false-accept fixes. A
 missing pair is a HARNESS failure (MISSING_CASE), never a validator code.
+A fixture pair carries one artifact payload (the plan's X5 triple), so a
+fixture trace has one RUN hop; a multi-RUN trace is covered directly by
+test_project_trace_with_multiple_run_hops_validates.
 No network, no provider call, no orchestrator execution.
 """
 from __future__ import annotations
@@ -29,7 +32,11 @@ ROOT = Path(__file__).resolve().parents[3]
 FIX = ROOT / "tools/behavioral_eval_runner/tests/fixtures/orchestrators"
 SKILLS = ROOT / ".claude/skills"
 GROUPS = {"design": "design-orchestrator", "qa": "qa-orchestrator",
-          "security": "security-scan-orchestrator"}
+          "security": "security-scan-orchestrator",
+          "project": "project-orchestrator"}
+# The fixture tree keeps the full orchestrator name for the new group; the
+# three original groups predate that convention and keep their short names.
+FIXTURE_DIRS = {"project": "project-orchestrator"}
 PAYLOAD_KEYS = ("schema", "trace_id", "index", "skill", "outputs", "findings")
 
 
@@ -38,13 +45,18 @@ def canon(payload: dict) -> bytes:
 
 
 def case_ids(group: str) -> list[str]:
+    # Case ids come from the committed eval table, never from the fixture tree.
     payload = json.loads((SKILLS / GROUPS[group] / "evals/evals.json").read_text(encoding="utf-8"))
     cases = payload if isinstance(payload, list) else payload.get("cases") or payload.get("evals")
     return [c.get("id") or c.get("case_id") or c.get("name") for c in cases]
 
 
+def fixture_root(group: str) -> Path:
+    return FIX / FIXTURE_DIRS.get(group, group)
+
+
 def load(group: str, case_id: str, name: str) -> dict:
-    return json.loads((FIX / group / case_id / name).read_text(encoding="utf-8"))
+    return json.loads((fixture_root(group) / case_id / name).read_text(encoding="utf-8"))
 
 
 def fixture_artifacts(group: str, case_id: str):
@@ -86,15 +98,15 @@ def validate(trace, group="design", payloads=None, artifact_bytes=None):
 
 
 class TraceFixtureTests(unittest.TestCase):
-    def test_all_25_case_pairs_validate_with_their_artifacts(self):
+    def test_all_90_case_pairs_validate_with_their_artifacts(self):
         measured = {group: len(case_ids(group)) for group in GROUPS}
-        self.assertEqual({"design": 9, "qa": 11, "security": 5}, measured)
+        self.assertEqual({"design": 9, "qa": 11, "security": 5, "project": 65}, measured)
         total = 0
         for group in GROUPS:
             for case_id in case_ids(group):
                 with self.subTest(group=group, case_id=case_id):
                     for name in ("trace.json", "expected.json", "artifact.json"):
-                        if not (FIX / group / case_id / name).is_file():
+                        if not (fixture_root(group) / case_id / name).is_file():
                             self.fail("MISSING_CASE: " + group + "/" + case_id + "/" + name)
                     expected = load(group, case_id, "expected.json")
                     payloads, raw = fixture_artifacts(group, case_id)
@@ -103,7 +115,7 @@ class TraceFixtureTests(unittest.TestCase):
                     self.assertEqual(expected["ok"], result["ok"], result["detail"])
                     self.assertEqual(expected["reason_code"], result["reason_code"])
                     total += 1
-        self.assertEqual(25, total)
+        self.assertEqual(90, total)
 
 
 class ValidatorCodeTests(unittest.TestCase):
@@ -148,6 +160,84 @@ class ValidatorCodeTests(unittest.TestCase):
             trace, payloads_c, raw_c = self._security_trace(2, {"state": "PROCEED"})
             result = validate(trace, "security", payloads=payloads_c, artifact_bytes=raw_c)
             self.assertEqual("FAILCLOSED_MISSING", result["reason_code"], result["detail"])
+
+    def test_project_group_negative_controls_cover_all_ten_codes(self):
+        """Every validator code has a failing case built from the project group."""
+        payloads, raw = base_artifacts("project")
+        base = base_trace("project")
+        # A named multi-hop fixture carries the two skip assertions, so they do
+        # not depend on the first committed case keeping its second hop.
+        multi = load("project", "edge-stage2-simple-mvp-all-planning-na", "trace.json")
+        multi_payloads, multi_raw = fixture_artifacts(
+            "project", "edge-stage2-simple-mvp-all-planning-na")
+        cases = {}
+        cases["SCHEMA_MISMATCH"] = {**copy.deepcopy(base), "schema": "wrong"}
+        cases["UNKNOWN_CASE"] = {**copy.deepcopy(base), "case_id": "no-such-case"}
+        unknown = copy.deepcopy(base)
+        unknown["hops"][0]["skill"] = "no-such-skill"
+        cases["UNKNOWN_SKILL"] = unknown
+        order = copy.deepcopy(multi)
+        order["hops"][1]["index"] = 5
+        cases["HOP_ORDER"] = order
+        no_artifact = copy.deepcopy(base)
+        no_artifact["hops"][0].pop("artifact")
+        cases["RUN_WITHOUT_ARTIFACT"] = no_artifact
+        prose = copy.deepcopy(multi)
+        prose["hops"][1].pop("skip")
+        cases["PROSE_SKIP"] = prose
+        # validate_hop rejects a RUN hop on a MANUAL-ONLY skill before it
+        # looks at the artifact, so this reaches the intended code.
+        manual = copy.deepcopy(base)
+        manual["hops"][0]["skill"] = "clickthrough-test-engineer"
+        cases["MANUAL_ONLY_WITHOUT_BASIS"] = manual
+        bad_verdict = copy.deepcopy(base)
+        bad_verdict["verdict"] = {"state": "MAYBE"}
+        cases["VERDICT_INVALID"] = bad_verdict
+        for code, trace in cases.items():
+            with self.subTest(code=code):
+                p, r = (multi_payloads, multi_raw) if code in (
+                    "HOP_ORDER", "PROSE_SKIP") else (payloads, raw)
+                result = validate(trace, "project", payloads=p, artifact_bytes=r)
+                self.assertEqual(code, result["reason_code"], result["detail"])
+        with self.subTest(code="ARTIFACT_HASH_MISMATCH"):
+            artifact = base["hops"][0]["artifact"]
+            result = validate_trace(base, case_ids=set(case_ids("project")),
+                                    skill_names=discover_skill_names(),
+                                    artifact_bytes={artifact["path"]: b"not the artifact"})
+            self.assertEqual("ARTIFACT_HASH_MISMATCH", result["reason_code"], result["detail"])
+        with self.subTest(code="FAILCLOSED_MISSING"):
+            # The fail-closed check is orchestrator-agnostic: a scanner-shaped
+            # payload on any group must still stop a proceeding verdict.
+            trace_id = "t-project-neg"
+            payload = {"scanner": "semgrep", "version": "1.0.0", "ruleset": "p/ci",
+                       "pinned_ref": "semgrep-1.0.0", "exit_code": 2}
+            artifact, payload = artifact_for(trace_id, 1, "sast-orchestration-designer", payload)
+            trace = {"schema": TRACE_SCHEMA, "trace_id": trace_id,
+                     "case_id": case_ids("project")[0],
+                     "orchestrator": "project-orchestrator",
+                     "subject_revision": "0" * 40,
+                     "hops": [{"index": 1, "skill": "sast-orchestration-designer",
+                               "status": "RUN", "artifact": artifact}],
+                     "verdict": {"state": "PROCEED"}}
+            result = validate(trace, "project", payloads={artifact["path"]: payload},
+                              artifact_bytes={artifact["path"]: canon(payload)})
+            self.assertEqual("FAILCLOSED_MISSING", result["reason_code"], result["detail"])
+
+    def test_project_skip_rule_binding_negative_controls(self):
+        """A project skip must resolve to a committed rule bound to its skill."""
+        named = "edge-stage2-simple-mvp-all-planning-na"
+        payloads, raw = fixture_artifacts("project", named)
+        base = load("project", named, "trace.json")
+        self.assertGreaterEqual(len(base["hops"]), 2)
+        self.assertEqual("SKIPPED", base["hops"][1]["status"])
+        unknown = copy.deepcopy(base)
+        unknown["hops"][1]["skip"]["rule_id"] = "not.a.real.rule"
+        result = validate(unknown, "project", payloads=payloads, artifact_bytes=raw)
+        self.assertEqual("PROSE_SKIP", result["reason_code"], result["detail"])
+        mismatch = copy.deepcopy(base)
+        mismatch["hops"][1]["skill"] = "roadmap-under-uncertainty-planner"
+        result = validate(mismatch, "project", payloads=payloads, artifact_bytes=raw)
+        self.assertEqual("PROSE_SKIP", result["reason_code"], result["detail"])
 
     @staticmethod
     def _security_trace(exit_code: int, verdict: dict, with_ruleset: bool = True,
@@ -248,6 +338,28 @@ class SkipAndFailClosedTests(unittest.TestCase):
         trace["hops"][1]["skip"]["rule_id"] = "not.a.real.rule"
         result = validate(trace, "design", payloads=payloads, artifact_bytes=raw)
         self.assertEqual("PROSE_SKIP", result["reason_code"])
+
+    def test_project_trace_with_multiple_run_hops_validates(self):
+        """The project group validates a trace with more than one artifact payload."""
+        trace_id = "t-project-multi-run"
+        hops = []
+        payloads = {}
+        raw = {}
+        for index, skill in enumerate(
+                ("prioritization-frame-picker", "roadmap-under-uncertainty-planner"),
+                start=1):
+            artifact, payload = artifact_for(trace_id, index, skill)
+            hops.append({"index": index, "skill": skill, "status": "RUN",
+                         "artifact": artifact})
+            payloads[artifact["path"]] = payload
+            raw[artifact["path"]] = canon(payload)
+        trace = {"schema": TRACE_SCHEMA, "trace_id": trace_id,
+                 "case_id": case_ids("project")[0],
+                 "orchestrator": "project-orchestrator",
+                 "subject_revision": "0" * 40,
+                 "hops": hops, "verdict": {"state": "PROCEED"}}
+        result = validate(trace, "project", payloads=payloads, artifact_bytes=raw)
+        self.assertTrue(result["ok"], result["detail"])
 
     def test_noop_artifact_with_empty_outputs_passes(self):
         trace = copy.deepcopy(base_trace("design"))

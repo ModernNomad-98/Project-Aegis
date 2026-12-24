@@ -1,0 +1,23 @@
+{
+  "schema": "ber-orchestrator-trace/1.0.0",
+  "trace_id": "tproject-11",
+  "case_id": "should-not-trigger-unnamed-aegis-setup-phrase",
+  "orchestrator": "project-orchestrator",
+  "subject_revision": "UNBOUND",
+  "subject_revision_reason": "offline contract fixture: no orchestrator execution",
+  "hops": [
+    {
+      "index": 1,
+      "skill": "agent-startup-context-gate",
+      "status": "RUN",
+      "artifact": {
+        "path": "artifacts/orchestrator-traces/tproject-11/1-agent-startup-context-gate.json",
+        "sha256": "dbcf7de92c58cfd95a86b258da1e9777bb42e3fd05ddf468cceb63a5b397fb8c",
+        "bytes": 260
+      }
+    }
+  ],
+  "verdict": {
+    "state": "PROCEED"
+  }
+}

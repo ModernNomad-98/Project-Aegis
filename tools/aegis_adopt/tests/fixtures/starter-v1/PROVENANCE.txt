@@ -1,0 +1,26 @@
+Real starter-package v1 fixture provenance
+==========================================
+
+Source tree: C:/src/Project Aegis/_A/remediation/validation/consumer-v1
+(the v1 consumer install built in the v1 validation run; its record is
+identified in docs/evidence/consumer-readiness/local-starter-v1.md section 5).
+
+Source files, copied byte-for-byte to the decoded fixture bytes (no text
+translation):
+
+  consumer-install-record.md.fixture.b64  Base64 of 6,738 B; decoded sha256 31005b7b8b128ee4b800fb05d8e628056b44be460af4fc33a687b74846503f9a
+  AGENTS.md.fixture                       25,228 B  sha256 02628bd7a224ec8dbb1534baccbc18fe1f805b225f644d49b0003b1d42d862fc
+  CLAUDE.md.fixture                        2,687 B  sha256 760afd104f1b058cfe08dac6cf2648c5391eace1db5e7cd86ee7ed6cd8cafb6c
+
+The record is the unmodified published v1 receipt. It uses CRLF (61 CR and
+61 LF bytes). Its original bytes are stored as LF-only standard Base64 text
+in consumer-install-record.md.fixture.b64 so Git's line-ending normalization
+cannot alter them and no nested attribute override is needed; Base64 is an
+encoding, not privacy. The tests decode it strictly and assert the decoded
+length, SHA-256 and 61 CR bytes. The two startup files are LF-only and stored
+raw; their bytes are unchanged. They are the real v1 files the record's rows
+38 and 39 pin, so the fixture reproduces the startup-relevant part of the real
+v1 install, not a synthetic table.
+
+Derived cases in the test file remove exactly one of the two startup rows
+from a copy of these bytes; the source above is never modified.
