@@ -199,9 +199,13 @@ def render(bash_allowlist) -> bytes:
     one allow-bash line per entry, in order. It is total inside the G6/G11
     domain and partial outside it: an entry that is empty, is not a string, or
     contains a control character raises ProjectionError naming the entry index
-    (and the code point where one exists), and no bytes are produced. An entry
-    that is not encodable as UTF-8 is refused the same way, because G1 fixes the
-    encoding.
+    (and the code point where one exists), and no bytes are produced. The G11
+    control check runs first, so a string holding both a control and a
+    surrogate reports the control. An entry that survives that check but is not
+    encodable as UTF-8 raises ProjectionError naming the entry index and the
+    offending code point as *not UTF-8 encodable*, because G1 fixes the
+    encoding; that is an encoding refusal, not a forbidden-code-point (G11)
+    refusal.
     """
 
     entries = tuple(bash_allowlist)
@@ -218,7 +222,19 @@ def render(bash_allowlist) -> bytes:
         try:
             entry.encode("utf-8")
         except UnicodeEncodeError as error:
-            raise ProjectionError(index, ord(entry[error.start])) from None
+            # G11 already passed, so no control was rejected: G1 cannot encode
+            # this entry. Name the encoding failure, not the G11 remedy.
+            codepoint = ord(entry[error.start])
+            if 0xD800 <= codepoint <= 0xDFFF:
+                problem = (
+                    f"contains a lone surrogate U+{codepoint:04X}, "
+                    "which is not UTF-8 encodable"
+                )
+            else:
+                problem = (
+                    f"contains U+{codepoint:04X}, which is not UTF-8 encodable"
+                )
+            raise ProjectionError(index, codepoint, problem) from None
         lines.append(f"allow-bash {entry}")
     return ("\n".join(lines) + "\n").encode("utf-8")
 
@@ -339,14 +355,23 @@ def _target_parts(raw: str, cwd, repo, key: str = "path") -> list[str]:
 
     Windows ignores trailing U+0020 and U+002E in a name and treats ``name:stream``
     as the file ``name``. Matching the raw string therefore allows a target the
-    guard resolves and denies, so every component is normalized before matching.
-    Only a component that is exactly ``..`` is collapsed, by popping the preceding
-    component; one that would escape the root is dropped (B2). Any other component
-    whose Windows fold is empty or ``..`` names no safe comparison target, so it
-    is rejected with ``PathArgumentError`` rather than dropped or collapsed (B3):
-    dropping it would let a following ``..`` pop a component that is still in the
-    path. No I/O is performed: an 8.3 short name or a symlink/junction is still
-    not resolved, and that residue is a declared divergence in the delta doc.
+    guard resolves and denies, so every component is Windows-folded before
+    matching. Only a component that is exactly ``..`` is collapsed, by popping the
+    preceding component; one that would escape the root is dropped (B2). Any
+    other component whose Windows fold is empty or ``..`` names no safe
+    comparison target, so it is rejected with ``PathArgumentError`` rather than
+    dropped or collapsed (B3): dropping it would let a following ``..`` pop a
+    component that is still in the path.
+
+    The stream strip runs **after** that collapse, on the component the collapse
+    leaves last -- which is not the raw final component when the path ends in
+    ``..``: ``.env::$DATA/x/..`` names ``.env``. Stripping before the collapse
+    left ``.env::$data`` as the comparison target and allowed it. The exposed
+    base is then re-folded (trailing U+0020/U+002E) and re-validated, so
+    ``.env.::$DATA/x/..`` is the protected ``.env`` and ``::$DATA`` is still a
+    typed refusal; only then is the base case-folded. No I/O is performed: an
+    8.3 short name or a symlink/junction is still not resolved, and that residue
+    is a declared divergence in the delta doc.
     """
 
     target = Path(raw)
@@ -358,25 +383,33 @@ def _target_parts(raw: str, cwd, repo, key: str = "path") -> list[str]:
         relative = target
     text = relative.as_posix().replace("\\", "/")
     raw_parts = [part for part in text.split("/") if part not in ("", ".")]
-    parts: list[str] = []
-    for position, part in enumerate(raw_parts):
+    # (raw spelling, folded form) per surviving component, so the final target is
+    # the one the collapse leaves last and its raw text is still available.
+    survivors: list[tuple[str, str]] = []
+    for part in raw_parts:
         # B2/B3: only an exact '..' is parent navigation, as the guard's relpath
         # produces after resolution. A '..' that would escape the root is
         # dropped, not kept as a component that could defeat a parent test.
         if part == "..":
-            if parts:
-                parts.pop()
+            if survivors:
+                survivors.pop()
             continue
-        if position == len(raw_parts) - 1:
-            part = _strip_alternate_data_stream(part)
         folded = part.rstrip(" .")
         # B3: a component that folds to nothing or to '..' but is not exactly
         # '..' is ambiguous, not harmless. Dropping it would let the next '..'
         # pop a component still in the path, and collapsing it would treat a
         # literal name as navigation. Fail closed instead.
         if folded == "" or folded == "..":
-            raise PathArgumentError(key, component=raw_parts[position])
-        parts.append(folded.casefold())
+            raise PathArgumentError(key, component=part)
+        survivors.append((part, folded))
+    if not survivors:
+        return []
+    raw_final = survivors[-1][0]
+    base = _strip_alternate_data_stream(raw_final).rstrip(" .")
+    if base == "" or base == "..":
+        raise PathArgumentError(key, component=raw_final)
+    parts = [folded.casefold() for _, folded in survivors[:-1]]
+    parts.append(base.casefold())
     return parts
 
 

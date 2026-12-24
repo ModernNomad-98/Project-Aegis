@@ -17,8 +17,13 @@
 #      text, not the guard's token list; the port is the narrower predicate).
 #   3. fixed: deny git push and git merge regardless of the allow-list.
 #
+# Rule 1 also applies the built-in protected-path floor from
+# tools/aegis_guard/default-denied-paths.txt, the same single list the JSON
+# guard loads and the ps1 port reads.
+#
 # No commit, merge, installer, network or repository file-writing action is
-# performed.  The script reads stdin and the line file, spools both into a
+# performed.  The script reads stdin, the line file and the shared floor,
+# spools the input and line file into a
 # private per-invocation temporary directory, and removes that directory on
 # exit; it spawns only POSIX text tools.
 
@@ -31,6 +36,19 @@ umask 077
 VERSION_TOKEN='aegis-policy-line/1'
 MAX_STDIN_BYTES=8388608
 TAB=$(printf '\t')
+
+# Windows/MSYS host classification shared by the early argv guard and resolve_path.
+# The marker is independent of uname and cygpath; a POSIX-layer shell that ships
+# cygpath is a Windows environment too.
+rp_host_is_windows() {
+    case "$(uname -s 2>/dev/null || :)" in
+        MINGW*|MSYS*|CYGWIN*) return 0 ;;
+    esac
+    if [ "${OS:-}" = "Windows_NT" ]; then
+        return 0
+    fi
+    command -v cygpath >/dev/null 2>&1
+}
 
 # Strict UTF-8 validation with a byte state machine.  od is POSIX and always
 # present; iconv is optional, and glibc's conversion accepts obsolete five-byte
@@ -144,6 +162,25 @@ while [ $# -gt 0 ]; do
 done
 if [ -z "$LINES_PATH" ]; then write_error 'aegis_guard: --lines is required'; fi
 if [ -z "$REPO_PATH" ]; then write_error 'aegis_guard: --repo is required'; fi
+
+# The Windows host test controls both the early drive-relative argument guard
+# and the path resolver.  It must run before the line policy is spooled: a
+# drive-relative --lines names a per-drive process directory this guard cannot
+# bind, and on Git/MSYS it is otherwise read or rejected under the wrong name.
+RP_WINDOWS_HOST=0
+if rp_host_is_windows; then
+    RP_WINDOWS_HOST=1
+fi
+if [ "$RP_WINDOWS_HOST" -eq 1 ]; then
+    rp_early_lines=$(printf '%s' "$LINES_PATH" | tr '\\' '/') || {
+        write_error 'aegis_guard: cannot normalise the line policy path'
+    }
+    case "$rp_early_lines" in
+        [A-Za-z]:|[A-Za-z]:[!/]*)
+            write_error "aegis_guard: drive-relative line policy path is not supported: $LINES_PATH"
+            ;;
+    esac
+fi
 
 # ---------------------------------------------------------------------------
 # stdin: one UTF-8 JSON object, read once, capped at 8 MiB
@@ -667,8 +704,283 @@ if command -v realpath >/dev/null 2>&1; then
     fi
 fi
 RP_RESOLVED=''
+# Windows 8.3 short names: MSYS realpath preserves the short spelling, so
+# ".claude/SETTIN~1.JSO" would be compared literally and the protected file's
+# alias would be allowed.  The class is not limited to one alias shape: a real
+# NTFS alias can carry a tilde in its 1-3 character extension (ENV~1.~~X) or a
+# second tilde in its short base (ENVA~B~1.C), and neither is inside a fixed
+# "8.3-shaped" grammar.  The decision must therefore not depend on the
+# spelling's shape at all.  On a Windows/MSYS host every path is converted
+# through cygpath -w -l unconditionally before the protected comparison, and
+# the returned long spelling is what is compared.  The host test runs first, so
+# a pure POSIX host spawns neither cygpath nor the proof tools.
+#
+# A missing, failing or non-expanding cygpath is a resolution failure (fail
+# closed), and so is a result that still looks like a short alias and therefore
+# cannot be proven long.  The request spelling is never compared literally.
+# RP_WINDOWS_HOST is classified once before the early argv guard; the same
+# value is used here and by every later host-resolution branch.  The early
+# classification is independent of uname and cygpath for the same fail-closed
+# reason: a minimal MSYS shell whose PATH lacks both is still Windows.
+# Windows names the same object with or without a trailing dot or space on a
+# component, and an alternate-data-stream suffix (`:name`) on the final
+# component does not change the file.  Normalise those before the host
+# conversion so a spelling trick cannot skip it.  Sets RP_SPELLING; a missing
+# tr/awk is a resolution failure (fail closed).
+rp_normalize_spelling() {
+    RP_SPELLING=''
+    if ! command -v awk >/dev/null 2>&1; then
+        return 1
+    fi
+    rp_norm=$(printf '%s\n' "$1" | awk '
+        {
+            gsub(/\\/, "/", $0)
+            n = split($0, part, "/")
+            out = ""
+            for (i = 1; i <= n; i++) {
+                name = part[i]
+                # Traversal components are navigation, not names whose
+                # trailing dots are insignificant.  Deleting "." or ".."
+                # rewrote config/../config/policy.lines into a different
+                # path before the host resolved it.
+                if (name != "" && name != "." && name != "..") {
+                    if (i == n) sub(/:.*$/, "", name)
+                    folded = name
+                    sub(/[ .]+$/, "", folded)
+                    # A non-empty component Windows folds to nothing (for
+                    # example "...." or " ") names no safe comparison target.
+                    # Fail closed: dropping it would let a following ".."
+                    # pop a component still in the path.  An empty component
+                    # is only a repeated separator and stays empty.
+                    if (folded == "" || folded == "..") exit 2
+                    name = folded
+                }
+                out = out (i > 1 ? "/" : "") name
+            }
+            print out
+        }') || return 1
+    RP_SPELLING=$rp_norm
+    return 0
+}
+# A non-Windows shell can still name files on a Windows-backed filesystem:
+# WSL (and other 9p hosts) expose a Windows drive through a POSIX mount such
+# as /mnt/c.  The NTFS 8.3 names resolve there, but there is no cygpath and
+# uname is Linux, so RP_WINDOWS_HOST is 0 and the host long-name conversion
+# above never runs.  Letting such a spelling fall through to the literal
+# comparison allows an 8.3 alias of a protected file (for example ENV~1 for
+# .env).  Classify the mount the path is actually on and never silently skip
+# expansion: when no host long-name API is available, rp_prove_long_spelling
+# below fails closed on any component whose 8.3 status cannot be disproved.
+RP_WINMOUNT=0
+rp_windows_mount() {
+    RP_WINMOUNT=0
+    # A Windows/MSYS/Cygwin host already takes the cygpath path in
+    # resolve_path, so only a POSIX-classified shell needs this extra probe.
+    [ "$RP_WINDOWS_HOST" -eq 0 ] || return 0
+    command -v stat >/dev/null 2>&1 || return 0
+    rp_wm_probe=$1
+    [ -n "$rp_wm_probe" ] || return 0
+    # Anchor a relative spelling and back up to the deepest existing
+    # component: a mount is a property of the filesystem the existing ancestor
+    # lives on, and a write target that does not exist yet shares it.
+    case "$rp_wm_probe" in
+        /*) ;;
+        *) rp_wm_probe=$PWD/$rp_wm_probe ;;
+    esac
+    while [ ! -e "$rp_wm_probe" ] && [ ! -L "$rp_wm_probe" ]; do
+        rp_wm_leaf=${rp_wm_probe##*/}
+        rp_wm_parent=${rp_wm_probe%/*}
+        if [ -z "$rp_wm_leaf" ] || [ -z "$rp_wm_parent" ] ||
+            [ "$rp_wm_parent" = "$rp_wm_probe" ]; then
+            return 0
+        fi
+        rp_wm_probe=$rp_wm_parent
+    done
+    rp_wm_type=$(stat -f -c '%T' -- "$rp_wm_probe" 2>/dev/null) || return 0
+    rp_wm_type=$(printf '%s' "$rp_wm_type" | tr '[:upper:]' '[:lower:]')
+    case "$rp_wm_type" in
+        v9fs|9p|drvfs|*9p*|*drvfs*) RP_WINMOUNT=1 ;;
+    esac
+    return 0
+}
+# True when NAME is a real directory entry of PARENT, not merely a spelling
+# the filesystem resolves to one of them.  On DrvFs, readdir returns the long
+# names only: an 8.3 alias opens the file but is not a member of this set,
+# while a genuine long name that happens to contain '~' is.  This is why a
+# character-shape test is not the decision here.  Globbing is disabled for
+# the whole port, so re-enable it only inside this subshell, with the verified
+# parent quoted; the final comparison is literal string equality.
+rp_has_exact_entry() {
+    rp_he_parent=$1
+    rp_he_name=$2
+    [ -n "$rp_he_name" ] || return 1
+    case "$rp_he_name" in
+        .|..) return 1 ;;
+    esac
+    # Drop a trailing slash (but keep root as the empty prefix) so the
+    # patterns below enumerate the directory rather than an odd "//" spelling.
+    case "$rp_he_parent" in
+        /) rp_he_parent='' ;;
+        */) rp_he_parent=${rp_he_parent%/} ;;
+    esac
+    (
+        set +f
+        for rp_he_entry in "$rp_he_parent"/* "$rp_he_parent"/.[!.]* "$rp_he_parent"/..?*; do
+            [ -e "$rp_he_entry" ] || [ -L "$rp_he_entry" ] || continue
+            if [ "${rp_he_entry##*/}" = "$rp_he_name" ]; then
+                exit 0
+            fi
+        done
+        exit 1
+    )
+}
+# Fail-closed long-name proof for a Windows-backed mount whose host has no
+# long-name expansion tool.  A component with no tilde cannot be an 8.3 short
+# name, because a generated NTFS alias always carries one (the same property
+# rp_expand_long relies on).  Every component with a tilde must be a real
+# directory entry of its parent; an alias spelling is not, so an unprovable
+# spelling is a resolution failure rather than a literal comparison.  The
+# proof deliberately does not depend on the alias's shape: ENV~1, ENV~1.LOC,
+# ENV~1.~~X and a base-multitilde form are all refused by the same check.
+rp_prove_long_spelling() {
+    rp_pls_path=$1
+    case "$rp_pls_path" in
+        /*) ;;
+        *) return 1 ;;
+    esac
+    rp_pls_rest=${rp_pls_path#/}
+    rp_pls_prefix=''
+    while [ -n "$rp_pls_rest" ]; do
+        rp_pls_comp=${rp_pls_rest%%/*}
+        case "$rp_pls_rest" in
+            */*) rp_pls_rest=${rp_pls_rest#*/} ;;
+            *) rp_pls_rest='' ;;
+        esac
+        [ -n "$rp_pls_comp" ] || continue
+        rp_pls_prefix=$rp_pls_prefix/$rp_pls_comp
+        case "$rp_pls_comp" in
+            *~*)
+                rp_pls_parent=${rp_pls_prefix%/*}
+                [ -n "$rp_pls_parent" ] || rp_pls_parent=/
+                if ! rp_has_exact_entry "$rp_pls_parent" "$rp_pls_comp"; then
+                    return 1
+                fi
+                ;;
+        esac
+    done
+    return 0
+}
+# rp_expand_long sets RP_EXPANDED from cygpath's host long-name conversion and
+# proves the returned spelling.  The proof is the host round trip: the short
+# form of the returned long spelling is converted back to a long form, and the
+# two long spellings must be identical.  A long spelling is a fixed point; a
+# spelling that still contains a short component is not, so both class-A alias
+# shapes are refused without any shape grammar.  A missing or failing cygpath,
+# a failed proof, or a path that does not exist fails closed: a non-existent
+# component has no alias, but it still has to be appended to a proven existing
+# prefix, never compared on its own.
+rp_expand_long() {
+    RP_EXPANDED=''
+    command -v cygpath >/dev/null 2>&1 || return 1
+    # Fold separators and reject drive-relative spellings before the ADS rule
+    # in rp_normalize_spelling can consume the drive colon (C:foo / C: would
+    # otherwise become C and resolve as a different file in the process cwd).
+    rp_folded=$(printf '%s' "$1" | tr '\\' '/') || return 1
+    case "$rp_folded" in
+        [A-Za-z]:|[A-Za-z]:[!/]*) return 1 ;;
+    esac
+    if ! rp_normalize_spelling "$1"; then
+        return 1
+    fi
+    [ -n "$RP_SPELLING" ] || return 1
+    # A drive-relative spelling names a per-drive process directory this guard
+    # cannot bind; reject it here for callers that did not reject it earlier.
+    case "$RP_SPELLING" in
+        [A-Za-z]:|[A-Za-z]:[!/]*) return 1 ;;
+    esac
+    rp_probe=$RP_SPELLING
+    rp_remainder=''
+    while [ ! -e "$rp_probe" ] && [ ! -L "$rp_probe" ]; do
+        rp_leaf=${rp_probe##*/}
+        rp_parent=${rp_probe%/*}
+        # A drive-absolute path's parent stops at the drive root.  "C:" is the
+        # per-drive process directory, not the root; keep the separator so an
+        # existing C:/ can be proven and the missing remainder appended to it.
+        # The F2 drive-relative class is rejected above, before this walk.
+        case "$rp_parent" in
+            [A-Za-z]:) rp_parent=$rp_parent/ ;;
+        esac
+        if [ -z "$rp_leaf" ] || [ -z "$rp_parent" ] || [ "$rp_parent" = "$rp_probe" ]; then
+            return 1
+        fi
+        rp_remainder=$rp_leaf${rp_remainder:+/$rp_remainder}
+        rp_probe=$rp_parent
+    done
+    # cygpath converts absolute spellings only; a relative probe would be
+    # returned unchanged and could never be proven.  Anchor it to the process
+    # working directory before asking the host to expand it.
+    rp_probe_abs=$rp_probe
+    case "$rp_probe_abs" in
+        /*|[A-Za-z]:/*) ;;
+        *) rp_probe_abs=$PWD/$rp_probe_abs ;;
+    esac
+    rp_win=$(cygpath -w -l -- "$rp_probe_abs" 2>/dev/null) || return 1
+    [ -n "$rp_win" ] || return 1
+    # A cygpath that exits 0 and returns its argument unchanged has not
+    # converted the spelling.  Input/output equality is not proof of a long
+    # name: the unchanged argument can still be a short alias, and a round
+    # trip that only feeds that same value back to the fake proves nothing.
+    [ "$rp_win" != "$rp_probe_abs" ] || return 1
+    # A component with no tilde cannot be an 8.3 alias, so it is already long.
+    # A component with a tilde is proven by the host round trip below; that is
+    # the only place a short spelling can survive, and the proof never depends
+    # on the spelling's shape.
+    case "$rp_win" in
+        *~*)
+            rp_short=$(cygpath -w -s -- "$rp_win" 2>/dev/null) || return 1
+            [ -n "$rp_short" ] || return 1
+            rp_round=$(cygpath -w -l -- "$rp_short" 2>/dev/null) || return 1
+            [ -n "$rp_round" ] || return 1
+            rp_win_fold=$(printf '%s' "$rp_win" | tr '[:upper:]' '[:lower:]') || return 1
+            rp_round_fold=$(printf '%s' "$rp_round" | tr '[:upper:]' '[:lower:]') || return 1
+            [ "$rp_win_fold" = "$rp_round_fold" ] || return 1
+            ;;
+    esac
+    rp_unix=$(cygpath -u -- "$rp_win" 2>/dev/null) || return 1
+    [ -n "$rp_unix" ] || return 1
+    if [ -n "$rp_remainder" ]; then
+        RP_EXPANDED=$rp_unix/$rp_remainder
+    else
+        RP_EXPANDED=$rp_unix
+    fi
+    return 0
+}
 resolve_path() {
     RP_RESOLVED=''
+    if [ "$#" -ne 1 ]; then
+        # The callers pass exactly one path; silently dropping extra arguments
+        # could hide the path that is actually resolved.
+        return 1
+    fi
+    rp_input=$1
+    if [ "$RP_WINDOWS_HOST" -eq 1 ]; then
+        # Unconditional: the shape of the spelling never decides.  Every path
+        # is converted through the host long-name API, and a path the host
+        # cannot prove long is a typed resolution failure, not a literal
+        # comparison.
+        if ! rp_expand_long "$rp_input"; then
+            return 1
+        fi
+        rp_input=$RP_EXPANDED
+    else
+        # A POSIX host can still name a Windows-backed target (WSL 9p/DrvFs).
+        # Classify the request's mount, but never normalize the POSIX request
+        # spelling: a trailing dot, trailing space or "::DATA" is part of the
+        # name on POSIX, so rewriting it can check a different object than the
+        # caller opens.  The resolved path is classified and proved below.
+        rp_windows_mount "$rp_input"
+    fi
+    set -- "$rp_input"
     if ! command -v realpath >/dev/null 2>&1; then
         return 1
     fi
@@ -770,6 +1082,30 @@ resolve_path() {
         [A-Za-z]:/*) ;;
         *) RP_RESOLVED=''; return 1 ;;
     esac
+    if [ "$RP_WINDOWS_HOST" -eq 0 ]; then
+        # A path that starts on an ordinary filesystem can resolve through a
+        # symlink onto a Windows-backed mount (for example ext4 -> /mnt/c).
+        # Classify the physically resolved mount as well as the original
+        # spelling: the proof below must not be skipped because only the
+        # request's pre-resolution mount was non-9p.  Keep the original
+        # classification in its own variable; rp_windows_mount rewrites
+        # RP_WINMOUNT.
+        rp_winmount_input=$RP_WINMOUNT
+        rp_windows_mount "$RP_RESOLVED"
+        rp_winmount_resolved=$RP_WINMOUNT
+        RP_WINMOUNT=$rp_winmount_input
+        if [ "$rp_winmount_input" -eq 1 ] || [ "$rp_winmount_resolved" -eq 1 ]; then
+            # The Windows-backed mount could still name an 8.3 alias after
+            # realpath (realpath does not canonicalise a short name).  Refuse
+            # any spelling whose long-name status cannot be proven; ordinary
+            # paths, including genuine long names that contain a tilde, still
+            # resolve.
+            if ! rp_prove_long_spelling "$RP_RESOLVED"; then
+                RP_RESOLVED=''
+                return 1
+            fi
+        fi
+    fi
     return 0
 }
 resolve_required() {
@@ -786,14 +1122,37 @@ fi
 if [ "$CWD_KIND" = "missing" ] || [ "$CWD_KIND" = "null" ] || [ -z "$CWD_VAL" ]; then
     CWD_REAL=$REPO_REAL
 else
-    # The guard contract folds Windows separators before matching, and the
-    # oracle does the same before it splits a path.  A cwd spelled with
-    # backslashes must resolve to the same components, or a relative
-    # file_path under "sub\.claude" cannot reach the parent-name check.
+    # The oracle folds Windows separators before matching, and a Windows host
+    # resolves cwd in that folded form.  On a POSIX host a backslash is an
+    # ordinary name character, so the raw cwd spelling is what the caller uses
+    # and must be resolved; the fold remains for the F2 check below.
     CWD_SPELLING=$(printf '%s' "$CWD_VAL" | tr '\\' '/')
+    # F2: a drive-relative payload cwd names a per-drive process directory the
+    # payload cannot bind.  Reject it before it is joined to the repository or
+    # compared as a rooted path.
     case "$CWD_SPELLING" in
-        /*|[A-Za-z]:/*) resolve_required "$CWD_SPELLING"; CWD_REAL=$RP_RESOLVED ;;
-        *) resolve_required "$REPO_REAL/$CWD_SPELLING"; CWD_REAL=$RP_RESOLVED ;;
+        [A-Za-z]:|[A-Za-z]:[!/]*)
+            write_error "aegis_guard: drive-relative payload cwd is not supported: $CWD_VAL"
+            ;;
+    esac
+    cwd_resolve=$CWD_SPELLING
+    if [ "$RP_WINDOWS_HOST" -eq 0 ]; then
+        cwd_resolve=$CWD_VAL
+    fi
+    # On POSIX a spelling such as C:/caller is a relative name under the
+    # repository, not drive-absolute; only a leading slash is absolute.  A
+    # Windows host keeps the drive-absolute arm.  F2 above already rejected
+    # C: and C:name on both hosts.
+    case "$cwd_resolve" in
+        /*) resolve_required "$cwd_resolve"; CWD_REAL=$RP_RESOLVED ;;
+        [A-Za-z]:/*)
+            if [ "$RP_WINDOWS_HOST" -eq 1 ]; then
+                resolve_required "$cwd_resolve"; CWD_REAL=$RP_RESOLVED
+            else
+                resolve_required "$REPO_REAL/$cwd_resolve"; CWD_REAL=$RP_RESOLVED
+            fi
+            ;;
+        *) resolve_required "$REPO_REAL/$cwd_resolve"; CWD_REAL=$RP_RESOLVED ;;
     esac
 fi
 
@@ -868,9 +1227,127 @@ if [ ${#SHA} -ne 64 ]; then
 fi
 
 # ---------------------------------------------------------------------------
-# rule 1: protect-path on the resolved target
+# the built-in protected-path floor
+#
+# One list is shared with the JSON guard and the ps1 port:
+# tools/aegis_guard/default-denied-paths.txt, beside the guard module.  The
+# ports are registered by path from the Aegis tree, so that module is a sibling
+# of this script's directory.  The list is parsed once before the rules run
+# and applied to the same folded components as the fixed protect-path
+# constants.  A missing, unreadable, empty or unrecognised list is a typed
+# error, never an empty floor: an empty floor would allow every credential
+# path again.
 # ---------------------------------------------------------------------------
 
+FLOOR_STATE=0
+FLOOR_ERROR=''
+FLOOR_ENTRIES=''
+FLOOR_CR=$(printf '\r')
+
+load_floor() {
+    if [ "$FLOOR_STATE" -ne 0 ]; then
+        return 0
+    fi
+    FLOOR_STATE=2
+    floor_dir=$0
+    # Git for Windows gives the script a Windows spelling (C:\\...), so
+    # normalise the separator before taking the directory component.
+    case "$floor_dir" in
+        *\\*) floor_dir=$(printf '%s' "$floor_dir" | tr '\\' '/') || {
+            FLOOR_ERROR='aegis_guard: cannot normalise the protected-path floor directory'
+            return 0
+        } ;;
+    esac
+    case "$floor_dir" in
+        */*) floor_dir=${floor_dir%/*} ;;
+        *) floor_dir=. ;;
+    esac
+    if ! floor_dir=$(CDPATH= cd -- "$floor_dir" 2>/dev/null && pwd -P); then
+        FLOOR_ERROR='aegis_guard: cannot locate the protected-path floor'
+        return 0
+    fi
+    floor_path=$floor_dir/../aegis_guard/default-denied-paths.txt
+    if [ ! -f "$floor_path" ] || [ ! -r "$floor_path" ]; then
+        FLOOR_ERROR="aegis_guard: protected-path floor not found: $floor_path"
+        return 0
+    fi
+    floor_count=0
+    while IFS= read -r floor_line || [ -n "$floor_line" ]; do
+        case "$floor_line" in
+            *"$FLOOR_CR"*) floor_line=${floor_line%"$FLOOR_CR"} ;;
+        esac
+        case "$floor_line" in
+            ''|'#'*) continue ;;
+            *"$FLOOR_CR"*)
+                FLOOR_ERROR='aegis_guard: protected-path floor has an interior CR'
+                return 0
+                ;;
+            *[!A-Za-z0-9._/*?-]*)
+                FLOOR_ERROR="aegis_guard: unsupported protected-path floor entry: $floor_line"
+                return 0
+                ;;
+            *[A-Z]*)
+                FLOOR_ERROR="aegis_guard: protected-path floor entries must be lowercase: $floor_line"
+                return 0
+                ;;
+        esac
+        case "$floor_line" in
+            '**/'*'/**')
+                floor_value=${floor_line#'**/'}
+                floor_value=${floor_value%'/**'}
+                case "$floor_value" in
+                    ''|*/*)
+                        FLOOR_ERROR="aegis_guard: unsupported protected-path floor entry: $floor_line"
+                        return 0
+                        ;;
+                esac
+                FLOOR_ENTRIES=$FLOOR_ENTRIES"C:$floor_value"
+                FLOOR_ENTRIES=$FLOOR_ENTRIES'
+'
+                ;;
+            '**/'*)
+                floor_value=${floor_line#'**/'}
+                case "$floor_value" in
+                    ''|*/*)
+                        FLOOR_ERROR="aegis_guard: unsupported protected-path floor entry: $floor_line"
+                        return 0
+                        ;;
+                esac
+                FLOOR_ENTRIES=$FLOOR_ENTRIES"F:$floor_value"
+                FLOOR_ENTRIES=$FLOOR_ENTRIES'
+'
+                ;;
+            */*)
+                FLOOR_ERROR="aegis_guard: unsupported protected-path floor entry: $floor_line"
+                return 0
+                ;;
+            *)
+                FLOOR_ENTRIES=$FLOOR_ENTRIES"C:$floor_line"
+                FLOOR_ENTRIES=$FLOOR_ENTRIES'
+'
+                ;;
+        esac
+        floor_count=$((floor_count + 1))
+    done < "$floor_path"
+    if [ "$floor_count" -eq 0 ]; then
+        FLOOR_ERROR="aegis_guard: protected-path floor is empty: $floor_path"
+        return 0
+    fi
+    FLOOR_STATE=1
+    return 0
+}
+
+# The floor is mandatory: a port that cannot read its own protected-path list
+# must not decide a path, so a load failure is the typed error object (exit 2)
+# before any rule runs, exactly as an unreadable line policy is.
+load_floor
+if [ "$FLOOR_STATE" -eq 2 ]; then
+    write_error "$FLOOR_ERROR"
+fi
+
+# ---------------------------------------------------------------------------
+# rule 1: protect-path on the resolved target
+# ---------------------------------------------------------------------------
 CP_PROBLEM=''
 check_path() {
     cp_key=$1
@@ -888,15 +1365,62 @@ check_path() {
             write_error "aegis_guard: argument '$cp_key' must not contain control characters"
             ;;
     esac
-    # The guard matches components after folding "\" to "/", and the oracle
-    # does the same before it splits the path.  A backslash spelling therefore
-    # names the same target as its slash spelling; resolving it literally would
-    # hide ".claude\settings.json" behind one component and skip the check.
-    # A drive-absolute or UNC spelling is absolute after the fold.
+    # The oracle folds "\" to "/" for its protected-name split, and a Windows
+    # host also resolves the folded spelling.  On a POSIX host a backslash is
+    # an ordinary name character: resolve the raw spelling, then fold it only
+    # for the protected-name comparison.  A drive-absolute or UNC spelling is
+    # absolute after the fold.
     cp_spelling=$(printf '%s' "$cp_raw" | tr '\\' '/')
+    # F2: a drive-relative spelling (C:, C:name, C:..\name) names a target on
+    # the per-drive process current directory, which the hook payload cannot
+    # bind.  After the backslash fold the class is ^[A-Za-z]:($|[^/]).  Reject
+    # it before joining, so the drive colon is never consumed by the ADS rule.
     case "$cp_spelling" in
-        /*|[A-Za-z]:/*) cp_candidate=$cp_spelling ;;
-        *) cp_candidate=$CWD_REAL/$cp_spelling ;;
+        [A-Za-z]:|[A-Za-z]:[!/]*)
+            write_error "aegis_guard: drive-relative path is not supported for $cp_key: $cp_raw"
+            ;;
+    esac
+    # A component Windows folds to nothing or to ".." is ambiguous: it names
+    # no safe comparison target, and dropping it would let a following ".."
+    # pop a component still in the path.  Exact ".." is navigation and is
+    # kept for the host resolver; ambiguous components are denied fail closed.
+    cp_scan_i=0
+    cp_scan_n=0
+    old_ifs=$IFS
+    IFS=/
+    set -- $cp_spelling
+    IFS=$old_ifs
+    cp_scan_n=$#
+    for cp_check in "$@"; do
+        cp_scan_i=$((cp_scan_i + 1))
+        [ -z "$cp_check" ] && continue
+        [ "$cp_check" = "." ] && continue
+        [ "$cp_check" = ".." ] && continue
+        if [ "$cp_scan_i" -eq "$cp_scan_n" ]; then
+            cp_check=${cp_check%%:*}
+        fi
+        cp_check_trim=$(printf '%s' "$cp_check" | sed 's/[ .]*$//')
+        if [ -z "$cp_check_trim" ] || [ "$cp_check_trim" = ".." ]; then
+            CP_PROBLEM="ambiguous path component for $cp_key: $cp_raw"
+            return 0
+        fi
+    done
+    cp_resolve=$cp_spelling
+    if [ "$RP_WINDOWS_HOST" -eq 0 ]; then
+        cp_resolve=$cp_raw
+    fi
+    # On POSIX a drive-form spelling such as C:/target is relative to the
+    # payload cwd, not drive-absolute; a Windows host keeps the drive arm.
+    case "$cp_resolve" in
+        /*) cp_candidate=$cp_resolve ;;
+        [A-Za-z]:/*)
+            if [ "$RP_WINDOWS_HOST" -eq 1 ]; then
+                cp_candidate=$cp_resolve
+            else
+                cp_candidate=$CWD_REAL/$cp_resolve
+            fi
+            ;;
+        *) cp_candidate=$CWD_REAL/$cp_resolve ;;
     esac
     if ! resolve_path "$cp_candidate"; then
         write_error "aegis_guard: cannot resolve path for $cp_key: $cp_raw"
@@ -923,13 +1447,17 @@ check_path() {
         "$REPO_REAL"/*) cp_text=${cp_target#"$REPO_REAL"/} ;;
         *) cp_text=$cp_target ;;
     esac
+    cp_match_text=$cp_text
+    if [ "$RP_WINDOWS_HOST" -eq 0 ]; then
+        cp_match_text=$(printf '%s' "$cp_match_text" | tr '\\' '/')
+    fi
     cp_parts=''
     cp_parent=''
     cp_final=''
     cp_count=0
     old_ifs=$IFS
     IFS=/
-    set -- $cp_text
+    set -- $cp_match_text
     IFS=$old_ifs
     for cp_part in "$@"; do
         [ -z "$cp_part" ] && continue
@@ -992,6 +1520,40 @@ AEGIS_PARTS_EOF
             return 0
             ;;
     esac
+    # The built-in floor is the same list the JSON guard loads and the ps1 port
+    # reads, matched in list order against the folded components above, so the
+    # reason names the same first-matching pattern the guard names.  It was
+    # loaded before the rules ran; a failed load has already stopped the port.
+    while IFS= read -r cp_floor; do
+        [ -n "$cp_floor" ] || continue
+        cp_floor_kind=${cp_floor%%:*}
+        cp_floor_value=${cp_floor#*:}
+        case "$cp_floor_kind" in
+            F)
+                case "$cp_final" in
+                    $cp_floor_value)
+                        CP_PROBLEM="protected path '**/$cp_floor_value' for $cp_key: $cp_raw"
+                        return 0
+                        ;;
+                esac
+                ;;
+            C)
+                while IFS= read -r cp_component; do
+                    [ -n "$cp_component" ] || continue
+                    case "$cp_component" in
+                        $cp_floor_value)
+                            CP_PROBLEM="protected path '**/$cp_floor_value/**' for $cp_key: $cp_raw"
+                            return 0
+                            ;;
+                    esac
+                done <<AEGIS_FLOOR_PARTS
+$cp_parts
+AEGIS_FLOOR_PARTS
+                ;;
+        esac
+    done <<AEGIS_FLOOR_ENTRIES
+$FLOOR_ENTRIES
+AEGIS_FLOOR_ENTRIES
     # F3: the file the port is currently treating as its authorization data is
     # protected by resolved path and (when the target exists) by host file
     # identity, not only by the fixed names above.  A hard link or a spelling

@@ -18,8 +18,13 @@
 #
 # Rules 1-3 are the line policy's rules (plan 3):
 #   1. protect-path on the RESOLVED target: this port resolves the target with
-#      the host (GetFullPath expands 8.3 names; reparse points are followed)
-#      because the reference oracle has no I/O by contract (delta 5.3).
+#      the host (every existing component is converted through the Win32
+#      GetLongPathNameW API; reparse points are followed) because the reference
+#      oracle has no I/O by contract (delta 5.3).  The conversion is
+#      unconditional: a real 8.3 alias can put a tilde in its extension or a
+#      second tilde in its base, so the decision must not depend on the
+#      spelling's shape.  A host that cannot prove the long path is a typed
+#      resolution error (fail closed).
 #   2. Bash: the exact command text must equal an allow-bash value (plan 5.6:
 #      text, not the guard's token list; the port is the narrower predicate).
 #   3. fixed: deny git push and git merge regardless of the allow-list.  The
@@ -34,7 +39,11 @@
 # stripped, NTFS stream cut) and case folding, then compared ordinally; the
 # culture-aware PowerShell operators are never used on a name or a path.  No
 # commit, merge, installer or network action is performed; the script only
-# reads its line file and stdin.
+# reads its line file, the shared protected-path floor and stdin.
+#
+# Rule 1 also applies the built-in protected-path floor from
+# tools/aegis_guard/default-denied-paths.txt, the same single list the JSON
+# guard loads and the sh port reads (see Read-ProtectedFloor).
 
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
@@ -46,6 +55,7 @@ $MaxStdinBytes = 8 * 1024 * 1024
 $PathKeys = @('path', 'file_path', 'notebook_path')
 $script:ActivePolicyComparablePath = ''
 $script:ActivePolicyIdentityUnavailable = $false
+$script:ProtectedFloor = $null
 $WindowsSuffixes = @('.exe', '.cmd', '.bat', '.com', '.ps1')
 $ScriptArguments = @($args)
 # N2: 7.3 made ConvertFrom-Json -AsHashtable key lookup ordinal.  Keep the
@@ -378,6 +388,9 @@ function Read-LinePolicy([string]$Path) {
 # ---------------------------------------------------------------------------
 
 function Resolve-HostPath([string]$Path) {
+    if ($IsWindows -and (Test-DriveRelativeSpelling $Path)) {
+        Write-ErrorObject ("aegis_guard: drive-relative path is not supported: " + $Path)
+    }
     $full = [System.IO.Path]::GetFullPath($Path)
     $root = [System.IO.Path]::GetPathRoot($full)
     if ([string]::IsNullOrEmpty($root)) { return $full }
@@ -421,7 +434,131 @@ function Resolve-HostPath([string]$Path) {
         }
         $accumulated = $candidate
     }
-    return [System.IO.Path]::GetFullPath($accumulated)
+    $proven = ConvertTo-ProvenLongPath $accumulated
+    if ($null -eq $proven) {
+        Write-ErrorObject ("aegis_guard: cannot prove long path: " + $accumulated)
+    }
+    return $proven
+}
+
+# ---------------------------------------------------------------------------
+# host long-name expansion (GetLongPathNameW)
+#
+# Rule 1 must compare the long spelling, never the spelling's shape.  A real
+# NTFS 8.3 alias can put a tilde in its 1-3 character extension (ENV~1.~~X) or
+# a second tilde in its short base (ENVA~B~1.C); neither is inside a fixed
+# "8.3-shaped" grammar, so an expansion decided by that grammar leaves the
+# protected file readable through its alias.  Every component of every target
+# is therefore converted through the host long-name API unconditionally.  The
+# API is the proof: an existing component that cannot be converted, or a
+# returned component that still matches the short-name shape, is a typed
+# resolution error, so the guard fails closed instead of comparing a spelling
+# it cannot prove long.
+# ---------------------------------------------------------------------------
+
+$script:HostLongPathMethod = $null
+$script:HostLongPathMember = @'
+[DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+public static extern uint GetLongPathNameW(string lpszShortPath, System.Text.StringBuilder lpszLongPath, uint cchBuffer);
+[DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+public static extern uint GetShortPathNameW(string lpszLongPath, System.Text.StringBuilder lpszShortPath, uint cchBuffer);
+'@
+
+function Initialize-HostLongPathApi {
+    if ($null -ne $script:HostLongPathMethod) { return $script:HostLongPathMethod }
+    $existing = 'AegisGuard.HostLongPath' -as [type]
+    if ($null -ne $existing) {
+        $script:HostLongPathMethod = $existing
+        return $script:HostLongPathMethod
+    }
+    try {
+        $script:HostLongPathMethod = Add-Type -Namespace AegisGuard -Name HostLongPath `
+            -MemberDefinition $script:HostLongPathMember -PassThru -ErrorAction Stop
+    }
+    catch {
+        $script:HostLongPathMethod = $null
+    }
+    return $script:HostLongPathMethod
+}
+
+function ConvertTo-HostLongPath([string]$Path) {
+    $method = Initialize-HostLongPathApi
+    if ($null -eq $method) { return $null }
+    $buffer = New-Object System.Text.StringBuilder 32768
+    $length = $method::GetLongPathNameW($Path, $buffer, 32768)
+    if ($length -eq 0) { return $null }
+    if ($length -ge 32768) {
+        $buffer = New-Object System.Text.StringBuilder ([int]$length + 1)
+        $length = $method::GetLongPathNameW($Path, $buffer, [int]$length + 1)
+        if ($length -eq 0) { return $null }
+    }
+    return $buffer.ToString(0, [int]$length)
+}
+
+function ConvertTo-HostShortPath([string]$Path) {
+    $method = Initialize-HostLongPathApi
+    if ($null -eq $method) { return $null }
+    $buffer = New-Object System.Text.StringBuilder 32768
+    $length = $method::GetShortPathNameW($Path, $buffer, 32768)
+    if ($length -eq 0) { return $null }
+    if ($length -ge 32768) {
+        $buffer = New-Object System.Text.StringBuilder ([int]$length + 1)
+        $length = $method::GetShortPathNameW($Path, $buffer, [int]$length + 1)
+        if ($length -eq 0) { return $null }
+    }
+    return $buffer.ToString(0, [int]$length)
+}
+
+function Test-HostLongFixedPoint([string]$LongPath) {
+    # Proof that the spelling is the host's long form: its short form must
+    # convert back to exactly the same long spelling.  A long name is a fixed
+    # point (including a genuine 8.3-valid literal name, whose short form is
+    # itself); a spelling that still contains a short component converts back
+    # to a different long spelling and is refused.  No shape grammar is used.
+    $short = ConvertTo-HostShortPath $LongPath
+    if ($null -eq $short) { return $false }
+    $round = ConvertTo-HostLongPath $short
+    if ($null -eq $round) { return $false }
+    return [string]::Equals($round, $LongPath, [StringComparison]::OrdinalIgnoreCase)
+}
+
+function ConvertTo-ProvenLongPath([string]$Path) {
+    # Every existing component must convert through GetLongPathNameW and pass
+    # the host short/long fixed-point proof.  A component that does not exist has
+    # no alias; its Windows-normalised spelling is the name a Write would
+    # create, and it is carried through literally.  POSIX hosts have no 8.3
+    # namespace and no GetLongPathNameW, so their normalisation is unchanged.
+    if (-not $IsWindows) { return [System.IO.Path]::GetFullPath($Path) }
+    $normalized = [System.IO.Path]::GetFullPath($Path)
+    $root = [System.IO.Path]::GetPathRoot($normalized)
+    if ([string]::IsNullOrEmpty($root)) { return $null }
+    $rest = $normalized.Substring($root.Length)
+    $separators = [char[]]@([System.IO.Path]::DirectorySeparatorChar, [System.IO.Path]::AltDirectorySeparatorChar)
+    $parts = @($rest.Split($separators) | Where-Object { $_.Length -gt 0 })
+    $expanded = $root
+    $missing = $false
+    foreach ($part in $parts) {
+        $leaf = Strip-AlternateDataStream ([string]$part)
+        $leaf = $leaf.TrimEnd([char[]]@(' ', '.'))
+        if ($leaf.Length -eq 0 -or
+            [string]::Equals($leaf, '..', [StringComparison]::Ordinal)) {
+            return $null
+        }
+        if (-not $missing) {
+            $candidate = [System.IO.Path]::Combine($expanded, $leaf)
+            if ([System.IO.File]::Exists($candidate) -or
+                [System.IO.Directory]::Exists($candidate)) {
+                $long = ConvertTo-HostLongPath $candidate
+                if ($null -eq $long) { return $null }
+                if (-not (Test-HostLongFixedPoint $long)) { return $null }
+                $expanded = $long
+                continue
+            }
+            $missing = $true
+        }
+        $expanded = [System.IO.Path]::Combine($expanded, $leaf)
+    }
+    return [System.IO.Path]::GetFullPath($expanded)
 }
 
 function Strip-AlternateDataStream([string]$Part) {
@@ -532,6 +669,18 @@ function ConvertTo-CaseFold([string]$Value) {
     return $folded
 }
 
+function Test-DriveRelativeSpelling([string]$Value) {
+    # F2: a drive-relative spelling (C:, C:name, C:..\name) is resolved by the
+    # host against a per-drive process current directory, not the payload cwd.
+    # After folding backslashes to forward slashes the class is exactly
+    # ^[A-Za-z]:($|[^/]).  Reject the whole class before any host resolution,
+    # so the drive colon is never stripped as an ADS colon and the spelling is
+    # never resolved against the payload cwd.
+    if ($null -eq $Value -or $Value.Length -lt 2) { return $false }
+    $folded = $Value.Replace([char]92, [char]47)
+    return ($folded -match '^[A-Za-z]:($|[^/])')
+}
+
 function Get-TargetParts([string]$Raw, [string]$Cwd, [string]$Repo) {
     if ([System.IO.Path]::IsPathRooted($Raw)) {
         $candidate = $Raw
@@ -629,7 +778,92 @@ function Get-FileIdentity([string]$Path) {
     return $identity
 }
 
+function Read-ProtectedFloor {
+    # The built-in floor is one list shared with the JSON guard and the sh
+    # port: tools/aegis_guard/default-denied-paths.txt beside the guard module.
+    # A missing, unreadable, empty or unrecognised list is an error (exit 2),
+    # never an empty floor: an empty floor would allow every credential path.
+    $directory = $PSScriptRoot
+    if ([string]::IsNullOrEmpty($directory)) {
+        throw 'cannot locate the protected-path floor: the script directory is unknown'
+    }
+    $path = [System.IO.Path]::GetFullPath(
+        (Join-Path $directory '../aegis_guard/default-denied-paths.txt'))
+    if (-not [System.IO.File]::Exists($path)) {
+        throw ("protected-path floor not found: {0}" -f $path)
+    }
+    $text = [System.IO.File]::ReadAllText($path, [System.Text.Encoding]::UTF8)
+    $entries = New-Object 'System.Collections.Generic.List[object]'
+    $count = 0
+    foreach ($line in $text.Split("`n")) {
+        $entry = $line
+        if ($entry.EndsWith("`r", [StringComparison]::Ordinal)) {
+            $entry = $entry.Substring(0, $entry.Length - 1)
+        }
+        if ($entry.Length -eq 0 -or
+            $entry.StartsWith('#', [StringComparison]::Ordinal)) {
+            continue
+        }
+        if ($entry.Contains("`r")) {
+            throw ("protected-path floor has an interior CR: {0}" -f $path)
+        }
+        foreach ($character in [char[]]@(' ', "`t", '|', '(', ')', '\', '"', "'", '[', ']')) {
+            if ($entry.Contains([string]$character)) {
+                throw ("unsupported protected-path floor entry: {0}" -f $entry)
+            }
+        }
+        if ($entry -cmatch '[A-Z]') {
+            throw ("protected-path floor entries must be lowercase: {0}" -f $entry)
+        }
+        $kind = ''
+        $value = ''
+        if ($entry.StartsWith('**/', [StringComparison]::Ordinal)) {
+            $rest = $entry.Substring(3)
+            if ($rest.EndsWith('/**', [StringComparison]::Ordinal)) {
+                $value = $rest.Substring(0, $rest.Length - 3)
+                $kind = 'component'
+            }
+            else {
+                $value = $rest
+                $kind = 'final'
+            }
+            if ($value.Length -eq 0 -or $value.Contains('/')) {
+                throw ("unsupported protected-path floor entry: {0}" -f $entry)
+            }
+        }
+        elseif ($entry.Contains('/')) {
+            throw ("unsupported protected-path floor entry: {0}" -f $entry)
+        }
+        else {
+            $value = $entry
+            $kind = 'component'
+        }
+        $wildcard = [System.Management.Automation.WildcardPattern]::new(
+            $value,
+            ([System.Management.Automation.WildcardOptions]::IgnoreCase -bor
+                [System.Management.Automation.WildcardOptions]::CultureInvariant))
+        $entries.Add([pscustomobject]@{
+            kind = $kind
+            text = $value
+            wildcard = $wildcard
+        })
+        $count++
+    }
+    if ($count -eq 0) {
+        throw ("protected-path floor is empty: {0}" -f $path)
+    }
+    return [pscustomobject]@{
+        # ToArray, not @($list): this host's @() rejects a generic List[object]
+        # with "Argument types do not match".
+        entries = $entries.ToArray()
+        source = $path
+    }
+}
+
 function Get-ProtectedProblem([string]$Raw, [string]$Key, [string]$Cwd, [string]$Repo) {
+    if (Test-DriveRelativeSpelling $Raw) {
+        Write-ErrorObject ("aegis_guard: drive-relative path is not supported for {0}: {1}" -f $Key, $Raw)
+    }
     $resolved = Get-TargetParts $Raw $Cwd $Repo
     if ($resolved.ambiguous) {
         return ("ambiguous path component for {0}: {1}" -f $Key, $Raw)
@@ -653,6 +887,25 @@ function Get-ProtectedProblem([string]$Raw, [string]$Key, [string]$Cwd, [string]
         $final.StartsWith('.env.', [StringComparison]::Ordinal) -or
         $final.StartsWith('.envrc.', [StringComparison]::Ordinal)) {
         return ("protected path '.env' for {0}: {1}" -f $Key, $Raw)
+    }
+    if ($null -eq $script:ProtectedFloor) {
+        # Fail closed: a floor that was not loaded is not an empty floor.
+        return ("protected-path floor unavailable for {0}: {1}" -f $Key, $Raw)
+    }
+    # The floor is matched in list order, the same order the JSON guard uses,
+    # so the reason names the same first-matching pattern.
+    foreach ($entry in $script:ProtectedFloor.entries) {
+        if ([string]::Equals($entry.kind, 'final', [StringComparison]::Ordinal)) {
+            if ($entry.wildcard.IsMatch($final)) {
+                return ("protected path '**/{0}' for {1}: {2}" -f $entry.text, $Key, $Raw)
+            }
+            continue
+        }
+        foreach ($part in $parts) {
+            if ($entry.wildcard.IsMatch([string]$part)) {
+                return ("protected path '**/{0}/**' for {1}: {2}" -f $entry.text, $Key, $Raw)
+            }
+        }
     }
     # F3: the active line policy is authorization data.  Protect the file the
     # port actually read by resolved path and by host file identity, so a
@@ -811,7 +1064,16 @@ function Invoke-GuardPort {
     param([version]$Version = $PSVersionTable.PSVersion)
     Assert-SupportedPowerShellVersion -Version $Version
     $arguments = Read-Arguments
+    if ($IsWindows -and (Test-DriveRelativeSpelling $arguments['lines'])) {
+        Write-ErrorObject ("aegis_guard: drive-relative line policy path is not supported: " + $arguments['lines'])
+    }
     $policy = Read-LinePolicy $arguments['lines']
+    try {
+        $script:ProtectedFloor = Read-ProtectedFloor
+    }
+    catch {
+        Write-ErrorObject ("aegis_guard: " + $_.Exception.Message)
+    }
     try {
         $repo = Resolve-HostPath $arguments['repo']
     }
@@ -827,7 +1089,7 @@ function Invoke-GuardPort {
     # Get-ProtectedProblem can protect this exact object.
     $payload = Read-HookPayload
     try {
-        $script:ActivePolicyPath = Resolve-HostPath ([System.IO.Path]::GetFullPath($arguments['lines']))
+        $script:ActivePolicyPath = Resolve-HostPath $arguments['lines']
     }
     catch {
         Write-ErrorObject ("aegis_guard: cannot resolve line policy: " + $arguments['lines'])
@@ -871,6 +1133,9 @@ function Invoke-GuardPort {
     }
     if ([string]::IsNullOrEmpty($cwdRaw)) {
         $cwd = $repo
+    }
+    elseif (Test-DriveRelativeSpelling $cwdRaw) {
+        Write-ErrorObject ("aegis_guard: drive-relative payload cwd is not supported: " + $cwdRaw)
     }
     elseif ([System.IO.Path]::IsPathRooted($cwdRaw)) {
         $cwd = Resolve-HostPath $cwdRaw

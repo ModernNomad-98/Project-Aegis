@@ -60,6 +60,11 @@ macOS and the evidence limits are recorded in the starter package's
        Write-Host 'Install Git from https://git-scm.com/downloads, close and reopen this PowerShell 7 window, then run this block again.'
        return
    }
+   if ($env:GIT_DIR -or $env:GIT_WORK_TREE) {
+       Write-Host 'STOP: GIT_DIR or GIT_WORK_TREE is set in this window.'
+       Write-Host 'These variables make Git use another repository. Remove them, open a new window, then run this block again. Nothing was created.'
+       return
+   }
    try {
        Set-Location -LiteralPath 'C:\path\to\your-product' -ErrorAction Stop
        $null = Get-ChildItem -LiteralPath . -Force -ErrorAction Stop | Select-Object -First 1
@@ -102,6 +107,11 @@ macOS and the evidence limits are recorded in the starter package's
        Write-Host 'STOP: not at the repository root. Run git rev-parse --show-toplevel, go there, or stop.'
        return
    }
+   if (-not (Test-Path -LiteralPath '.git')) {
+       Write-Host 'STOP: this folder is the root Git reports, but it has no .git entry.'
+       Write-Host 'A real repository root has a .git entry: a folder, or a file in a linked worktree. Check the folder path and any GIT_DIR or GIT_WORK_TREE setting, then run this block again.'
+       return
+   }
    Write-Host 'OK: this folder is the repository root.'
    ```
 
@@ -109,6 +119,10 @@ macOS and the evidence limits are recorded in the starter package's
    it prints `STOP: Git is not installed, or not working in this window.`, the block changed
    nothing: install Git from [git-scm.com/downloads](https://git-scm.com/downloads), close and
    reopen the PowerShell 7 window, then run the block again. If it prints
+   `STOP: GIT_DIR or GIT_WORK_TREE is set in this window.`, a Git environment variable is
+   pointing Git at another repository; the block changed nothing. Remove `GIT_DIR` and
+   `GIT_WORK_TREE` from the window, or open a new PowerShell 7 window, then run the block
+   again. If it prints
    `STOP: this folder cannot be opened.`, the folder path is wrong or is a broken link: check
    the path, then run the block again. If it prints
    `STOP: this is the Project Aegis source-library checkout, not your product folder.`, you
@@ -130,7 +144,11 @@ macOS and the evidence limits are recorded in the starter package's
    (it creates only `.git\` and changes no product file), then run this block again. The starter
    package's [guided walkthrough](docs/consumer-starter-package.md#the-guided-walkthrough)
    requires the same repository; the decision to create it is yours, and this block does not
-   create it for you.
+   create it for you. If it prints
+   `STOP: this folder is the root Git reports, but it has no .git entry.`, Git reported this
+   folder as the repository root but the folder has no `.git` entry, so that report cannot be
+   trusted; the block changed no files. Check the folder path and any `GIT_DIR` or
+   `GIT_WORK_TREE` setting, then run the block again.
 
    **If you are starting a new one:** create the folder **`my-product`** inside your user home
    folder. The block builds the path `$HOME\my-product`, where `$HOME` is your user profile, so
@@ -543,7 +561,7 @@ This guidance changes no package behaviour and adds no capability. It is not an 
 | [Offline setup routing advice](tools/aegis_setup/README.md) | Offline package that validates a small agent-and-skill offer and a proposed selection for the optional conversational setup path. | Synthetic facts only: it has no host hook, provider, network client, credential, write or dispatch function. |
 | [Documentation readability acceptance index](tools/readability_acceptance/README.md) | Maintainer instrument that maps each reader page to the revision at which it was last accepted full-page. | It decides nothing, accepts no page and replaces no independent review; since the index-repair switch it prints the official pending count at the pinned ref. |
 
-The consumer companions are documented separately: [Aegis Adopt](docs/aegis-adopt/README.md) (record a local Aegis checkout in an existing repository), [Aegis Run Record](docs/aegis-run/README.md) (record one run and export a hashed, verifiable pair) and [Aegis Guard](docs/aegis-enforcement/README.md) (the local policy check and its deliberately narrow host status).
+The consumer companions are documented separately: [Aegis Adopt](docs/aegis-adopt/README.md) (record a local Aegis checkout in an existing repository), [Aegis Run Record](docs/aegis-run/README.md) (record one run and export a hashed, verifiable pair) and [Aegis Guard](docs/aegis-enforcement/README.md) (the local policy check and its deliberately narrow host status). None of the three is part of the starter package's fixed 57-file set, and Aegis Adopt refuses before writing, with no override and no second command that proceeds, only when a receipt at either documented path — including the published v1 receipt — is in the gate's recognised format and already pins `AGENTS.md` or `CLAUDE.md`; it writes nothing on refusal, and the [Adopt page](docs/aegis-adopt/README.md) carries the detail, the recognised formats and the generation-specific recovery.
 
 For the engineering principles, read
 [Zero Trust AI Engineering Discipline](docs/ZERO_TRUST_AI_ENGINEERING_DISCIPLINE.md).
@@ -816,6 +834,11 @@ if (-not $gitOk) {
     Write-Host 'Install Git from https://git-scm.com/downloads, close and reopen this PowerShell 7 window, then run this block again.'
     return
 }
+if ($env:GIT_DIR -or $env:GIT_WORK_TREE) {
+    Write-Host 'STOP: GIT_DIR or GIT_WORK_TREE is set in this window.'
+    Write-Host 'These variables make Git use another repository. Remove them, open a new window, then run this block again. Nothing was created.'
+    return
+}
 try {
     Set-Location -LiteralPath 'C:\path\to\your-product' -ErrorAction Stop
     $null = Get-ChildItem -LiteralPath . -Force -ErrorAction Stop | Select-Object -First 1
@@ -858,6 +881,11 @@ if ($prefix.Trim()) {
     Write-Host 'STOP: not at the repository root. Run git rev-parse --show-toplevel, go there, or stop.'
     return
 }
+if (-not (Test-Path -LiteralPath '.git')) {
+    Write-Host 'STOP: this folder is the root Git reports, but it has no .git entry.'
+    Write-Host 'A real repository root has a .git entry: a folder, or a file in a linked worktree. Check the folder path and any GIT_DIR or GIT_WORK_TREE setting, then run this block again.'
+    return
+}
 Write-Host 'OK: this folder is the repository root.'
 ```
 
@@ -865,6 +893,10 @@ Write-Host 'OK: this folder is the repository root.'
 prints `STOP: Git is not installed, or not working in this window.`, no folder was opened and
 nothing changed: install Git from [git-scm.com/downloads](https://git-scm.com/downloads), close
 and reopen the PowerShell 7 window, then run the block again. If it prints
+`STOP: GIT_DIR or GIT_WORK_TREE is set in this window.`, a Git environment variable is
+pointing Git at another repository; the block changed nothing. Remove `GIT_DIR` and
+`GIT_WORK_TREE` from the window, or open a new PowerShell 7 window, then run the block again.
+If it prints
 `STOP: this folder cannot be opened.`, the folder path is wrong or is a broken link: check the
 path, then run the block again. If it prints
 `STOP: this is the Project Aegis source-library checkout, not your product folder.`, you opened
@@ -885,7 +917,11 @@ or use the **If you are starting a new one** block below, which starts in a new
 first: run `git init` in this folder (it creates only `.git\` and changes no product file), then
 run this block again. The starter package's
 [guided walkthrough](docs/consumer-starter-package.md#the-guided-walkthrough) requires the same
-repository; the decision to create it is yours, and this block does not create it for you.
+repository; the decision to create it is yours, and this block does not create it for you. If
+it prints `STOP: this folder is the root Git reports, but it has no .git entry.`, Git reported
+this folder as the repository root but the folder has no `.git` entry, so that report cannot be
+trusted; the block changed no files. Check the folder path and any `GIT_DIR` or
+`GIT_WORK_TREE` setting, then run the block again.
 
 **If you are starting a new one:** create `$HOME\my-product` (the folder `my-product` inside your
 user home folder, for example `C:\Users\Alex\my-product`). If that path already exists at all —
