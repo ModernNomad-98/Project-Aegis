@@ -54,10 +54,13 @@ not yet been run on Windows, where the installer itself is validated.
   choice means.
 - A yes before it saves those settings in the folder, installs Aegis, and saves the short log.
 
-**What "done" looks like.** The assistant tells you Aegis is installed and checked. It mentions a
-short technical log it saved in your folder. The log contains a few technical details about the
-install, but not the owner name or email you typed, the name of your folder, or any other words
-you typed, and you do not need to read it. It also tells you that two temporary folders were left
+**What "done" looks like.** The assistant tells you Aegis is installed and checked. It is instructed
+to save a short technical log in your folder after first running a local check on the exact text.
+The check is meant to reject the owner name and email you typed, the words you used to choose who
+makes saved versions, your folder's name, and paths containing your home folder. The assistant saves
+the log only if the check passes. If the check cannot pass, it saves no log and tells you plainly,
+without repeating those values; the install can still have completed and passed its checks. You do
+not need to read the log. It also tells you that two temporary folders were left
 in your computer's temporary folder and that they are safe to delete. Then it asks you to start a
 new chat with the same folder open and describe the app you want. In that chat it asks many
 questions about your idea and asks your permission before each thing it records, writes a plan for
