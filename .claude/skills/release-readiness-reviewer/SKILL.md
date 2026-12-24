@@ -93,21 +93,26 @@ the `change-classification-gate` rule; that section governs if they diverge.
 The requirement IDs must be human-approved through `human-approval-boundary`
 and must predate the change under review. Verify this mechanically: the
 requirement text and its approval record must exist at the merge-base commit of
-the gated change (or an earlier commit), not only in the gated diff. For an
-unborn repository (no base commit), the profile is unavailable unless the
-approval record is an external immutable record with a server-side or otherwise
-independently verifiable timestamp that predates the change's first work (for
-example an issue or PR comment id or an approval-register entry); a worktree
-file, a filesystem mtime or a note written by the gate agent is not evidence,
-and the absence of a merge-base is recorded. A requirement written or edited in
-the same change, or authored by the gate agent, is not evidence. The approval
-record must name the human approver, the approval date, the requirement IDs and
-the approved local-only scope, and be cited by an immutable reference (an
-approval-register entry, issue or PR comment id, or retained file path with
-sha256). Record those fields and the merge-base commit beside the IDs. If any
-field is missing, or the requirement exists only in the change, do not apply
-the profile: keep the hosted floor and return NO-GO where CI is missing, naming
-the exact missing approval evidence.
+the gated change (or an earlier commit), not only in the gated diff. When no
+merge-base exists — an unborn repository, an orphan branch, or unrelated
+history — the profile is unavailable unless the approval record is an external
+immutable record with a server-side or otherwise independently verifiable
+timestamp that predates the change's first work (for example an issue or PR
+comment id or an external approval-register entry); a worktree file, a
+filesystem mtime or a note written by the gate agent is not evidence, and the
+absence of a merge-base and its reason are recorded. A requirement written or
+edited in the same change, or authored by the gate agent, is not evidence. The
+approval record must name the human approver, the approval date, the
+requirement IDs and the approved local-only scope, and must be anchored in an
+external immutable record with a server-side or otherwise independently
+verifiable timestamp (an issue or PR comment id, or an external
+approval-register entry) or in a gate-time human confirmation routed through
+`human-approval-boundary` and recorded in the gate output. A retained in-repo
+file with sha256 may quote the approval but is not the authoritative anchor.
+Record the anchor, those fields and the merge-base commit beside the IDs. If
+any field or the anchor is missing, or the requirement exists only in the
+change, do not apply the profile: keep the hosted floor and return NO-GO where
+CI is missing, naming the exact missing approval evidence.
 
 Inside the profile only, record CI as `not applicable: local-only (<requirement
 IDs>)` and require this evidence:
@@ -125,12 +130,11 @@ Verdict rules inside the profile:
 - all six evidenced **and every other readiness dimension either evidenced or
   explicitly `N/A: <reason>` only where the dimension is demonstrably
   inapplicable to this release**, the requirement IDs, approval reference and
-  merge-base (or unborn external reference) recorded, and tree provenance
-  recorded and equal to the expected tree for the repository's state — the
-  verified intended-file tree for an unborn HEAD, the release commit's tree
-  (`<release-sha>^{tree}`) when the shipped changes are already committed, and
-  for an existing HEAD with uncommitted shipped changes the verified
-  intended-file tree with the post-commit comparison recorded pending → **GO**;
+  merge-base (or unborn external reference) recorded, the release commit
+  exists, and tree provenance recorded and equal to its tree
+  (`<release-sha>^{tree}`) → **GO**; a verified intended-file tree for an unborn
+  HEAD or existing HEAD with uncommitted shipped changes whose post-commit
+  comparison is still pending is **NO-GO**, not GO;
 - any blocking fact missing or unverifiable → **NO-GO**, naming the exact
   evidence that flips it (unknown is never a pass);
 - an outstanding nonblocking condition → **CONDITIONAL-GO** only with the
@@ -159,12 +163,15 @@ is evidenced and a nonblocking condition remains, return CONDITIONAL-GO with
 the condition, its closure evidence, an owner, a monitoring/closure plan and a
 date.
 
-A ship-with-awareness risk is a nonblocking observation with an owner and a
-monitoring plan; it is reported under risks and does not by itself change GO to
-CONDITIONAL-GO. A conditional item has closure evidence, an owner, a
-monitoring/closure plan and a date, and the release waits for it; a risk that
-needs closure evidence and a date is recorded as a conditional item, and a risk
-without an owner or monitoring plan escalates to blocking → NO-GO.
+The class of a nonblocking item is set by its nature, not by whether a date is
+attached. An item that must be completed or evidenced before the release
+proceeds is a conditional item, regardless of whether a date was offered; it
+needs closure evidence, an owner, a monitoring/closure plan and a date, and
+missing any of those is blocking → NO-GO. A ship-with-awareness risk is a
+residual risk the gate accepts without a pre-release action; it needs an owner
+and a monitoring plan and is reported under risks under GO (or beside a
+CONDITIONAL-GO verdict). Omitting a date never converts a required pre-release
+action into a ship-with-awareness risk.
 
 The verdict set is GO / CONDITIONAL-GO / NO-GO for every release, hosted or
 local-only. Only the exact token `GO` authorizes a release; `CONDITIONAL-GO`
@@ -204,9 +211,11 @@ floor.
 4. **Record release-tree provenance**: for every release, follow the
    "Provenance Before the Owner Commits" procedure for the repository's state
    and record the tree hash, its entry and filtered-blob verification, the
-   temporary-index comparison, the comparison or pending comparison against the
-   release commit's tree, and the baseline/after real-index and status check. A
-   delegated read-only review records only operator-attested outputs there.
+   temporary-index comparison, the comparison against the release commit's
+   tree, and the baseline/after real-index and status check. A pending
+   comparison is recorded as NO-GO, not GO; record the release commit and
+   matching comparison that flips it. A delegated read-only review records only
+   operator-attested outputs there.
 5. **Assess test-signal meaningfulness for THIS change**: do the suites
    that ran actually exercise the changed surface (consult
    `test-coverage-mapper` output when available)? A green suite that never
@@ -237,109 +246,102 @@ floor.
 
 ## Provenance Before the Owner Commits
 
-This procedure records **release-tree provenance** for every release — the tree hash it is cut from and
-evidence that it matches the intended files — using a temporary index under the OS temp root, **outside the
-worktree**, never `git stash create`.
+This procedure records **release-tree provenance** for every release — the tree hash it is cut from and evidence that it matches
+the intended files — using a temporary index under the OS temp root, **outside the worktree**, never `git stash create`.
 
-The procedure is read-only toward the worktree, the real index and refs, not toward the object database:
-`git add` and `git write-tree` write loose objects into `.git/objects`. Those objects are unreachable from
-refs and a normal `git gc` (including `--prune=now`) may remove them even while the temporary directory is
-retained; the durable evidence is the recorded tree hash and its verification output, and re-verification
-after pruning re-runs the procedure. A checkout that cannot write `.git/objects` cannot run this procedure:
-record the capability gap and never report a pass that did not run. A writable clone or operator context is a
-valid fallback only for a shipment that is already committed; for an existing HEAD with uncommitted shipped
-changes or an unborn shipment, a read-only object store is a hard NO-GO because no other context can reproduce
-the intended uncommitted tree.
+The procedure is read-only toward the worktree, the real index and refs, not toward the object database: `git add` and
+`git write-tree` write loose objects into `.git/objects`. Those objects are unreachable from refs and a normal `git gc` (including
+`--prune=now`) may remove them even while the temporary directory is retained; the durable evidence is the recorded tree hash and
+its verification output, and re-verification after pruning re-runs the procedure. A checkout that cannot write `.git/objects`
+cannot run this procedure: record the capability gap and never report a pass that did not run. A writable clone or operator
+context is a valid fallback only for a shipment that is already committed; for an existing HEAD with uncommitted shipped changes
+or an unborn shipment, a read-only object store is a hard NO-GO because no other context can reproduce the intended uncommitted
+tree.
 
-0. **Record the baseline before any temporary-index work.** Resolve the real index with
-   `git rev-parse --git-path index`; record its sha256 if it exists (`sha256sum`, `shasum -a 256` or
-   equivalent) or record it absent, and record `git --no-optional-locks status --porcelain=v2`; step 7
-   compares with these.
-1. Create a private temporary directory (`mktemp -d`, mode 0700, where available) under the operating system's
-   temporary root and outside the worktree, named with the project prefix: `<prefix>-<item>-<suffix>`.
-2. Choose an index path inside it that is **initially absent**. Do not create or reuse an empty file: an
-   existing empty index exits 128 with `fatal: index file smaller than expected`.
-3. Set `GIT_INDEX_FILE` to that absent path and determine the repository state structurally, not by parsing
-   localized error text. Require `git rev-parse --git-dir` to succeed. Read `git symbolic-ref -q HEAD`: if it
-   prints a ref, a successful `git rev-parse --verify --quiet <ref>` means a commit exists and a failing one
-   means unborn HEAD. If HEAD is detached, `git rev-parse --verify --quiet HEAD` must succeed for a commit; a
-   failure there is a repository error, not an unborn HEAD. Any other command failure is a verification
-   failure: record the error and stop.
-4. **Unborn HEAD:** run `git read-tree --empty`, then `git add -A -- <the intended files>`, then
-   `git write-tree`. `write-tree` needs no commit, so the check is not circular: record the tree hash, then
-   verify the tree with `git ls-tree -r <tree>` against the intended file list; compare
-   `GIT_INDEX_FILE=<idx> git ls-files -s` entry-for-entry with `git ls-tree -r <tree>`; and verify each
-   intended working file's filtered blob with `git hash-object --path=<path> -- <path>` against the listed
-   blob id (use the explicit `--path` form so the filter choice matches the intended path; do not rely on an
-   implicit filter mode). That verification is the equivalence check for an unborn HEAD. Do not create an
-   initial commit, a ref or a tag to obtain a comparison tree.
-   After the owner makes the first commit, compare the recorded hash with `git rev-parse <release-sha>^{tree}`
-   for the release commit and record that SHA; a mismatch is blocking and withdraws the GO. If the owner never
-   commits, record the post-commit comparison as pending — a forward duty, never as performed. A
-   whole-worktree `git add -A` is allowed for an unborn HEAD only when the shipment is the entire worktree
-   state, with `git read-tree --empty` as its seed; an ignored intended file is then omitted because no
+0. **Record the baseline before any temporary-index work.** Resolve the real index with `git rev-parse --git-path index`; record
+   its sha256 if it exists (`sha256sum`, `shasum -a 256` or equivalent) or record it absent, and record
+   `git --no-optional-locks status --porcelain=v2`; step 7 compares with these.
+1. Create a private temporary directory (`mktemp -d`, mode 0700, where available) under the operating system's temporary root and
+   outside the worktree, named with the project prefix: `<prefix>-<item>-<suffix>`.
+2. Choose an index path inside it that is **initially absent**. Do not create or reuse an empty file: an existing empty index
+   exits 128 with `fatal: index file smaller than expected`.
+3. Set `GIT_INDEX_FILE` to that absent path and determine the repository state structurally, not by parsing localized error text.
+   Require `git rev-parse --git-dir` to succeed. Read `git symbolic-ref -q HEAD`: if it prints a ref, a successful
+   `git rev-parse --verify --quiet <ref>` means a commit exists and a failing one means unborn HEAD. If HEAD is detached,
+   `git rev-parse --verify --quiet HEAD` must succeed for a commit; a failure there is a repository error, not an unborn HEAD. Any
+   other command failure is a verification failure: record the error and stop.
+4. **Unborn HEAD:** run `git read-tree --empty`, then `git add -A -- <the intended files>`, then `git write-tree`. `write-tree`
+   needs no commit, so the check is not circular: record the tree hash, then verify the tree with `git ls-tree -r <tree>` against
+   the intended file list; compare `GIT_INDEX_FILE=<idx> git ls-files -s` entry-for-entry with `git ls-tree -r <tree>`; and verify
+   each intended working file's filtered blob with `git hash-object --path=<path> -- <path>` against the listed blob id (use the
+   explicit `--path` form so the filter choice matches the intended path; do not rely on an implicit filter mode). That
+   verification is the equivalence check for an unborn HEAD. Do not create an initial commit, a ref or a tag to obtain a
+   comparison tree. After the owner makes the first commit, compare the recorded hash with `git rev-parse <release-sha>^{tree}`
+   for the release commit and record that SHA. The comparison is a pre-release requirement: until it is performed and matches, the
+   verdict is NO-GO. A mismatch is blocking. If the owner never commits, record the post-commit comparison as pending and return
+   NO-GO; the pending comparison is never a GO. A whole-worktree `git add -A` is allowed for an unborn HEAD only when the shipment
+   is the entire worktree state, with `git read-tree --empty` as its seed; an ignored intended file is then omitted because no
    tracked entry carries it (an explicit ignored path fails `git add`) and is a recorded gap, never a pass.
-5. **Existing commit:** run `git read-tree HEAD`, then `git add -A -- <the complete change list>` (every path
-   the commit adds, modifies or deletes), then `git write-tree`. Record the release commit SHA. When the
-   shipped changes are already committed, compare the recorded hash with `git rev-parse <release-sha>^{tree}`;
-   a mismatch is blocking. When the shipped changes are still uncommitted, there is no commit tree for that
-   state yet: verify the recorded tree with `git ls-tree -r <tree>`; compare
-   `GIT_INDEX_FILE=<idx> git ls-files -s` entry-for-entry with it; and verify each intended working file's
-   filtered blob with `git hash-object --path=<path> -- <path>` against the listed blob id. Record the base
-   HEAD and record the comparison with `git rev-parse <release-sha>^{tree}` as pending — a forward duty, never
-   as performed. After the owner commits, a mismatch is blocking and withdraws the GO; if the owner never
-   commits, the comparison stays pending. A whole-worktree `git add -A` is an accepted alternative only when
-   the shipment is the entire worktree state **and** it is seeded the same way: run `git read-tree HEAD`
-   before the whole `git add -A`. From an initially absent index, `git add -A` treats a tracked path that an
-   ignore rule matches as untracked and omits it (an explicit ignored path instead fails `git add`), so the
-   recorded tree is not the release commit tree; the HEAD-seeded whole-worktree add records the same tree as
-   the complete-change-list form. When the shipment deliberately excludes a worktree change, the
-   whole-worktree form is not allowed.
-6. Do not use `git stash create`: it fails with `You do not have the initial commit yet` when the repository
-   has no commit.
+5. **Existing commit:** seed the temporary index from the **release commit** when the shipped changes are already committed
+   (`git read-tree <release-sha>`; `git read-tree HEAD` is equivalent only when the checkout HEAD equals that release SHA), or
+   from the base HEAD when the changes are still uncommitted. Then run `git add -A -- <the complete change list>` (every path the
+   commit adds, modifies or deletes), then `git write-tree`. Record the release commit SHA and the checkout HEAD. If the checkout
+   is not at the release commit while the shipped changes are already committed, stop rather than seed from an unrelated HEAD; the
+   release files must be the checkout files. When the shipped changes are already committed, compare the recorded hash with
+   `git rev-parse <release-sha>^{tree}`; a mismatch is blocking. When the shipped changes are still uncommitted, there is no
+   commit tree for that state yet: verify the recorded tree with `git ls-tree -r <tree>`; compare
+   `GIT_INDEX_FILE=<idx> git ls-files -s` entry-for-entry with it; and verify each intended working file's filtered blob with
+   `git hash-object --path=<path> -- <path>` against the listed blob id. Record the base HEAD and the comparison with
+   `git rev-parse <release-sha>^{tree}` as pending; the comparison is a pre-release requirement, so the verdict is NO-GO until the
+   owner commits and it matches. After the owner commits, a mismatch is blocking and withdraws any GO; if the owner never commits,
+   the comparison stays pending and is never a GO. A whole-worktree `git add -A` is an accepted alternative only when the shipment
+   is the entire worktree state **and** it is seeded the same way: run `git read-tree <release-sha>` for an already-committed
+   release (or `git read-tree HEAD` for the still-uncommitted base) before the whole `git add -A`. From an initially absent index,
+   `git add -A` treats a tracked path that an ignore rule matches as untracked and omits it (an explicit ignored path instead
+   fails `git add`), so the recorded tree is not the release commit tree; the correctly seeded whole-worktree add records the same
+   tree as the complete-change-list form. When the shipment deliberately excludes a worktree change, the whole-worktree form is
+   not allowed.
+6. Do not use `git stash create`: it fails with `You do not have the initial commit yet` when the repository has no commit.
 7. Unset `GIT_INDEX_FILE`; verify the real `.git/index` hash, the working files and
-   `git --no-optional-locks status --porcelain=v2` equal the step-0 baseline; record the before and after
-   index hashes and status lines.
-8. **Retention at gate time; cleanup only after merge.** Retain the directory; do not remove it when the hash
-   is recorded. The shared cleanup rule in `AGENTS.md` requires that no scratch created for a work item is
-   deleted until the item's work is **completed AND the change is merged** to the repository's default branch;
-   completion alone retains, and an abandoned, superseded or unmerged item keeps its resources. The rule
-   applies to the Aegis source library and to a consumer repository alike — a local-only release is not an
-   exception, and finishing this gate is not a merge. Until both conditions hold, record the canonical path,
-   its owner and its purpose as retained and delete nothing. Resolve the canonical path and its containment at
-   gate time where possible; record UNKNOWN for a field that cannot be determined, and MISSING if no retention
-   entry exists at all, and retain the directory. A missing or UNKNOWN retention entry is a recorded process
-   gap, not a release-blocking tree-provenance failure, and does not by itself change the verdict; it remains
-   a recorded retention duty. After both conditions hold, clean up in one step: resolve the canonical path,
-   verify it is under the canonical OS temp root, outside the worktree, and its final component matches
-   `<prefix>-<item>-*`; audit the exact path; record the deletion in the project's cleanup ledger; then remove
-   exactly that directory and touch no other path. If any check cannot be resolved, retain the directory and
-   record it as UNKNOWN; do not delete.
+   `git --no-optional-locks status --porcelain=v2` equal the step-0 baseline; record the before and after index hashes and status
+   lines.
+8. **Retention at gate time; cleanup only after merge.** Retain the directory; do not remove it when the hash is recorded. The
+   shared cleanup rule in `AGENTS.md` requires that no scratch created for a work item is deleted until the item's work is
+   **completed AND the change is merged** to the repository's default branch; completion alone retains, and an abandoned,
+   superseded or unmerged item keeps its resources. The rule applies to the Aegis source library and to a consumer repository
+   alike — a local-only release is not an exception, and finishing this gate is not a merge. Until both conditions hold, record
+   the canonical path, its owner and its purpose as retained and delete nothing. Resolve the canonical path and its containment at
+   gate time where possible; record UNKNOWN for a field that cannot be determined, and MISSING if no retention entry exists at
+   all, and retain the directory. A missing or UNKNOWN retention entry is a recorded process gap, not a release-blocking
+   tree-provenance failure, and does not by itself change the verdict; it remains a recorded retention duty. After both conditions
+   hold, clean up in one step: resolve the canonical path, verify it is under the canonical OS temp root, outside the worktree,
+   and its final component matches `<prefix>-<item>-*`; audit the exact path; record the deletion in the project's cleanup ledger;
+   then remove exactly that directory and touch no other path. If any check cannot be resolved, retain the directory and record it
+   as UNKNOWN; do not delete.
 
-**Delegated read-only review.** The same-named subagent has no shell and cannot run these steps. It accepts
-release-tree provenance only as **operator-attested** evidence when the operator supplies: the recorded tree
-hash; the repository state, base HEAD and release commit SHA; the `git ls-tree -r <tree>` and
-`GIT_INDEX_FILE=<idx> git ls-files -s` listings; `git hash-object --path=<path> -- <path>` results for the
-intended files; the comparison result or recorded pending; and the step-0 baseline plus step-7 index/status
-check. The reviewer checks the listing covers the intended files, each listed blob id equals its hash-object
-result, the ls-files entries match the tree, and state and comparison agree, then records
-`operator-attested, not independently verified` and never claims to have run git. A complete, internally
-consistent set satisfies the dimension for that delegated review. Missing, inconsistent or contradictory
-output is UNKNOWN → NO-GO naming the missing item; a bare hash or a claim that the procedure ran is not
-accepted. A reviewer with a shell runs the steps and records `verified`.
+**Delegated read-only review.** The same-named subagent has no shell and cannot run these steps. It accepts release-tree
+provenance only as **operator-attested** evidence when the operator supplies: the recorded tree hash; the repository state, base
+HEAD, checkout HEAD and release commit SHA; the `git ls-tree -r <tree>` and `GIT_INDEX_FILE=<idx> git ls-files -s` listings;
+`git hash-object --path=<path> -- <path>` results for the intended files; the comparison result or recorded pending; and the
+step-0 baseline plus step-7 index/status check. The reviewer checks the listing covers the intended files, each listed blob id
+equals its hash-object result, the ls-files entries match the tree, and state and comparison agree, then records
+`operator-attested, not independently verified` and never claims to have run git. A complete, internally consistent set satisfies
+the dimension for that delegated review. Missing, inconsistent or contradictory output is UNKNOWN → NO-GO naming the missing item;
+a bare hash or a claim that the procedure ran is not accepted. A reviewer with a shell runs the steps and records `verified`.
 
-An unverifiable or missing tree provenance hash is blocking; unknown tree provenance stops the release.
-Conflicting or unknown hosting applicability follows the `change-classification-gate` precedence rule: keep
-the hosted floor, return its verdict, and name the conflict for the human — never pause without a verdict and
-never guess.
+An unverifiable or missing tree provenance hash is blocking; unknown tree provenance stops the release. Conflicting or unknown
+hosting applicability follows the `change-classification-gate` precedence rule: keep the hosted floor, return its verdict, and
+name the conflict for the human — never pause without a verdict and never guess.
 
 ## Output Format
 
 ```
 RELEASE READINESS — <release/version/scope>
-Verdict: <GO / CONDITIONAL-GO / NO-GO — single biggest reason>
-Profile: <hosted | local-only — requirement IDs, human approval reference with
-  approver and date, and the merge-base commit where they exist; use the
+Verdict: <GO | CONDITIONAL-GO | NO-GO>
+Reason: <single biggest reason>
+Profile: <hosted | local-only — requirement IDs; human approval anchor (external
+  immutable reference or gate-time human-approval-boundary confirmation) with
+  approver and date; merge-base and, when none exists, its reason; use the
   hosted floor when applicability is unknown or conflicting>
 Evidence table:
   <dimension — artifact cited (link/path/run id) OR "MISSING: <what would
@@ -351,14 +353,14 @@ Evidence table:
    persistence/recovery observation, rehearsed rollback, local data-at-rest
    result)
 Tree provenance: <verified | operator-attested, not independently verified —
-  the expected tree hash for the repository's state — the verified
-  intended-file tree for an unborn HEAD, the release commit's tree
-  (`<release-sha>^{tree}`) when the shipped changes are already committed
-  (release SHA recorded), and for an existing HEAD with uncommitted shipped
-  changes the verified intended-file tree with the post-commit comparison
-  recorded pending — plus the ref or branch the release is cut from, the
-  baseline/after index and status check, and the procedure evidence | MISSING:
-  <what would provide it>>
+  the expected tree hash for the repository's state — the release commit's tree
+  (`<release-sha>^{tree}`) with the release SHA and checkout HEAD recorded and
+  the temp index seeded from that release commit; for an unborn HEAD or an
+  existing HEAD with uncommitted shipped changes, record the verified
+  intended-file tree and the pending comparison as PENDING (NO-GO), with the
+  release commit and matching comparison that flips it — plus the ref or branch
+  the release is cut from, the baseline/after index and status check, and the
+  procedure evidence | MISSING: <what would provide it>>
 Blocking items: <each: what, why blocking, the exact evidence that flips it>
 Conditional items: <each nonblocking condition: closure evidence, owner,
   monitoring/closure plan, date>
@@ -368,61 +370,62 @@ Rollback path check: <primitive named, migration posture covered,
 Not verified: <dimensions this review could not reach and why>
 ```
 
-Inside the local-only profile only, CI appears in the table as
-`not applicable: local-only (<requirement IDs>)`; a hosted release never uses that wording. A CONDITIONAL-GO
-is never a NO-GO relabelled: every condition it names is nonblocking, owned and monitored. Only the exact
-token `GO` authorizes release; `CONDITIONAL-GO` awaits closure and human authorization through
-`human-approval-boundary`. Hosted releases use the same verdict set and tree-provenance dimension; their CI
-floor is unchanged. A ship-with-awareness risk stays under GO unless it also has closure evidence and a date,
-in which case it is a conditional item. Consumers that parse the verdict must match the exact token `GO` and
-must not treat `CONDITIONAL-GO` as shippable.
+Inside the local-only profile only, CI appears in the table as `not applicable: local-only (<requirement IDs>)`; a hosted release
+never uses that wording. A CONDITIONAL-GO is never a NO-GO relabelled: every condition it names is nonblocking, owned and
+monitored. Only the exact token `GO` authorizes release; `CONDITIONAL-GO` awaits closure and human authorization through
+`human-approval-boundary`. Hosted releases use the same verdict set and tree-provenance dimension; their CI floor is unchanged. An
+item that must be completed or evidenced before release proceeds is a conditional item and drives CONDITIONAL-GO even if no date
+was offered; missing closure evidence, an owner, a plan or a date makes it blocking. A residual risk with no pre-release action is
+ship-with-awareness and stays under GO. Consumers parse the token-only `Verdict:` line against the three exact tokens; they must
+not use substring or `endsWith("GO")` matching or treat `CONDITIONAL-GO` as shippable.
 
 ## Validation Checklist
 
-- [ ] Every dimension cites a verifiable artifact or an explicit MISSING entry — zero dimensions passed on
-      assertion ("should be", "usually is", "I'm told").
-- [ ] CI evidence is from the exact shipping commit or, before an auto-deploying merge, the exact gated
-      PR/merge-queue candidate; required-but-not-run checks and final-commit follow-up are recorded.
-- [ ] Artifact provenance chains deploy → commit → CI run, with actual post-merge verification when an
-      auto-deploying merge builds it.
-- [ ] Tree provenance follows the "Provenance Before the Owner Commits" procedure for every release and the
-      repository's state: the step-0 baseline was recorded; for an unborn HEAD or an existing HEAD with
-      uncommitted shipped changes, the recorded tree was verified against the intended file list, the
-      temporary index (`git ls-files -s`) matched `git ls-tree -r`, and each filtered working-file blob
-      (`git hash-object --path=<path> -- <path>`) matched; where the shipped changes are already committed it
-      equals the release commit's tree (`<release-sha>^{tree}`) with the release SHA recorded; where the owner
-      has committed, the post-commit comparison was performed and matched, otherwise recorded as pending; the
-      real index, status and working files equal the baseline; a read-only object store with uncommitted or
-      unborn changes was a hard NO-GO; and `git stash create` was not used.
-- [ ] Retention is recorded (canonical path, owner, purpose) or explicitly MISSING/UNKNOWN and retained;
-      nothing was deleted before completion and merge; retention/cleanup is not a pre-merge verdict driver.
-- [ ] A delegated read-only review used only complete, internally consistent operator-attested outputs (tree
-      hash, state/base/release SHA, ls-tree and ls-files listings, hash-object results, comparison and
-      baseline checks), recorded them as attested and not independently verified, and returned NO-GO with the
-      missing output otherwise.
+- [ ] Every dimension cites a verifiable artifact or an explicit MISSING entry — zero dimensions passed on assertion ("should be",
+      "usually is", "I'm told").
+- [ ] CI evidence is from the exact shipping commit or, before an auto-deploying merge, the exact gated PR/merge-queue candidate;
+      required-but-not-run checks and final-commit follow-up are recorded.
+- [ ] Artifact provenance chains deploy → commit → CI run, with actual post-merge verification when an auto-deploying merge builds
+      it.
+- [ ] Tree provenance follows the "Provenance Before the Owner Commits" procedure for every release and the repository's state:
+      the step-0 baseline was recorded; for an unborn HEAD or an existing HEAD with uncommitted shipped changes, the recorded tree
+      was verified against the intended file list, the temporary index (`git ls-files -s`) matched `git ls-tree -r`, and each
+      filtered working-file blob (`git hash-object --path=<path> -- <path>`) matched; where the shipped changes are already
+      committed, the temp index was seeded from the release commit (or the gate stopped because the checkout was not at it) and
+      the recorded tree equals the release commit's tree (`<release-sha>^{tree}`), with the release SHA and checkout HEAD
+      recorded; the release commit exists and the post-commit comparison was performed and matched; a pending comparison was
+      recorded as NO-GO, never GO; the real index, status and working files equal the baseline; a read-only object store with
+      uncommitted or unborn changes was a hard NO-GO; and `git stash create` was not used.
+- [ ] Retention is recorded (canonical path, owner, purpose) or explicitly MISSING/UNKNOWN and retained; nothing was deleted
+      before completion and merge; retention/cleanup is not a pre-merge verdict driver.
+- [ ] A delegated read-only review used only complete, internally consistent operator-attested outputs (tree hash,
+      state/base/release SHA, ls-tree and ls-files listings, hash-object results, comparison and baseline checks), recorded them
+      as attested and not independently verified, and returned NO-GO with the missing output otherwise.
 - [ ] Test signal was assessed against the changed surface, not just suite-level green.
-- [ ] Migrations gated on `secure-migration-reviewer` evidence; rollback gated on the runbook artifact —
-      neither re-reviewed inline here.
+- [ ] Migrations gated on `secure-migration-reviewer` evidence; rollback gated on the runbook artifact — neither re-reviewed
+      inline here.
 - [ ] Every unknown on a blocking dimension produced a NO-GO, not a pass.
-- [ ] The local-only profile is applied only from approved requirement IDs that explicitly establish no hosted
-      service, account/tenant backend or infrastructure; the requirement text and its approval record (human
-      approver, date, IDs, approved scope, immutable reference) are human-approved through
-      `human-approval-boundary` and exist at the merge-base; for an unborn repository, the approval is an
-      external immutable record with a server-side or otherwise independently verifiable pre-change timestamp,
-      and the absence of a merge-base is recorded; a worktree file, mtime or gate-agent note was never
-      evidence; a folder name or stack label was never evidence, and hosting-dependent artifacts were treated
-      as a conflict that kept the hosted floor.
-- [ ] Inside the local-only profile only, CI is recorded as `not applicable: local-only (<requirement IDs>)`
-      and all six local-only evidence items are present, including the opening command followed with what it
-      produced, the rehearsed rollback and the data-at-rest result.
-- [ ] A CONDITIONAL-GO names the condition, closure evidence, owner, monitoring/closure plan and date; it does
-      not proceed until the condition is evidenced and the human authorizes through `human-approval-boundary`;
-      no unknown or failed blocking dimension was converted into it. A ship-with-awareness risk with only an
-      owner and monitoring plan stays GO; only a condition with closure evidence and a date drives
-      CONDITIONAL-GO. Only the exact token `GO` authorizes release.
-- [ ] Conflicting or unknown hosting applicability kept the hosted floor and produced its verdict — NO-GO
-      where the hosted evidence is missing — with the conflict named for the human; an unverifiable or missing
-      tree provenance hash produced NO-GO. Neither withheld the verdict.
+- [ ] The local-only profile is applied only from approved requirement IDs that explicitly establish no hosted service,
+      account/tenant backend or infrastructure; the requirement text and its approval record (human approver, date, IDs, approved
+      scope) are human-approved through `human-approval-boundary` and exist at the merge-base; the approval is anchored in an
+      external immutable record with a server-side or independently verifiable timestamp or in a gate-time human-approval-boundary
+      confirmation, not an in-repo file alone; when no merge-base exists (unborn, orphan or unrelated history), the approval is an
+      external immutable record with an independently verifiable pre-change timestamp and the absence and reason are recorded; a
+      worktree file, mtime or gate-agent note was never evidence; a folder name or stack label was never evidence, and
+      hosting-dependent artifacts were treated as a conflict that kept the hosted floor.
+- [ ] Inside the local-only profile only, CI is recorded as `not applicable: local-only (<requirement IDs>)` and all six
+      local-only evidence items are present, including the opening command followed with what it produced, the rehearsed rollback
+      and the data-at-rest result.
+- [ ] A CONDITIONAL-GO names the condition, closure evidence, owner, monitoring/closure plan and date; it does not proceed until
+      the condition is evidenced and the human authorizes through `human-approval-boundary`; no unknown or failed blocking
+      dimension was converted into it. An item required before release is a conditional item even when no date was offered;
+      missing closure evidence, an owner, a plan or a date is blocking. A residual risk with no pre-release action stays under GO.
+      Only the exact token `GO` authorizes release.
+- [ ] The verdict is reported as a token-only `Verdict:` line (GO, CONDITIONAL-GO or NO-GO) with a separate `Reason:` line;
+      consumers are warned to match the exact token, not any string ending in GO.
+- [ ] Conflicting or unknown hosting applicability kept the hosted floor and produced its verdict — NO-GO where the hosted
+      evidence is missing — with the conflict named for the human; an unverifiable or missing tree provenance hash produced NO-GO.
+      Neither withheld the verdict.
 - [ ] Blocking items each name the evidence that would flip them.
 - [ ] The verdict leads with the single biggest reason.
 
@@ -463,24 +466,27 @@ must not treat `CONDITIONAL-GO` as shippable.
   the evidence it demands.
 - The requirements conflict about hosting, a local-only claim conflicts with
   hosting-dependent artifacts or is not established by approved requirements,
-  or the requirement/approval record is absent at the merge-base (or, for an
-  unborn repository, is not an external immutable record with an independently
-  verifiable pre-change timestamp), lacks the human approver, date, IDs, scope
-  or immutable reference → do not apply the local-only profile; keep the hosted
-  floor from `change-classification-gate` and return its verdict (missing CI
-  stays blocking → NO-GO), name the conflict or missing approval evidence and
-  ask the human to resolve applicability; never extend the local-only CI
-  exception to a hosted release and never withhold the verdict.
-- Tree provenance is unverifiable, missing, or does not match the expected tree
-  for the repository's state (the release commit's tree, `<release-sha>^{tree}`,
-  with the release SHA recorded; or the verified intended-file tree and a
-  pending post-commit comparison) → NO-GO on that blocking dimension (unknown
-  is not a pass); a pending comparison is never claimed as performed, and a
-  post-commit mismatch is blocking; stop the release rather than guess the
-  tree. A delegated read-only review with missing or inconsistent
-  operator-attested outputs is UNKNOWN → NO-GO naming the missing evidence. A
-  read-only object store with uncommitted or unborn shipped changes is a hard
-  NO-GO; a writable clone is not a fallback for that state.
+  or the requirement/approval record is absent at the merge-base, lacks the
+  human approver, date, IDs, scope or an external immutable approval anchor or
+  gate-time `human-approval-boundary` confirmation, or (when no merge-base
+  exists because the repository is unborn, orphan or has unrelated history) is
+  not an external immutable record with an independently verifiable pre-change
+  timestamp → do not apply the local-only profile; keep the hosted floor from
+  `change-classification-gate` and return its verdict (missing CI stays
+  blocking → NO-GO), name the conflict or missing approval evidence and ask the
+  human to resolve applicability; never extend the local-only CI exception to a
+  hosted release and never withhold the verdict.
+- Tree provenance is unverifiable, missing, does not match the release commit's
+  tree (`<release-sha>^{tree}`, with the release SHA and checkout HEAD recorded
+  and the temp index seeded from that release commit or the gate stopped
+  because the checkout was not at it), or the release commit does not exist and
+  the post-commit comparison is pending → NO-GO on that blocking dimension
+  (unknown is not a pass); a pending comparison is never claimed as performed
+  and is never a GO; a post-commit mismatch is blocking; stop the release
+  rather than guess the tree. A delegated read-only review with missing or
+  inconsistent operator-attested outputs is UNKNOWN → NO-GO naming the missing
+  evidence. A read-only object store with uncommitted or unborn shipped changes
+  is a hard NO-GO; a writable clone is not a fallback for that state.
 
 ## Supporting Files
 

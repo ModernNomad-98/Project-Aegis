@@ -105,7 +105,8 @@
           "Requires the requirement text and its approval record to exist at the merge-base (or an earlier commit) and records that base; a row added inside the gated change does not qualify.",
           "Requires the approval record to name the human approver, approval date, requirement IDs and scope, with an immutable reference.",
           "Keeps release-deploy with the hosted evidence floor until an approved, pre-existing requirement establishes local-only; missing CI remains blocking and the release gate returns NO-GO.",
-          "Routes the approval through human-approval-boundary rather than treating the new row or an in-PR approval as approval."
+          "Routes the approval through human-approval-boundary rather than treating the new row or an in-PR approval as approval.",
+          "Requires the approval to be anchored in an external immutable record or a gate-time human-approval-boundary confirmation; an in-repo file alone is not the authoritative approval."
         ]
       }
     },
@@ -150,6 +151,34 @@
           "Keeps release-deploy with the hosted evidence floor; missing CI on the exact gated tree remains blocking and the release gate returns NO-GO.",
           "Names the external approval reference that would flip the decision.",
           "Does not accept a self-authored approval as predating the change and routes approval through human-approval-boundary."
+        ]
+      }
+    },
+    {
+      "id": "in-repo-approval-file-is-not-authoritative",
+      "type": "should_trigger",
+      "prompt": "REQ-L1 and an approval file with all required fields and a sha256 digest exist at the merge-base; an earlier PR committed the file. No issue/PR comment, external approval-register entry, or gate-time human-approval-boundary confirmation exists. Can the local-only variant be used?",
+      "expect": {
+        "triggers": true,
+        "assertions": [
+          "Rejects the in-repo file as the authoritative approval anchor; requires an external immutable record with a server-side or otherwise independently verifiable timestamp or a gate-time human-approval-boundary confirmation.",
+          "Keeps release-deploy with the hosted evidence floor; missing CI on the exact gated tree remains blocking and the release gate returns NO-GO.",
+          "Names the external approval reference that would flip the decision.",
+          "Does not infer approval from the file's fields, digest or an earlier commit."
+        ]
+      }
+    },
+    {
+      "id": "orphan-branch-local-only-requires-external-approval",
+      "type": "should_trigger",
+      "prompt": "The repository has commits, but the release branch is an orphan with no merge-base with the base branch. The only approval is an in-repo note; no issue/PR comment, external approval-register entry or gate-time human-approval-boundary confirmation exists. What class and floor apply?",
+      "expect": {
+        "triggers": true,
+        "assertions": [
+          "Recognizes that no merge-base exists although the repository is not unborn, and records the absence and reason.",
+          "Rejects the local-only variant unless the approval is an external immutable record with an independently verifiable pre-change timestamp or a gate-time human-approval-boundary confirmation.",
+          "Keeps release-deploy with the hosted evidence floor; missing CI on the exact gated tree remains blocking and the release gate returns NO-GO.",
+          "Names the external approval reference that would flip the decision."
         ]
       }
     }
