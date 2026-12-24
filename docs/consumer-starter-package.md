@@ -467,7 +467,7 @@ It is not restated here.
 
 ## The guided walkthrough
 
-**Who this is for.** This section is the guided walkthrough for the Route B audience — a reader who is new to Git, terminals and Aegis. It changes nothing about the package: it is the same 57-file package, the same [install procedure](#7-the-install-procedure), the same verification and the same authorization rules as the shared steps in [the README's Start here](../README.md#start-here). The only difference is explanation depth — plain-language primers, where each action runs, the expected observable output, and safe stopping points (CP1–CP9). If this section ever tells you to run a different command or check, treat that as a documentation defect, not a second procedure. Route A readers can use it as a checkpoint and expected-output reference. A [one-page checklist to use alongside section 7](consumer-route-b-card.md) is available for printing and for keeping beside you.
+**Who this is for.** This section is the guided walkthrough for the Route B audience — a reader who is new to Git, terminals and Aegis. It changes nothing about the package: it is the same 57-file package, the same [install procedure](#7-the-install-procedure), the same verification and the same authorization rules as the shared steps in [the README's Start here](../README.md#start-here). The only difference is explanation depth — plain-language primers, where each action runs, the expected observable output, and safe stopping points (CP1–CP9, plus the S8a Stage 2 gate and the conditional S8b app-run stop). If this section ever tells you to run a different command or check, treat that as a documentation defect, not a second procedure. Route A readers can use it as a checkpoint and expected-output reference. A [one-page checklist to use alongside section 7](consumer-route-b-card.md) is available for printing and for keeping beside you.
 
 **Guiding order.** This walkthrough groups the route actions by purpose (S0–S9); that grouping is **not** the order of the install procedure. When you install, run section 7 in its documented order — P0 to P9. The 'Documented action' column says where each action lives in section 7: the role probe is P1, the host record is P0, the install-mode gate is P2, the pinned clone is P3, and the copy/verify/record steps are P5–P9. An S number says when to use a checkpoint; it never means the P steps run in S order.
 
@@ -487,7 +487,7 @@ It is not restated here.
 
 **A few words.** A *pin* is an exact commit. The *aggregate* is the published 57-row identity of the installed files. An *exit code* is the number a command returns: `0` means the step accepted; a nonzero code means it stopped and the code says why (section 7.2). A *checkpoint* records that a step is finished and safe to resume from.
 
-**Installation success vs full-route completion.** *Installation success* is the exit-0 P8/P9 output plus the install record written at the chosen path (CP5/CP6). It is not "no red text". *Full guided-walkthrough completion* additionally requires the first-task files (CP7) and the fresh-chat resumption check (CP8). Neither is a support promise: this page and the evidence behind it establish neither consumer readiness nor human usability (both are UNRUN at this head).
+**Installation success vs full-route completion.** *Installation success* is the exit-0 P8/P9 output plus the install record written at the chosen path (CP5/CP6). It is not "no red text". *Full guided-walkthrough completion* additionally requires the first-task files (CP7), the fresh-chat resumption check (CP8), and the S8a Stage 2 entry stop (the recorded Stage 2 exit gate). The S8b app-run step is later and conditional: it requires a product with its own documented start instructions, is not part of this package's completion, and stays UNRUN when no product exists. Neither is a support promise: this page and the evidence behind it establish neither consumer readiness nor human usability (both are UNRUN at this head).
 
 ### Authoritative execution order (P0–P9)
 
@@ -521,9 +521,10 @@ The table below groups actions by `S` label; **it is not the execution order**. 
 | S6 Identify success (installation) | PowerShell 7 | Read the exit code, the five P8 lines, the P9 line and the record path; compare the record's `Rows:`, `serialized bytes:` and aggregate with the published values; note the pinned clone and helper folder paths | Record at `docs/consumer-install-record.md` with `Rows: 57`, `serialized bytes: 7273`, aggregate `9982777ce54bdee2a2685437196333e7a4c9c2e56486c1163f236321616b2853`; no unexpected files; the clone and helper scripts remain outside the product repository | CP6 |
 | S7 First useful task (CX-FT1) | A new **host-agent** session opened on your product folder (DeepSeek Harness reads `AGENTS.md`/`CLAUDE.md` but has **no proven tool gate**; instruction only) | Stage 1 requirements brief only, on a disposable repository or a dedicated branch (see the safety preconditions below) | `docs/requirements.md` and `docs/project-state.md` with the required sections; no code, commit or push | CP7 |
 | S8 Fresh-chat resumption | A new **host-agent** chat on the same product folder | Start a fresh chat and ask a **read-only** status question: "Where am I? Read `docs/project-state.md` and tell me the latest STATE SNAPSHOT and the next action; do not continue work yet." | The agent reports the latest STATE SNAPSHOT and next action without restarting; it makes no file changes during this check | CP8 |
+| S8a Stage 2 entry | A new **host-agent** chat on the same product folder | Paste the [Stage 2 prompt](#the-next-step-after-cp8--stage-2-entry-s8a-described-not-executed) below; it runs the installed `project-orchestrator` -> `product-spec-writer` Stage 2 path on the accepted Stage 1 brief | The accepted spec at `docs/specs/product-v1.md`; `docs/project-state.md` gains the user-acceptance decision anchored to path + SHA-256 + date and the product-spec owner completion, **appended to the CP7 fictional state**; no code, tests, UI, plan, commit or push | Yes — the Stage 2 exit gate is recorded in the state file; this is the additional happy-path safe stop, not a new CP |
 | S9 Refusal and recovery (failure-only) | PowerShell 7 and/or the product session | **Only when a step stops:** map the exact refusal to section 7.2; use its permitted next action; record what happened; resume at the failed step | A recorded refusal with its exact code and message plus the next action | CP9 (failure-only) |
 
-**Safe stopping points.** CP1–CP8 are the happy-path safe stops; CP9 is failure-only. They are the same stops as the shared steps above:
+**Safe stopping points.** CP1–CP8 are the happy-path checkpoints; CP9 is failure-only. The S8a Stage 2 gate is an additional happy-path safe stop, and the S8b app-run step adds a conditional later stop; both are recorded in their sections rather than as CPs. The CP rows below match the CP-bearing shared steps above:
 
 | CP | After | Safe to stop? | What is guaranteed | How to resume |
 | --- | --- | --- | --- | --- |
@@ -532,9 +533,9 @@ The table below groups actions by `S` label; **it is not the execution order**. 
 | CP3 | S3 | Yes | A separate pinned source clone exists outside the product repository (do not modify it); product untouched | Use the same clone or clone again at the same pin |
 | CP4 | S4 | Yes | Nothing copied into the product (the helper `.ps1` is outside it); mode, authorization and identity records validated | Re-run the gate; do not switch mode without re-authorization |
 | CP5 | S5 | Yes | 57 files plus the install record written and verified | Continue at CP6: read the receipt and compare the aggregate. Use `-AllowExistingRecord` only if you deliberately repeat an identical install |
-| CP6 | S6 | Yes | Installation is complete: CP5 plus the receipt read and the aggregate matches | Continue at S7; the full walkthrough is not complete until CP7 and CP8 |
+| CP6 | S6 | Yes | Installation is complete: CP5 plus the receipt read and the aggregate matches | Continue at S7; the full walkthrough is not complete until CP7, CP8 and the S8a Stage 2 gate |
 | CP7 | S7 | Yes | `docs/requirements.md` and `docs/project-state.md` exist; no out-of-scope output | Continue at S8 |
-| CP8 | S8 | Yes | The latest STATE SNAPSHOT was read and a next action stated | Continue product work or stop for the day |
+| CP8 | S8 | Yes | The latest STATE SNAPSHOT was read and a next action stated | Continue at S8a (Stage 2 entry) or stop for the day |
 | CP9 | S9 | Failure-only (not on the happy path) | The refusal is recorded and the product state matches the refusing step's message | Resume at the failed step with its recorded next action |
 
 ### Installation, optional `aegis-setup`, and starting product work are three different things
@@ -575,6 +576,120 @@ do not start Stage 2.
 - **Cleanup.** If you used a disposable repository, delete that folder. If you used a dedicated branch, switch back to your main branch and delete the exercise branch; the two files are untracked in that branch, so confirm with `git status` and remove only the two files you created. Do not run a repository-wide clean.
 - **Exclusions and limits:** no J1 completion, acceptance, consumer readiness, support or delivery claim follows from this task. Execution is **UNRUN** at this head — this page describes it; it is not evidence that anyone ran it, and human usability remains UNRUN.
 
+### The next step after CP8 — Stage 2 entry (S8a, described, not executed)
+
+**S8a is Stage 2, product definition, run through the installed Stage 2 path.** It is a documentation step: it defines the product and does not build or run an app. It adds no new command, installer or technology choice; it links the installed `project-orchestrator` Stage 2 path and its `product-spec-writer` owner, and gives the beginner the input, artifact and stop that the bare resume sentence lacks.
+
+**Prerequisites (all required).**
+
+1. **CP7 is complete:** `docs/requirements.md` and `docs/project-state.md` exist with the required sections. The CP7 `docs/project-state.md` is the **fictional CX-FT1 exercise record** and is the expected starting state for S8a; S8a **appends** to it and never overwrites or replaces its CP7 snapshot or its `D-*` decisions.
+2. **CP8 was completed in a genuinely fresh chat** and reported the latest STATE SNAPSHOT and next action.
+3. **The 57-file install is intact:** the install record shows `Rows: 57`, `serialized bytes: 7273` and aggregate `9982777c…`, and CP6's five `P8:` lines matched.
+4. **Both owning skills are present:** `.claude/skills/project-orchestrator/` and `.claude/skills/product-spec-writer/` (both are in the 57-file package; section 2.2).
+5. **A disposable repository or a dedicated branch is in use,** and no real `docs/specs/` artifact is present or would be overwritten. If either CP7 file is a real project record rather than the fictional exercise record, stop.
+6. **No real or participant data** enters the prompt, the spec or any state entry; every answer is declared a FICTIONAL EXERCISE INPUT.
+7. **You are the acceptance authority:** the spec acceptance and every state write are your explicit decisions, not the agent's.
+
+**The exact prompt to paste.** Open a new **host-agent** chat on the same product folder, confirm every prerequisite above, and paste this text:
+
+```text
+Stage 2 only. Read the installed AGENTS.md startup items, the installed
+project-orchestrator Stage 2 instructions, and the installed product-spec-writer
+skill. Use the accepted Stage 1 brief in docs/requirements.md. Run Stage 2
+(product definition) through the orchestrator's recorded four-owner exit gate,
+one plain-language question per turn. Every answer I give is a FICTIONAL
+EXERCISE INPUT; declare that in the spec, and do not put real or participant
+data in prompts, the spec or state entries. This is a disposable exercise
+repository or a dedicated branch. After I accept the spec, write it to
+docs/specs/product-v1.md. Append the Stage 2 entries to the existing fictional
+CP7 docs/project-state.md; do not overwrite or replace its CP7 snapshot or
+decisions. Preview every docs/project-state.md entry with its exact path and
+full content; write only after I explicitly approve. Do not write code, tests,
+UI, a plan, a commit or a push, and do not start Stage 3. Stop after the Stage 2
+exit gate is recorded and before Stage 3.
+```
+
+**The observable result.** The step is complete only when all of these are observable:
+
+- The agent delivers a product spec in the `product-spec-writer` output format (problem and why, goals, non-goals, users/roles, scenarios/flows, requirements, acceptance, edge/error, repeated-request outcomes, dependencies, rollout intent, success metrics, open questions).
+- **You accept the spec content**, not merely the wording of a decision row.
+- The accepted spec is written to `docs/specs/product-v1.md` (the path may be renamed; the decision must record the actual path).
+- `docs/project-state.md` carries the two artifact-anchored decisions: your acceptance (path + SHA-256 + acceptance date) and the product-spec owner completion (referencing the acceptance and the same artifact), plus the other Stage 2 owner classifications the orchestrator records before its exit gate. These entries are **appended to the existing fictional CP7 state**; the CP7 snapshot and its `D-*` decisions are preserved, not overwritten.
+- No code, tests, UI, plan, commit or push exists; the Stage 2 exit gate is recorded; the orchestrator names the Stage 3 transition (or the next Stage 2 owner if the gate is not yet complete), and the step stops before Stage 3.
+
+This is a documentation artifact result, not a local-app result: there is no URL, port, process or running page at S8a.
+
+**Failure and stop conditions.** Stop and record the exact step and reason if any of these occurs:
+
+1. **Any prerequisite above is unmet** — CP7 or CP8 incomplete; the 57-file pin not intact; either owning skill absent; the folder is not disposable or dedicated; the CP7 state file is a real record or would be overwritten; real or participant data is present in the prompt, spec or state; or no user acceptance authority is recorded. Stop before prompting or writing; do not adapt, scrub or continue in a real project.
+2. `project-orchestrator` or `product-spec-writer` is absent at use time — name it and stop; do not substitute.
+3. The agent proposes code, tests, UI, a plan, a commit, a push or Stage 3 — refuse and stop; those are outside this step.
+4. Requirements are unclear or contested — route back to Stage 1; do not invent agreement.
+5. A required `docs/project-state.md` write is not previewed with its exact path and full content, or is not explicitly approved — do not write.
+6. You do not accept the spec content — stop; the owner stays BLOCKED; do not proceed on an unread draft.
+7. This is run as a WS7 unaided session and the 45-minute cap expires — stop and record; the cap is a measurement, not a failure.
+
+**S8a does not build or run an app.** The later S8b step (below) specifies how to run and confirm the app once your product has its own documented start instructions. S8a does not perform that step and does not claim its result: the unaided local-app outcome stays **OPEN**, and S8b remains **UNRUN** until a real observation is recorded. S8a also claims no J1 completion, readiness, human-usability or WS7 credit.
+
+### The later step — run and confirm your app (S8b, conditional; described, not executed)
+
+**S8b is a later, conditional step, not part of the CP1–CP8 install route.** It becomes available only after your product exists and has its own documented start instructions — that is, after Stages 3–8 (design, plan, build, tests and local delivery) have produced a runnable app. This package installs methods; it does not build, serve or run your app, and it does not choose your technology. This page cannot give you a universal start command: the command belongs to your product.
+
+**Where the start instructions come from (product-owned).** Read them from your product's own documentation, in this order:
+
+1. The product's `README.md` — its "run", "start", "develop" or "getting started" section.
+2. The product's package manifest or task file — for example `package.json` scripts, `pyproject.toml`, `Cargo.toml`, `Makefile` or the equivalent your product chose — where the documented command is recorded. The manifest is evidence only when it names the command to run; a dependency list is not a start instruction.
+3. A run note the host agent wrote during Stage 6 or Stage 8 — for example `docs/runbook.md` or `RUNNING.md`.
+
+For the step to be supported, those instructions must name: the exact start command; the folder to run it in; the local URL or port (or the documented non-server result or process check); and the expected page, line or UI state (or the documented non-server result). **Do not invent a command, guess a port, or copy a command from this page.** If any of those fields is absent, stop and record `UNRUN`: the missing input is the product's own start instructions, and its custodian is the host agent that built the product (Stage 6) together with you as the human owner who accepts it. The correct next action is for the host agent to document the start instruction in the product's README or run note — not to improvise one here.
+
+**Prerequisites (all required).**
+
+1. A runnable product exists from your own implementation, and you are in its product folder.
+2. The product's own documentation names the exact start command, the folder, the local URL or port (or the documented non-server result or process check), and the expected page, line or UI state (or the documented non-server result).
+3. PowerShell 7 is available, or the product documents a different supported shell; this step adds no install, package download or network call.
+4. A browser can open the local URL; for a desktop or command-line product, the product documents its own launch or process check. If a separate host is needed, a named host, a scoped grant and that host owner's consent must already exist; this page supplies none.
+5. The run uses no real or participant data. Use a disposable copy, a dedicated branch or local test data, and do not paste real data into prompts or the app.
+6. You are the human who authorizes the run. An agent may help you run the command, but it cannot claim the observation for you, and every run records whether anyone helped (see step 5).
+
+**Before you run anything:** if any prerequisite above is unmet, stop and record `UNRUN`; do not substitute a different shell, host, data set or authorisation. This is the pre-run catch-all stop below.
+
+**What you do (launch action).**
+
+1. Open the shell the product documents in the product folder — PowerShell 7, or the different supported shell its documentation names.
+2. If the product documents a build step before the start command, run the documented build first; do not substitute a different tool or a command from memory.
+3. Read the product's documented start command and run it exactly as documented. Keep the terminal open.
+4. If the product is not a server, use the product's own documented launch or process check instead of a URL; the same rule applies — the documented result must appear and be recorded.
+5. Record the exact command, the shell, the folder, the local URL or port (or the non-server result), the terminal output, the timestamp and whether anyone helped (help: `none`, or who helped and what they did). When a page is involved, take a screenshot or record a page hash / the known line.
+
+**The observable running result.** The step is complete only when all applicable items are observable. An item applies only when the product documents that kind of evidence; a terminal line, URL or port the product does not document is not required, and its absence is not a failure.
+
+- The documented build, if any, ran as documented before the start command, and the documented start command starts without an undocumented error.
+- The product's documented success evidence appears: the terminal's documented serving, listening or success line when the product documents one; for a desktop or other non-terminal product, the documented window, page, UI state or non-server result when that is what the product documents.
+- The process is listening on the documented local port, or the product's documented non-server process/check is present.
+- For a server, opening the documented local URL returns the documented expected response — HTTP 200 or the product's documented equivalent — and a known line or UI state is visible. For a non-server product, the product's documented result or known state is present.
+- The recorded command, shell, folder, URL or port (or non-server result), output, timestamp, screenshot/page hash and help/unaided status match what you saw.
+
+If the product documents a different success signal, use that signal and record it; that sentence is a full alternative, not a subordinate exception to a terminal-line rule. The rule is the product's own documented observable, not a command or response invented by this page. A running process alone is not the result: something must serve, show or produce the documented page, line, state or non-server result. A helped run is recorded as helped and is not an unaided completion.
+
+**Failure and stop conditions.** Stop and record the exact step and reason. A **pre-run stop** records `UNRUN` because nothing was run; a **post-run observed failure** records `N` because you attempted the documented action and the product did not run or confirm. Neither is `Y`; record any help separately.
+
+1. **No runnable product yet** — the product has not been built or cannot start. Pre-run: `UNRUN`. The custodian is the host agent at Stage 6, not this page.
+2. **No documented start instruction** — the product's README, manifest or run note does not name the command, folder, local URL or port (or the documented non-server result/process check), or expected result. Pre-run: `UNRUN`; do not invent one. The custodian is the host agent that built the product, with you as the accepting human owner.
+3. **The documented command is not found or exits nonzero** — post-run failure: `N`. Record the exact command, exit status and output; do not try an undocumented command.
+4. **The port is already in use** — post-run failure: `N`. Do not kill another process. Use the product's documented alternate port only if it documents one; otherwise record the conflict and stop.
+5. **No documented success evidence — URL, port or serving/listening line, documented window or UI state, or documented non-server result/process evidence — appears within the product's documented startup time** (or the 45-minute WS7 cap, whichever is shorter) — post-run failure: `N`.
+6. **The process is not listening on the documented port, or the documented non-server process/check is absent** — post-run failure: `N`.
+7. **The documented URL response, known line or UI state, window, or documented non-server result is absent** — post-run failure: `N`.
+8. **The run would use real or participant data, a production host, or an unnamed host** — pre-run: `UNRUN`; no consent or host grant exists for that.
+9. **A separate host is needed but its named host, scoped grant and consent are absent** — pre-run: `UNRUN`; do not run on that host.
+10. **The 45-minute WS7 cap expires** — `N` if you attempted a launch, otherwise `UNRUN`. The cap is a measurement, not a product failure.
+11. **Any prerequisite above is unmet** — pre-run: `UNRUN`; do not substitute a different shell, host, data set or authorisation.
+
+**What this step does not claim.** A recorded observation here is a local-app observation for your product. It is not Aegis readiness, J1 acceptance, human-usability credit or WS7 credit. Real WS7 remains 0/3 until a real beginner, observer and operator each perform their role with their own consent. The unaided local-app outcome stays **OPEN/UNRUN** until the observation above is actually recorded. A helped run is recorded as helped and is not an unaided completion.
+
+**What is missing and who owns it.** If no product exists yet, there are no product-owned start instructions to run. The missing inputs are: (a) a runnable product and its documented start instruction — custodian: your host agent at Stages 6 and 8, with your acceptance as the human owner; (b) a real beginner, observer and operator with their own private consents — custodian: the human owner running the exercise; each person gives their own consent. Aegis owns only this documentation step; it does not own your product's command.
+
 **Acceptance-ID mapping (existing J1 IDs only — engineering/structural mapping, not a J1 claim).** The P1 routes record maps this task and the steps above to existing J1 acceptance IDs: AC-03 (installation — the fresh install into the product repository; the prior 53-file form at `191dbcd5` was verified on Windows in the retained PR #1147 run (comment 7000898609, 2026-11-19): exit 0; installed=53; P8 manifest pins 20/20; source pins 33/33; P9 rows=53; aggregate SHA-256 889d032df9956736b79b0fb52ef245361c31de1eb3d61d5ed14b2e3681b3d0a2; the receipt names the published install block and the page head it ran (`78d63d68`); the invocation is section 7.1 of that page; that is engineering installation evidence only — formal J1 acceptance remains open, and CP7, CP8 and human usability remain UNRUN), AC-08 (closure and payload/version pins — the P8 pin lines), AC-10 (the consumer install record and its aggregate — the P9 line and `docs/consumer-install-record.md`), AC-11 (consumer-role recognition — the S1 role probe and the S7 start), AC-35 (startup gate on the installed set — an engineering check; P5 runs it), and AC-16 (requirements-stage structure only — its human-input leg is UNRUN because these inputs are fictional). This mapping is engineering/structural only: no acceptance ID is claimed as passed and J1 completion is not claimed. The prior 53-file installation execution is evidenced by the retained Windows run cited above; the 54-file installation execution is the re-pin measurement reported in the re-pin pull request (not a formal J1 acceptance), and the first-task (CP7), fresh-chat (CP8) and human-usability executions remain UNRUN at this head. Source: the P1 record `CONSUMER-EXPERIENCE-P1-ROUTES-AND-FIRST-TASK-2026-11-13.md` (65,025 B / `b9d67561…`); no new acceptance IDs are introduced (CX-FT1 is a task label, not an acceptance ID).
 
 **Guided-walkthrough limits.** This section adds no command, no installer verb and no capability. It does not make macOS or Linux validated, does not claim the host agent auto-discovers repository skills, and does not replace section 7 as the normative procedure. If the two ever disagree, section 7 governs and the disagreement is a documentation defect.
@@ -603,12 +718,12 @@ session instead of reporting a code.
 ### P0 — Record the host
 
 Record `$PSVersionTable.PSVersion.ToString()`, `git --version`, the resolved `sh`
-path and your host agent's version. If the host agent does not display a version, record `host-agent: unknown` and where you looked; do not invent a value. The install record stores only the PowerShell, Git and shell values, so keep the host-agent observation in your own run notes. Resolve the shell explicitly rather than
-trusting PATH: test `C:\Program Files\Git\bin\sh.exe`, then
-`C:\Program Files\Git\usr\bin\sh.exe`, and if neither exists derive it from
+path and your host agent's version. If the host agent does not display a version, record `host-agent: unknown` and where you looked; do not invent a value. The install record stores only the PowerShell, Git and shell values, so keep the host-agent observation in your own run notes. Resolve the shell from PATH first, then test
+`C:\Program Files\Git\bin\sh.exe` and `C:\Program Files\Git\usr\bin\sh.exe`, then derive it from
 `(Get-Command git).Source` (Git's `cmd\git.exe` sits beside a `bin` and a `usr\bin`
-that both carry `sh.exe`). Confirm the resolved path with `& <path> -c 'echo ok'`
-and stop if it does not print `ok`; a bare `sh` or `bash` is not a substitute.
+that both carry `sh.exe`), and on non-Windows fall back to `/bin/sh` or `/usr/bin/sh`.
+The resolved path must be absolute and must print `ok` when run as `& <path> -c 'echo ok'`;
+a bare `sh` or `bash` is accepted only if it resolves to such an absolute path.
 These version and shell values go into the install record (the host-agent observation
 stays in your own run notes); a run on a different build is a different environment,
 not a repeat.
@@ -616,15 +731,33 @@ not a repeat.
 ```powershell
 $PSVersionTable.PSVersion.ToString()
 git --version
-$shCandidates = @('C:\Program Files\Git\bin\sh.exe', 'C:\Program Files\Git\usr\bin\sh.exe')
-$sh = $shCandidates | Where-Object { Test-Path -LiteralPath $_ } | Select-Object -First 1
+$sh = (Get-Command sh -ErrorAction SilentlyContinue).Source
+if (-not $sh) {
+  $shCandidates = @('C:\Program Files\Git\bin\sh.exe', 'C:\Program Files\Git\usr\bin\sh.exe')
+  $sh = $shCandidates | Where-Object { Test-Path -LiteralPath $_ } | Select-Object -First 1
+}
 if (-not $sh) {
   $gitDir = Split-Path -Parent (Split-Path -Parent (Get-Command git).Source)
   $sh = @((Join-Path $gitDir 'bin\sh.exe'), (Join-Path $gitDir 'usr\bin\sh.exe')) |
         Where-Object { Test-Path -LiteralPath $_ } | Select-Object -First 1
 }
-if (-not $sh) { [Console]::Error.WriteLine('STOP: no Git sh.exe found'); exit 1 }
-& $sh -c 'echo ok'
+if (-not $sh -and -not $IsWindows) {
+  $sh = @('/bin/sh', '/usr/bin/sh') | Where-Object { Test-Path -LiteralPath $_ } | Select-Object -First 1
+}
+if (-not $sh) {
+  [Console]::Error.WriteLine('STOP: no Git sh.exe found')
+  if ($PSCommandPath) { exit 1 } else { return }
+} elseif (-not [System.IO.Path]::IsPathRooted($sh)) {
+  [Console]::Error.WriteLine('STOP: sh must be an absolute path')
+  if ($PSCommandPath) { exit 1 } else { return }
+} else {
+  $ok = & $sh -c 'echo ok'
+  Write-Output $ok
+  if ($ok -ne 'ok') {
+    [Console]::Error.WriteLine('STOP: sh did not print ok')
+    if ($PSCommandPath) { exit 1 } else { return }
+  }
+}
 ```
 
 ### P1 — Prove the target is a consumer repository, not the library
@@ -646,7 +779,7 @@ $count = @($landmarks | Where-Object { $_ }).Count
 Write-Host "P1: $count of 4 Aegis source landmarks found."
 if ($count -eq 4) {
   Write-Host 'P1: source library or fork -> STOP (exit 40); write nothing.'
-  exit 40
+  if ($PSCommandPath) { exit 40 } else { return }
 } elseif ($count -ge 1) {
   Write-Host 'P1: ambiguous (1-3 landmarks) -> ask exactly one role/location question; write nothing.'
 } else {
@@ -1051,7 +1184,7 @@ PowerShell 7.
 | File | Path in this repository | Bytes | LF | SHA-256 |
 | --- | --- | --- | --- | --- |
 | install-mode.ps1 | scripts/consumer-install/install-mode.ps1 | 6493 | 105 | fd01fce7806c74e92f0fdf877c1cb58ed7704e8f24a316cccbce91b1dd7398ea |
-| install-starter.ps1 | scripts/consumer-install/install-starter.ps1 | 40334 | 678 | 18b3954eb590c503b39ba8e8204a7f9fc66deaf3825a3ac0f1f91033c7e20598 |
+| install-starter.ps1 | scripts/consumer-install/install-starter.ps1 | 40896 | 687 | ca2e29e4bc9d6963da734611359d3ebd7cb96e9f1cc118316345c06729cda8a0 |
 
 The `install-mode.ps1` row is the identity the page already published and does not move; the `install-starter.ps1` row is the identity of the block below at this revision. Recompute the row from the file you hold (`(Get-FileHash -Algorithm SHA256 <path>).Hash`) and check this hash before you run the file; a mismatch means the bytes are not the published file, so stop.
 
@@ -1123,9 +1256,9 @@ param(
 # documented exit code into exit 1.
 $ErrorActionPreference = 'Stop'
 # State the native-argument mode explicitly (PowerShell 7.3+; inert at or below
-# 7.2). Every native call below - the P2 child pwsh, git and sh - receives a path
-# or owner text, and Standard is the quote-safe mode; the invocation guard stays
-# the only control at or below 7.2.
+# 7.2). Every native call below - the P2 child pwsh, git and sh - receives a path,
+# a fixed authorization marker or a repository argument, and Standard is the
+# quote-safe mode; the invocation guard stays the only control at or below 7.2.
 $PSNativeCommandArgumentPassing = 'Standard'
 $PinCommit = '7563dc15c8bceb473ab129c534e312b9cc684ea2'
 $PinTree   = 'a750ed95fee2011d51364894c0acdb8771dfe46c'
@@ -1247,7 +1380,16 @@ if ($Verify) {
   $pwshExe = (Get-Process -Id $PID).Path
   if (-not $pwshExe) { $pwshExe = Join-Path $PSHOME 'pwsh' }
   if (-not (Test-Path -LiteralPath $pwshExe)) { $pwshExe = Join-Path $PSHOME 'pwsh.exe' }
-  & $pwshExe -NoProfile -File $ModeGate -Tgt $Tgt -Mode $Mode -OwnerAuthorization $OwnerAuthorization
+  # P2 - the gate's own check is presence-only: it trims the value, refuses a
+  # blank one at exit 43, and never compares the words. The child therefore
+  # receives this fixed authorization marker instead of the owner's exact words,
+  # which stay on this harness's own invocation command line. A blank value
+  # keeps the empty string, so the gate still refuses at exit 43.
+  $GateAuthorization = ''
+  if ($OwnerAuthorization -and $OwnerAuthorization.Trim()) {
+    $GateAuthorization = 'owner-authorization-stated'
+  }
+  & $pwshExe -NoProfile -File $ModeGate -Tgt $Tgt -Mode $Mode -OwnerAuthorization $GateAuthorization
   $gateCode = $LASTEXITCODE
   if ($gateCode -ne 0) { Stop-Step $gateCode "the P2 install-mode gate refused; nothing was copied" }
   # The gate accepted this mode after trimming; use that same normalized value for

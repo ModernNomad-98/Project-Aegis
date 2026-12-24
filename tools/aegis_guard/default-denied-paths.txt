@@ -1,0 +1,29 @@
+# Aegis Guard built-in protected-path floor: DEFAULT_DENIED_PATHS.
+#
+# This file is the single list. tools/aegis_guard/cli.py loads it for the JSON
+# guard, and both hook ports (tools/aegis_hooks/aegis_guard.sh and
+# tools/aegis_hooks/aegis_guard.ps1) load it for their protected-path rule, so
+# adding one entry here protects the path on every layer without editing a
+# port. The adapter's install does not copy or rewrite this file; it travels
+# with the guard tree.
+#
+# Format: one glob per line, LF only, blank lines and lines whose first
+# character is '#' are comments. The ports implement these two forms:
+#   **/<component-glob>       the final path component matches
+#   **/<component-glob>/**    any path component matches
+# and a bare <component-glob> with no '/' matches any path component (the
+# JSON guard's documented pattern-without-slash rule). A port refuses, with a
+# named error, a line in any other form rather than silently not matching it.
+**/.env
+**/.env.*
+**/.envrc
+**/.envrc.*
+**/.ssh/**
+**/.aws/**
+**/.gnupg/**
+**/.git-credentials
+**/id_rsa*
+**/*.pem
+**/*.key
+**/secrets/**
+**/credentials*

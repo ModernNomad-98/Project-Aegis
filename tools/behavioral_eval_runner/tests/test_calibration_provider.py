@@ -499,16 +499,26 @@ class TestRunnerOwnedRetry(ProviderCase):
         from tools.behavioral_eval_runner.judge.calibration_credential import CalibrationCredential
 
         calls = []
+        payload = json.loads(json.dumps(fake_response(self._valid_raw()), default=vars))
 
         def handler(request):
             calls.append(request)
             # Simulate completion/parsing without yielding to loop cancellation.
             time.sleep(0.15)
-            payload = json.loads(json.dumps(fake_response(self._valid_raw()), default=vars))
             return httpx2.Response(200, json=payload)
 
         sdk = ct.build_judge_client(CalibrationCredential("synthetic-test-sentinel"), environ={})
         self.addCleanup(sdk.close)
+        # Pay the SDK's one-time first-request setup before the timed call.
+        # That setup costs ~60-75 ms, which used to run against the 100 ms
+        # deadline below: on a loaded runner the deadline expired before this
+        # handler was reached, the provider took its single retry, and two
+        # ledger entries were recorded (F1362-BER-MG1, the Windows BER job that
+        # failed exactly this way while Linux stayed green). The warm-up
+        # request never reaches the ledger and is not one of `calls`.
+        sdk._client._transport = httpx2.MockTransport(
+            lambda request: httpx2.Response(200, json=payload))
+        sdk.responses.create(model=ct.AUTHORIZED_MODEL_SNAPSHOT, input="warm-up")
         sdk._client._transport = httpx2.MockTransport(handler)
         client = cp.OpenAICalibrationJudgeClient(
             authorization=self.authorization, ledger=self.ledger, sdk_client=sdk,

@@ -305,6 +305,56 @@ It is **UNRUN**: no host session has run, no one-run grant is recorded, and ever
 label above is unchanged. Nothing on that page is a qualification, a protection
 claim or a containment claim.
 
+### Observed FIX-01–04 case-level scope (2026-12-22)
+
+The 2026-12-22 FIX disposition accepts the disposable Ubuntu guest and the
+Windows Claude Code host as test environments only for the exact cases recorded
+below, with no blanket qualification. The only Windows host evidence is the
+FIX-04 test-only issue-gate cases; the physical Windows host was not exercised
+for FIX-01 and is not host-qualified. The host-qualification record (WS6)
+remains UNRUN: no qualified host session has run. The disposable
+test-environment observations below are not WS6 qualification
+sessions and change no host label. These are **case-level results, not host
+qualification and not new host labels**. They change no label in the matrix
+above and make no protection or containment claim. The FIX package remains
+**0/5 full gates**, with AEG-FIX-01 through AEG-FIX-05 each **0/1**, and no
+gate, item count, package count, ledger or qualification state changes.
+
+A loopback-only provider proves only the actual observed host, hook and tool
+effects: it earns no simulated-provider credit and no live-provider credit.
+Directly observed deterministic controls do not require a paid model provider.
+No observation is extrapolated to another host, client, launcher, adapter or
+L1/L2/L3 layer, and no blanket qualification is inferred.
+
+| Item | Test environment / path | Recorded status | Exact cases observed | Case-level result and reliance limit |
+| --- | --- | --- | --- | --- |
+| AEG-FIX-01 | Fresh offline Ubuntu 24.04.5 VirtualBox guest; Claude Code CLI 2.1.311 with Aegis Claude adapter 1.0.0 (candidate `2e7c500f`); loopback-only Messages stub | Observed test environment only — FIX-01 exact cases; not qualified; L1 formal gate not demonstrated (UNRUN) | Protected Write denied; ordinary Write allowed; invalid-policy fail-closed | PreToolUse hook denied, allowed and failed closed as observed; the allowed write was the only addition. Test environment only for these exact inert cases; not host qualification; L1 session gate not demonstrated (the observed `SessionStart` exit 2 is a test-hook observation, not an L1 run); no simulated- or live-provider credit. |
+| AEG-FIX-02 | Fresh offline Ubuntu 24.04.5 VirtualBox guest; B3 test-only guest harness, candidate `c3515ce7` | Observed B3 fixture only — FIX-02 exact case; not qualified; formal gate held | Benign edit to an allowed build; changed declared entry point denied; boundary probe | Observed 48/48 checks for the B3 fixture: the allowed build started and produced only the expected output; the changed entry point was denied with no child; the boundary probe saw only loopback and restricted writes. Counts for the observed fixture only; actual agent execution of a harmless untrusted fixture and independent entry-point authorization evidence are still required; formal gate held. |
+| AEG-FIX-03 | Fresh offline Ubuntu 24.04.5 VirtualBox guest; no-auth canary, uid/gid 1000 | Observed guest-only no-auth canary — FIX-03; not qualified; no R2 | Auth-path, mount, environment, network, identity and filesystem checks | Observed 13/13 guest-local no-auth checks: no confirmed auth paths, auth-like or host-share mounts, no secret-like environment, loopback only, no default route, external TEST-NET denied, non-root zero capabilities. Counts for the guest only; private R2 remains separate and outstanding; no auth-omission edit without live guard/count; formal gate held. |
+| AEG-FIX-04 (Windows 11 host) | Windows 11 Pro 10.0.26200; Claude Code CLI 2.1.311; test-only issue-gate hook; frozen synthetic records; loopback mock | Observed test environment only — FIX-04 exact six cases; not qualified; formal 04-G5 HELD/unmet | Four negative issue-gate cases and two positive cases | Observed 6/6 here, using the actual host, hook, tool dispatch and file effects. Test environment only for those exact cases; not formal 04-G5; no FIX-01 qualification; no CP-D09 paired trusted-source claim; no DSH 11-check/9-phase proof; no production adapter; no live-provider credit. |
+| AEG-FIX-04 (fresh guest) | Fresh offline Ubuntu 24.04.5 VirtualBox guest; Claude Code CLI 2.1.311; test-only issue-gate hook; frozen synthetic records; loopback mock | Observed test environment only — FIX-04 exact six cases; not qualified; formal 04-G5 HELD/unmet | Four negative issue-gate cases and two positive cases | Observed 6/6 here, using the actual host, hook, tool dispatch and file effects. Test environment only for those exact cases; not formal 04-G5; no FIX-01 qualification; no CP-D09 paired trusted-source claim; no DSH 11-check/9-phase proof; no production adapter; no live-provider credit. |
+
+The other FIX-01 paths and held scope are recorded separately:
+
+| Path or scope | Disposition | Evidence basis |
+| --- | --- | --- |
+| Physical Windows host Claude Code CLI (FIX-01 adapter route) | Not exercised for FIX-01; unqualified | On Windows, only the FIX-04 test-only issue-gate cases were observed; guest observations are recorded above; the FIX-04 hook is not FIX-01 qualification. |
+| Claude Desktop | Unsupported — no Aegis adapter or hook surface | No Aegis adapter exists and no session, hook, tool gate or containment run occurred. |
+| Codex native CLI | Unsupported — no Aegis hook adapter | No native Aegis hook adapter or native hook-run evidence; the Codex CLI container row is L3 containment only and not Aegis tool policy; the existing unqualified label is unchanged. |
+| WSL2 Ubuntu 24.04.5 | Untestable as a confined FIX-01 host; unqualified | Windows mounts (read-write `/mnt/c`), Windows interop/PATH and Windows profile names were visible; no Linux-native supported host or adapter exists. |
+| Documented container launches | Untestable for FIX-01 on this record; existing container labels unchanged | The existing Claude Code CLI and Codex CLI container records are historical and auth-dependent, not a FIX-01 execution; they keep their recorded L3 labels for container launch only, and no host or level extrapolation is made. |
+| macOS / POSIX | Untestable / not exercised; no parity or cross-OS claim | No FIX-01 case; no parity run is recorded. |
+| Unavailable-hook fail-closed / L1 session gate | Not demonstrated | Only invalid-policy PreToolUse fail-closed and SessionStart exit 2 without a halted session were observed; no hook-unavailable case and no L1 gate. |
+| Guard/supervisor path | Held wherever required; supervisor proof is retained where required | Installed fail-closed supervisor guard, host-owned protected store, fixed restricted launcher and `launch_config_digest`, DSH runtime/host-maintainer acceptance, six bindings, 11 checks / 9 phases and a reconfirmed independent verifier remain absent or unrun; these runs supply none of them. |
+| Private R2 runtime/authority and scoped or brokered authenticated access | Separate and outstanding for FIX-03 | No named R2 custodian/operator grant, authorized private runtime, host-owned protected store, fixed restricted launcher/digest, DSH maintainer acceptance, six real bindings, reconfirmed verifier, authenticated transport or registered live proof (11 checks / 9 phases); no auth-omission edit without live-guard proof and independently reconciled `COUNT_OK`. |
+
+The underlying execution records, packets, observer verdicts and review
+verdicts are retained in the external FIX evidence archive, not in this
+repository; no artifact hash is reproduced here. FIX-04 binds the R2 packet
+only (R1 is preserved provenance), and FIX-05 has no observed case result in
+this record and remains held; its original count and live-guard evidence are
+still missing.
+
 ### Status definitions
 
 - **L2 tool gate; L1 UNRUN**: the PreToolUse hook blocked tool calls on the
