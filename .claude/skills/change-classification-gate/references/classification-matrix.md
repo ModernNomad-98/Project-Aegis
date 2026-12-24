@@ -22,7 +22,7 @@ names describe the changed behavior and required validation.
 | qa-test-only | Tests, fixtures, harnesses; production code untouched. | Run the suite; confirm snapshot/fixture changes are intended, not masking. |
 | refactor | Structure changes with behavior preserved. | Tests green before AND after on the same suite; no public contract change, or reclassify. |
 | bug-fix | Restoring intended behavior. | Reproduce the failure first; prove the fix flips it; regression test added. |
-| release-deploy | Version cuts, deploys, feature-flag flips in shared envs; a local-only release when the approved requirements establish it. | Full gate: CI green, evidence bundle, rollback rehearsed or at least written. Local-only variant: approved requirement IDs, human-approved through `human-approval-boundary` and predating the change, naming no hosted service, account/tenant backend or infrastructure; the release gate's local-only evidence criteria replace required CI, recorded as `not applicable: local-only (<requirement IDs>)`. A hosted requirement, or unknown or conflicting applicability, keeps the full CI floor. |
+| release-deploy | Version cuts, deploys, feature-flag flips in shared envs; a local-only release when the approved requirements establish it. | Full gate: CI green, evidence bundle, rollback rehearsed or at least written. Local-only variant: requirement IDs and approval record (human approver, date, IDs, scope, immutable reference) human-approved through `human-approval-boundary` and existing at the merge-base (or, for an unborn repository, carrying an immutable pre-change approval timestamp), naming no hosted service, account/tenant backend or infrastructure; a requirement written or edited in the gated change is not evidence; the release gate's local-only evidence criteria replace required CI, recorded as `not applicable: local-only (<requirement IDs>)`. A hosted requirement, hosting-dependent artifacts, or unknown or conflicting applicability keeps the full CI floor. |
 
 ## Classification rules of thumb
 
@@ -37,9 +37,11 @@ names describe the changed behavior and required validation.
 - **Generated files inherit the class of their generator input**, not their own
   extension.
 - **Hosting applicability comes from the approved requirements and artifacts**,
-  not from a "local-only" label or a folder name. When a claim conflicts with a
-  hosted requirement, keep the hosted floor and ask the human; the missing CI
-  stays blocking.
+  not from a "local-only" label or a folder name. Server/API, database or
+  tenant/account code, IaC and hosted deploy targets are hosted evidence; a
+  claim that conflicts with them keeps the hosted floor and asks the human; the
+  missing CI stays blocking. A requirement and its approval record that do not
+  exist at the merge-base are not evidence for the local-only variant.
 
 ## Common misclassifications seen in practice
 
@@ -52,3 +54,4 @@ names describe the changed behavior and required validation.
 | "rename for clarity" sweep | refactor (broad) | Multi-module renames need behavior-preservation proof and approval. |
 | workflow YAML tweak | cloud-iac | CI is infrastructure; a bad edit can bypass merge gates. |
 | "local-only" label vs hosted requirement | release-deploy (hosted floor) | The requirements name a hosted service; the local-only variant is rejected and the missing CI remains blocking. |
+| Requirements silent, but the change adds a server, database or deploy target | release-deploy (hosted floor) | Hosting-dependent artifacts conflict with the local-only claim; the hosted CI floor stays in force. |

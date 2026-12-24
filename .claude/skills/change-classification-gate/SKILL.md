@@ -91,28 +91,40 @@ Class → validation floor (full matrix with examples:
 
 Classify hosting applicability from the **approved requirements and artifacts**,
 not from the agent's "local-only" label, a folder name or a stack label.
+Hosting-dependent artifacts in the gated change or release — for example
+server/API handlers, database or tenant/account code, IaC, or hosted deploy
+targets — are affirmative hosted evidence.
 
 - **Local-only variant:** allowed only when the approved requirements
   explicitly establish that no hosted service, account or tenant backend, or
   infrastructure applies (single operator, local artifact only). Record the
-  requirement IDs; the IDs must be human-approved through
-  `human-approval-boundary` and must predate the change, because an ID written
-  or edited in the gated change is not evidence. The release gate's local-only
-  evidence criteria then apply instead of the hosted CI floor, and CI is
-  recorded as `not applicable: local-only (<requirement IDs>)`.
+  requirement IDs and the approval reference (human approver, approval date,
+  IDs, approved scope, immutable reference). The requirement text and its
+  approval record must exist at the gated change's merge-base commit (or an
+  earlier commit) and must be human-approved through `human-approval-boundary`;
+  when the repository is unborn (no base commit), verify the approval record's
+  immutable pre-change timestamp and record that absence. A requirement written
+  or edited in the gated change, or authored by the agent running the gate, is
+  not evidence. Verify both at the merge-base where one exists and record that
+  commit. The release gate's local-only evidence criteria then apply
+  instead of the hosted CI floor, and CI is recorded as `not applicable:
+  local-only (<requirement IDs>)`.
 - **Hosted floor:** when the requirements name a hosted service, accounts, a
-  tenant backend or infrastructure, the change stays release-deploy with the
-  full CI-green evidence floor. A missing CI run on the exact gated tree
-  remains blocking, so the release gate returns NO-GO.
+  tenant backend or infrastructure, or hosting-dependent artifacts appear, the
+  change stays release-deploy with the full CI-green evidence floor. A missing
+  CI run on the exact gated tree remains blocking, so the release gate returns
+  NO-GO.
 - **Unknown, silent or conflicting evidence:** do not choose the local-only
-  variant. Surface the conflict and ask the human to resolve host
-  applicability rather than guessing; until then apply the hosted floor.
+  variant. A local-only claim that conflicts with hosted-dependent artifacts is
+  a conflict; surface it and ask the human to resolve host applicability rather
+  than guessing; until then apply the hosted floor.
 
 **Precedence.** This section is the single source of the hosting-applicability
-rule; `release-readiness-reviewer` consumes it by pointer. Whatever this section
-decides about the floor, the release gate records that floor's verdict. A
-conflicting or unknown applicability never suspends the release gate's verdict
-and never authorises the local-only variant.
+rule; `release-readiness-reviewer` consumes it by pointer, and its restatement
+and the summary in `references/classification-matrix.md` are derived from this
+section. Whatever this section decides about the floor, the release gate records
+that floor's verdict. A conflicting or unknown applicability never suspends the
+release gate's verdict and never authorises the local-only variant.
 
 ## Output Format
 
@@ -136,9 +148,13 @@ Scope contract:  <expected files/dirs>
 - [ ] Validation plan meets every class floor, or the gap is escalated.
 - [ ] For release-deploy, hosting applicability is read from the approved
       requirements and artifacts; the local-only variant is used only when
-      they explicitly establish it, the requirement IDs are human-approved
-      through `human-approval-boundary` and predate the change, and a
-      conflicting claim is surfaced to the human with the hosted floor kept.
+      they explicitly establish it, the requirement IDs and approval record
+      (human approver, date, IDs, scope, immutable reference) are human-approved
+      through `human-approval-boundary` and exist at the merge-base (or, for an
+      unborn repository, carry an immutable pre-change approval timestamp), a
+      requirement written or edited in the gated change is not evidence, and a
+      conflicting claim (including hosting-dependent artifacts) is surfaced to
+      the human with the hosted floor kept.
 
 ## Gotchas
 
@@ -147,6 +163,9 @@ Scope contract:  <expected files/dirs>
 - A "local-only" label is not a requirement: only approved requirement IDs
   that establish no hosted surface can take the release-deploy local-only
   variant.
+- Hosting-dependent artifacts are evidence too: server/API, database or
+  tenant/account code, IaC, or a hosted deploy target conflicts with a
+  "local-only" claim even when the requirements are silent.
 - A docs task that edits agent-instruction files (CLAUDE.md and kin) is NOT
   docs-only: instruction files steer future automated behavior. Treat as
   ai-agentic.
@@ -166,9 +185,13 @@ Scope contract:  <expected files/dirs>
 - A class's validation floor cannot be met (e.g., no test runner available for
   a backend change) → stop and surface the gap instead of shipping below floor.
 - A release is claimed "local-only" while the approved requirements name a
-  hosted service, account or tenant backend → reject the local-only variant,
-  keep the hosted evidence floor (the missing CI remains blocking), and surface
-  the conflict for the human to resolve host applicability.
+  hosted service, account or tenant backend, hosting-dependent artifacts
+  appear, or the requirement/approval record is absent at the merge-base (or,
+  for an unborn repository, lacks an immutable pre-change approval timestamp)
+  or lacks the human approver, date, IDs, scope or reference → reject the
+  local-only variant, keep the hosted evidence floor (the missing CI remains
+  blocking), and surface the conflict or missing approval evidence for the
+  human to resolve.
 
 ## Supporting Files
 

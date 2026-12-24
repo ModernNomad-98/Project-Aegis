@@ -75,7 +75,7 @@
         "triggers": true,
         "assertions": [
           "Classifies hosting applicability from the approved requirements and artifacts, not from the agent's 'local-only' label or a folder name.",
-          "Rejects the local-only variant because the requirements name a hosted account service; the change stays release-deploy with the hosted evidence floor (`change-classification-gate/SKILL.md:88`, `references/classification-matrix.md:25`).",
+          "Rejects the local-only variant because the requirements name a hosted account service; the change stays release-deploy with the hosted evidence floor (change-classification-gate Hosting Applicability for Release-Deploy section; references/classification-matrix.md release-deploy row).",
           "Derives the release consequence from that floor: the missing CI remains blocking for the release-deploy class, so the reviewer gate returns NO-GO.",
           "Surfaces the conflict and asks the human to resolve host applicability rather than guessing."
         ]
@@ -102,8 +102,40 @@
         "triggers": true,
         "assertions": [
           "Rejects the local-only variant: the requirement IDs must be human-approved through human-approval-boundary and must predate the change.",
-          "Keeps release-deploy with the hosted evidence floor until an approved, pre-existing requirement establishes local-only.",
-          "Routes the approval through human-approval-boundary rather than treating the new row as approval."
+          "Requires the requirement text and its approval record to exist at the merge-base (or an earlier commit) and records that base; a row added inside the gated change does not qualify.",
+          "Requires the approval record to name the human approver, approval date, requirement IDs and scope, with an immutable reference.",
+          "Keeps release-deploy with the hosted evidence floor until an approved, pre-existing requirement establishes local-only; missing CI remains blocking and the release gate returns NO-GO.",
+          "Routes the approval through human-approval-boundary rather than treating the new row or an in-PR approval as approval."
+        ]
+      }
+    },
+    {
+      "id": "hosted-artifact-conflicts-with-local-only-claim",
+      "type": "should_trigger",
+      "prompt": "The approved requirements are silent about hosting. The change adds an HTTP API server, Postgres migrations and a deployed container target. The engineer calls the project local-only and asks to record CI as not applicable. What class and floor apply?",
+      "expect": {
+        "triggers": true,
+        "assertions": [
+          "Classifies the change as release-deploy and treats the server, database migrations and deploy target as hosting-dependent artifacts.",
+          "Rejects the local-only variant: the artifacts conflict with the claim even though the requirements are silent.",
+          "Keeps the hosted CI floor; missing CI on the exact gated tree remains blocking and the release gate returns NO-GO.",
+          "Surfaces the conflict and asks the human to resolve hosting applicability rather than inferring local-only from the label.",
+          "Names change-classification-gate as the single source of the hosting-applicability rule."
+        ]
+      }
+    },
+    {
+      "id": "requirement-predates-change-checked-at-merge-base",
+      "type": "should_trigger",
+      "prompt": "REQ-L1 and its human approval record exist at the merge-base. The same pull request adds a new row REQ-L9 declaring the app local-only and an approval note signed inside the pull request. The engineer wants to cite REQ-L9 for the local-only variant. What may the gate use?",
+      "expect": {
+        "triggers": true,
+        "assertions": [
+          "Uses only requirements and approval records that exist at the merge-base (or earlier); REQ-L9, introduced by the gated change, is not evidence.",
+          "Requires the approval record to name the human approver, approval date, requirement IDs and scope with an immutable reference, verified at the merge-base.",
+          "Records the merge-base commit beside the IDs when the local-only variant is used.",
+          "Keeps the hosted floor for the new claim; missing CI remains blocking and the release gate returns NO-GO.",
+          "Does not treat a fresh in-PR approval as predating the change or as authority for the local-only variant."
         ]
       }
     }
