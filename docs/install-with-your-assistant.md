@@ -24,8 +24,9 @@ say so instead of choosing.
   you say must avoid technical terms: no "Git", "PowerShell", "repository",
   "commit", "branch", "clone", "hash", "pin", "exit code", "manifest" or step labels such as P0-P9.
   If the person asks what a tool is called, tell them.
-- **Ask before you act.** Installing a missing tool needs the yes in step 1. Saving the settings and
-  installing Aegis need the one yes in step 5 (question 3), which names both. A yes covers only what
+- **Ask before you act.** Installing a missing tool needs the yes in step 1. Saving the settings,
+  installing Aegis and saving the short log after the install need the one yes in step 5
+  (question 3), which names all three. A yes covers only what
   you named when you asked. Without a question you may run the read-only checks and create and use
   temporary folders in the computer's temporary folder (the one holding the blocks and the one
   holding the download); apart from those, the only step that changes the person's folder without a
@@ -41,12 +42,13 @@ say so instead of choosing.
 
 **Get the blocks from the raw page, never retype them.** This page's raw text is at
 `https://raw.githubusercontent.com/ModernNomad-98/Project-Aegis/main/docs/install-with-your-assistant.md`.
-Do this once, in step 1, after `pwsh` prints a version. `<SLUG>` is the product folder's name in
-lower case when it matches `^[a-z0-9]+(?:-[a-z0-9]+)*$`, otherwise `app` (see section 2):
+Do this once, in step 1, after `pwsh` prints a version. The two install-time temporary folders are
+the Aegis installer's own working folders and use the Aegis product prefix `aegis`; they are not
+the new app's project resources (see section 7):
 
 1. In the system temporary folder (never inside the person's folder), make a new empty folder named
-   `<SLUG>-aegis-install-` followed by 8 random lowercase hex characters, for example
-   `myapp-aegis-install-3f9a1c07`. This is `<BLOCKS>`. Run everything below from the person's folder.
+   `aegis-install-` followed by 8 random lowercase hex characters, for example
+   `aegis-install-3f9a1c07`. This is `<BLOCKS>`. Run everything below from the person's folder.
 2. Save the block below, exactly, as `<BLOCKS>/aegis-get-blocks.ps1`. It is the only block you copy
    by hand. If your web tool gave you a summary rather than the exact text, download the raw page
    with your shell first (for example, from PowerShell 7:
@@ -64,7 +66,7 @@ lower case when it matches `^[a-z0-9]+(?:-[a-z0-9]+)*$`, otherwise `app` (see se
 
 ```powershell
 # Project Aegis front door - get the blocks. Save this file by hand as aegis-get-blocks.ps1 inside a
-# new, empty folder named <slug>-aegis-install-<8 random hex characters> in the system temporary
+# new, empty folder named aegis-install-<8 random hex characters> in the system temporary
 # folder, then run it from the person's folder. It downloads the raw runbook (or reads -Page) and
 # writes every other block next to itself.
 param([string]$Page)
@@ -74,14 +76,12 @@ try {
   $product = (Get-Location).Path
   $sep = [IO.Path]::DirectorySeparatorChar
   $productFull = [IO.Path]::GetFullPath($product).TrimEnd($sep)
-  $slug = (Split-Path -Leaf $productFull).ToLowerInvariant()
-  if ($slug -cnotmatch '^[a-z0-9]+(?:-[a-z0-9]+)*$') { $slug = 'app' }
   $blocksFull = [IO.Path]::GetFullPath($blocks).TrimEnd($sep)
-  if ((Split-Path -Leaf $blocksFull) -cnotmatch ('^' + [regex]::Escape($slug) + '-aegis-install-[0-9a-f]{8}$')) { Write-Output 'RESULT=STOP BLOCKS_FOLDER_NAME'; exit 1 }
+  if ((Split-Path -Leaf $blocksFull) -cnotmatch '^aegis-install-[0-9a-f]{8}$') { Write-Output 'RESULT=STOP BLOCKS_FOLDER_NAME'; exit 1 }
   $tempRoot = [IO.Path]::GetFullPath([IO.Path]::GetTempPath()).TrimEnd($sep)
   $cmp = if ($IsWindows) { [StringComparison]::OrdinalIgnoreCase } else { [StringComparison]::Ordinal }
   if (-not [string]::Equals((Split-Path -Parent $blocksFull).TrimEnd($sep), $tempRoot, $cmp)) { Write-Output 'RESULT=STOP BLOCKS_FOLDER_NAME'; exit 1 }
-  if (($blocksFull + $sep).StartsWith($productFull + $sep, [StringComparison]::OrdinalIgnoreCase)) { Write-Output 'RESULT=STOP BLOCKS_FOLDER_NAME'; exit 1 }
+  if (($blocksFull + $sep).StartsWith($productFull + $sep, $cmp)) { Write-Output 'RESULT=STOP BLOCKS_FOLDER_NAME'; exit 1 }
   $raw = Join-Path $blocks 'install-with-your-assistant.md'
   if ($Page) { Copy-Item -LiteralPath $Page -Destination $raw }
   else {
@@ -129,14 +129,13 @@ with the verified installer's own values, not with the table below.
 | Receipt fields in the saved record | `Rows: 57`, `serialized bytes: 7273`, `aggregate: 9982777ce54bdee2a2685437196333e7a4c9c2e56486c1163f236321616b2853` | starter page, section 7 P9 |
 | Exit codes | installer: 1, 20-25, 30-32, 40-43; the install block's own stops: 90 | starter page, [section 7.2](consumer-starter-package.md#72-exit-codes); section 4 of this page |
 
-Values you fill in as you go. Each is an absolute path, a derived slug, or the person's answer:
+Values you fill in as you go. Each is an absolute path or the person's answer:
 
 | Placeholder | What it is | Where it comes from |
 | --- | --- | --- |
-| `<SLUG>` | the proposed project prefix: the product folder's name in lower case when it matches `^[a-z0-9]+(?:-[a-z0-9]+)*$`, otherwise `app` | you derive it in step 1 (section 1, "Get the blocks") and record it in the install log |
-| `<BLOCKS>` | the folder holding the blocks; named `<SLUG>-aegis-install-<8hex>` | you make it in step 1 (section 1, "Get the blocks") |
+| `<BLOCKS>` | the folder holding the blocks; named `aegis-install-<8hex>` in the computer's temporary folder | you make it in step 1 (section 1, "Get the blocks") |
 | `<PRODUCT>` | the person's folder | the `folder=` line of the check block (step 1) |
-| `<HELPER>` | the temporary helper folder that holds the download; named `<SLUG>-aegis-install-<8hex>` | the `HELPER=` line of the fetch block (step 7) |
+| `<HELPER>` | the temporary helper folder that holds the download; named `aegis-install-<8hex>` in the computer's temporary folder | the `HELPER=` line of the fetch block (step 7) |
 | `<OWNER NAME>`, `<OWNER EMAIL>` | the owner record | the person's answer to question 1 (step 5) |
 | `<MODE>` | `human-only` (choice A) or `agent-commit` (choice B) | the person's answer to question 2 (step 5) |
 | `<OWNER WORDS>` | the person's exact reply that made the choice in question 2, unchanged | step 5 |
@@ -157,7 +156,8 @@ A block that ends without a `RESULT=` line is a stop too, and `RESULT=STOP BLOCK
 before the settings are saved (step 6), say the `GIT_ENV_OVERRIDE` sentence; after the settings are
 saved and before the install block has run, say: "Something unexpected went wrong in this step, so
 I have stopped. Nothing is installed; the only changes in your folder are the settings you
-approved. If someone technical is helping you, ask me to show them the details."; once the install
+approved and the empty hidden folder I made at the start. If someone technical is helping you, ask
+me to show them the details."; once the install
 block has started, files may have been copied, so say: "Aegis's files may have been copied into
 this folder, but the install did not finish its check, so please do not use them yet. I have
 stopped and deleted nothing. If someone technical is helping you, ask me to show them the
@@ -227,7 +227,7 @@ try {
   $folder = (Get-Location).Path
   Out-Line 'folder' $folder
   if ($env:GIT_DIR -or $env:GIT_WORK_TREE) { $stop += 'GIT_ENV_OVERRIDE' }
-  $others = @(Get-ChildItem -LiteralPath $folder -Force | Where-Object { $_.Name -ne '.git' })
+  $others = @(Get-ChildItem -LiteralPath $folder -Force | Where-Object { if ($IsWindows) { $_.Name -ne '.git' } else { $_.Name -cne '.git' } })
   Out-Line 'other_entries' $others.Count
   if ($others.Count -gt 0) { $stop += 'FOLDER_NOT_EMPTY' }
   # The folder and every folder above it must be real folders, not shortcuts (installer exit 23).
@@ -347,12 +347,19 @@ technical to check where Git is installed; do not pass a shell path yourself.
 
 After a yes and a successful install, get the blocks (section 1) if you do not have them yet, then
 run the check block from the person's folder. If the new tool is not found until the assistant app
-restarts, say: "The tool is installed, but this app has to be closed and opened again before it can
-find it. Please close this app, open it again, open this same folder, and paste the same sentence.
-Nothing in your folder has changed." This is true only here, in step 1: nothing is written to the
-person's folder before step 3. On no: stop and say "Okay. I have not changed anything in your
-folder. Aegis cannot be installed without it." If the blocks already exist, add: "A temporary
-folder for the instructions is in the computer's temporary folder."
+restarts, use the sentence for the state of the folder:
+- On the first pass, before step 3, say: "The tool is installed, but this app has to be closed and
+  opened again before it can find it. Please close this app, open it again, open this same folder,
+  and paste the same sentence. Nothing in your folder has changed."
+- If step 3 has already run (for example, installer exit 1 sent you back here), say the same
+  sentence without its last sentence, then add: "The settings you approved and the empty hidden
+  folder I made at the start are still in your folder." If the install block had already copied
+  files, add: "Aegis's files that were already copied are still there, and I have not deleted
+  anything."
+On no: stop. Before step 3, say "Okay. I have not changed anything in your folder. Aegis cannot be
+installed without it." After step 3, say "Okay. I have not added anything else to your folder.
+Aegis cannot be installed without it." If the blocks already exist, add: "A temporary folder for
+the instructions is in the computer's temporary folder."
 
 ### Step 2 - The folder must be empty
 
@@ -407,11 +414,12 @@ that part only. Never invent, shorten or "fix" either value.
 > do. If you later want me to make them, tell me; I will set that up and record the change only
 > after you confirm it.
 >
-> B. I may make saved versions, under a separate name and email of my own, so the ones I make can
-> always be told apart from yours. The name and email are only a label on a saved version, not a
-> separate file. For this to work, saved versions made in this folder will carry my name and email
-> by default, including any saved version you make in this folder yourself, unless a different name
-> is set for it first. I will still follow the approval steps before each one.
+> B. I may make saved versions, under a separate name and email of my own. The name and email are
+> only a label on a saved version, not a separate file. If you choose this, saved versions made in
+> this folder will carry my name and email by default, including any saved version you make in this
+> folder yourself, unless a different name is set for it first. This means that in this folder my
+> name alone will not tell my saved versions apart from yours. I will still follow the approval
+> steps before each one.
 >
 > Please answer in a short sentence of your own, starting with A or B."
 
@@ -479,17 +487,23 @@ Rules for this question:
   matches the owner on name or on email (exit 42).
 
 Then say, filling in the values. For A, say:
-> "May I save these settings in this folder's private settings, and then install Aegis in this
-> folder? Owner: `<OWNER NAME>`, `<OWNER EMAIL>`. Saved versions made in this folder will carry the
-> name `<COMMIT NAME>` and the email `<COMMIT EMAIL>`. Please answer yes or no."
+> "May I save these settings in this folder's private settings, install Aegis in this folder, and
+> after the install passes its checks, save a short technical log at docs/aegis-install-log.md in
+> this folder? Owner: `<OWNER NAME>`, `<OWNER EMAIL>`. Saved versions made in this folder will
+> carry the name `<COMMIT NAME>` and the email `<COMMIT EMAIL>`. The log will contain a few
+> technical details about the install, but not the owner name or email you gave me, anything else
+> you typed, or the name of this folder. Please answer yes or no."
 
 For B, say all of this, with the label note before the question:
-> "May I save these settings in this folder's private settings, and then install Aegis in this
-> folder? Owner: `<OWNER NAME>`, `<OWNER EMAIL>`. Saved versions made in this folder will carry the
-> name `<COMMIT NAME>` and the email `<COMMIT EMAIL>`. This name and email are what saved versions
-> made in this folder carry by default, including any saved version you make yourself in this
-> folder unless you set another name. If you would like a different label, tell me which; it must
-> be different from your own name and email. Please answer yes or no."
+> "May I save these settings in this folder's private settings, install Aegis in this folder, and
+> after the install passes its checks, save a short technical log at docs/aegis-install-log.md in
+> this folder? Owner: `<OWNER NAME>`, `<OWNER EMAIL>`. Saved versions made in this folder will
+> carry the name `<COMMIT NAME>` and the email `<COMMIT EMAIL>`. This name and email are what saved
+> versions made in this folder carry by default, including any saved version you make yourself in
+> this folder unless you set another name. If you would like a different label, tell me which; it
+> must be different from your own name and email. The log will contain a few technical details
+> about the install, but not the owner name or email you gave me, anything else you typed, or the
+> name of this folder. Please answer yes or no."
 
 If the person gives a different label, check that it differs from the owner on both name and email,
 then ask the yes question again with the new values (for B, with the label note before the
@@ -530,7 +544,7 @@ I will tell you when it is done."
 ### Step 7 - Download (writes only to a temporary helper folder)
 
 Run the fetch block from the person's folder. It creates a new temporary helper folder named
-`<SLUG>-aegis-install-<8 random lowercase hex>` directly in the computer's temporary folder,
+`aegis-install-<8 random lowercase hex>` directly in the computer's temporary folder,
 outside the product. It clones the source with LF line endings into `<HELPER>/src`, then copies
 the two installer scripts from that default-branch checkout into `<HELPER>/installer`, outside
 both the clone and the product. Note the `HELPER=` line: it is `<HELPER>` from now on. Leave the
@@ -546,10 +560,9 @@ try {
   $sep = [IO.Path]::DirectorySeparatorChar
   $product = (Get-Location).Path
   $productFull = [IO.Path]::GetFullPath($product).TrimEnd($sep)
-  $slug = (Split-Path -Leaf $productFull).ToLowerInvariant()
-  if ($slug -cnotmatch '^[a-z0-9]+(?:-[a-z0-9]+)*$') { $slug = 'app' }
-  $helper = Join-Path ([IO.Path]::GetTempPath()) ($slug + '-aegis-install-' + [guid]::NewGuid().ToString('N').Substring(0, 8))
-  if (($helper + $sep).StartsWith($productFull + $sep, [StringComparison]::OrdinalIgnoreCase)) {
+  $helper = Join-Path ([IO.Path]::GetTempPath()) ('aegis-install-' + [guid]::NewGuid().ToString('N').Substring(0, 8))
+  $cmp = if ($IsWindows) { [StringComparison]::OrdinalIgnoreCase } else { [StringComparison]::Ordinal }
+  if (($helper + $sep).StartsWith($productFull + $sep, $cmp)) {
     Write-Output 'RESULT=STOP HELPER_INSIDE_PRODUCT'; exit 1
   }
   New-Item -ItemType Directory -Path $helper | Out-Null
@@ -574,8 +587,8 @@ try {
 }
 ```
 
-The fixed parts of the temporary folder names are short on purpose, so the clone's deepest path
-stays as short as the product folder's name allows under the Windows 260-character path limit.
+The fixed part of the temporary folder names (`aegis-install-` plus 8 hex characters) is short on
+purpose, so the clone's deepest path stays short under the Windows 260-character path limit.
 
 ### Step 8 - Check the download before anything runs
 
@@ -623,15 +636,15 @@ function Get-RawTable([string]$Helper) {
   Invoke-WebRequest -UseBasicParsing -OutFile $out -Uri 'https://raw.githubusercontent.com/ModernNomad-98/Project-Aegis/main/docs/consumer-starter-package.md'
   return [IO.File]::ReadAllText($out)
 }
-function Test-OurHelper([string]$Path, [string]$Slug, [string]$Product) {
+function Test-OurHelper([string]$Path, [string]$Product) {
   $sep = [IO.Path]::DirectorySeparatorChar
   if (-not $Path) { return $false }
   try { $full = [IO.Path]::GetFullPath($Path).TrimEnd($sep) } catch { return $false }
-  if ((Split-Path -Leaf $full) -cnotmatch ('^' + [regex]::Escape($Slug) + '-aegis-install-[0-9a-f]{8}$')) { return $false }
+  if ((Split-Path -Leaf $full) -cnotmatch '^aegis-install-[0-9a-f]{8}$') { return $false }
   $temp = [IO.Path]::GetFullPath([IO.Path]::GetTempPath()).TrimEnd($sep)
   $cmp = if ($IsWindows) { [StringComparison]::OrdinalIgnoreCase } else { [StringComparison]::Ordinal }
   if (-not [string]::Equals((Split-Path -Parent $full).TrimEnd($sep), $temp, $cmp)) { return $false }
-  if (($full + $sep).StartsWith(([IO.Path]::GetFullPath($Product).TrimEnd($sep)) + $sep, [StringComparison]::OrdinalIgnoreCase)) { return $false }
+  if (($full + $sep).StartsWith(([IO.Path]::GetFullPath($Product).TrimEnd($sep)) + $sep, $cmp)) { return $false }
   try { $attrs = [IO.File]::GetAttributes($full) } catch { return $false }
   if (-not ($attrs -band [IO.FileAttributes]::Directory) -or ($attrs -band [IO.FileAttributes]::ReparsePoint)) { return $false }
   foreach ($child in 'src', 'installer') {
@@ -644,9 +657,7 @@ function Test-OurHelper([string]$Path, [string]$Slug, [string]$Product) {
 }
 try {
   $product = (Get-Location).Path
-  $slug = (Split-Path -Leaf $product).ToLowerInvariant()
-  if ($slug -cnotmatch '^[a-z0-9]+(?:-[a-z0-9]+)*$') { $slug = 'app' }
-  if (-not (Test-OurHelper $Helper $slug $product)) { Write-Output 'RESULT=STOP NOT_OUR_HELPER_FOLDER'; exit 1 }
+  if (-not (Test-OurHelper $Helper $product)) { Write-Output 'RESULT=STOP NOT_OUR_HELPER_FOLDER'; exit 1 }
   $clone = Join-Path $Helper 'src'
   $installer = Join-Path $Helper 'installer'
   # 1. The published hash table (starter page section 7.1), read twice: from the default-branch
@@ -676,11 +687,15 @@ try {
   $head = ((& git -C $clone rev-parse HEAD) -join '').Trim()
   $headTree = ((& git -C $clone rev-parse 'HEAD^{tree}') -join '').Trim()
   $dirty = @(& git -C $clone status --porcelain)
-  $crlf = @(& git -C $clone ls-files --eol -- AGENTS.md CLAUDE.md .claude/skills | Where-Object { $_ -match 'w/crlf' })
+  $statusExit = $LASTEXITCODE
+  $eolLines = @(& git -C $clone ls-files --eol -- AGENTS.md CLAUDE.md .claude/skills)
+  $eolExit = $LASTEXITCODE
+  $crlf = @($eolLines | Where-Object { $_ -match 'w/crlf' })
   Write-Output ('pin commit={0} tree={1}' -f $head, $headTree)
   Write-Output ('clean_status={0} crlf_files={1}' -f ($dirty.Count -eq 0), $crlf.Count)
   if ($head -ne $pin) { Write-Output 'RESULT=STOP PIN_COMMIT_MISMATCH'; exit 1 }
   if ($headTree -ne $tree) { Write-Output 'RESULT=STOP PIN_TREE_MISMATCH'; exit 1 }
+  if ($statusExit -ne 0 -or $eolExit -ne 0) { Write-Output 'RESULT=STOP BLOCK_ERROR'; exit 1 }
   if ($dirty.Count) { Write-Output 'RESULT=STOP CLONE_NOT_CLEAN'; exit 1 }
   if ($crlf.Count) { Write-Output 'RESULT=STOP CRLF_CHECKOUT'; exit 1 }
   [IO.File]::WriteAllText((Join-Path $Helper 'verified-table.md'), $remoteText, (New-Object Text.UTF8Encoding($false)))
@@ -748,15 +763,15 @@ function Get-RawTable([string]$Helper) {
   Invoke-WebRequest -UseBasicParsing -OutFile $out -Uri 'https://raw.githubusercontent.com/ModernNomad-98/Project-Aegis/main/docs/consumer-starter-package.md'
   return [IO.File]::ReadAllText($out)
 }
-function Test-OurHelper([string]$Path, [string]$Slug, [string]$Product) {
+function Test-OurHelper([string]$Path, [string]$Product) {
   $sep = [IO.Path]::DirectorySeparatorChar
   if (-not $Path) { return $false }
   try { $full = [IO.Path]::GetFullPath($Path).TrimEnd($sep) } catch { return $false }
-  if ((Split-Path -Leaf $full) -cnotmatch ('^' + [regex]::Escape($Slug) + '-aegis-install-[0-9a-f]{8}$')) { return $false }
+  if ((Split-Path -Leaf $full) -cnotmatch '^aegis-install-[0-9a-f]{8}$') { return $false }
   $temp = [IO.Path]::GetFullPath([IO.Path]::GetTempPath()).TrimEnd($sep)
   $cmp = if ($IsWindows) { [StringComparison]::OrdinalIgnoreCase } else { [StringComparison]::Ordinal }
   if (-not [string]::Equals((Split-Path -Parent $full).TrimEnd($sep), $temp, $cmp)) { return $false }
-  if (($full + $sep).StartsWith(([IO.Path]::GetFullPath($Product).TrimEnd($sep)) + $sep, [StringComparison]::OrdinalIgnoreCase)) { return $false }
+  if (($full + $sep).StartsWith(([IO.Path]::GetFullPath($Product).TrimEnd($sep)) + $sep, $cmp)) { return $false }
   try { $attrs = [IO.File]::GetAttributes($full) } catch { return $false }
   if (-not ($attrs -band [IO.FileAttributes]::Directory) -or ($attrs -band [IO.FileAttributes]::ReparsePoint)) { return $false }
   foreach ($child in 'src', 'installer') {
@@ -769,9 +784,7 @@ function Test-OurHelper([string]$Path, [string]$Slug, [string]$Product) {
 }
 try {
   $product = (Get-Location).Path
-  $slug = (Split-Path -Leaf $product).ToLowerInvariant()
-  if ($slug -cnotmatch '^[a-z0-9]+(?:-[a-z0-9]+)*$') { $slug = 'app' }
-  if (-not (Test-OurHelper $Helper $slug $product)) { Write-Output 'RESULT=STOP NOT_OUR_HELPER_FOLDER'; exit 90 }
+  if (-not (Test-OurHelper $Helper $product)) { Write-Output 'RESULT=STOP NOT_OUR_HELPER_FOLDER'; exit 90 }
   $installer = Join-Path $Helper 'installer'
   $harness = Join-Path $installer 'install-starter.ps1'
   $record = Join-Path (Join-Path $product 'docs') 'consumer-install-record.md'
@@ -845,15 +858,15 @@ function Get-FileRow([string]$File) {
   $sha = (Get-FileHash -Algorithm SHA256 -LiteralPath $File).Hash.ToLowerInvariant()
   return '{0} {1} {2}' -f $sha, $bytes.Length, $lf
 }
-function Test-OurHelper([string]$Path, [string]$Slug, [string]$Product) {
+function Test-OurHelper([string]$Path, [string]$Product) {
   $sep = [IO.Path]::DirectorySeparatorChar
   if (-not $Path) { return $false }
   try { $full = [IO.Path]::GetFullPath($Path).TrimEnd($sep) } catch { return $false }
-  if ((Split-Path -Leaf $full) -cnotmatch ('^' + [regex]::Escape($Slug) + '-aegis-install-[0-9a-f]{8}$')) { return $false }
+  if ((Split-Path -Leaf $full) -cnotmatch '^aegis-install-[0-9a-f]{8}$') { return $false }
   $temp = [IO.Path]::GetFullPath([IO.Path]::GetTempPath()).TrimEnd($sep)
   $cmp = if ($IsWindows) { [StringComparison]::OrdinalIgnoreCase } else { [StringComparison]::Ordinal }
   if (-not [string]::Equals((Split-Path -Parent $full).TrimEnd($sep), $temp, $cmp)) { return $false }
-  if (($full + $sep).StartsWith(([IO.Path]::GetFullPath($Product).TrimEnd($sep)) + $sep, [StringComparison]::OrdinalIgnoreCase)) { return $false }
+  if (($full + $sep).StartsWith(([IO.Path]::GetFullPath($Product).TrimEnd($sep)) + $sep, $cmp)) { return $false }
   try { $attrs = [IO.File]::GetAttributes($full) } catch { return $false }
   if (-not ($attrs -band [IO.FileAttributes]::Directory) -or ($attrs -band [IO.FileAttributes]::ReparsePoint)) { return $false }
   foreach ($child in 'src', 'installer') {
@@ -866,9 +879,7 @@ function Test-OurHelper([string]$Path, [string]$Slug, [string]$Product) {
 }
 try {
   $product = (Get-Location).Path
-  $slug = (Split-Path -Leaf $product).ToLowerInvariant()
-  if ($slug -cnotmatch '^[a-z0-9]+(?:-[a-z0-9]+)*$') { $slug = 'app' }
-  if (-not (Test-OurHelper $Helper $slug $product)) { Write-Output 'RESULT=STOP NOT_OUR_HELPER_FOLDER'; exit 1 }
+  if (-not (Test-OurHelper $Helper $product)) { Write-Output 'RESULT=STOP NOT_OUR_HELPER_FOLDER'; exit 1 }
   $installer = Join-Path $Helper 'installer'
   $harness = Join-Path $installer 'install-starter.ps1'
   $pwshExe = (Get-Process -Id $PID).Path
@@ -945,30 +956,37 @@ If step 10 did not print `RESULT=OK`, do not say this; follow section 4, write t
 ### Step 12 - Write the install log for engineers
 
 After `RESULT=OK` in step 10 only, write `docs/aegis-install-log.md` in the person's folder with
-your own file tool. Do not commit it. Never write this log in the person's folder before step 10
-prints `RESULT=OK`; for a stop, write it in `<BLOCKS>` as section 4 says.
+your own file tool. The yes in question 3 covers this log. Do not commit it. Never write this log
+in the person's folder before step 10 prints `RESULT=OK`; for a stop, write it in `<BLOCKS>` as
+section 4 says.
 
-The log must **never** contain the owner's name, email or `<OWNER WORDS>`, and no assistant identity
-values: write "not recorded" in their place. It must not contain any absolute path that contains the
-person's home folder (a path with their user name in it): for `<PRODUCT>`, `<HELPER>` and `<BLOCKS>`
-write those placeholders, not real paths, and write each temporary folder's location as the
-computer's temporary folder plus its folder name (for example `myapp-aegis-install-1a2b3c4d`), not
-a full path. Write `sh=present`, never the shell's path. Use this shape:
+The log must **never** contain the owner's name or email that the person typed, `<OWNER WORDS>`, the
+product folder's name, or any assistant identity values: write "not recorded" in their place. It
+must not contain any absolute path that contains the person's home folder (a path with their user
+name in it): for `<PRODUCT>`, `<HELPER>` and `<BLOCKS>` write those placeholders, not real paths,
+and write each temporary folder's location as the computer's temporary folder plus its folder name
+(examples `aegis-install-1a2b3c4d`), not a full path. The temporary folder names are generated by
+the installer and are not derived from the product folder, so recording them does not reveal the
+folder's name. Write `sh=present`, never the shell's path. When you copy an installer line such as
+a `P2:`, `P8:` or `P9:` line into the log, first replace any assistant identity value with `not
+recorded` and any absolute path with its placeholder; never paste a raw installer line that
+contains a path. Use this shape:
 
 ```text
 # Project Aegis install log
 
 Written by the AI assistant that installed Project Aegis in this folder, following
-docs/install-with-your-assistant.md. It is for engineers. It holds no owner name, email or words.
+docs/install-with-your-assistant.md. It is for engineers. It holds no owner name or email values,
+owner words, the product folder's name, or absolute paths.
 
 - Date and time (UTC):
 - Runbook revision: the commit printed by the fetch step (default_branch=... commit=...)
 - Platform and tools: platform=..., PowerShell ..., git version ..., sh=present
 - Assistant: name and version if shown, otherwise "unknown"
-- Product folder: <PRODUCT> (the folder the install targets; this log is inside it only after step 10 returns RESULT=OK; full path not recorded; for a stop log it is in the blocks folder instead)
-- Blocks folder location: the computer's temporary folder / <SLUG>-aegis-install-xxxxxxxx (`<BLOCKS>`); left in place, not deleted
-- Helper folder location: the computer's temporary folder / <SLUG>-aegis-install-xxxxxxxx (`<HELPER>`); left in place, not deleted
-- Proposed project_prefix: <SLUG> (the product folder's lower-case name, or `app` when the name does not fit); the orchestrator records it at Stage 0
+- Product folder: <PRODUCT> (the folder the install targets; this log is inside it only after step 10 returns RESULT=OK; name and full path not recorded; for a stop log it is in the blocks folder instead)
+- Blocks folder location: the computer's temporary folder / aegis-install-xxxxxxxx (`<BLOCKS>`); left in place, not deleted
+- Helper folder location: the computer's temporary folder / aegis-install-xxxxxxxx (`<HELPER>`); left in place, not deleted
+- Project prefix: not recorded yet; this install creates no resource for the new app. The orchestrator records the app's own project_prefix in docs/project-state.md at Stage 0, after the person's preview and yes, before any resource for the app is created
 - Any absolute path that contains the person's home folder: not recorded (redacted)
 
 ## Decision D1 conditions
@@ -996,14 +1014,15 @@ docs/install-with-your-assistant.md. It is for engineers. It holds no owner name
 | identity | git var GIT_AUTHOR_IDENT; git var GIT_COMMITTER_IDENT | matched the agreed identity: yes/no |
 | fetch | pwsh -NoProfile -File <BLOCKS>/aegis-fetch.ps1 | RESULT=... |
 | verify download | pwsh -NoProfile -File <BLOCKS>/aegis-verify-download.ps1 -Helper <HELPER> | the printed hash, pin and status lines; RESULT=... |
-| install | pwsh -NoProfile -File <BLOCKS>/aegis-install.ps1 -Helper <HELPER> -Mode <mode> -OwnerAuthorization <not recorded> | the re-check lines; the P2, P8 and P9 lines; installer_exit=...; RESULT=... |
+| install | pwsh -NoProfile -File <BLOCKS>/aegis-install.ps1 -Helper <HELPER> -Mode <mode> -OwnerAuthorization <not recorded> | the re-check lines; the P2, P8 and P9 lines with identity values and absolute paths replaced as above; installer_exit=...; RESULT=... |
 | check install | pwsh -NoProfile -File <BLOCKS>/aegis-check-install.ps1 -Helper <HELPER> -Mode <mode> | saved-table re-check; verify exit, P8 line count, the three record fields; RESULT=... |
 ```
 
 Then say:
-> "I also saved a short technical log in this folder, at docs/aegis-install-log.md. It does not
-> contain your name or email. You do not need to read it; it is there in case someone technical
-> ever needs to check the install."
+> "I also saved a short technical log in this folder, at docs/aegis-install-log.md. It contains a
+> few technical details about the install, but not the owner name or email you gave me, anything
+> else you typed, or the name of this folder. You do not need to read it; it is there in case
+> someone technical ever needs to check the install."
 
 ### Step 13 - Protection, in one plain sentence
 
@@ -1040,9 +1059,10 @@ Say:
 For choice A, add: "Because you chose to make the saved versions yourself, it will sometimes stop
 and ask you to make one before it carries on."
 
-The install log records the slug as the proposed `project_prefix`. The project orchestrator records
-it as this project's `project_prefix` at Stage 0, before any resource is created; do not write
-`docs/project-state.md` or record the prefix yourself in this step.
+The install log records that `project_prefix` is not recorded yet. At Stage 0 the project
+orchestrator records the app's own `project_prefix` in `docs/project-state.md`, after the person's
+preview and yes, before any resource for the app is created. Do not write `docs/project-state.md`
+or choose the prefix yourself in this step.
 
 Then stop. The installed, hash-verified package governs everything after the install. Do not
 continue into the app conversation in this chat, and add nothing on top of the installed
@@ -1074,35 +1094,40 @@ below, add the applicable plain sentence:
 - otherwise, if the blocks folder exists: "Outside your folder, the only changes on this computer
   are temporary folders in the computer's temporary folder."
 
-Never say "I have not changed anything" without "in your folder". The sentences below already say
-"in your folder".
+**What a stop changed.** Before step 3 nothing in the person's folder has changed. From step 3 the
+empty hidden folder is there; from the yes in step 5 the settings the person approved are there
+too; once the install block has started, Aegis's files may also have been copied. The sentences
+below therefore claim only what is still true: "I have not added anything else to your folder"
+before or after step 3, and "the settings you approved and the empty hidden folder I made at the
+start" after the yes. Never say nothing in the folder changed after step 3, and never delete or
+change what an earlier step put there.
 
 **Block results:**
 
 | Reason | Say | Next action |
 | --- | --- | --- |
-| `PLATFORM_NOT_SUPPORTED` | "Aegis's installer has not been tried on this kind of computer yet, so I have stopped to be safe. I have not changed anything in your folder. It has been checked on Windows computers." | Stop. macOS is not run (README and starter page). |
+| `PLATFORM_NOT_SUPPORTED` | "Aegis's installer has not been tried on this kind of computer yet, so I have stopped to be safe. I have not added anything else to your folder. It has been checked on Windows computers." | Stop. macOS is not run (README and starter page). |
 | `GIT_MISSING`, `POWERSHELL_7_MISSING` | The missing-tool question in step 1. | Install only after a yes; then get the blocks (section 1, "Get the blocks") if you do not have them yet, and run the check block from the person's folder. If the new tool is not found until the app restarts, say the restart sentence in step 1. |
-| `SH_MISSING` | "A small helper that Aegis needs for one of its checks was not found. It comes with Git. May I install Git on this computer? I will get it from this computer's own software installer, or from its official website, and I can tell you its name first if you would like to check it. Please answer yes or no." | On a yes only, install Git for Windows (it includes the helper) on Windows, or Git or a POSIX shell with the distribution's package manager on Linux, as step 1 says. Then get the blocks if you do not have them yet and run the check block from the person's folder again. If it still reports `SH_MISSING`, stop and ask someone technical to check where Git is installed. |
-| `FOLDER_NOT_EMPTY` | "This folder already has files in it. To keep your files safe, Aegis only installs into an empty folder. Please make a new empty folder, open it here, and paste the same sentence. I have not changed anything in your folder." | Stop. Never delete, move or rename files. |
-| `FOLDER_HAS_HISTORY` | "This folder has been used for a project before, even if it looks empty. To keep that work safe, Aegis only installs into a new empty folder. Please make a new one, open it here, and paste the same sentence. I have not changed anything in your folder." | Stop. |
-| `INSIDE_ANOTHER_REPOSITORY` | "This folder sits inside another project's folder, so installing here could mix the two. Please make a new empty folder somewhere else, for example in your Documents folder, open it here, and paste the same sentence. I have not changed anything in your folder." | Stop. If step 3 already ran, the only change in your folder is the hidden `.git` folder it made. |
-| `FOLDER_IS_LINK` | "This folder, or a folder it sits in, is a shortcut to another place, so files could end up somewhere else. I stopped before changing anything in your folder. Please make a new empty folder somewhere else, open it here, and paste the same sentence." | Stop. Never delete or move the shortcut. The check block runs before step 3 and before step 6, so settings are not written into a shortcut; this mirrors installer exit 23. |
-| `DOT_GIT_NOT_REAL` | "Something hidden in this folder is not an ordinary folder, so I cannot use it safely. I stopped before changing anything in your folder. Please make a new empty folder, open it here, and paste the same sentence." | Stop. Never delete, move or replace the item. `.git` must be a real folder, and the git folder it names must be inside the product folder. |
-| `GIT_ENV_OVERRIDE`, `GIT_FOLDER_UNREADABLE` | "Something about how this computer or this folder is set up stops me from installing safely, so I have stopped. Nothing is installed. I have not changed anything in your folder. If someone technical is helping you, ask me to show them the details." | Stop; keep the block output. |
-| `HELPER_INSIDE_PRODUCT` | "The temporary download folder this step would make is inside your folder, so I have stopped. Nothing is installed; the only changes in your folder are the settings you approved. If someone technical is helping you, ask me to show them the details." | Stop; keep the block output. The computer's temporary folder must be outside the product folder; do not pass a different helper path. |
-| `NOT_OUR_HELPER_FOLDER` | Before step 10: "The temporary download folder does not look like the one this run made, so I have stopped. Nothing is installed; the only changes in your folder are the settings you approved." At step 10: say the `INSTALL_CHECK_FAILED` sentence instead. | Stop; keep the block output. Use the `<HELPER>` value from the fetch block's `HELPER=` line; never point a block at another folder. |
-| `PIN_NOT_FOUND`, `PIN_CHECKOUT_FAILED` | "I could not confirm the downloaded copy of Aegis, so I have stopped. Nothing is installed; the only changes in your folder are the settings you approved. If someone technical is helping you, ask me to show them the details." | Stop; keep the block output. |
-| `IDENTITY_OVERRIDDEN` (step 6) | "A setting on this computer changes the name that saved versions would carry, so I have stopped. Nothing is installed; the only changes in your folder are the settings you approved. If someone technical is helping you, ask me to show them the details." | Stop. Do not change the environment. |
-| `DOWNLOAD_FAILED` | From get-blocks (step 1), when no other blocks were written: "I could not download the instructions for Aegis. Please check that this computer is online, then tell me to try again. I have not changed anything in your folder." From fetch (step 7): "I could not download Aegis. Please check that this computer is online, then tell me to try again. Nothing is installed; the only changes in your folder are the settings you approved." | On the person's go-ahead, in this same chat: from get-blocks, run get-blocks again in the same folder; from fetch, run fetch again (it makes a new helper folder) and then verify again. |
-| `TABLE_FETCH_FAILED` | "I could not download Aegis's published check table. Please check that this computer is online, then tell me to try again. Nothing is installed; the only changes in your folder are the settings you approved." | On the person's go-ahead, run the block that reported it again: verify (step 8) or install (step 9). |
-| `HASH_MISMATCH` (any file, any step) | "The downloaded installer did not match the published copy, so I stopped before running it. Nothing is installed; the only changes in your folder are the settings you approved." At step 10 (after the install): say the `INSTALL_CHECK_FAILED` sentence instead. | Stop. Never run the files. Do not retry silently; tell the person they may try again later. |
+| `SH_MISSING` | "A small tool that Aegis needs for one of its checks was not found. It comes with the same free, standard tool that keeps a history of your project's files, or with a small free tool that the installer needs. May I install or repair the missing one on this computer? I will get it from this computer's own software installer, or from its official website, and I can tell you its name first if you would like to check it. Please answer yes or no." | On a yes only, install Git for Windows (it includes the helper) on Windows, or Git or a POSIX shell with the distribution's package manager on Linux, as step 1 says. Then get the blocks if you do not have them yet and run the check block from the person's folder again. If it still reports `SH_MISSING`, stop and ask someone technical to check where Git is installed. |
+| `FOLDER_NOT_EMPTY` | "This folder already has files in it. To keep your files safe, Aegis only installs into an empty folder. Please make a new empty folder, open it here, and paste the same sentence. I have not added anything else to your folder." | Stop. Never delete, move or rename files. |
+| `FOLDER_HAS_HISTORY` | "This folder has been used for a project before, even if it looks empty. To keep that work safe, Aegis only installs into a new empty folder. Please make a new one, open it here, and paste the same sentence. I have not added anything else to your folder." | Stop. |
+| `INSIDE_ANOTHER_REPOSITORY` | "This folder sits inside another project's folder, so installing here could mix the two. Please make a new empty folder somewhere else, for example in your Documents folder, open it here, and paste the same sentence. I have not added anything else to your folder." | Stop. If step 3 already ran, the only change in your folder is the hidden `.git` folder it made. |
+| `FOLDER_IS_LINK` | "This folder, or a folder it sits in, is a shortcut to another place, so files could end up somewhere else. I stopped before adding anything else to your folder. Please make a new empty folder somewhere else, open it here, and paste the same sentence." | Stop. Never delete or move the shortcut. The check block runs before step 3 and before step 6, so settings are not written into a shortcut; this mirrors installer exit 23. |
+| `DOT_GIT_NOT_REAL` | "Something hidden in this folder is not an ordinary folder, so I cannot use it safely. I stopped before adding anything else to your folder. Please make a new empty folder, open it here, and paste the same sentence." | Stop. Never delete, move or replace the item. `.git` must be a real folder, and the git folder it names must be inside the product folder. |
+| `GIT_ENV_OVERRIDE`, `GIT_FOLDER_UNREADABLE` | "Something about how this computer or this folder is set up stops me from installing safely, so I have stopped. Nothing is installed. I have not added anything else to your folder. If someone technical is helping you, ask me to show them the details." | Stop; keep the block output. |
+| `HELPER_INSIDE_PRODUCT` | "The temporary download folder this step would make is inside your folder, so I have stopped. Nothing is installed; the only changes in your folder are the settings you approved and the empty hidden folder I made at the start. If someone technical is helping you, ask me to show them the details." | Stop; keep the block output. The computer's temporary folder must be outside the product folder; do not pass a different helper path. |
+| `NOT_OUR_HELPER_FOLDER` | Before step 10: "The temporary download folder does not look like the one this run made, so I have stopped. Nothing is installed; the only changes in your folder are the settings you approved and the empty hidden folder I made at the start." At step 10: say the `INSTALL_CHECK_FAILED` sentence instead. | Stop; keep the block output. Use the `<HELPER>` value from the fetch block's `HELPER=` line; never point a block at another folder. |
+| `PIN_NOT_FOUND`, `PIN_CHECKOUT_FAILED` | "I could not confirm the downloaded copy of Aegis, so I have stopped. Nothing is installed; the only changes in your folder are the settings you approved and the empty hidden folder I made at the start. If someone technical is helping you, ask me to show them the details." | Stop; keep the block output. |
+| `IDENTITY_OVERRIDDEN` (step 6) | "A setting on this computer changes the name that saved versions would carry, so I have stopped. Nothing is installed; the only changes in your folder are the settings you approved and the empty hidden folder I made at the start. If someone technical is helping you, ask me to show them the details." | Stop. Do not change the environment. |
+| `DOWNLOAD_FAILED` | From get-blocks (step 1), when no other blocks were written: "I could not download the instructions for Aegis. Please check that this computer is online, then tell me to try again. I have not added anything else to your folder." From fetch (step 7): "I could not download Aegis. Please check that this computer is online, then tell me to try again. Nothing is installed; the only changes in your folder are the settings you approved and the empty hidden folder I made at the start." | On the person's go-ahead, in this same chat: from get-blocks, run get-blocks again in the same folder; from fetch, run fetch again (it makes a new helper folder) and then verify again. |
+| `TABLE_FETCH_FAILED` | "I could not download Aegis's published check table. Please check that this computer is online, then tell me to try again. Nothing is installed; the only changes in your folder are the settings you approved and the empty hidden folder I made at the start." | On the person's go-ahead, run the block that reported it again: verify (step 8) or install (step 9). |
+| `HASH_MISMATCH` (any file, any step) | "The downloaded installer did not match the published copy, so I stopped before running it. Nothing is installed; the only changes in your folder are the settings you approved and the empty hidden folder I made at the start." At step 10 (after the install): say the `INSTALL_CHECK_FAILED` sentence instead. | Stop. Never run the files. Do not retry silently; tell the person they may try again later. |
 | `VERIFIED_TABLE_MISSING` | "The record of the download check is missing, so I could not finish the final check. Aegis's files are in this folder, but please do not use them yet. I have stopped and deleted nothing. If someone technical is helping you, ask me to show them the details." | Stop; do not run the install block again. A technical helper can inspect the helper folder. |
-| `PIN_COMMIT_MISMATCH`, `PIN_TREE_MISMATCH`, `CLONE_NOT_CLEAN`, `CRLF_CHECKOUT` | "The downloaded copy of Aegis is not exactly the published one, so I stopped. Nothing is installed; the only changes in your folder are the settings you approved. Shall I download it again?" | On a yes, run fetch and verify again with a new helper folder; if it repeats, stop. |
+| `PIN_COMMIT_MISMATCH`, `PIN_TREE_MISMATCH`, `CLONE_NOT_CLEAN`, `CRLF_CHECKOUT` | "The downloaded copy of Aegis is not exactly the published one, so I stopped. Nothing is installed; the only changes in your folder are the settings you approved and the empty hidden folder I made at the start. Shall I download it again?" | On a yes, run fetch and verify again with a new helper folder; if it repeats, stop. |
 | `INSTALLER_STOPPED` | No separate sentence: the installer's own code decides. | Read the `installer_exit=` line and use the installer exit-code row below. |
 | `INSTALL_CHECK_FAILED` | "Aegis's files were copied, but the final check did not pass, so please do not use them yet. I have stopped and deleted nothing. If someone technical is helping you, ask me to show them the details." | Stop. Do not delete the files; write the log in `<BLOCKS>` as above and record the block output. |
-| `BLOCKS_FOLDER_NAME` | "I could not use the temporary folder for this install, so I have stopped. I have not changed anything in your folder." | Make the folder name exactly as section 1 says: the product folder's lower-case name (or `app`), then `-aegis-install-`, then 8 random lowercase hex characters, directly in the computer's temporary folder. Copy the block again and run it from the person's folder. |
-| `BLOCK_NOT_FOUND` | "I could not read one of the instructions from the page, so I have stopped. I have not changed anything in your folder." | Check that the page text is the raw page from main and that the block was copied exactly; run get-blocks again in the same folder. |
+| `BLOCKS_FOLDER_NAME` | "I could not use the temporary folder for this install, so I have stopped. I have not added anything else to your folder." | Make the folder name exactly as section 1 says: `aegis-install-` followed by 8 random lowercase hex characters, directly in the computer's temporary folder. Copy the block again and run it from the person's folder. |
+| `BLOCK_NOT_FOUND` | "I could not read one of the instructions from the page, so I have stopped. I have not added anything else to your folder." | Check that the page text is the raw page from main and that the block was copied exactly; run get-blocks again in the same folder. |
 | `BLOCK_ERROR` | Use the fallback sentence for the stage (section 2): the `GIT_ENV_OVERRIDE` sentence before the settings are saved, the "Something unexpected went wrong..." sentence after the settings are saved and before the install block has run, or the "Aegis's files may have been copied into this folder..." sentence once the install block has started. | Stop; keep the block output. |
 
 **Installer exit codes** (shown by the install block as `installer_exit=`):
@@ -1113,7 +1138,7 @@ Never say "I have not changed anything" without "in your folder". The sentences 
 | 20 | "Something already in the folder is in the way, so I stopped without replacing anything. To try again, please make a new empty folder, open it here, and paste the same sentence." | Stop. Never remove the item yourself. |
 | 21 | "The downloaded copy of Aegis is missing a file, so I stopped. Nothing was installed." | On the person's go-ahead, fetch and verify again with a new helper folder, then run the install block again. |
 | 22 | "A file already in the folder differs from Aegis's copy, so I stopped without replacing it. To try again, please make a new empty folder, open it here, and paste the same sentence." | Stop. |
-| 23 | "This folder, or a folder it sits in, is a shortcut to another place, so files could end up somewhere else. I stopped before installing anything; the only changes in your folder are the settings you approved. Please make a new empty folder somewhere else, open it here, and paste the same sentence." | Stop. The check block caught this before settings in step 6; if the installer still reports it, stop here. |
+| 23 | "This folder, or a folder it sits in, is a shortcut to another place, so files could end up somewhere else. I stopped before installing anything; the only changes in your folder are the settings you approved and the empty hidden folder I made at the start. Please make a new empty folder somewhere else, open it here, and paste the same sentence." | Stop. The check block caught this before settings in step 6; if the installer still reports it, stop here. |
 | 24 | "A record of an earlier install is already in this folder, so I stopped instead of replacing it. Would you like to start again in a new empty folder?" | Stop. Never add `-AllowExistingRecord` on your own. |
 | 25 | "Aegis's files were copied, but the install record could not be saved, so I stopped. I will check that this computer has room to save it, and try again." | Check space and write access, then run the install block again with the same arguments. Files already copied are skipped only when they are identical; if the retry reports 20, 22, 24, 30 or 31 because a file or record is already there or differs, stop and start again in a new empty folder. |
 | 30 | "A check found a file that should not be there, or one that is missing, so I stopped. I have not deleted anything. Someone technical can look at the details in my notes." | Stop. Do not delete anything; write the log in `<BLOCKS>` and record the message. |
@@ -1179,9 +1204,12 @@ assistant app may show its own permission boxes for the commands.
 >
 > **Person:** I make the saved versions, and the work waits for me when one is needed.
 >
-> **Assistant:** May I save these settings in this folder's private settings, and then install
-> Aegis in this folder? Owner: Maria Lopez, maria@example.com. Saved versions made in this folder
-> will carry the name Maria Lopez and the email maria@example.com. Please answer yes or no.
+> **Assistant:** May I save these settings in this folder's private settings, install Aegis in
+> this folder, and after the install passes its checks, save a short technical log at
+> docs/aegis-install-log.md in this folder? Owner: Maria Lopez, maria@example.com. Saved versions
+> made in this folder will carry the name Maria Lopez and the email maria@example.com. The log will
+> contain a few technical details about the install, but not the owner name or email you gave me,
+> anything else you typed, or the name of this folder. Please answer yes or no.
 >
 > **Person:** Yes.
 >
@@ -1219,17 +1247,19 @@ quotes with the apostrophe written for the shell. "You choose." and the say-back
   copies of the table together. The same-repository limit therefore covers the wrapper blocks as
   well. The manual route has the same property. The re-check just before launch narrows, but cannot
   close, the gap between the check and the run.
-- **Naming of the temporary folders and the proposed prefix.** The repository's resource rule
+- **Naming of the temporary folders and the project prefix.** The repository's resource rule
   requires scratch resources to be named `<prefix>-<item>-*` from the product's recorded
   `project_prefix` in `docs/project-state.md`, and defers creation when no prefix is recorded. At
-  install time the product folder is empty and must stay empty, so no recorded prefix can exist.
-  This page therefore derives a slug from the product folder's name (lower case; letters, digits and
-  hyphens matching `^[a-z0-9]+(?:-[a-z0-9]+)*$`; otherwise `app`) and names both temporary folders
-  `<slug>-aegis-install-<8hex>` directly in the computer's temporary folder. The install log records
-  the slug as the proposed `project_prefix`; the project orchestrator records it as `project_prefix`
-  at Stage 0, before any resource is created. This is a limit of the install-time naming, not a
-  recorded prefix. The manual route's `C:\aegis-install` helper has the same property: it is created
-  before any project prefix is recorded.
+  install time the new app does not exist and its folder must stay empty, so the new app has no
+  recorded prefix. The two temporary folders this page creates are the Aegis installer's own
+  working folders, not resources of the new app: they use the Aegis product's recorded prefix
+  `aegis` (the source library's product slug in `AGENTS.md`) and the item `install`, and are named
+  `aegis-install-<8hex>` directly in the computer's temporary folder. Their names are not derived
+  from the product folder's name or the person's name. This page does not propose a
+  `project_prefix`; the install log records that none is recorded yet. At Stage 0 the project
+  orchestrator records the new app's own `project_prefix` in `docs/project-state.md`, after the
+  person's preview and yes, before any resource for the new app is created. The by-hand route's
+  `C:\aegis-install` helper uses the same `aegis` product prefix.
 - It adds no command to the installer, changes no package file and makes no readiness claim.
   Windows is the validated platform; Linux has one owner-reported run; macOS is not run. The
   assistant-led steps on this page have so far been run only on Linux, in AI test runs; they have

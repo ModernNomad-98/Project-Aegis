@@ -15,7 +15,8 @@ your AI assistant does that work, and Aegis is the set of instructions it follow
 
 You do not need to know anything technical to install Aegis. Your AI coding assistant installs Aegis for you. It
 asks you a few simple questions. Apart from preparing the empty folder, which adds only a hidden
-settings folder, it asks for your yes before it installs a tool, saves a setting or installs Aegis.
+settings folder, it asks for your yes before it installs a tool, saves a setting, installs Aegis or
+saves the short log.
 
 Use a Windows computer if you can: that is where the installer has been checked. Macs have not been
 tried, so the assistant stops on a Mac before it installs anything. Linux has one reported install.
@@ -33,9 +34,9 @@ tried, so the assistant stops on a Mac before it installs anything. Linux has on
    Install Project Aegis here. Instructions: https://github.com/ModernNomad-98/Project-Aegis/blob/main/docs/install-with-your-assistant.md
    ```
 
-4. Answer its questions, one at a time. If this computer is missing one of two free tools the
-   install needs, the assistant first asks for a yes before it installs each one. Approve an action
-   only when you understand what it is for; if you do not, ask the assistant to explain.
+4. Answer its questions, one at a time. If this computer is missing a free tool the install needs,
+   the assistant first asks for a yes before it installs it. Approve an action only when you
+   understand what it is for; if you do not, ask the assistant to explain.
 5. When the assistant says Aegis is ready, start a new chat with the same folder open and describe
    the app you want to build.
 6. Let Aegis guide the assistant through creating and testing your app, an independent review that

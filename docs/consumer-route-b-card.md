@@ -5,7 +5,7 @@
 **Use this card if** you are new to all of this. (Route B is the name of the beginners' route.) You
 do not type any commands to install Aegis. Your AI coding assistant does the install and asks you a few simple
 questions. Apart from preparing the empty folder, which adds only a hidden settings folder, it asks
-for your yes before it installs a tool, saves a setting or installs Aegis.
+for your yes before it installs a tool, saves a setting, installs Aegis or saves the short log.
 
 Use a Windows computer if you can: that is where the installer has been checked. Macs have not been
 tried, so the assistant stops on a Mac before it installs anything. Linux has one reported install.
@@ -25,9 +25,9 @@ not yet been run on Windows, where the installer itself is validated.
    Install Project Aegis here. Instructions: https://github.com/ModernNomad-98/Project-Aegis/blob/main/docs/install-with-your-assistant.md
    ```
 
-4. Answer its questions, one at a time. If this computer is missing one of two free tools the
-   install needs, the assistant first asks for a yes before it installs each one. Approve an action
-   only when you understand what it is for; if you do not, ask the assistant to explain.
+4. Answer its questions, one at a time. If this computer is missing a free tool the install needs,
+   the assistant first asks for a yes before it installs it. Approve an action only when you
+   understand what it is for; if you do not, ask the assistant to explain.
 5. When the assistant says Aegis is ready, start a new chat with the same folder open and describe
    the app you want to build.
 6. Let Aegis guide the assistant through creating and testing your app, an independent review that
@@ -36,9 +36,8 @@ not yet been run on Windows, where the installer itself is validated.
 
 **What you will be asked, one question at a time.**
 
-- If this computer is missing one of two free tools the install needs: a yes or no before the
-  assistant installs each one. One keeps a history of your project's files; the other, from
-  Microsoft, runs the installer. You can ask the assistant what each tool is called.
+- If this computer is missing a free tool the install needs: a yes or no before the assistant
+  installs it. It tells you in plain words what the tool is for, and you can ask what it is called.
 - The name and email to record as the owner of this project. They are kept in the folder's private
   settings on your computer and are not added to your app's files. If you choose to make the saved
   versions yourself, they are also the name and email on those saved versions, so they can be seen
@@ -53,15 +52,17 @@ not yet been run on Windows, where the installer itself is validated.
   yourself in this folder unless you set a different name. Only you can choose. The assistant will
   not choose for you or recommend one, and it will ask you to say back in one sentence what your
   choice means.
-- A yes before it saves those settings in the folder and installs Aegis.
+- A yes before it saves those settings in the folder, installs Aegis, and saves the short log.
 
 **What "done" looks like.** The assistant tells you Aegis is installed and checked. It mentions a
-short technical log it saved in your folder. The log does not contain your name or email, and you
-do not need to read it. It also tells you that two temporary folders were left in your computer's
-temporary folder and that they are safe to delete. Then it asks you to start a new chat with the
-same folder open and describe the app you want. In that chat it asks many questions about your idea
-and asks your permission before each thing it records, writes a plan for you to approve, builds and
-tests the app, has the code reviewed, and shows you how to start it when it is ready.
+short technical log it saved in your folder. The log contains a few technical details about the
+install, but not the owner name or email you typed, the name of your folder, or any other words
+you typed, and you do not need to read it. It also tells you that two temporary folders were left
+in your computer's temporary folder and that they are safe to delete. Then it asks you to start a
+new chat with the same folder open and describe the app you want. In that chat it asks many
+questions about your idea and asks your permission before each thing it records, writes a plan for
+you to approve, builds and tests the app, has the code reviewed, and shows you how to start it when
+it is ready.
 
 **What to expect.** Step 7 is the goal, not a promise. In one AI-run trial on Linux, where an AI
 played the person (not a study), a first small app took about 50 exchanges. The person's answers
