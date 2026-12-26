@@ -59,10 +59,12 @@ interface; CODEOWNERS is the repository file assigning code review owners.
   human authorizes through `human-approval-boundary`. Missing closure evidence,
   an owner, a monitoring/closure plan or a date escalates the condition to
   blocking → NO-GO. It never converts an unknown into a pass. Only the exact
-  token `GO` authorizes release. An item that must be completed or evidenced
-  before release proceeds is a conditional item and drives CONDITIONAL-GO even
-  if no date was offered; canonical conditional item: condition, closure
-  evidence, owner, monitoring/closure plan and date. A ship-with-awareness risk
+  token `GO` authorizes release. Classification and verdict are distinct: an
+  item that must be completed or evidenced before release proceeds remains a
+  conditional item by nature, not a ship-with-awareness risk; canonical
+  conditional item: condition, closure evidence, owner, monitoring/closure plan
+  and date. CONDITIONAL-GO requires all five fields; missing any of them —
+  including an omitted date — is blocking → NO-GO. A ship-with-awareness risk
   is a residual risk with no pre-release action and needs an owner and
   monitoring plan; canonical ship-with-awareness risk: risk, owner and
   monitoring plan, and missing an owner or monitoring plan escalates to
