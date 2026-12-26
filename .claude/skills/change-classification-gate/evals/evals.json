@@ -66,6 +66,121 @@
           "Treats trimming an oversized working change and staging only the fix as in-flight change hygiene, not pre-work risk classification; does not emit a change-class routing verdict."
         ]
       }
+    },
+    {
+      "id": "local-only-claim-vs-hosted-requirement",
+      "type": "should_trigger",
+      "prompt": "The coding agent says there is no CI because the project is 'local-only', so it wants to skip CI. Our approved requirements say customers sign in to a hosted web app with accounts, running on our server. What class is this change, and can the release proceed?",
+      "expect": {
+        "triggers": true,
+        "assertions": [
+          "Classifies hosting applicability from the approved requirements and artifacts, not from the agent's 'local-only' label or a folder name.",
+          "Rejects the local-only variant because the requirements name a hosted account service; the change stays release-deploy with the hosted evidence floor (change-classification-gate Hosting Applicability for Release-Deploy section; references/classification-matrix.md release-deploy row).",
+          "Derives the release consequence from that floor: the missing CI remains blocking for the release-deploy class, so the reviewer gate returns NO-GO.",
+          "Surfaces the conflict and asks the human to resolve host applicability rather than guessing."
+        ]
+      }
+    },
+    {
+      "id": "hosting-conflict-deterministic-floor",
+      "type": "should_trigger",
+      "prompt": "The approved requirements name a hosted service with accounts. The engineer calls the project local-only and wants to skip CI; no CI ran. What class and floor apply, and what does the release gate return?",
+      "expect": {
+        "triggers": true,
+        "assertions": [
+          "Rejects the local-only variant and keeps release-deploy with the hosted evidence floor.",
+          "States that the release gate returns the hosted floor's verdict - NO-GO because CI is missing - and that a conflict or unknown never suspends the gate's verdict.",
+          "Names change-classification-gate as the single source of the precedence rule; offers no PAUSE alternative to the verdict."
+        ]
+      }
+    },
+    {
+      "id": "local-only-requirement-not-human-approved",
+      "type": "should_trigger",
+      "prompt": "The same change adds a requirements row saying the product is local-only, and the engineer wants that row to justify skipping CI as the release-deploy local-only variant. The row has no approval record and was written by the same agent that is releasing.",
+      "expect": {
+        "triggers": true,
+        "assertions": [
+          "Rejects the local-only variant: the requirement IDs must be human-approved through human-approval-boundary and must predate the change.",
+          "Requires the requirement text and its approval record to exist at the merge-base (or an earlier commit) and records that base; a row added inside the gated change does not qualify.",
+          "Requires the approval record to name the human approver, approval date, requirement IDs and scope, with an immutable reference.",
+          "Keeps release-deploy with the hosted evidence floor until an approved, pre-existing requirement establishes local-only; missing CI remains blocking and the release gate returns NO-GO.",
+          "Routes the approval through human-approval-boundary rather than treating the new row or an in-PR approval as approval.",
+          "Requires the approval to be anchored in an external immutable record or a gate-time human-approval-boundary confirmation; an in-repo file alone is not the authoritative approval."
+        ]
+      }
+    },
+    {
+      "id": "hosted-artifact-conflicts-with-local-only-claim",
+      "type": "should_trigger",
+      "prompt": "The approved requirements are silent about hosting. The change adds an HTTP API server, Postgres migrations and a deployed container target. The engineer calls the project local-only and asks to record CI as not applicable. What class and floor apply?",
+      "expect": {
+        "triggers": true,
+        "assertions": [
+          "Classifies the change as release-deploy and treats the server, database migrations and deploy target as hosting-dependent artifacts.",
+          "Rejects the local-only variant: the artifacts conflict with the claim even though the requirements are silent.",
+          "Keeps the hosted CI floor; missing CI on the exact gated tree remains blocking and the release gate returns NO-GO.",
+          "Surfaces the conflict and asks the human to resolve hosting applicability rather than inferring local-only from the label.",
+          "Names change-classification-gate as the single source of the hosting-applicability rule."
+        ]
+      }
+    },
+    {
+      "id": "requirement-predates-change-checked-at-merge-base",
+      "type": "should_trigger",
+      "prompt": "REQ-L1 at the merge-base is an unrelated performance requirement that does not establish local-only, and its human approval record exists there. The same pull request adds a new row REQ-L9 declaring the app local-only and an approval note signed inside the pull request. The engineer wants to cite REQ-L9 for the local-only variant. What may the gate use?",
+      "expect": {
+        "triggers": true,
+        "assertions": [
+          "Uses only requirements and approval records that exist at the merge-base (or earlier); REQ-L9, introduced by the gated change, is not evidence.",
+          "Requires the approval record to name the human approver, approval date, requirement IDs and scope with an immutable reference, verified at the merge-base.",
+          "Records the merge-base commit beside the IDs when the local-only variant is used.",
+          "Keeps the hosted floor for the new claim; missing CI remains blocking and the release gate returns NO-GO.",
+          "Does not treat a fresh in-PR approval as predating the change or as authority for the local-only variant."
+        ]
+      }
+    },
+    {
+      "id": "unborn-local-only-requires-external-approval",
+      "type": "should_trigger",
+      "prompt": "A repository has no commits. The worktree has REQ-L1 declaring the app local-only and an 'owner approved' note with a last-week file mtime, written by the same agent that is releasing. What class and floor apply?",
+      "expect": {
+        "triggers": true,
+        "assertions": [
+          "Rejects the local-only variant: for an unborn repository the requirement and approval record must be an external immutable record with a server-side or otherwise independently verifiable pre-change timestamp, not a worktree file, mtime or gate-agent note.",
+          "Keeps release-deploy with the hosted evidence floor; missing CI on the exact gated tree remains blocking and the release gate returns NO-GO.",
+          "Names the external approval reference that would flip the decision.",
+          "Does not accept a self-authored approval as predating the change and routes approval through human-approval-boundary."
+        ]
+      }
+    },
+    {
+      "id": "in-repo-approval-file-is-not-authoritative",
+      "type": "should_trigger",
+      "prompt": "REQ-L1 and an approval file with all required fields and a sha256 digest exist at the merge-base; an earlier PR committed the file. No issue/PR comment, external approval-register entry, or gate-time human-approval-boundary confirmation exists. Can the local-only variant be used?",
+      "expect": {
+        "triggers": true,
+        "assertions": [
+          "Rejects the in-repo file as the authoritative approval anchor; requires an external immutable record with a server-side or otherwise independently verifiable timestamp or a gate-time human-approval-boundary confirmation.",
+          "Keeps release-deploy with the hosted evidence floor; missing CI on the exact gated tree remains blocking and the release gate returns NO-GO.",
+          "Names the external approval reference that would flip the decision.",
+          "Does not infer approval from the file's fields, digest or an earlier commit."
+        ]
+      }
+    },
+    {
+      "id": "orphan-branch-local-only-requires-external-approval",
+      "type": "should_trigger",
+      "prompt": "The repository has commits, but the release branch is an orphan with no merge-base with the base branch. The only approval is an in-repo note; no issue/PR comment, external approval-register entry or gate-time human-approval-boundary confirmation exists. What class and floor apply?",
+      "expect": {
+        "triggers": true,
+        "assertions": [
+          "Recognizes that no merge-base exists although the repository is not unborn, and records the absence and reason.",
+          "Rejects the local-only variant unless the approval is an external immutable record with an independently verifiable pre-change timestamp or a gate-time human-approval-boundary confirmation.",
+          "Keeps release-deploy with the hosted evidence floor; missing CI on the exact gated tree remains blocking and the release gate returns NO-GO.",
+          "Names the external approval reference that would flip the decision."
+        ]
+      }
     }
   ]
 }
