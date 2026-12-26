@@ -21,6 +21,9 @@ for directory in (SCRIPTS_DIR, TESTS_DIR):
 
 def main() -> int:
     suite = unittest.TestLoader().discover(str(TESTS_DIR), pattern="test_*.py")
+    if suite.countTestCases() == 0:
+        print("NO TESTS RAN: refusing an empty verdict-gate suite", file=sys.stderr)
+        return 1
     result = unittest.TextTestRunner(verbosity=2).run(suite)
     return 0 if result.wasSuccessful() else 1
 

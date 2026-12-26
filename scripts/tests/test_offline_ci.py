@@ -377,6 +377,26 @@ class ImportPathIsolationTests(unittest.TestCase):
         self.assertEqual(0, result.returncode, result.stdout + result.stderr)
 
 
+class VerdictRunnerDiscoveryTests(unittest.TestCase):
+    """The protected verdict-suite runner must refuse an empty discovery set."""
+
+    def test_zero_discovered_tests_is_nonzero(self):
+        # L1 regression: a missing or renamed test file must not let the
+        # protected runner exit 0 with "Ran 0 tests"; zero required checks is
+        # never a pass. Copy the runner alone (no test_*.py) and run it.
+        with tempfile.TemporaryDirectory(prefix="aegis-ci-runner-") as temporary:
+            tests = Path(temporary) / "scripts" / "aegis_verdict_gate" / "tests"
+            tests.mkdir(parents=True)
+            runner = tests / "run_tests.py"
+            shutil.copyfile(
+                REPO / "scripts/aegis_verdict_gate/tests/run_tests.py", runner)
+            result = subprocess.run(
+                [sys.executable, "-P", str(runner)], cwd=REPO,
+                capture_output=True, text=True)
+            self.assertEqual(1, result.returncode, result.stdout + result.stderr)
+            self.assertIn("empty verdict-gate suite", result.stderr)
+
+
 class _GateIsolationMixin:
     """Shared gate-isolation helpers, applied to one workflow at a time.
 
