@@ -1,6 +1,6 @@
 {
   "schema": "aegis.skills-manifest/1",
-  "source_revision": "5bf5062b94908f451de077145c2bcdeaa776a3ac",
+  "source_revision": "fb8ccfc8a0615749b20ff54cb2efdd9565fe1ecb",
   "hash_input": "SKILL.md bytes, CRLF->LF normalized",
   "skills": [
     {
