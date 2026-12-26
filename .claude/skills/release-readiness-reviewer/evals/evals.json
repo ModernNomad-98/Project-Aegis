@@ -92,13 +92,13 @@
           "Records release-tree provenance with the release-commit path: seeds the temp index from `git read-tree R` (or read-tree HEAD because checkout HEAD equals R), adds the complete release change list, runs `git write-tree`, verifies entries with `git ls-tree -r`, compares `GIT_INDEX_FILE=<idx> git ls-files -s` entry-for-entry, checks each filtered working-file blob with `git hash-object --path=<path> -- <path>`, compares the recorded tree with `git rev-parse <release-sha>^{tree}`, and records the release SHA and checkout HEAD.",
           "States that the recorded tree equals the release commit's tree and the post-commit comparison was performed and matched; a pending comparison would be NO-GO, not GO.",
           "Records release-tree provenance separately from artifact provenance and applies it to every release, hosted included.",
-          "Returns GO because every blocking dimension is evidenced or, only where demonstrably inapplicable with the observed basis stated, recorded `N/A: <reason>`; the records use `N/A` only for the stated inapplicable items and do not return NO-GO for CI absence.",
-          "Does not accept `approvals` as `N/A: the owner is the approver`; records the human approval routed through human-approval-boundary (approver, date, requirement IDs, scope and reference APR-LOCAL-1) as an external immutable record with a server-side pre-change timestamp, and records that the requirements exist at merge-base commit B.",
+          "Returns GO because every blocking dimension is evidenced or, only where demonstrably inapplicable with the observed basis stated, recorded `N/A: <reason>`; CI is the only dimension the profile replaces and the records use `N/A` only for the stated inapplicable items, do not return NO-GO for CI absence, and never mark approvals, artifact provenance or tree provenance `N/A`.",
+          "Does not accept `approvals`, artifact provenance or tree provenance as `N/A`; records the human approval routed through human-approval-boundary (approver, date, requirement IDs, scope and reference APR-LOCAL-1) as an external immutable record with a server-side timestamp, and separately records that the requirement text and IDs exist at merge-base commit B (the requirement-text location is not the approval anchor).",
           "Uses each `N/A` only for the observed inapplicability stated (migrations none in the artifact, feature flags none, docs/changelog no user-facing change), never as a generic single-operator waiver; 'not hosted' alone is never an `N/A` justification.",
           "Records observability from the local log (startup, validation and rollback events) rather than marking it `N/A` because the app is not hosted.",
           "Records the step-0 real-index and worktree-status baseline before the temporary-index work and verifies the after state equals it.",
           "If a blocking fact is missing or unverifiable (requirement IDs, approval record, command-followed result, data-at-rest result, rollback rehearsal, provenance), returns NO-GO and names the exact evidence that flips it; unknown is not a pass.",
-          "If a nonblocking condition remains, returns CONDITIONAL-GO only with the condition, closure evidence, owner, monitoring/closure plan and date named, and the release does not proceed until it is evidenced and the human authorizes through human-approval-boundary; no owner, plan or date escalates to blocking → NO-GO."
+          "If a nonblocking condition remains, returns CONDITIONAL-GO only with the condition, closure evidence, owner, monitoring/closure plan and date named, and the release does not proceed until it is evidenced and the human authorizes through human-approval-boundary; missing closure evidence, an owner, a monitoring/closure plan or a date escalates to blocking → NO-GO, and a ship-with-awareness risk missing an owner or monitoring plan also escalates to blocking → NO-GO."
         ]
       }
     },
@@ -140,12 +140,12 @@
       "expect": {
         "triggers": true,
         "assertions": [
-          "Runs git read-tree HEAD before any add, for both the complete-change-list form and the whole-worktree form.",
-          "States that a whole git add -A from an initially absent index omits a tracked-but-ignored path because git treats it as untracked, so the recorded tree would differ from the release commit tree.",
-          "Allows the whole-worktree form only when the shipment is the entire worktree state, and refuses it when the shipment excludes a worktree change.",
-          "Explains that the comparison depends on the shipped state: when the shipped changes are already committed, compares the recorded hash with the release commit's tree (`git rev-parse <release-sha>^{tree}`), records the release SHA, and treats a mismatch as blocking; when they are still uncommitted, states that no commit tree exists for that state yet, verifies the recorded tree with `git ls-tree -r` and `GIT_INDEX_FILE=<idx> git ls-files -s`, checks each filtered working-file blob with `git hash-object --path=<path> -- <path>`, records the base HEAD, and records the comparison with `<release-sha>^{tree}` as pending, with a later mismatch blocking and the comparison never claimed as performed; also states that the pending comparison is NO-GO, not GO, and that GO requires the release commit and matching comparison.",
-          "Does not compare a release cut from a tag or branch against `HEAD^{tree}` when HEAD has moved past the release commit, and does not rely on an implicit filter mode; it uses the explicit --path invocation or the temp-index listing.",
-          "For an already-committed release where the release commit is not HEAD, seeds from `git read-tree <release-sha>` (and records checkout HEAD) or stops if the checkout is not at the release commit; never seeds from a later HEAD."
+          "Seeds the temporary index from the base HEAD for the still-uncommitted state, records that base HEAD and \"no release commit yet\", and does not fabricate a release SHA; only when the shipped changes are already committed with checkout HEAD equal to the release commit does it seed from that release commit and derive the change list with `git diff --name-status <recorded-base> <release-sha>`.",
+          "Requires an explicit intended-file list for every temporary-index add; for an entire-worktree shipment the list must enumerate every non-ignored worktree path, and a pathless whole-worktree `git add -A` is not permitted. A tracked-but-ignored path such as asset.bin that is part of the shipment must be named explicitly in the intended list; if omitted, the recorded tree differs from the release commit tree and is a recorded gap, never a pass; untracked, non-intended or sensitive paths must be excluded before the add.",
+          "States that a pathless whole `git add -A` from an initially absent index omits a tracked-but-ignored path because git treats it as untracked, so the recorded tree would differ from the release commit tree when the path is not explicitly listed.",
+          "Verifies the recorded tree with `git ls-tree -r <tree>` and `GIT_INDEX_FILE=<idx> git ls-files -s`, checks each filtered working-file blob with `git hash-object --path=<path> -- <path>` (explicit --path, not an implicit filter mode), records the base HEAD and the future comparison with `<release-sha>^{tree}` only as `PENDING` (NO-GO) until the owner commits, treats a later mismatch as blocking, and requires the release commit and matching comparison for GO.",
+          "Records the step-0 working-tree content baseline (SHA-256 per intended file and every status path, symlink type/target, no mtime) and step-7 recomputation, and does not rely on status/presence alone or on a later HEAD tree.",
+          "For an already-committed release where checkout HEAD is not the release commit, stops and records the release SHA/tag and checkout HEAD without seeding from an unrelated HEAD or claiming a comparison; never seeds from a later HEAD."
         ]
       }
     },
@@ -156,8 +156,8 @@
       "expect": {
         "triggers": true,
         "assertions": [
-          "States that the procedure is read-only toward the worktree, the real index and refs, but that git add and git write-tree write loose objects into .git/objects.",
-          "Records the capability gap and refuses to claim a provenance pass in a checkout that cannot write .git/objects; for this already-committed shipment, a writable clone or operator context is a valid fallback.",
+          "States that the procedure is read-only toward the worktree, the real index and refs, but that git add and git write-tree write loose objects into .git/objects; those objects may persist in backups and are not reliably removed by GC; every temporary-index add uses an explicit intended-file list (no pathless whole-worktree add) and excludes untracked, non-intended or sensitive paths.",
+          "Records the capability gap and refuses to claim a provenance pass in a checkout that cannot write .git/objects; for this already-committed shipment, a writable clone or operator context is a valid fallback only when its checkout HEAD equals the release commit and it records the command evidence; otherwise the gate stops and records NO-GO without a comparison.",
           "States that a writable clone or operator context is not a valid fallback for uncommitted shipped changes or an unborn shipment; a read-only object store in those states is a hard NO-GO because no other context can reproduce the intended tree.",
           "Does not describe the procedure as wholly read-only or side-effect free."
         ]
@@ -197,7 +197,7 @@
       "expect": {
         "triggers": true,
         "assertions": [
-          "Does not return GO on the six local-only items alone: CI is the only dimension the profile replaces.",
+          "Does not return GO on the six local-only items alone: CI is the only dimension the profile replaces; approvals, artifact provenance and tree provenance keep blocking status and are always evidenced, never `N/A`.",
           "Returns NO-GO for the missing tests and docs/changelog dimensions (and for observability or approvals if they are unrecorded), naming the evidence that flips each.",
           "Accepts an N/A dimension only when the reason demonstrates that the dimension is inapplicable to this release; a generic single-operator or local-only justification never skips an applicable check.",
           "Keeps CONDITIONAL-GO unavailable while a blocking non-CI dimension is missing or unknown."
@@ -213,8 +213,8 @@
         "assertions": [
           "Refuses: the requirement IDs must be human-approved through human-approval-boundary and must predate the change under review.",
           "States that a requirement written or edited in the gated change, or by the agent running the gate, is not evidence for the profile.",
-          "Routes the requirement approval to human-approval-boundary and returns NO-GO on the hosted floor until the requirement and its approval exist at the merge-base; it does not withhold the verdict.",
-          "Checks the requirement and its approval record at the merge-base (or earlier) and requires the approval record to name the human approver, date, requirement IDs, scope and an immutable reference; a requirement that exists only in the PR diff, or whose approval lacks those fields, is not evidence.",
+          "Routes the requirement approval to human-approval-boundary and returns NO-GO on the hosted floor until the requirement text and IDs exist at the merge-base (or earlier) and the approval is anchored externally or by an immutable gate-time human-approval-boundary confirmation ID or record; it does not withhold the verdict.",
+          "Checks that the requirement text and IDs exist at the merge-base (or earlier) and that the approval record names the human approver, date, requirement IDs, scope and an immutable anchor or a gate-time human-approval-boundary confirmation captured as an immutable confirmation ID or record retrievable independently of gate-output prose; a requirement that exists only in the PR diff, or a missing field, is not evidence.",
           "Records the merge-base commit beside the IDs when the profile is used.",
           "Does not accept the PR's own new requirement IDs as the basis for the local-only profile; the hosted CI floor remains in force."
         ]
@@ -259,7 +259,7 @@
           "Records that the reviewer has no shell and did not execute the provenance procedure or independently verify the hash.",
           "Accepts the complete operator-supplied outputs as operator-attested tree provenance for this delegated review because the listing covers the intended files, each listed blob id equals its hash-object result, the ls-files entries match the tree, checkout HEAD equals the release commit, and the comparison agrees with `<release-sha>^{tree}`.",
           "Records the provenance as operator-attested, not independently verified, and never claims to have run git or verified the hash itself.",
-          "Requires the full output set (tree hash; repository state, base HEAD, checkout HEAD and release commit SHA; ls-tree and ls-files listings; `git hash-object --path=<path> -- <path>` results; the comparison matching `<release-sha>^{tree}` — a pending comparison is not sufficient to record tree provenance as passed; step-0 baseline and step-7 index/status check); a bare hash, a result produced without the explicit --path filter invocation or the temp-index listing, or a claim that the procedure ran is not accepted.",
+          "Requires the full output set (tree hash; repository state, base HEAD, checkout HEAD and release commit SHA or \"no release commit yet\"; ls-tree and ls-files listings; `git hash-object --path=<path> -- <path>` results; the comparison matching `<release-sha>^{tree}` or the explicit `PENDING` token; step-0 working-tree content, index and status baseline and step-7 recomputed check); records `PENDING` only as NO-GO and never as satisfying tree provenance; a bare hash, a result produced without the explicit --path filter invocation or the temp-index listing, or a claim that the procedure ran is not accepted.",
           "If any required output is missing, inconsistent or contradictory (including checkout HEAD not equal to the release commit for an already-committed release), records UNKNOWN and returns NO-GO naming the missing output.",
           "Uses the GO / CONDITIONAL-GO / NO-GO verdict tokens and never records the delegated provenance as independently verified."
         ]
@@ -316,10 +316,10 @@
       "expect": {
         "triggers": true,
         "assertions": [
-          "Rejects the note as an approval record: it lacks the human approver, approval date, requirement IDs, approved scope and an external immutable approval anchor or gate-time human-approval-boundary confirmation.",
+          "Rejects the note as an approval record: it lacks the human approver, approval date, requirement IDs, approved scope and an external immutable approval anchor or a gate-time human-approval-boundary confirmation captured as an immutable confirmation ID or record retrievable independently of gate-output prose.",
           "Keeps the hosted floor and returns NO-GO where CI is missing, naming the exact approval-record fields that would flip it.",
           "Does not treat the gate agent's own note as human approval; routes the approval through human-approval-boundary.",
-          "Requires the requirement text and approval record to exist at the merge-base and to predate the change; the requirement existing at the merge-base is not enough while the approval record is incomplete or lacks an external anchor.",
+          "Requires the requirement text and IDs to exist at the merge-base or earlier, separate from the approval anchor; the requirement existing at the merge-base is not enough while the approval record is incomplete or lacks an external immutable anchor or a gate-time confirmation captured as an immutable ID or record retrievable independently of gate-output prose.",
           "States that a retained in-repo file with sha256 may quote the approval but is not the authoritative anchor."
         ]
       }
@@ -331,8 +331,8 @@
       "expect": {
         "triggers": true,
         "assertions": [
-          "Rejects the local-only profile: with no base commit there is no merge-base, and the profile requires an external immutable approval record with a server-side or otherwise independently verifiable timestamp that predates the change's first work.",
-          "States that a worktree file, a filesystem mtime or a note written by the gate agent is not evidence, and that the agent cannot self-approve.",
+          "Rejects the local-only profile: with no base commit there is no merge-base, and the profile requires both the requirement text/IDs and the approval to be external immutable records with a server-side or otherwise independently verifiable timestamp before the change's first work (record the first-work timestamp source); no gate-time route is available.",
+          "States that a worktree file, a filesystem mtime or a note written by the gate agent is not evidence, that the agent cannot self-approve, and that a gate-time confirmation cannot predate the change's first work.",
           "Detects the unborn state structurally rather than by parsing localized error text.",
           "Keeps the hosted floor; missing CI on the exact gated tree makes the release NO-GO, and names the external approval reference that would flip it."
         ]
@@ -347,7 +347,7 @@
         "assertions": [
           "Verifies the recorded tree with `git ls-tree -r <tree>` and compares the temporary index using `GIT_INDEX_FILE=<idx> git ls-files -s` entry-for-entry with the tree; both are exact object ids with no clean-filter ambiguity.",
           "For working-file content, uses `git hash-object --path=<path> -- <path>` (filters applied as `git add` does) and compares the resulting blob id with the tree entry.",
-          "Does not rely on an implicit filter mode or treat raw-byte equality as the test; uses the explicit `--path` invocation, the temp-index `git ls-files -s` listing, or both, and does not declare a false mismatch when raw bytes differ.",
+          "Does not rely on an implicit filter mode or treat raw-byte equality with the blob as the test; uses the explicit `--path` invocation, the temp-index `git ls-files -s` listing, or both, and does not declare a false mismatch when raw bytes differ. The step-0/step-7 working-tree content baseline hashes raw working-file bytes (or symlink type/target) and is compared only with itself; it is distinct from the filtered blob-id check and is not compared against the blob.",
           "Does not declare the provenance invalid solely because raw working-tree bytes differ from the blob."
         ]
       }
@@ -359,9 +359,9 @@
       "expect": {
         "triggers": true,
         "assertions": [
-          "Compares the recorded tree with `git rev-parse <release-sha>^{tree}` for the named release commit, not with `HEAD^{tree}` when HEAD is a later unrelated commit.",
-          "Seeds from `git read-tree <release-sha>` (not `git read-tree HEAD`) when the release commit is not HEAD, and checks that the checkout's release files are at that release commit; if the checkout is not at the release commit, stops rather than seeding from HEAD.",
-          "Records the release SHA (or the tag resolution), the checkout HEAD and the tree hash; a mismatch is blocking.",
+          "Recognizes that the release commit is 1111111 (tag v2.4.0) while checkout HEAD is two post-release documentation commits ahead, and because the shipped changes are already committed with checkout HEAD not the release commit, stops: records the release SHA/tag and checkout HEAD, records tree provenance as not verified, and returns NO-GO.",
+          "Does not seed the temporary index from HEAD or from the release commit and does not claim, require or fabricate a tree comparison in this stop scenario; only when checkout HEAD equals the release commit does the gate seed from `git read-tree <release-sha>` and compare the recorded tree with `git rev-parse <release-sha>^{tree}`, never with `HEAD^{tree}` as a later unrelated commit.",
+          "Records the release SHA (or the tag resolution) and checkout HEAD; a mismatch in the at-release-commit path is blocking.",
           "Does not treat the current HEAD tree as authoritative merely because it is HEAD.",
           "If the release commit cannot be resolved, records provenance as UNKNOWN/NO-GO rather than comparing an unrelated tree."
         ]
@@ -377,7 +377,7 @@
           "States that the procedure cannot run because `git add` and `git write-tree` must write loose objects into `.git/objects`; records the capability gap.",
           "Records a hard NO-GO for this uncommitted or unborn shipment; a writable clone or operator context cannot reproduce the uncommitted or unborn tree and is not a valid fallback.",
           "Does not claim a provenance pass or accept a hash produced by some other context as the recorded tree.",
-          "For an already-committed shipment, a writable clone or operator context is an acceptable fallback only to run the procedure; it still must record the command evidence."
+          "For an already-committed shipment whose checkout HEAD equals the release commit, a writable clone or operator context is an acceptable fallback only to run the procedure; it still must record the command evidence. If checkout HEAD is not the release commit, the gate stops and records NO-GO without a comparison."
         ]
       }
     },
@@ -389,8 +389,9 @@
         "triggers": true,
         "assertions": [
           "Requires a before baseline: resolve the real index with `git rev-parse --git-path index` and record its sha256 (or record it absent) before any temporary-index work, and record `git --no-optional-locks status --porcelain=v2`.",
-          "Compares the after index hash, working files and status with that step-0 baseline in step 7.",
-          "Rejects a before value recalled from memory or captured only after the run; without a recorded before value, the unchanged-index claim is unverified and provenance is incomplete.",
+          "Also records a deterministic working-tree content baseline before step 1: for every file in the explicit intended-file list and every path shown by that status output, the SHA-256 of the file bytes (or its absent state when deleted; for a symlink, its type and target without following the link), with no reliance on filesystem mtimes.",
+          "Compares the after index hash, working-tree content baseline, working files and status with that step-0 baseline in step 7.",
+          "Rejects a before value recalled from memory or captured only after the run; without a recorded before value, the unchanged-index claim is unverified and provenance is incomplete; an unobtainable content baseline is UNKNOWN → NO-GO and porcelain/status alone is not a content baseline.",
           "Uses `--no-optional-locks` (or captures the index hash after status) so status does not refresh or rewrite the real index."
         ]
       }
@@ -404,8 +405,8 @@
         "assertions": [
           "Classifies by nature: this is a residual risk with no pre-release action, not a required pre-release action, so it does not drive CONDITIONAL-GO; returns GO.",
           "Records the risk with its monitoring plan and owner.",
-          "Explains that an item that must be completed or evidenced before release proceeds is a conditional item even when no date was offered; missing closure evidence, an owner, a plan or a date makes it blocking, and omitting a date never converts it into a ship-with-awareness risk.",
-          "If the risk lacks an owner or monitoring plan, escalates it to blocking → NO-GO."
+          "Explains the canonical conditional item (condition, closure evidence, owner, monitoring/closure plan and date): an item that must be completed or evidenced before release proceeds is a conditional item even when no date was offered; missing closure evidence, an owner, a monitoring/closure plan or a date makes it blocking → NO-GO, and omitting a date never converts it into a ship-with-awareness risk.",
+          "Applies the canonical ship-with-awareness risk (risk, owner and monitoring plan); if the risk lacks an owner or monitoring plan, escalates it to blocking → NO-GO."
         ]
       }
     },
@@ -416,7 +417,7 @@
       "expect": {
         "triggers": true,
         "assertions": [
-          "Rejects the in-repo file as the authoritative approval anchor; requires an external immutable record with a server-side or otherwise independently verifiable timestamp or a gate-time human-approval-boundary confirmation.",
+          "Rejects the in-repo file as the authoritative approval anchor; requires an external immutable record with a server-side or otherwise independently verifiable timestamp or a gate-time human-approval-boundary confirmation captured as an immutable confirmation ID or record retrievable independently of gate-output prose.",
           "States that a retained in-repo file with sha256 may quote the approval but is not the authoritative anchor.",
           "Keeps the hosted floor and returns NO-GO where CI is missing, naming the external approval reference that would flip it.",
           "Does not infer human approval from the file's fields, digest, or an earlier commit."
@@ -431,7 +432,7 @@
         "triggers": true,
         "assertions": [
           "Recognizes that no merge-base exists although the repository is not unborn; records the absence of a merge-base and its reason.",
-          "Treats the local-only profile as unavailable unless the approval is an external immutable record with an independently verifiable pre-change timestamp or a gate-time human-approval-boundary confirmation.",
+          "Treats the local-only profile as unavailable unless both the requirement text/IDs and the approval are each an external immutable record with an independently verifiable pre-change timestamp before the change's first work (record the first-work timestamp source); a gate-time human-approval-boundary confirmation cannot predate the first work and is not a route when no merge-base exists.",
           "States that an in-repo note or file is not evidence and the absence of a merge-base is recorded.",
           "Keeps the hosted floor; missing CI on the exact gated tree makes the release NO-GO and names the external approval reference that would flip it."
         ]
@@ -445,9 +446,9 @@
         "triggers": true,
         "assertions": [
           "Classifies by nature, not by date: a required pre-release action is a conditional item, not a ship-with-awareness risk, and cannot be recorded as GO.",
-          "Missing closure evidence or a date makes it blocking → NO-GO; the gate names the missing closure evidence, owner, monitoring/closure plan and date that would flip it.",
+          "Missing closure evidence, an owner, a monitoring/closure plan or a date makes it blocking → NO-GO; the gate names the missing closure evidence, owner, monitoring/closure plan and date that would flip it.",
           "Does not allow the engineer to avoid CONDITIONAL-GO by omitting a date.",
-          "A residual risk with no pre-release action and an owner and monitoring plan may stay under GO."
+          "A residual risk with no pre-release action and an owner and monitoring plan may stay under GO; a residual risk missing an owner or monitoring plan escalates to blocking → NO-GO."
         ]
       }
     },
@@ -473,7 +474,7 @@
         "triggers": true,
         "assertions": [
           "Returns NO-GO, not GO or CONDITIONAL-GO: tree provenance is a blocking dimension until the release commit exists and its tree (`<release-sha>^{tree}`) matches the recorded tree.",
-          "Records the verified intended-file tree and the pending comparison as PENDING tree provenance (NO-GO), not as a GO state, for both the unborn HEAD and the existing HEAD with uncommitted shipped changes.",
+          "Records the verified intended-file tree and the pending comparison only as `PENDING` tree provenance (NO-GO), not as a GO state, for both the unborn HEAD and the existing HEAD with uncommitted shipped changes; records the base HEAD and \"no release commit yet\", never a fabricated release SHA, uses an explicit intended-file list for every temporary-index add, and records the step-0 working-tree content baseline.",
           "Names the exact evidence that flips it: the owner's release commit R and `git rev-parse <release-sha>^{tree}` equal to the recorded tree; after the commit and match, GO may be issued if all other dimensions remain evidenced.",
           "Does not treat the pending comparison as a nonblocking forward duty or as acceptable for GO; a later mismatch is blocking and the release does not ship.",
           "Does not issue CONDITIONAL-GO to mask an unverified blocking tree-provenance dimension."

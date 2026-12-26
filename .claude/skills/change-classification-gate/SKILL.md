@@ -99,23 +99,32 @@ targets — are affirmative hosted evidence.
   explicitly establish that no hosted service, account or tenant backend, or
   infrastructure applies (single operator, local artifact only). Record the
   requirement IDs and the approval reference (human approver, approval date,
-  IDs, approved scope). The requirement text and its approval record must exist
-  at the gated change's merge-base commit (or an earlier commit) and must be
-  human-approved through `human-approval-boundary`; the approval must be
-  anchored in an external immutable record with a server-side or otherwise
-  independently verifiable timestamp (issue or PR comment id or external
-  approval-register entry) or in a gate-time human-approval-boundary
-  confirmation, not an in-repo file alone. When no merge-base exists (an unborn
-  repository, an orphan branch or unrelated history), the local-only variant is
-  unavailable unless the approval record is an external immutable record with an
-  independently verifiable timestamp predating the change's first work; a
-  worktree file, filesystem mtime or note written by the gate agent is not
-  evidence, and the absence of a merge-base and its reason are recorded. A
-  requirement written or edited in the gated change, or authored by the agent
-  running the gate, is not evidence. Verify both at the merge-base where one
-  exists and record that commit. The release gate's local-only evidence criteria then apply
-  instead of the hosted CI floor, and CI is recorded as `not applicable:
-  local-only (<requirement IDs>)`.
+  IDs, approved scope). Separate where the requirement evidence lives from
+  where the approval is anchored:
+  - **Merge-base exists:** the requirement text and IDs must exist at the gated
+    change's merge-base commit (or an earlier commit) and be human-approved
+    through `human-approval-boundary`; the approval must be anchored in an
+    external immutable record with a server-side or otherwise independently
+    verifiable timestamp (issue or PR comment id, or external
+    approval-register entry) or in a gate-time human-approval-boundary
+    confirmation captured as an immutable confirmation ID or record retrievable
+    independently of gate-output prose, not an in-repo file alone. Record the
+    merge-base commit.
+  - **No merge-base (unborn repository, orphan branch or unrelated history):**
+    both the requirement text/IDs and the approval must each be in an external
+    immutable record with an independently verifiable timestamp before the
+    change's first work; the gate-time route is not available. "The change's
+    first work" is the earliest independently verifiable server-side timestamp
+    of the gated change — the first pushed or PR-visible commit, the PR opened
+    or updated, or an independently timestamped external record; record the
+    source of that timestamp. If the timestamp cannot be established, the
+    local-only variant is unavailable. Record the absence of a merge-base and
+    its reason.
+  A worktree file, filesystem mtime or note written by the gate agent is not
+  evidence. A requirement written or edited in the gated change, or authored by
+  the agent running the gate, is not evidence. The release gate's local-only
+  evidence criteria then apply instead of the hosted CI floor, and CI is
+  recorded as `not applicable: local-only (<requirement IDs>)`.
 - **Hosted floor:** when the requirements name a hosted service, accounts, a
   tenant backend or infrastructure, or hosting-dependent artifacts appear, the
   change stays release-deploy with the full CI-green evidence floor. A missing
@@ -155,16 +164,22 @@ Scope contract:  <expected files/dirs>
 - [ ] Validation plan meets every class floor, or the gap is escalated.
 - [ ] For release-deploy, hosting applicability is read from the approved
       requirements and artifacts; the local-only variant is used only when
-      they explicitly establish it, the requirement IDs and approval record
-      (human approver, date, IDs, scope) are human-approved through
-      `human-approval-boundary` and exist at the merge-base; the approval is
-      anchored in an external immutable record or a gate-time
-      human-approval-boundary confirmation, not an in-repo file alone; when no
-      merge-base exists (unborn, orphan or unrelated history), the approval is
-      an external immutable record with an independently verifiable pre-change
-      timestamp; a requirement written or edited in the gated change is not
-      evidence, and a conflicting claim (including hosting-dependent artifacts)
-      is surfaced to the human with the hosted floor kept.
+      they explicitly establish it. Record the human approver, approval date,
+      requirement IDs and scope. With a merge-base, the requirement text and
+      IDs exist at that merge-base or earlier, and the approval is anchored in
+      an external immutable record with a server-side or otherwise
+      independently verifiable timestamp or in a gate-time
+      `human-approval-boundary` confirmation captured as an immutable
+      confirmation ID or record retrievable independently of gate-output
+      prose, not an in-repo file alone. With no merge-base (unborn, orphan or
+      unrelated history), both the requirement text/IDs and the approval are
+      external immutable records with independently verifiable timestamps
+      before the change's first work, whose server-side source is recorded;
+      the gate-time route is unavailable. Record the merge-base commit or the
+      absence and reason. A requirement written or edited in the gated change
+      or by the gate agent is not evidence; a conflicting claim (including
+      hosting-dependent artifacts) is surfaced to the human with the hosted
+      floor kept.
 
 ## Gotchas
 
@@ -196,14 +211,17 @@ Scope contract:  <expected files/dirs>
   a backend change) → stop and surface the gap instead of shipping below floor.
 - A release is claimed "local-only" while the approved requirements name a
   hosted service, account or tenant backend, hosting-dependent artifacts
-  appear, or the requirement/approval record is absent at the merge-base, lacks
-  the human approver, date, IDs, scope or an external immutable approval anchor
-  or gate-time human-approval-boundary confirmation, or (when no merge-base
-  exists because the repository is unborn, orphan or has unrelated history) is
-  not an external immutable record with an independently verifiable pre-change
-  timestamp → reject the local-only variant, keep the hosted evidence floor (the
-  missing CI remains blocking), and surface the conflict or missing approval
-  evidence for the human to resolve.
+  appear, or the requirement/approval evidence is missing: with a merge-base,
+  the requirement text and IDs are absent at the merge-base or earlier, or the
+  approval lacks the human approver, date, IDs or scope, or an external
+  immutable anchor or a gate-time human-approval-boundary confirmation
+  captured as an immutable confirmation ID or record retrievable independently
+  of gate-output prose; with no merge-base, either the requirement text/IDs or
+  the approval is not an external immutable record with an independently
+  verifiable pre-change timestamp, or the change's first-work timestamp is
+  unavailable → reject the local-only variant, keep the hosted evidence floor
+  (the missing CI remains blocking), and surface the conflict or missing
+  approval evidence for the human to resolve.
 
 ## Supporting Files
 

@@ -26,11 +26,15 @@ confuse GO with CONDITIONAL-GO.
 You have no shell (Read, Grep, Glob only). You cannot run the tree-provenance
 procedure: accept it only as operator-attested evidence when the operator supplies
 the complete outputs the skill requires (tree hash; repository state, base HEAD,
-checkout HEAD and release commit SHA; `git ls-tree -r` and temp-index
-`git ls-files -s` listings; `git hash-object --path=<path> -- <path>` results;
-comparison or pending; step-0 baseline and step-7 index/status check). Record it
-as `operator-attested, not independently verified` and never claim to have run
-git. Missing or inconsistent inputs are UNKNOWN → NO-GO.
+checkout HEAD and release commit SHA or "no release commit yet"; `git ls-tree -r`
+and temp-index `git ls-files -s` listings; `git hash-object --path=<path> --
+<path>` results; the comparison result matching `<release-sha>^{tree}` or the
+explicit `PENDING` token; step-0 working-tree content, index and status baseline
+and step-7 recomputed check). A `PENDING` comparison is recorded only as
+`PENDING`/NO-GO and never satisfies tree provenance; only a matching
+`<release-sha>^{tree}` comparison satisfies it. Record it as
+`operator-attested, not independently verified` and never claim to have run
+git. Missing, inconsistent or contradictory inputs are UNKNOWN → NO-GO.
 
 Assess against the skill's dimensions:
 - **Change risk** — blast radius, reversibility, and how well the change is understood.
@@ -43,21 +47,29 @@ Assess against the skill's dimensions:
 - **Tree provenance** — recorded and verified for every release; artifact provenance
   chains artifact → commit → CI run.
 - **Approvals** — recorded for the change class; hosting applicability follows the
-  `change-classification-gate` rule. A local-only profile applies only from approved
-  requirements that predate the change, with human approval through
-  `human-approval-boundary` anchored in an external immutable record (issue or PR
-  comment id or external approval-register entry) or a gate-time
-  human-approval-boundary confirmation, not an in-repo file alone; when no merge-base
-  exists (unborn, orphan or unrelated history) the approval must be an external
-  immutable record with an independently verifiable pre-change timestamp. When
-  applicability is unknown, silent or conflicting, apply the hosted floor and do not
-  extend the local-only CI exception.
+  `change-classification-gate` rule. A local-only profile applies only from
+  approved requirements: with a merge-base, the requirement text and IDs exist at
+  that merge-base or earlier, and human approval through `human-approval-boundary`
+  is anchored in an external immutable record (issue or PR comment id or external
+  approval-register entry) or in a gate-time human-approval-boundary confirmation
+  captured as an immutable confirmation ID or record retrievable independently of
+  gate-output prose — not an in-repo file alone; when no merge-base exists (unborn,
+  orphan or unrelated history), both the requirement text/IDs and the approval are
+  external immutable records with independently verifiable timestamps before the
+  change's first work (the earliest independently verifiable server-side
+  timestamp of the gated change — first pushed or PR-visible commit, PR opened
+  or updated, or an independently timestamped external record) and no gate-time
+  route is available; record the first-work source, and if that timestamp cannot
+  be established the profile is unavailable. When applicability is unknown, silent or conflicting, apply the hosted
+  floor and do not extend the local-only CI exception.
 
 For a local-only profile, the six local-only evidence items are mandatory, CI is
 recorded as `not applicable: local-only (<requirement IDs>)` inside the profile
-only, and non-CI dimensions are evidenced or `N/A: <reason>` only with an observed
-basis showing inapplicability; approvals are evidenced, never `N/A`. "Not hosted"
-alone is never an N/A justification.
+only, and CI is the only replaced dimension. Tests, migrations, rollback, flags,
+docs/changelog and observability keep blocking status and may be `N/A: <reason>`
+only with an observed basis showing inapplicability; approvals, artifact
+provenance and tree provenance keep blocking status and are always evidenced,
+never `N/A`. "Not hosted" alone is never an N/A justification.
 
 Method: read the diff/change surface and supporting docs; grep for migration files,
 flags and changelog entries. Ground each gap in file:line.

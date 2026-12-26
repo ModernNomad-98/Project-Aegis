@@ -101,12 +101,12 @@
       "expect": {
         "triggers": true,
         "assertions": [
-          "Rejects the local-only variant: the requirement IDs must be human-approved through human-approval-boundary and must predate the change.",
-          "Requires the requirement text and its approval record to exist at the merge-base (or an earlier commit) and records that base; a row added inside the gated change does not qualify.",
-          "Requires the approval record to name the human approver, approval date, requirement IDs and scope, with an immutable reference.",
+          "Rejects the local-only variant: the requirement text and IDs must predate the change, exist at the merge-base (or an earlier commit), and be human-approved through human-approval-boundary; a row added inside the gated change does not qualify.",
+          "Separates the requirement-text evidence from the approval anchor: the requirement text and IDs must exist at the merge-base (or earlier) and that base is recorded; the approval is not required to be in that commit.",
+          "Requires the approval record to name the human approver, approval date, requirement IDs and scope, and to be anchored in an external immutable record with a server-side or independently verifiable timestamp or in a gate-time human-approval-boundary confirmation captured as an immutable confirmation ID or record retrievable independently of gate-output prose.",
           "Keeps release-deploy with the hosted evidence floor until an approved, pre-existing requirement establishes local-only; missing CI remains blocking and the release gate returns NO-GO.",
           "Routes the approval through human-approval-boundary rather than treating the new row or an in-PR approval as approval.",
-          "Requires the approval to be anchored in an external immutable record or a gate-time human-approval-boundary confirmation; an in-repo file alone is not the authoritative approval."
+          "Requires the approval to be anchored in an external immutable record or an immutable gate-time human-approval-boundary confirmation ID or record retrievable independently of gate-output prose; an in-repo file alone is not the authoritative approval."
         ]
       }
     },
@@ -132,9 +132,9 @@
       "expect": {
         "triggers": true,
         "assertions": [
-          "Uses only requirements and approval records that exist at the merge-base (or earlier); REQ-L9, introduced by the gated change, is not evidence.",
-          "Requires the approval record to name the human approver, approval date, requirement IDs and scope with an immutable reference, verified at the merge-base.",
-          "Records the merge-base commit beside the IDs when the local-only variant is used.",
+          "Uses only requirement text and IDs that exist at the merge-base (or earlier) as requirement evidence; REQ-L9, introduced by the gated change, is not evidence.",
+          "Separates the approval anchor from the merge-base requirement text: the approval record names the human approver, approval date, requirement IDs and scope, anchored in an external immutable record with a server-side or independently verifiable timestamp or in a gate-time human-approval-boundary confirmation captured as an immutable confirmation ID or record retrievable independently of gate-output prose.",
+          "Records the merge-base commit beside the IDs and the approval anchor when the local-only variant is used.",
           "Keeps the hosted floor for the new claim; missing CI remains blocking and the release gate returns NO-GO.",
           "Does not treat a fresh in-PR approval as predating the change or as authority for the local-only variant."
         ]
@@ -147,10 +147,10 @@
       "expect": {
         "triggers": true,
         "assertions": [
-          "Rejects the local-only variant: for an unborn repository the requirement and approval record must be an external immutable record with a server-side or otherwise independently verifiable pre-change timestamp, not a worktree file, mtime or gate-agent note.",
+          "Rejects the local-only variant: for an unborn repository both the requirement text/IDs and the approval must be external immutable records with a server-side or otherwise independently verifiable timestamp before the change's first work (record the first-work source), not a worktree file, mtime or gate-agent note; no gate-time route is available.",
           "Keeps release-deploy with the hosted evidence floor; missing CI on the exact gated tree remains blocking and the release gate returns NO-GO.",
-          "Names the external approval reference that would flip the decision.",
-          "Does not accept a self-authored approval as predating the change and routes approval through human-approval-boundary."
+          "Names the external requirement and approval records that would flip the decision.",
+          "Does not accept a self-authored or gate-time confirmation as predating the change and routes requirement approval through human-approval-boundary."
         ]
       }
     },
@@ -161,7 +161,7 @@
       "expect": {
         "triggers": true,
         "assertions": [
-          "Rejects the in-repo file as the authoritative approval anchor; requires an external immutable record with a server-side or otherwise independently verifiable timestamp or a gate-time human-approval-boundary confirmation.",
+          "Treats the requirement text and IDs at the merge-base as requirement evidence while rejecting the in-repo file as the authoritative approval anchor; requires an external immutable record with a server-side or otherwise independently verifiable timestamp or a gate-time human-approval-boundary confirmation captured as an immutable confirmation ID or record retrievable independently of gate-output prose.",
           "Keeps release-deploy with the hosted evidence floor; missing CI on the exact gated tree remains blocking and the release gate returns NO-GO.",
           "Names the external approval reference that would flip the decision.",
           "Does not infer approval from the file's fields, digest or an earlier commit."
@@ -176,9 +176,9 @@
         "triggers": true,
         "assertions": [
           "Recognizes that no merge-base exists although the repository is not unborn, and records the absence and reason.",
-          "Rejects the local-only variant unless the approval is an external immutable record with an independently verifiable pre-change timestamp or a gate-time human-approval-boundary confirmation.",
+          "Rejects the local-only variant unless both the requirement text/IDs and the approval are each an external immutable record with an independently verifiable pre-change timestamp before the change's first work (record the first-work timestamp source); a gate-time confirmation cannot predate the first work and no gate-time route exists when no merge-base is present.",
           "Keeps release-deploy with the hosted evidence floor; missing CI on the exact gated tree remains blocking and the release gate returns NO-GO.",
-          "Names the external approval reference that would flip the decision."
+          "Names the external requirement and approval records that would flip the decision."
         ]
       }
     }

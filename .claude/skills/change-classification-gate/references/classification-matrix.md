@@ -22,7 +22,7 @@ names describe the changed behavior and required validation.
 | qa-test-only | Tests, fixtures, harnesses; production code untouched. | Run the suite; confirm snapshot/fixture changes are intended, not masking. |
 | refactor | Structure changes with behavior preserved. | Tests green before AND after on the same suite; no public contract change, or reclassify. |
 | bug-fix | Restoring intended behavior. | Reproduce the failure first; prove the fix flips it; regression test added. |
-| release-deploy | Version cuts, deploys, feature-flag flips in shared envs; a local-only release when the approved requirements establish it. | Full gate: CI green, evidence bundle, rollback rehearsed or at least written. Local-only variant: requirement IDs and approval record (human approver, date, IDs, scope) human-approved through `human-approval-boundary` and existing at the merge-base; the approval anchored in an external immutable record or a gate-time human-approval-boundary confirmation, not an in-repo file alone; when no merge-base exists (unborn, orphan or unrelated history), an external immutable approval record with an independently verifiable pre-change timestamp; naming no hosted service, account/tenant backend or infrastructure; a requirement written or edited in the gated change is not evidence; the release gate's local-only evidence criteria replace required CI, recorded as `not applicable: local-only (<requirement IDs>)`. A hosted requirement, hosting-dependent artifacts, or unknown or conflicting applicability keeps the full CI floor. |
+| release-deploy | Version cuts, deploys, feature-flag flips in shared envs; a local-only release when the approved requirements establish it. | Full gate: CI green, evidence bundle, rollback rehearsed or at least written. Local-only variant: the requirement text/IDs exist at the merge-base or earlier; human approval through `human-approval-boundary` names the approver, date, IDs and scope and is anchored in an external immutable record or a gate-time human-approval-boundary confirmation captured as an immutable confirmation ID or record retrievable independently of gate-output prose, not an in-repo file alone; when no merge-base exists (unborn, orphan or unrelated history), both the requirement text/IDs and the approval are external immutable records with independently verifiable pre-change timestamps before the change's first work (the earliest independently verifiable server-side timestamp of the gated change — first pushed or PR-visible commit, PR opened or updated, or an independently timestamped external record; record its source, and if unavailable the profile is unavailable), and the gate-time route is unavailable; naming no hosted service, account/tenant backend or infrastructure; a requirement written or edited in the gated change is not evidence; the release gate's local-only evidence criteria replace required CI, recorded as `not applicable: local-only (<requirement IDs>)`. A hosted requirement, hosting-dependent artifacts, or unknown or conflicting applicability keeps the full CI floor. |
 
 ## Classification rules of thumb
 
@@ -40,10 +40,12 @@ names describe the changed behavior and required validation.
   not from a "local-only" label or a folder name. Server/API, database or
   tenant/account code, IaC and hosted deploy targets are hosted evidence; a
   claim that conflicts with them keeps the hosted floor and asks the human; the
-  missing CI stays blocking. A requirement and its approval record that do not
-  exist at the merge-base are not evidence for the local-only variant; when no
-  merge-base exists (unborn, orphan or unrelated history) the approval must be
-  an external immutable record, not an in-repo file.
+  missing CI stays blocking. A requirement text or IDs that do not exist at
+  the merge-base is not evidence for the local-only variant, and an approval
+  anchored only in an in-repo file is not evidence; when no merge-base exists
+  (unborn, orphan or unrelated history), both the requirement text/IDs and the
+  approval must be external immutable records with independently verifiable
+  pre-change timestamps, with no gate-time route.
 
 ## Common misclassifications seen in practice
 
