@@ -40,12 +40,13 @@ names describe the changed behavior and required validation.
   not from a "local-only" label or a folder name. Server/API, database or
   tenant/account code, IaC and hosted deploy targets are hosted evidence; a
   claim that conflicts with them keeps the hosted floor and asks the human; the
-  missing CI stays blocking. A requirement text or IDs that do not exist at
-  the merge-base is not evidence for the local-only variant, and an approval
-  anchored only in an in-repo file is not evidence; when no merge-base exists
-  (unborn, orphan or unrelated history), both the requirement text/IDs and the
-  approval must be external immutable records with independently verifiable
-  pre-change timestamps, with no gate-time route.
+  missing CI stays blocking. When a merge-base exists, requirement text or IDs
+  that exist at neither the merge-base nor any earlier commit are not evidence
+  for the local-only variant, and an approval anchored only in an in-repo file
+  is not evidence; when no merge-base exists (unborn, orphan or unrelated
+  history), both the requirement text/IDs and the approval must be external
+  immutable records with independently verifiable pre-change timestamps, with
+  no gate-time route.
 
 ## Common misclassifications seen in practice
 

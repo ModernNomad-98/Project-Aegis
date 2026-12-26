@@ -29,12 +29,29 @@ the complete outputs the skill requires (tree hash; repository state, base HEAD,
 checkout HEAD and release commit SHA or "no release commit yet"; `git ls-tree -r`
 and temp-index `git ls-files -s` listings; `git hash-object --path=<path> --
 <path>` results; the comparison result matching `<release-sha>^{tree}` or the
-explicit `PENDING` token; step-0 working-tree content, index and status baseline
-and step-7 recomputed check). A `PENDING` comparison is recorded only as
-`PENDING`/NO-GO and never satisfies tree provenance; only a matching
-`<release-sha>^{tree}` comparison satisfies it. Record it as
-`operator-attested, not independently verified` and never claim to have run
-git. Missing, inconsistent or contradictory inputs are UNKNOWN → NO-GO.
+explicit `PENDING` token; the complete step-0 real-index path and SHA-256,
+`git --no-optional-locks status --porcelain=v2`, deterministic working-tree
+content baseline — raw-byte SHA-256 for every intended-list file and every status
+path, absent state for deletions, symlink type/target without following the link,
+no mtime reliance — and the matching step-7 recomputation of content, real index
+and status). A `PENDING` comparison is recorded only as `PENDING`/NO-GO and
+never satisfies tree provenance; only a matching `<release-sha>^{tree}`
+comparison satisfies it. Record all of it as `operator-attested, not
+independently verified`, never claim to have run git or computed a hash, and
+return UNKNOWN → NO-GO for missing, inconsistent, contradictory,
+index/status-only or non-matching inputs.
+
+For a local-only no-CI review, accept the canonical artifact-to-release evidence
+only as operator-attested outputs: the exact shipped artifact path and SHA-256
+recomputed from the shipped file; the release commit and tree, or "no release
+commit yet" with the base HEAD and verified intended tree when the release commit
+does not exist yet (stopped, mismatched or pending tree provenance means NO-GO);
+the recorded local build command and output that produced the artifact from the
+release checkout; and the recorded launch/open/consumption of that same artifact
+path, with the SHA-256 rechecked after the action and unchanged. Never claim to
+have built, launched or hashed the artifact yourself. Hosted releases retain
+artifact → commit → CI run with no such substitution. Artifact provenance is
+never `N/A`; missing, inconsistent or fabricated evidence is UNKNOWN → NO-GO.
 
 Assess against the skill's dimensions:
 - **Change risk** — blast radius, reversibility, and how well the change is understood.
@@ -45,7 +62,12 @@ Assess against the skill's dimensions:
 - **Observability** — logs/metrics/alerts or the recorded local signal detect a bad release fast.
 - **Test signal** — suite green and meaningful for this change.
 - **Tree provenance** — recorded and verified for every release; artifact provenance
-  chains artifact → commit → CI run.
+  is mandatory and never `N/A` in either profile: a hosted release chains artifact
+  → commit → CI run, while an authorized local-only no-CI release uses the canonical
+  artifact-to-release evidence (exact artifact path and recomputed SHA-256; release
+  commit/tree, or base HEAD plus verified intended tree with pending/stopped/mismatch
+  as NO-GO; recorded local build command/output from that release checkout; and
+  recorded launch/consumption of that same path with the SHA-256 rechecked unchanged).
 - **Approvals** — recorded for the change class; hosting applicability follows the
   `change-classification-gate` rule. A local-only profile applies only from
   approved requirements: with a merge-base, the requirement text and IDs exist at
@@ -69,7 +91,10 @@ only, and CI is the only replaced dimension. Tests, migrations, rollback, flags,
 docs/changelog and observability keep blocking status and may be `N/A: <reason>`
 only with an observed basis showing inapplicability; approvals, artifact
 provenance and tree provenance keep blocking status and are always evidenced,
-never `N/A`. "Not hosted" alone is never an N/A justification.
+never `N/A`. Artifact provenance uses the canonical artifact-to-release evidence
+above, replacing only the CI-run ingredient for an authorized local-only no-CI
+release; no run id is required or fabricated. "Not hosted" alone is never an N/A
+justification.
 
 Method: read the diff/change surface and supporting docs; grep for migration files,
 flags and changelog entries. Ground each gap in file:line.
