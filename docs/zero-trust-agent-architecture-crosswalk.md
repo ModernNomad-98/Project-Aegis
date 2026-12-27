@@ -230,7 +230,7 @@ scores one applicability system, named per row here: **ZT-1 scores the Role B de
 system (§5.1); ZT-2 through ZT-9 score Aegis's own coding-agent host (§5.2).** The Design
 column lists design material for the area; evidence or design material from the system a row
 does not score is context only and does not advance that row. The owner cell of every row names at least one
-artifact that exists at the base revision, and the last cell of every row is non-empty: no
+artifact that exists at the base revision, and the Unsupported or unrun cell of every row is non-empty: no
 row can be read as covered. Row IDs are this page's; the Stage A record's §1.2 uses the
 same nine.
 
@@ -261,13 +261,13 @@ counts where each control stands, and the limitation cell beside it carries the 
 
 ### 4.1 The consequential-action evidence contract
 
-These are the owner's five groups for the consequential-action evidence contract, as designed in the Stage A record §3.2. Each group names at least one existing owner artifact; all cited paths resolve in the repository. This section defines no record schema and adds no gate, service or approval step.
+These are the repository owner's five groups for the consequential-action evidence contract, as designed in the Stage A record §3.2. Each group names at least one existing owner artifact; all cited paths resolve in this repository at this revision. This section defines no record schema and adds no gate, service or approval step. Ownership here names the design or owner artifact responsible for the group, not an implementation claim; the §4 table above remains the record of implementation status and caveats such as `MANUAL-ONLY` and `implemented-not-active`.
 
-1. **Field group 1 — task / actor / scope; source / context references.** Owners: `agent-identity-privilege-reviewer` (`.claude/skills/agent-identity-privilege-reviewer/SKILL.md`), `docs/approvals/APPROVAL_REGISTER.md`, and `model-context-designer` (`.claude/skills/model-context-designer/SKILL.md`).
-2. **Field group 2 — proposed action and policy version / decision.** Owner: `tools/aegis_guard`.
-3. **Field group 3 — applicable grant / expiry.** Owner: `docs/approval-lifecycle-grading.md`.
-4. **Field group 4 — execution receipt and independently verified result.** Owner: `tools/aegis_delivery_control`.
-5. **Field group 5 — correlation, errors/unknowns, time and cost.** Owners: `audit-log-architect` (`.claude/skills/audit-log-architect/SKILL.md`), `observability-operator` (`.claude/skills/observability-operator/SKILL.md`), and `tools/aegis_delivery_control`.
+1. **Field group 1 — task / actor / scope; source / context references.** Owners: `agent-identity-privilege-reviewer` ([`.claude/skills/agent-identity-privilege-reviewer/SKILL.md`](../.claude/skills/agent-identity-privilege-reviewer/SKILL.md)), [`docs/approvals/APPROVAL_REGISTER.md`](approvals/APPROVAL_REGISTER.md), and `model-context-designer` ([`.claude/skills/model-context-designer/SKILL.md`](../.claude/skills/model-context-designer/SKILL.md)).
+2. **Field group 2 — proposed action and policy version / decision.** Owner: [`tools/aegis_guard`](../tools/aegis_guard).
+3. **Field group 3 — applicable grant / expiry.** Owner: [`docs/approval-lifecycle-grading.md`](approval-lifecycle-grading.md).
+4. **Field group 4 — execution receipt and independently verified result.** Owner: [`tools/aegis_delivery_control`](../tools/aegis_delivery_control/README.md).
+5. **Field group 5 — correlation, errors/unknowns, time and cost.** Owners: `audit-log-architect` ([`.claude/skills/audit-log-architect/SKILL.md`](../.claude/skills/audit-log-architect/SKILL.md)), `observability-operator` ([`.claude/skills/observability-operator/SKILL.md`](../.claude/skills/observability-operator/SKILL.md)), and [`tools/aegis_delivery_control`](../tools/aegis_delivery_control/README.md).
 
 ## 5. Applicability: two systems, reported separately
 
@@ -453,9 +453,12 @@ stated, not deferred to §7.
 
 ## 9. What this page does not carry, and what is not claimed
 
-- **No record schema; the §2 reporting vocabulary is page-local.** The original five-group
-  evidence contract is stated in §4.1, with its groups and owner citations. This page defines
-  no record schema or record format; do not cite it as one.
+- **No record schema; the §2 reporting vocabulary is page-local.** The five-group
+  evidence contract is summarised in §4.1, with its groups and owner citations. The
+  authoritative statement remains the [Stage A record §3.2](https://github.com/ModernNomad-98/Project-Aegis/issues/1352#issuecomment-7667564128)
+  (see the pinned inputs above); §4.1 is a crosswalk summary only and does not restate the full
+  contract. This page defines no record schema or record format; do not cite it as a contract
+  or as a record schema.
 - **No ZTAA compliance is claimed.** No Aegis artifact conforms to ZTAA, no row above
   uses a compliance token, and the four states describe design, code, tests and absence —
   never conformance. Nor is any framework conformance claimed: NIST SP 800-207 and the
