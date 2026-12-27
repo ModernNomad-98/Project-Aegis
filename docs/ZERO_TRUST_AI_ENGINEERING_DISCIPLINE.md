@@ -180,9 +180,9 @@ deploying a particular control plane requires its own design and proof.
 are the frame; the nine practice areas of the Zero Trust Agent Architecture
 (ZTAA) — five domains, four cross-cutting areas — are mapped to them, not
 derived from them. Four pillars (Track, Verify, Govern, Hand off) reach the
-governance and visibility areas directly and by policy; two (Constrain, Curate)
-reach their mapped areas by design method only, their subject being an agent
-runtime the project does not itself operate for a consumer. So this is not a
+governance and visibility areas directly and by policy. For a consumer target
+repository, Constrain and Curate supply design guidance for their mapped areas
+because Aegis does not operate that consumer runtime. So this is not a
 6 x 5 equivalence: the pillars are not "the Aegis answer to the five domains".
 Each row gives the pillars that reach the area and one state — **Design** (a
 skill or page defines the control), **Implemented** (code or an operative
