@@ -48,30 +48,80 @@ class ProviderRequest:
 
 @dataclass(frozen=True, slots=True)
 class ProviderUsage:
+    """Provider-reported usage, with optional vendor-neutral classes.
+
+    ``input_tokens`` and ``output_tokens`` remain the raw provider fields.
+    Optional fields describe the provider's own breakdown: ``prompt_tokens``
+    is the context volume when the split is known, ``ordinary_input_tokens``
+    is the full-rate input class, and the cache fields are the reported subsets
+    or creation classes. An absent optional field is ``None`` (unknown), never
+    a fabricated zero. Inclusive-input and exclusive-input arithmetic is
+    applied per provider contract before these fields are populated.
+    """
+
     input_tokens: int
     output_tokens: int
+    ordinary_input_tokens: int | None = None
+    prompt_tokens: int | None = None
+    total_tokens: int | None = None
+    cache_read_input_tokens: int | None = None
+    cache_write_input_tokens: int | None = None
+    cache_creation_input_tokens: int | None = None
 
     def validate(self) -> None:
-        for name, value in (
-            ("input_tokens", self.input_tokens),
-            ("output_tokens", self.output_tokens),
-        ):
+        required = ("input_tokens", "output_tokens")
+        optional = (
+            "ordinary_input_tokens",
+            "prompt_tokens",
+            "total_tokens",
+            "cache_read_input_tokens",
+            "cache_write_input_tokens",
+            "cache_creation_input_tokens",
+        )
+        for name in required + optional:
+            value = getattr(self, name)
+            if value is None and name not in required:
+                continue
             if not isinstance(value, int) or isinstance(value, bool) or value < 0:
                 raise ProviderTransportError(
                     f"usage.{name} must be a non-negative int, got {value!r}",
-                    context={
-                        "usage": {
-                            "input_tokens": self.input_tokens,
-                            "output_tokens": self.output_tokens,
-                        }
-                    },
+                    context={"usage": self.to_dict()},
                 )
+        if (
+            self.ordinary_input_tokens is not None
+            and self.ordinary_input_tokens > self.input_tokens
+        ):
+            raise ProviderTransportError(
+                "usage.ordinary_input_tokens cannot exceed input_tokens",
+                context={"usage": self.to_dict()},
+            )
+        if (
+            self.prompt_tokens is not None
+            and self.total_tokens is not None
+            and self.total_tokens != self.prompt_tokens + self.output_tokens
+        ):
+            raise ProviderTransportError(
+                "usage.total_tokens must equal prompt_tokens + output_tokens",
+                context={"usage": self.to_dict()},
+            )
 
     def to_dict(self) -> dict[str, int]:
-        return {
+        record: dict[str, int] = {
             "input_tokens": self.input_tokens,
             "output_tokens": self.output_tokens,
         }
+        for name in (
+            "ordinary_input_tokens",
+            "prompt_tokens",
+            "total_tokens",
+            "cache_read_input_tokens",
+            "cache_write_input_tokens",
+            "cache_creation_input_tokens",
+        ):
+            value = getattr(self, name)
+            if value is not None:
+                record[name] = value
+        return record
 
 
 #: Only these provider stop statuses mean the response is complete enough to

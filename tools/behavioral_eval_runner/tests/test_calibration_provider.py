@@ -488,6 +488,91 @@ class TestDispatchAndFailClosedMapping(ProviderCase):
         self.assertEqual(len(fake.responses.calls), 1)
 
 
+
+class CalibrationUsageReconciliationTests(unittest.TestCase):
+    """L2 comparison of calibration_provider._extract_usage (OpenAI Responses)."""
+
+    @staticmethod
+    def _extract(usage):
+        return cp.OpenAICalibrationJudgeClient._extract_usage(
+            fake_response("ok", usage=usage)
+        )
+
+    def test_t1_cached_reads_reconcile_without_double_count(self) -> None:
+        extracted = self._extract(fake_usage(inp=90, out=5, reasoning=0, cached=20))
+        self.assertIsNotNone(extracted)
+        self.assertEqual(
+            (
+                extracted.input_tokens,
+                extracted.output_tokens,
+                extracted.cached_input_tokens,
+                extracted.reasoning_tokens,
+            ),
+            (90, 5, 20, 0),
+        )
+        # The calibration ledger treats input_tokens as the inclusive prompt
+        # and cached_input_tokens as its subset. Ordinary input is the
+        # difference; total is prompt plus output. The cached reads are never
+        # added to input_tokens a second time.
+        self.assertEqual(extracted.input_tokens - extracted.cached_input_tokens, 70)
+        self.assertEqual(extracted.input_tokens, 90)
+        self.assertEqual(extracted.input_tokens + extracted.output_tokens, 95)
+        self.assertEqual(
+            cl.calculate_charge_nanousd(extracted),
+            70 * cl.INPUT_PRICE_NANOUSD_PER_TOKEN
+            + 20 * cl.CACHED_INPUT_PRICE_NANOUSD_PER_TOKEN
+            + 5 * cl.OUTPUT_PRICE_NANOUSD_PER_TOKEN,
+        )
+
+    def test_t1_cache_writes_are_unreconciled_not_silently_priced(self) -> None:
+        usage = fake_usage(inp=90, out=5, reasoning=0, cached=20)
+        usage.input_tokens_details.cache_write_tokens = 10
+        # The imported calibration ledger has no cache-write class. Do not
+        # silently price writes as ordinary input or as cached reads; return
+        # None so the caller records the worst-case reservation and stops.
+        self.assertIsNone(self._extract(usage))
+
+    def test_t3_explicit_zero_breakdown_is_measured_zero(self) -> None:
+        extracted = self._extract(fake_usage(inp=70, out=5, reasoning=0, cached=0))
+        self.assertIsNotNone(extracted)
+        self.assertEqual(extracted.cached_input_tokens, 0)
+        self.assertEqual(extracted.reasoning_tokens, 0)
+        self.assertEqual(extracted.input_tokens + extracted.output_tokens, 75)
+
+    def test_t3_t4_missing_required_openai_details_are_unreconciled(self) -> None:
+        for field in ("input_tokens_details", "output_tokens_details", "total_tokens"):
+            with self.subTest(field=field):
+                usage = fake_usage()
+                setattr(usage, field, None)
+                self.assertIsNone(self._extract(usage))
+        with self.subTest(field="cache_write_tokens"):
+            usage = fake_usage()
+            del usage.input_tokens_details.cache_write_tokens
+            self.assertIsNone(self._extract(usage))
+
+    def test_t4_invalid_cache_breakdowns_are_unreconciled(self) -> None:
+        for field, values in (
+            ("cache_write_tokens", (-1, True, 1.5, "0", None)),
+            ("cached_tokens", (True, 1.5, "20", None)),
+        ):
+            for value in values:
+                with self.subTest(field=field, value=value):
+                    usage = fake_usage(inp=90, out=5, reasoning=0, cached=20)
+                    target = usage.input_tokens_details
+                    setattr(target, field, value)
+                    self.assertIsNone(self._extract(usage))
+        with self.subTest(case="subsets_exceed_input"):
+            usage = fake_usage(inp=90, out=5, reasoning=0, cached=90)
+            usage.input_tokens_details.cache_write_tokens = 1
+            self.assertIsNone(self._extract(usage))
+        with self.subTest(case="inconsistent_total"):
+            usage = fake_usage(inp=90, out=5, reasoning=0, cached=20)
+            usage.total_tokens = 96
+            self.assertIsNone(self._extract(usage))
+        with self.subTest(case="reasoning_exceeds_output"):
+            self.assertIsNone(self._extract(fake_usage(inp=90, out=5, reasoning=6, cached=0)))
+
+
 class TestRunnerOwnedRetry(ProviderCase):
     def test_completed_late_response_keeps_actual_usage_without_retry(self):
         from unittest.mock import patch

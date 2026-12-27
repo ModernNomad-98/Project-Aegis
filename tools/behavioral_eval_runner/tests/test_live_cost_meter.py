@@ -63,6 +63,179 @@ class CostMeterUnitTests(unittest.TestCase):
             )
 
 
+
+    def test_invalid_usage_counts_are_refused_before_accounting(self):
+        for bad in (-1, True, 1.5, "5", None):
+            for field in ("input_tokens", "output_tokens"):
+                with self.subTest(field=field, value=bad):
+                    meter = CostMeter(100, max_calls=5, max_output_tokens=10)
+                    pin = SUBJECT_PINS["anthropic"]
+                    handle = meter.reserve(
+                        call_ref="bad", pin=pin, system_bytes=10, user_bytes=10
+                    )
+                    keyword = {
+                        "input_tokens": 1,
+                        "output_tokens": 1,
+                        "served_model": pin.model,
+                    }
+                    keyword[field] = bad
+                    with self.assertRaises(ValueError):
+                        meter.reconcile(handle, **keyword)
+                    self.assertEqual(meter.calls, ())
+                    self.assertEqual(meter.spent_cents(), 0)
+                    self.assertFalse(meter.halted)
+                    entry = meter.reconcile(
+                        handle,
+                        input_tokens=1,
+                        output_tokens=1,
+                        served_model=pin.model,
+                    )
+                    self.assertTrue(entry["reconciled"])
+
+    def test_invalid_ungraded_usage_counts_are_refused(self):
+        meter = CostMeter(100, max_calls=5, max_output_tokens=10)
+        pin = SUBJECT_PINS["anthropic"]
+        handle = meter.reserve(
+            call_ref="bad-ungraded", pin=pin, system_bytes=10, user_bytes=10
+        )
+        with self.assertRaises(ValueError):
+            meter.reconcile_ungraded_response(
+                handle,
+                input_tokens=True,
+                output_tokens=1,
+                served_model=pin.model,
+                reason_code="TRANSPORT_ERROR",
+                detail="truncated response",
+            )
+        self.assertEqual(meter.calls, ())
+        self.assertEqual(meter.spent_cents(), 0)
+        self.assertFalse(meter.halted)
+        entry = meter.reconcile_ungraded_response(
+            handle,
+            input_tokens=321,
+            output_tokens=500,
+            served_model=pin.model,
+            reason_code="TRANSPORT_ERROR",
+            detail="truncated response",
+            stop_reason="max_tokens",
+        )
+        self.assertTrue(entry["reconciled"])
+
+    def test_reprocessing_same_usage_record_does_not_inflate_report(self):
+        meter = CostMeter(1000, max_calls=10, max_output_tokens=10)
+        pin = SUBJECT_PINS["anthropic"]
+        handle = meter.reserve(
+            call_ref="once", pin=pin, system_bytes=10, user_bytes=10
+        )
+        first = meter.reconcile(
+            handle, input_tokens=10, output_tokens=5, served_model=pin.model
+        )
+        spent = first["cost_cents"]
+        second = meter.reconcile(
+            handle, input_tokens=10, output_tokens=5, served_model=pin.model
+        )
+        self.assertEqual(second, first)
+        self.assertEqual(meter.attempts, 1)
+        self.assertEqual(len(meter.calls), 1)
+        self.assertEqual(meter.spent_cents(), spent)
+        self.assertFalse(meter.halted)
+        with self.assertRaises(ValueError):
+            meter.reconcile(
+                handle, input_tokens=11, output_tokens=5, served_model=pin.model
+            )
+        self.assertEqual(meter.attempts, 1)
+        self.assertEqual(len(meter.calls), 1)
+        self.assertEqual(meter.spent_cents(), spent)
+
+    def test_reprocessing_ungraded_usage_record_does_not_inflate_report(self):
+        meter = CostMeter(1000, max_calls=10, max_output_tokens=10)
+        pin = SUBJECT_PINS["anthropic"]
+        handle = meter.reserve(
+            call_ref="ungraded-once", pin=pin, system_bytes=10, user_bytes=10
+        )
+        keyword = dict(
+            input_tokens=321,
+            output_tokens=500,
+            served_model=pin.model,
+            reason_code="TRANSPORT_ERROR",
+            detail="truncated response",
+            stop_reason="max_tokens",
+            response_id="r-truncated",
+            response_chars=17,
+        )
+        first = meter.reconcile_ungraded_response(handle, **keyword)
+        second = meter.reconcile_ungraded_response(handle, **keyword)
+        self.assertEqual(second, first)
+        self.assertEqual(meter.attempts, 1)
+        self.assertEqual(len(meter.calls), 1)
+        self.assertEqual(meter.spent_cents(), first["cost_cents"])
+        with self.assertRaises(ValueError):
+            meter.reconcile_ungraded_response(
+                handle,
+                input_tokens=322,
+                output_tokens=500,
+                served_model=pin.model,
+                reason_code="TRANSPORT_ERROR",
+                detail="truncated response",
+            )
+        self.assertEqual(meter.attempts, 1)
+        self.assertEqual(meter.spent_cents(), first["cost_cents"])
+
+    def test_reprocessing_release_does_not_inflate_report(self):
+        meter = CostMeter(1000, max_calls=10, max_output_tokens=10)
+        pin = SUBJECT_PINS["anthropic"]
+        handle = meter.reserve(
+            call_ref="released-once", pin=pin, system_bytes=10, user_bytes=10
+        )
+        first = meter.release_unreconciled(
+            handle, reason_code="TRANSPORT_ERROR", detail="no usage telemetry"
+        )
+        second = meter.release_unreconciled(
+            handle, reason_code="TRANSPORT_ERROR", detail="no usage telemetry"
+        )
+        self.assertEqual(second, first)
+        self.assertEqual(meter.attempts, 1)
+        self.assertEqual(len(meter.calls), 1)
+        self.assertEqual(meter.spent_cents(), first["cost_cents"])
+        with self.assertRaises(ValueError):
+            meter.release_unreconciled(
+                handle, reason_code="BUDGET_CAP", detail="different disposition"
+            )
+        self.assertEqual(meter.attempts, 1)
+        self.assertEqual(meter.spent_cents(), first["cost_cents"])
+
+    def test_separately_metered_attempts_are_preserved(self):
+        meter = CostMeter(1000, max_calls=10, max_output_tokens=10)
+        pin = SUBJECT_PINS["anthropic"]
+        entries = []
+        handles = []
+        for label in ("first", "second"):
+            handle = meter.reserve(
+                call_ref=label, pin=pin, system_bytes=10, user_bytes=10
+            )
+            handles.append(handle)
+            entries.append(
+                meter.reconcile(
+                    handle,
+                    input_tokens=10,
+                    output_tokens=5,
+                    served_model=pin.model,
+                )
+            )
+        self.assertEqual(meter.attempts, 2)
+        self.assertEqual(len(meter.calls), 2)
+        spent = sum(entry["cost_cents"] for entry in entries)
+        self.assertEqual(meter.spent_cents(), spent)
+        repeated = meter.reconcile(
+            handles[0],
+            input_tokens=10,
+            output_tokens=5,
+            served_model=pin.model,
+        )
+        self.assertEqual(repeated, entries[0])
+        self.assertEqual(meter.attempts, 2)
+        self.assertEqual(meter.spent_cents(), spent)
+
 class CostHaltIntegrationTests(unittest.TestCase):
     def test_simulated_usage_reaches_the_ceiling_and_dispatch_stops(self):
         with tempfile.TemporaryDirectory() as tmp:
