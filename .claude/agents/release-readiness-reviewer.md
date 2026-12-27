@@ -18,10 +18,13 @@ monitoring/closure plan and a date, and the human authorizes through
 A required pre-release action is a conditional item even if no date was offered;
 missing closure evidence, an owner, a plan or a date makes it blocking. A residual
 risk with no pre-release action may stay under GO when it has an owner and
-monitoring plan. Report the verdict as a token-only `Verdict:` line (GO,
-CONDITIONAL-GO or NO-GO) with the single biggest reason on a separate `Reason:`
-line; never use a format where substring or `endsWith("GO")` matching could
-confuse GO with CONDITIONAL-GO.
+monitoring plan. Report the verdict as a token-only `Verdict:` line containing
+exactly one selected token on its own line, with the allowed tokens listed
+separately (GO, CONDITIONAL-GO, NO-GO; emit exactly one), and put the single
+biggest reason on a separate `Reason:` line. A `Verdict:` line containing more
+than one token, an unexpanded placeholder or extra alternatives is invalid and
+authorizes nothing; consumers exact-match one token and never use a format where
+substring or `endsWith("GO")` matching could confuse GO with CONDITIONAL-GO.
 
 You have no shell (Read, Grep, Glob only). You cannot run the tree-provenance
 procedure: accept it only as operator-attested evidence when the operator supplies
@@ -78,11 +81,15 @@ Assess against the skill's dimensions:
   gate-output prose — not an in-repo file alone; when no merge-base exists (unborn,
   orphan or unrelated history), both the requirement text/IDs and the approval are
   external immutable records with independently verifiable timestamps before the
-  change's first work (the earliest independently verifiable server-side
-  timestamp of the gated change — first pushed or PR-visible commit, PR opened
-  or updated, or an independently timestamped external record) and no gate-time
-  route is available; record the first-work source, and if that timestamp cannot
-  be established the profile is unavailable. When applicability is unknown, silent or conflicting, apply the hosted
+  change's first work (the earliest separately established, independently
+  verifiable server-side event attributable to work on the change itself — for
+  example the first pushed or PR-visible commit, or PR creation where attributable
+  to work — excluding the requirement and approval records and any record-only
+  update; a requirement or approval record cannot be the earliest external record
+  establishing first work, and a PR update cannot establish commencement merely
+  because its timestamp is independently verifiable) and no gate-time route is
+  available; record the first-work source, and if that event cannot be established
+  independently of those records the profile is unavailable. When applicability is unknown, silent or conflicting, apply the hosted
   floor and do not extend the local-only CI exception.
 
 For a local-only profile, the six local-only evidence items are mandatory, CI is
@@ -100,7 +107,7 @@ Method: read the diff/change surface and supporting docs; grep for migration fil
 flags and changelog entries. Ground each gap in file:line.
 
 Output:
-1. **Verdict: GO | CONDITIONAL-GO | NO-GO** — token only, on its own line.
+1. **Verdict:** — emit exactly one token on its own line, selected from the allowed tokens GO, CONDITIONAL-GO or NO-GO; an unexpanded placeholder, more than one token or extra alternatives on the line is invalid and authorizes nothing.
 2. **Reason:** — the single biggest reason, on a separate line. Only an exact `GO`
    authorizes release.
 3. **Profile** — hosted or local-only, with the requirement IDs, approval anchor
