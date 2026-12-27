@@ -93,7 +93,12 @@ Classify hosting applicability from the **approved requirements and artifacts**,
 not from the agent's "local-only" label, a folder name or a stack label.
 Hosting-dependent artifacts in the gated change or release — for example
 server/API handlers, database or tenant/account code, IaC, or hosted deploy
-targets — are affirmative hosted evidence.
+targets — are affirmative hosted evidence only when the approved requirements or
+artifacts establish actual hosting dependence (for example a remote/externally
+reachable service, remote database/tenant backend, deployed infrastructure or
+hosted deploy target). A loopback-only handler, embedded/local database or
+local-only deployment is not hosted evidence solely because of its technology
+category.
 
 - **Local-only variant:** allowed only when the approved requirements
   explicitly establish that no hosted service, account or tenant backend, or
@@ -114,12 +119,8 @@ targets — are affirmative hosted evidence.
     both the requirement text/IDs and the approval must each be in an external
     immutable record with an independently verifiable timestamp before the
     change's first work; the gate-time route is not available. "The change's
-    first work" is the earliest independently verifiable server-side timestamp
-    of the gated change — the first pushed or PR-visible commit, the PR opened
-    or updated, or an independently timestamped external record; record the
-    source of that timestamp. If the timestamp cannot be established, the
-    local-only variant is unavailable. Record the absence of a merge-base and
-    its reason.
+    first work" is the earliest separately established, independently verifiable server-side event attributable to work on the change itself (for example the first pushed or PR-visible commit, or PR creation where attributable to work), excluding the requirement and approval records and any record-only update. A requirement or approval record cannot be the earliest external record establishing first work, and a PR update cannot establish commencement merely because its timestamp is independently verifiable. If that event cannot be established independently of those records, fail closed and treat the local-only variant as unavailable. Record the source of that event;
+    record the absence of a merge-base and its reason.
   A worktree file, filesystem mtime or note written by the gate agent is not
   evidence. A requirement written or edited in the gated change, or authored by
   the agent running the gate, is not evidence. The release gate's local-only
@@ -188,9 +189,13 @@ Scope contract:  <expected files/dirs>
 - A "local-only" label is not a requirement: only approved requirement IDs
   that establish no hosted surface can take the release-deploy local-only
   variant.
-- Hosting-dependent artifacts are evidence too: server/API, database or
-  tenant/account code, IaC, or a hosted deploy target conflicts with a
-  "local-only" claim even when the requirements are silent.
+- A hosting-dependent artifact counts only when the approved requirements or
+  artifacts establish actual hosting dependence (a remote/externally reachable
+  service, remote database/tenant backend, deployed infrastructure or hosted
+  deploy target). A loopback-only handler, embedded/local database or local-only
+  deployment is not hosted evidence solely because of its technology category;
+  unknown, silent or conflicting evidence still keeps the hosted floor under
+  the precedence rule above.
 - A docs task that edits agent-instruction files (CLAUDE.md and kin) is NOT
   docs-only: instruction files steer future automated behavior. Treat as
   ai-agentic.
