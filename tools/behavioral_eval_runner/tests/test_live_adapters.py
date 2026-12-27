@@ -720,6 +720,116 @@ class UsageReconciliationTests(unittest.TestCase):
         )
         self.assertIs(extract_usage(reconciled, vendor="openai"), reconciled)
 
+    def test_ftr06a_preconstructed_anthropic_equations_are_enforced(self):
+        invalid = ProviderUsage(
+            60,
+            5,
+            prompt_tokens=60,
+            total_tokens=65,
+            cache_read_input_tokens=20,
+            cache_creation_input_tokens=10,
+        )
+        with self.assertRaises(ProviderTransportError):
+            extract_usage(invalid, vendor="anthropic")
+        vendor_ambiguous = ProviderUsage(
+            60,
+            5,
+            prompt_tokens=60,
+            total_tokens=65,
+            cache_read_input_tokens=20,
+        )
+        vendor_ambiguous.validate()
+        with self.assertRaises(ProviderTransportError):
+            extract_usage(vendor_ambiguous, vendor="anthropic")
+        valid = ProviderUsage(
+            60,
+            5,
+            ordinary_input_tokens=60,
+            prompt_tokens=90,
+            total_tokens=95,
+            cache_read_input_tokens=20,
+            cache_creation_input_tokens=10,
+        )
+        self.assertIs(extract_usage(valid, vendor="anthropic"), valid)
+
+    def test_ftr06b_raw_anthropic_total_lower_bounds_are_enforced(self):
+        with self.assertRaises(ProviderTransportError):
+            extract_usage(
+                self._anthropic_usage(reads=20, creation=None, total=65),
+                vendor="anthropic",
+            )
+        with self.assertRaises(ProviderTransportError):
+            extract_usage(
+                self._anthropic_usage(with_cache=False, total=1),
+                vendor="anthropic",
+            )
+        partial = extract_usage(
+            self._anthropic_usage(reads=20, creation=None, total=85),
+            vendor="anthropic",
+        )
+        self.assertEqual(partial.total_tokens, 85)
+        self.assertIsNone(partial.prompt_tokens)
+        self.assertIsNone(partial.cache_creation_input_tokens)
+        no_cache = extract_usage(
+            self._anthropic_usage(with_cache=False, total=65),
+            vendor="anthropic",
+        )
+        self.assertEqual(no_cache.total_tokens, 65)
+        self.assertIsNone(no_cache.prompt_tokens)
+
+    def test_ftr06c_generic_known_input_class_sum_is_enforced(self):
+        invalid = ProviderUsage(
+            90,
+            5,
+            ordinary_input_tokens=70,
+            prompt_tokens=90,
+            total_tokens=95,
+            cache_read_input_tokens=30,
+            cache_write_input_tokens=0,
+        )
+        with self.assertRaises(ProviderTransportError):
+            invalid.validate()
+        with self.assertRaises(ProviderTransportError):
+            ProviderResponse(
+                response_id="r-invalid-usage",
+                served_model="gpt-6-astra",
+                text="ok",
+                usage=invalid,
+                stop_reason="completed",
+            ).validate()
+        valid = ProviderUsage(
+            90,
+            5,
+            ordinary_input_tokens=70,
+            prompt_tokens=90,
+            total_tokens=95,
+            cache_read_input_tokens=20,
+            cache_write_input_tokens=0,
+        )
+        valid.validate()
+
+    def test_ftr06d_generic_total_lower_bound_without_prompt_is_enforced(self):
+        invalid = ProviderUsage(70, 5, total_tokens=1)
+        with self.assertRaises(ProviderTransportError):
+            invalid.validate()
+        with self.assertRaises(ProviderTransportError):
+            ProviderResponse(
+                response_id="r-invalid-total",
+                served_model="gpt-6-astra",
+                text="ok",
+                usage=invalid,
+                stop_reason="completed",
+            ).validate()
+        ProviderUsage(70, 5, total_tokens=75).validate()
+        ProviderUsage(70, 5, total_tokens=76).validate()
+        ProviderUsage(
+            60,
+            5,
+            ordinary_input_tokens=60,
+            cache_read_input_tokens=20,
+            total_tokens=85,
+        ).validate()
+
 
 class ProviderConfinementTests(unittest.TestCase):
     def test_only_the_provider_module_names_either_provider(self):

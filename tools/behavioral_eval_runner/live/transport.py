@@ -46,6 +46,88 @@ class ProviderRequest:
         }
 
 
+def _inclusive_usage_violations(usage: "ProviderUsage") -> list[str]:
+    """Known inclusive-input class contradictions, if any."""
+    violations: list[str] = []
+    input_tokens = usage.input_tokens
+    if usage.cache_creation_input_tokens not in (None, 0):
+        violations.append(
+            "cache_creation_input_tokens is not an inclusive-input class"
+        )
+    if usage.prompt_tokens is not None and usage.prompt_tokens != input_tokens:
+        violations.append("prompt_tokens must equal input_tokens")
+    if (
+        usage.total_tokens is not None
+        and usage.total_tokens != input_tokens + usage.output_tokens
+    ):
+        violations.append("total_tokens must equal input_tokens + output_tokens")
+    ordinary = usage.ordinary_input_tokens
+    cache_read = usage.cache_read_input_tokens
+    cache_write = usage.cache_write_input_tokens
+    if ordinary is not None and cache_read is not None and cache_write is not None:
+        if ordinary + cache_read + cache_write != input_tokens:
+            violations.append(
+                "ordinary_input_tokens + cache_read_input_tokens + "
+                "cache_write_input_tokens must equal input_tokens"
+            )
+    else:
+        known = sum(
+            value
+            for value in (ordinary, cache_read, cache_write)
+            if value is not None
+        )
+        if known > input_tokens:
+            violations.append("known inclusive input classes cannot exceed input_tokens")
+    return violations
+
+
+def _exclusive_usage_violations(usage: "ProviderUsage") -> list[str]:
+    """Known exclusive-input class contradictions, if any."""
+    violations: list[str] = []
+    input_tokens = usage.input_tokens
+    if usage.cache_write_input_tokens not in (None, 0):
+        violations.append("cache_write_input_tokens is not an exclusive-input class")
+    if (
+        usage.ordinary_input_tokens is not None
+        and usage.ordinary_input_tokens != input_tokens
+    ):
+        violations.append("ordinary_input_tokens must equal input_tokens")
+    cache_read = usage.cache_read_input_tokens
+    cache_creation = usage.cache_creation_input_tokens
+    known_cache = sum(
+        value
+        for value in (cache_read, cache_creation)
+        if value is not None
+    )
+    all_classes_known = cache_read is not None and cache_creation is not None
+    if usage.prompt_tokens is not None:
+        expected_prompt = input_tokens + known_cache
+        if all_classes_known:
+            if usage.prompt_tokens != expected_prompt:
+                violations.append(
+                    "prompt_tokens must equal input_tokens + cache classes"
+                )
+        elif usage.prompt_tokens < expected_prompt:
+            violations.append(
+                "prompt_tokens cannot be less than input_tokens + "
+                "known cache classes"
+            )
+    if usage.total_tokens is not None:
+        expected_total = input_tokens + usage.output_tokens + known_cache
+        if all_classes_known:
+            if usage.total_tokens != expected_total:
+                violations.append(
+                    "total_tokens must equal input_tokens + output_tokens + "
+                    "cache classes"
+                )
+        elif usage.total_tokens < expected_total:
+            violations.append(
+                "total_tokens cannot be less than input_tokens + output_tokens + "
+                "known cache classes"
+            )
+    return violations
+
+
 @dataclass(frozen=True, slots=True)
 class ProviderUsage:
     """Provider-reported usage, with optional vendor-neutral classes.
@@ -68,7 +150,14 @@ class ProviderUsage:
     cache_write_input_tokens: int | None = None
     cache_creation_input_tokens: int | None = None
 
-    def validate(self) -> None:
+    def validate(self, *, contract: str | None = None) -> None:
+        """Validate types, universal totals and known usage-class arithmetic.
+
+        Without a contract, a record is accepted when its known classes are
+        consistent with either the inclusive-input or the exclusive-input
+        contract. Passing a contract requires that provider's input semantics.
+        Unknown optional fields stay unknown; they are never treated as zero.
+        """
         required = ("input_tokens", "output_tokens")
         optional = (
             "ordinary_input_tokens",
@@ -104,6 +193,51 @@ class ProviderUsage:
                 "usage.total_tokens must equal prompt_tokens + output_tokens",
                 context={"usage": self.to_dict()},
             )
+        if (
+            self.prompt_tokens is not None
+            and self.prompt_tokens < self.input_tokens
+        ):
+            raise ProviderTransportError(
+                "usage.prompt_tokens cannot be less than input_tokens",
+                context={"usage": self.to_dict()},
+            )
+        if (
+            self.total_tokens is not None
+            and self.total_tokens < self.input_tokens + self.output_tokens
+        ):
+            raise ProviderTransportError(
+                "usage.total_tokens cannot be less than input_tokens + output_tokens",
+                context={"usage": self.to_dict()},
+            )
+        inclusive_violations = _inclusive_usage_violations(self)
+        exclusive_violations = _exclusive_usage_violations(self)
+        if contract is None:
+            if not inclusive_violations or not exclusive_violations:
+                return
+            violations = [
+                *(f"inclusive: {message}" for message in inclusive_violations),
+                *(f"exclusive: {message}" for message in exclusive_violations),
+            ]
+        elif contract == "inclusive":
+            if not inclusive_violations:
+                return
+            violations = inclusive_violations
+        elif contract == "exclusive":
+            if not exclusive_violations:
+                return
+            violations = exclusive_violations
+        else:
+            raise ProviderTransportError(
+                "unsupported usage contract",
+                context={"contract": contract, "usage": self.to_dict()},
+            )
+        raise ProviderTransportError(
+            "usage classes do not reconcile"
+            + (f" with the {contract} contract" if contract is not None else "")
+            + ": "
+            + "; ".join(violations),
+            context={"usage": self.to_dict()},
+        )
 
     def to_dict(self) -> dict[str, int]:
         record: dict[str, int] = {

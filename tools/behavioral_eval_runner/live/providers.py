@@ -235,6 +235,7 @@ def extract_usage(usage: Any, *, vendor: str) -> "ProviderUsage":
             "accounted, so the call is a transport failure",
             context={"vendor": vendor},
         )
+    usage_contract = "inclusive" if vendor == "openai" else "exclusive"
     if isinstance(usage, ProviderUsage):
         usage.validate()
         if vendor == "openai":
@@ -269,6 +270,7 @@ def extract_usage(usage: Any, *, vendor: str) -> "ProviderUsage":
                     "openai usage classes do not reconcile",
                     context={"vendor": vendor, "usage": usage.to_dict()},
                 )
+        usage.validate(contract=usage_contract)
         return usage
     input_tokens = _usage_field(usage, "input_tokens")
     output_tokens = _usage_field(usage, "output_tokens")
@@ -351,7 +353,7 @@ def extract_usage(usage: Any, *, vendor: str) -> "ProviderUsage":
                     "cache_write_tokens": writes,
                 },
             )
-        return ProviderUsage(
+        parsed = ProviderUsage(
             input_tokens,
             output_tokens,
             ordinary_input_tokens=input_tokens - cached - writes,
@@ -360,6 +362,8 @@ def extract_usage(usage: Any, *, vendor: str) -> "ProviderUsage":
             cache_read_input_tokens=cached,
             cache_write_input_tokens=writes,
         )
+        parsed.validate(contract=usage_contract)
+        return parsed
     # anthropic: input_tokens is the exclusive ordinary input.
     cache_read = _usage_breakdown_token(
         usage, "cache_read_input_tokens", vendor=vendor
@@ -394,9 +398,11 @@ def extract_usage(usage: Any, *, vendor: str) -> "ProviderUsage":
                 },
             )
     if cache_read is None and cache_creation is None:
-        return ProviderUsage(
+        parsed = ProviderUsage(
             input_tokens, output_tokens, total_tokens=total_reported
         )
+        parsed.validate(contract=usage_contract)
+        return parsed
     extra: dict[str, int] = {"ordinary_input_tokens": input_tokens}
     if cache_read is not None:
         extra["cache_read_input_tokens"] = cache_read
@@ -418,7 +424,9 @@ def extract_usage(usage: Any, *, vendor: str) -> "ProviderUsage":
         extra["total_tokens"] = total
     elif total_reported is not None:
         extra["total_tokens"] = total_reported
-    return ProviderUsage(input_tokens, output_tokens, **extra)
+    parsed = ProviderUsage(input_tokens, output_tokens, **extra)
+    parsed.validate(contract=usage_contract)
+    return parsed
 
 
 def _envelope_evidence(
