@@ -870,7 +870,13 @@ class OpenAIBranchEvidenceTests(unittest.TestCase):
         }
         if with_usage:
             payload["usage"] = types.SimpleNamespace(
-                input_tokens=111, output_tokens=222
+                input_tokens=111,
+                output_tokens=222,
+                total_tokens=333,
+                input_tokens_details=types.SimpleNamespace(
+                    cached_tokens=0, cache_write_tokens=0
+                ),
+                output_tokens_details=types.SimpleNamespace(reasoning_tokens=0),
             )
         response = types.SimpleNamespace(**payload)
 
@@ -909,7 +915,16 @@ class OpenAIBranchEvidenceTests(unittest.TestCase):
         self.assertEqual(context["stop_reason"], "incomplete")
         self.assertEqual(context["served_model"], "gpt-6-astra")
         self.assertEqual(
-            context["usage"], {"input_tokens": 111, "output_tokens": 222}
+            context["usage"],
+            {
+                "input_tokens": 111,
+                "output_tokens": 222,
+                "ordinary_input_tokens": 111,
+                "prompt_tokens": 111,
+                "total_tokens": 333,
+                "cache_read_input_tokens": 0,
+                "cache_write_input_tokens": 0,
+            },
         )
         self.assertEqual(context["response_chars"], len("SDK openai answer"))
         self.assertTrue(context["response_incomplete"])
@@ -922,7 +937,16 @@ class OpenAIBranchEvidenceTests(unittest.TestCase):
         self.assertEqual(response.stop_reason, "completed")
         self.assertEqual(response.text, "SDK openai answer")
         self.assertEqual(
-            response.usage.to_dict(), {"input_tokens": 111, "output_tokens": 222}
+            response.usage.to_dict(),
+            {
+                "input_tokens": 111,
+                "output_tokens": 222,
+                "ordinary_input_tokens": 111,
+                "prompt_tokens": 111,
+                "total_tokens": 333,
+                "cache_read_input_tokens": 0,
+                "cache_write_input_tokens": 0,
+            },
         )
 
     def test_missing_usage_keeps_termination_evidence_and_no_usage_key(self):

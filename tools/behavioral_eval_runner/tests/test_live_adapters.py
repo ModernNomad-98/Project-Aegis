@@ -611,15 +611,6 @@ class UsageReconciliationTests(unittest.TestCase):
                 self.assertEqual(
                     parsed.to_dict(), {"input_tokens": 70, "output_tokens": 5}
                 )
-        openai = extract_usage(
-            types.SimpleNamespace(input_tokens=70, output_tokens=5), vendor="openai"
-        )
-        self.assertIsNone(openai.ordinary_input_tokens)
-        self.assertIsNone(openai.prompt_tokens)
-        self.assertIsNone(openai.total_tokens)
-        self.assertEqual(
-            openai.to_dict(), {"input_tokens": 70, "output_tokens": 5}
-        )
         partial = extract_usage(
             types.SimpleNamespace(
                 input_tokens=60,
@@ -659,6 +650,21 @@ class UsageReconciliationTests(unittest.TestCase):
             (self._openai_usage(total=95, cached=80, writes=20), "openai"),
             (self._openai_usage(total=94), "openai"),
             (self._openai_usage(total=True), "openai"),
+            (self._openai_usage(total=None), "openai"),
+            (self._openai_usage(total=95, with_details=False), "openai"),
+            (self._openai_usage(total=95, with_output_details=False), "openai"),
+            (
+                types.SimpleNamespace(
+                    input_tokens=90,
+                    output_tokens=5,
+                    total_tokens=95,
+                    input_tokens_details=types.SimpleNamespace(
+                        cached_tokens=20, cache_write_tokens=0
+                    ),
+                    output_tokens_details=types.SimpleNamespace(),
+                ),
+                "openai",
+            ),
             (
                 types.SimpleNamespace(
                     input_tokens=90,
@@ -701,6 +707,18 @@ class UsageReconciliationTests(unittest.TestCase):
                     extract_usage(usage, vendor=vendor)
         with self.assertRaises(ProviderTransportError):
             ProviderUsage(90, 5, prompt_tokens=90, total_tokens=96).validate()
+        with self.assertRaises(ProviderTransportError):
+            extract_usage(ProviderUsage(90, 5), vendor="openai")
+        reconciled = ProviderUsage(
+            90,
+            5,
+            ordinary_input_tokens=70,
+            prompt_tokens=90,
+            total_tokens=95,
+            cache_read_input_tokens=20,
+            cache_write_input_tokens=0,
+        )
+        self.assertIs(extract_usage(reconciled, vendor="openai"), reconciled)
 
 
 class ProviderConfinementTests(unittest.TestCase):

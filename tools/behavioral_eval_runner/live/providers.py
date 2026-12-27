@@ -207,17 +207,20 @@ def extract_usage(usage: Any, *, vendor: str) -> "ProviderUsage":
 
     The pinned response contracts differ in their raw input semantics:
 
-    * ``openai`` Responses: ``input_tokens`` is inclusive of the required
-      ``cached_tokens`` and ``cache_write_tokens`` subsets when the breakdown
-      object is present. Ordinary input is input minus both subsets; prompt is
-      the inclusive input. The two subsets are never added to prompt again.
+    * ``openai`` Responses: ``input_tokens_details`` (with ``cached_tokens`` and
+      ``cache_write_tokens``), ``output_tokens_details`` (with
+      ``reasoning_tokens``) and ``total_tokens`` are mandatory per the pinned
+      contract; a missing one is a transport failure, never unknown or zero.
+      ``input_tokens`` is inclusive of both cache subsets. Ordinary input is
+      input minus both subsets; prompt is the inclusive input. The two subsets
+      are never added to prompt again.
     * ``anthropic`` Messages: ``input_tokens`` is the exclusive ordinary input;
       optional ``cache_read_input_tokens`` and ``cache_creation_input_tokens``
       add to prompt. Nested creation subtotals must agree with the top-level
-      creation count and are never added twice.
+      creation count and are never added twice. Absence of these optional
+      breakdown fields stays unknown (``None``), never zero.
 
-    Optional breakdown absence stays unknown (``None``), never zero. The raw
-    input/output totals remain the provider's reported values.
+    The raw input/output totals remain the provider's reported values.
     """
     from .transport import ProviderUsage
 
@@ -234,6 +237,38 @@ def extract_usage(usage: Any, *, vendor: str) -> "ProviderUsage":
         )
     if isinstance(usage, ProviderUsage):
         usage.validate()
+        if vendor == "openai":
+            required_openai = {
+                "ordinary_input_tokens": usage.ordinary_input_tokens,
+                "prompt_tokens": usage.prompt_tokens,
+                "total_tokens": usage.total_tokens,
+                "cache_read_input_tokens": usage.cache_read_input_tokens,
+                "cache_write_input_tokens": usage.cache_write_input_tokens,
+            }
+            missing_openai = [
+                name for name, value in required_openai.items() if value is None
+            ]
+            if missing_openai:
+                raise ProviderTransportError(
+                    "openai usage is missing mandatory breakdown fields: "
+                    + ", ".join(missing_openai),
+                    context={
+                        "vendor": vendor,
+                        "missing_fields": missing_openai,
+                    },
+                )
+            if (
+                usage.prompt_tokens != usage.input_tokens
+                or usage.total_tokens != usage.prompt_tokens + usage.output_tokens
+                or usage.ordinary_input_tokens
+                + usage.cache_read_input_tokens
+                + usage.cache_write_input_tokens
+                != usage.input_tokens
+            ):
+                raise ProviderTransportError(
+                    "openai usage classes do not reconcile",
+                    context={"vendor": vendor, "usage": usage.to_dict()},
+                )
         return usage
     input_tokens = _usage_field(usage, "input_tokens")
     output_tokens = _usage_field(usage, "output_tokens")
@@ -258,7 +293,12 @@ def extract_usage(usage: Any, *, vendor: str) -> "ProviderUsage":
             total_reported, vendor=vendor, field="total_tokens"
         )
     if vendor == "openai":
-        if total_reported is not None and total_reported != input_tokens + output_tokens:
+        if total_reported is None:
+            raise ProviderTransportError(
+                "the provider usage is missing mandatory field total_tokens",
+                context={"vendor": vendor, "field": "total_tokens"},
+            )
+        if total_reported != input_tokens + output_tokens:
             raise ProviderTransportError(
                 "the provider usage total is inconsistent with input_tokens + output_tokens",
                 context={
@@ -269,29 +309,31 @@ def extract_usage(usage: Any, *, vendor: str) -> "ProviderUsage":
                 },
             )
         output_details = _usage_field(usage, "output_tokens_details", None)
-        if output_details is not None:
-            reasoning = _usage_breakdown_token(
-                output_details,
-                "reasoning_tokens",
-                vendor=vendor,
-                required=True,
+        if output_details is None:
+            raise ProviderTransportError(
+                "the provider usage is missing mandatory field output_tokens_details",
+                context={"vendor": vendor, "field": "output_tokens_details"},
             )
-            if reasoning > output_tokens:
-                raise ProviderTransportError(
-                    "the provider usage output breakdown exceeds output_tokens",
-                    context={
-                        "vendor": vendor,
-                        "reasoning_tokens": reasoning,
-                        "output_tokens": output_tokens,
-                    },
-                )
+        reasoning = _usage_breakdown_token(
+            output_details,
+            "reasoning_tokens",
+            vendor=vendor,
+            required=True,
+        )
+        if reasoning > output_tokens:
+            raise ProviderTransportError(
+                "the provider usage output breakdown exceeds output_tokens",
+                context={
+                    "vendor": vendor,
+                    "reasoning_tokens": reasoning,
+                    "output_tokens": output_tokens,
+                },
+            )
         details = _usage_field(usage, "input_tokens_details", None)
         if details is None:
-            # No breakdown object: the cache split (and therefore ordinary
-            # input) is unknown. Preserve the legacy two-field shape unless a
-            # provider-reported total is present.
-            return ProviderUsage(
-                input_tokens, output_tokens, total_tokens=total_reported
+            raise ProviderTransportError(
+                "the provider usage is missing mandatory field input_tokens_details",
+                context={"vendor": vendor, "field": "input_tokens_details"},
             )
         cached = _usage_breakdown_token(
             details, "cached_tokens", vendor=vendor, required=True
