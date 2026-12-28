@@ -10,14 +10,29 @@ Exploitation) and the tool-side slice of ASI05 (Unexpected Code Execution).
 
 | Field | What to record |
 |---|---|
-| Tool | name as the model sees it |
+| Tool | name as the model sees it; provider/server identity; effective tool definition (inputs, permissions, side effects) |
 | Purpose | why the task needs it |
 | Side effect | read / write; reversible / irreversible |
 | Blast radius | one record / one tenant / all tenants / external world |
 | Runs as | calling user / agent identity / service account |
 | Cost | money, rate limits, quota consumed |
 | Args | parameters + validation applied before execution |
-| Approval | none / triggered gate / always human |
+| Approval | none / triggered gate / always human; record the approved scope and the identity and definition it covers |
+
+**Approval continuity.** A provider, server or tool name alone does not
+establish that an earlier approval still applies. Before relying on it, compare
+the provider/server identity and the effective tool definition — inputs,
+permissions and side effects — with the approved scope, using available trusted
+version or immutable evidence; absent or untrusted evidence makes equivalence
+unknown, not assumed. The same scope and evidence retain the original grant
+within its existing limits, and no new approval prompt is triggered solely by a
+wording-only edit. A material change or unverifiable equivalence means no
+reliance on the earlier approval for that action; route through the existing
+authority rules (for example [human-approval-boundary](../../human-approval-boundary/SKILL.md)).
+For that comparison, reuse the acquisition guidance at
+[supply-chain-checklist.md L169-185](../../supply-chain-security-reviewer/references/supply-chain-checklist.md)
+on provider/server identity, declared tools and permissions, and immutable
+version evidence.
 
 ## Blast-radius rubric
 
