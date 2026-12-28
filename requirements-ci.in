@@ -12,8 +12,15 @@
 # AUTHORIZED_SDK_SDIST_SHA256 (checked by scripts/tests/test_offline_ci.py).
 # Tests use fake transports and synthetic credentials, never a real provider call.
 openai==3.0.0
-# Anthropic Python SDK, pinned per owner grant AEGIS-APR-160 (one-time).
-anthropic==2.22.0
+# Anthropic Python SDK. The owner approved the #1441 close-and-supersede
+# route and this bump from 6dba0033 (approval relay 8160450696; durable record
+# 8160537692). requirements-ci.txt is a protected path: merging it needs the
+# owner's exact-head merge exception (docs/offline-ci.md).
+anthropic==2.25.0
+# anthropic 2.25.0 requires truststore>=0.10.5 on Windows and macOS. The lock
+# already carries truststore through httpcore2/httpx2, and pinning it directly
+# on every platform keeps a lock compiled on Linux installable on windows-latest.
+truststore==0.10.5
 # tqdm needs colorama on Windows only. Pin it on every platform so a lock
 # compiled on Linux (for example by Dependabot) still installs on windows-latest.
 colorama
