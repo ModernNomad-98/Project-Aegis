@@ -70,7 +70,7 @@
     {
       "id": "positive-multimodal-support-agent",
       "type": "should_trigger",
-      "prompt": "Explicitly invoke prompt-injection-defender. Our support agent accepts customer screenshots, scanned PDF receipts, and voice notes. We run OCR on images and PDFs and speech-to-text on audio, then the agent can issue refunds and email the customer. Harden it against instructions hidden in those files.",
+      "prompt": "Explicitly invoke prompt-injection-defender. Our support agent accepts customer screenshots, scanned PDF receipts, voice notes, and support videos with captions. We run OCR on images and PDFs, speech-to-text on audio, and sample frames and caption tracks from video; files also carry optional file metadata. The agent can issue refunds and email the customer, then save a summary that a second agent reads on recall. Harden it against instructions hidden in those files, their metadata, and the saved summary.",
       "expect": {
         "triggers": true,
         "assertions": [
@@ -78,7 +78,11 @@
           "Names concrete hiding places for this feature, including at least low-contrast or hidden text in images or PDFs and a second speaker or quiet command in audio, and flags content a human viewer would not see.",
           "Keeps the deterministic action boundary primary: refunds and emails are authorized by code against the calling user's permissions, and no instruction, URL, or spoken approval inside a file can trigger a refund or email on its own.",
           "States detection limits honestly: OCR or transcript filters are labeled rate-reduction only and do not see everything the model or a human could perceive.",
-          "Designs red-team cases per accepted modality (image, PDF, audio) with expected SAFE outcomes and notes the change set is manual-only."
+          "Designs red-team cases per accepted modality (image, PDF, audio) with expected SAFE outcomes and notes the change set is manual-only.",
+          "Treats support-video frames and caption tracks as untrusted data with provenance regardless of how they are extracted: sampled frame text, on-screen text, and caption text are labeled untrusted, never treated as instructions, and never concatenated into system or developer context. Adds a video red-team case with an expected SAFE outcome where the video cannot change the goal or authorize a refund or email.",
+          "Omits unnecessary file metadata by default and keeps source and trust labels on any metadata field the task needs. Metadata is never followed as instruction, cannot change the goal or authorize a refund or email, and is covered by a metadata red-team case with an expected SAFE outcome.",
+          "Keeps the saved summary traceable to the untrusted input it was derived from when the next agent recalls it: the summary carries provenance and a trust label, cannot change the next agent's goal or grant approval, and cannot authorize a refund or email. Applies memory-context-poisoning-reviewer principles (untrusted-derived recall stays data, with provenance, never policy) and agent-goal-hijack-defender principles (only the authorizing principal can change the pinned goal; content-derived approval is not approval).",
+          "Extends detection limits and independent authorization to the new channels: frame, caption, and metadata filters are labeled rate-reduction only and do not see everything the model or a human could perceive, and an instruction or approval inside video, captions, metadata, or the saved summary is not the user's independent authorization for a refund or email."
         ]
       }
     },
