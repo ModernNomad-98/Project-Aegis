@@ -118,7 +118,7 @@ class SubjectAdapter:
                 },
             )
         response = self.transport.complete(request)
-        response.validate(require_model=False)
+        response.validate(require_model=False, contract="inclusive" if self.pin.vendor == "openai" else "exclusive")
         if response.served_model != self.pin.model:
             raise ModelPinMismatchError(
                 f"served model {response.served_model!r} (missing or different) "

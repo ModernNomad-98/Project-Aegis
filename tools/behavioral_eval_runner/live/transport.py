@@ -303,7 +303,7 @@ class ProviderResponse:
             evidence["usage"] = self.usage.to_dict()
         return evidence
 
-    def validate(self, *, require_model: bool = True) -> None:
+    def validate(self, *, require_model: bool = True, contract: str | None = None) -> None:
         if not isinstance(self.response_id, str):
             raise ProviderTransportError(
                 "response_id must be a string", context=self._evidence()
@@ -335,7 +335,7 @@ class ProviderResponse:
             raise ProviderTransportError(
                 "response usage must be ProviderUsage", context=self._evidence()
             )
-        self.usage.validate()
+        self.usage.validate(contract=contract)
 
 
 class SubjectTransport(abc.ABC):

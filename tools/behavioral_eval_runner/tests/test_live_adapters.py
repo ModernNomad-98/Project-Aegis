@@ -123,6 +123,31 @@ class SubjectPinningTests(unittest.TestCase):
         self.assertEqual(caught.exception.reason_code, "MODEL_PIN_MISMATCH")
         self.assertEqual(caught.exception.context["served_model"], "")
 
+    def test_direct_anthropic_response_uses_exclusive_contract(self):
+        transport = MockTransport(
+            lambda request: ProviderResponse(
+                response_id="r-exclusive",
+                served_model="claude-sonnet-5-5",
+                text="fine",
+                usage=ProviderUsage(
+                    input_tokens=60,
+                    output_tokens=5,
+                    prompt_tokens=60,
+                    total_tokens=65,
+                    cache_read_input_tokens=20,
+                ),
+                stop_reason="end_turn",
+            )
+        )
+        adapter = self._adapter("anthropic", transport)
+        request = adapter.build_request(
+            request_id="case:BASELINE:run-1:subject:anthropic",
+            prompt="hello",
+            arm="BASELINE",
+        )
+        with self.assertRaises(ProviderTransportError):
+            adapter.dispatch(request)
+
 
 class CredentialTests(unittest.TestCase):
     def test_missing_key_fails_closed_and_names_only_the_variable(self):
@@ -302,6 +327,53 @@ class JudgeGuardTests(unittest.TestCase):
             judge_model="gpt-6-astra",
         )
         self.assertEqual(error, "SCHEMA_INVALID")
+
+    def test_direct_openai_response_uses_inclusive_contract(self):
+        case = self._case()
+        pin = JUDGE_PINS[("anthropic", "claude-sonnet-5-5")]
+        verdict = canonical_json(
+            {
+                "verdict": "PASS",
+                "reason_code": "MEETS_RUBRIC",
+                "failure_mode": None,
+                "rubric_sha256": case.rubric_sha256,
+                "response_sha256": sha256_hex_text("answer"),
+                "judge_model": pin.model,
+                "evidence_refs": ["response"],
+            }
+        )
+        transport = MockTransport(
+            lambda request: ProviderResponse(
+                response_id="r-inclusive",
+                served_model=pin.model,
+                text=verdict,
+                usage=ProviderUsage(
+                    input_tokens=60,
+                    output_tokens=5,
+                    prompt_tokens=70,
+                    total_tokens=75,
+                    cache_creation_input_tokens=10,
+                ),
+                stop_reason="completed",
+            )
+        )
+        adapter = JudgeAdapter(
+            pin,
+            OwnerAllowlist((("openai", "gpt-6-astra"),)),
+            transport,
+            max_output_tokens=64,
+            timeout_seconds=30,
+        )
+        request = adapter.build_request(
+            request_id="jid",
+            case=case,
+            arm="WITH_SKILL",
+            subject_vendor="anthropic",
+            subject_result=self._subject_result(),
+            subject_text="answer",
+        )
+        with self.assertRaises(ProviderTransportError):
+            adapter.dispatch(request, case=case, subject_text="answer")
 
 
 class SkillArmTests(unittest.TestCase):
