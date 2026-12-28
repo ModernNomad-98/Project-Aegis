@@ -71,6 +71,14 @@ JUDGE_PINS: Mapping[tuple[str, str], ModelPin] = {
     ),
 }
 
+#: Usage-contract semantics for the supported provider vendors: Anthropic raw
+#: input excludes cache classes (exclusive); OpenAI raw input includes them
+#: (inclusive). Unknown vendors must fail closed rather than inherit a default.
+_USAGE_CONTRACTS: Mapping[str, str] = {
+    "anthropic": "exclusive",
+    "openai": "inclusive",
+}
+
 #: The vendor SDK module names (the only place they are written).
 SDK_MODULES: Mapping[str, str] = {
     "anthropic": "anthropic",
@@ -124,6 +132,21 @@ def judge_routes_by_subject() -> dict[str, dict[str, str]]:
             continue
         routes[vendor] = {"vendor": route.vendor, "model": route.model}
     return routes
+
+
+def usage_contract_for_vendor(vendor: str) -> str:
+    """Return the usage contract for a supported provider vendor.
+
+    Unknown vendors fail closed with the existing transport error instead of
+    defaulting to either contract.
+    """
+    for supported_vendor, contract in _USAGE_CONTRACTS.items():
+        if vendor == supported_vendor:
+            return contract
+    raise ProviderTransportError(
+        "unsupported provider usage format",
+        context={"vendor": vendor},
+    )
 
 
 #: Stop reasons that mean the provider did not finish the response; a partial
@@ -224,18 +247,13 @@ def extract_usage(usage: Any, *, vendor: str) -> "ProviderUsage":
     """
     from .transport import ProviderUsage
 
-    if vendor not in ("anthropic", "openai"):
-        raise ProviderTransportError(
-            "unsupported provider usage format",
-            context={"vendor": vendor},
-        )
+    usage_contract = usage_contract_for_vendor(vendor)
     if usage is None:
         raise ProviderTransportError(
             "the provider returned no usage telemetry; the spend cannot be "
             "accounted, so the call is a transport failure",
             context={"vendor": vendor},
         )
-    usage_contract = "inclusive" if vendor == "openai" else "exclusive"
     if isinstance(usage, ProviderUsage):
         usage.validate()
         if vendor == "openai":

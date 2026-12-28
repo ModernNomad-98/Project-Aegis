@@ -14,6 +14,7 @@ from typing import Any, Mapping
 from ..canonical import sha256_hex_text
 from .config import ModelPin, SUBJECT_PINS
 from .errors import ModelPinMismatchError
+from .providers import usage_contract_for_vendor
 from .transport import ProviderRequest, ProviderUsage, SubjectTransport
 
 #: Fixed harness preamble for the system under test (committed, not per-run).
@@ -118,7 +119,7 @@ class SubjectAdapter:
                 },
             )
         response = self.transport.complete(request)
-        response.validate(require_model=False, contract="inclusive" if self.pin.vendor == "openai" else "exclusive")
+        response.validate(require_model=False, contract=usage_contract_for_vendor(self.pin.vendor))
         if response.served_model != self.pin.model:
             raise ModelPinMismatchError(
                 f"served model {response.served_model!r} (missing or different) "
