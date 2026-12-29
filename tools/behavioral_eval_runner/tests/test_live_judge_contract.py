@@ -366,17 +366,20 @@ class JudgeDispatchRecordTests(unittest.TestCase):
         case = self._case()
         subject_text = "answer"
         subject = self._subject_result(subject_text)
-        response = ProviderResponse(
-            response_id="judge-1",
-            served_model=JUDGE_MODEL,
-            text=raw_output,
-            usage=ProviderUsage(10, 5),
-            stop_reason=finish_reason,
-        )
         adapter = JudgeAdapter(
             JUDGE_PINS[("anthropic", "claude-sonnet-5-5")],
             OwnerAllowlist((("openai", JUDGE_MODEL),)),
-            MockTransport(lambda request: response),
+            MockTransport(
+                lambda request: ProviderResponse(
+                    response_id="judge-1",
+                    served_model=JUDGE_MODEL,
+                    text=raw_output,
+                    usage=helpers.complete_synthetic_usage(
+                        request, input_tokens=10, output_tokens=5
+                    ),
+                    stop_reason=finish_reason,
+                )
+            ),
             max_output_tokens=4096,
             timeout_seconds=30,
         )
@@ -504,7 +507,9 @@ class JudgeDispatchRecordTests(unittest.TestCase):
                     response_id="judge-1",
                     served_model=JUDGE_MODEL,
                     text=raw,
-                    usage=ProviderUsage(10, 5),
+                    usage=helpers.complete_synthetic_usage(
+                        request, input_tokens=10, output_tokens=5
+                    ),
                     stop_reason="completed",
                 )
             )
@@ -792,7 +797,9 @@ class FailClosedEndToEndTests(unittest.TestCase):
                 response_id="mock-judge",
                 served_model=request.model,
                 text=MALFORMED_RAW,
-                usage=ProviderUsage(len(request.user_content), 64),
+                usage=helpers.complete_synthetic_usage(
+                    request, input_tokens=len(request.user_content), output_tokens=64
+                ),
                 stop_reason="completed",
             )
 
@@ -1024,14 +1031,20 @@ class CriterionAllowlistAndDispatchTests(unittest.TestCase):
             "evidence_refs": ["response"],
             "failed_criterion_ids": failed_ids,
         }
-        response = ProviderResponse(
-            response_id="j", served_model=JUDGE_MODEL, text=canonical_json(payload),
-            usage=ProviderUsage(1, 1), stop_reason="completed",
-        )
         adapter = JudgeAdapter(
             JUDGE_PINS[("anthropic", "claude-sonnet-5-5")],
             OwnerAllowlist((("openai", JUDGE_MODEL),)),
-            MockTransport(lambda request: response),
+            MockTransport(
+                lambda request: ProviderResponse(
+                    response_id="j",
+                    served_model=JUDGE_MODEL,
+                    text=canonical_json(payload),
+                    usage=helpers.complete_synthetic_usage(
+                        request, input_tokens=1, output_tokens=1
+                    ),
+                    stop_reason="completed",
+                )
+            ),
             max_output_tokens=4096, timeout_seconds=30,
         )
         subject = JudgeDispatchRecordTests()._subject_result(subject_text)

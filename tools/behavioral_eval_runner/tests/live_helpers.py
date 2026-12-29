@@ -45,6 +45,30 @@ FAKE_ANTHROPIC_KEY = "fake-anthropic-value-for-tests-only"
 FAKE_OPENAI_KEY = "fake-openai-value-for-tests-only"
 
 
+def complete_synthetic_usage(request, *, input_tokens: int, output_tokens: int):
+    """Synthetic usage complete for the contract selected by the request pin.
+
+    The request vendor is the pin, not the served model, so even a wrong or
+    empty served model gets the contract's required fields. Inclusive usage
+    carries the complete mandatory breakdown with explicit zero caches; an
+    exclusive request keeps the existing partial optional breakdown semantics.
+    """
+    from tools.behavioral_eval_runner.live.providers import usage_contract_for_vendor
+    from tools.behavioral_eval_runner.live.transport import ProviderUsage
+
+    if usage_contract_for_vendor(request.vendor) == "inclusive":
+        return ProviderUsage(
+            input_tokens=input_tokens,
+            output_tokens=output_tokens,
+            ordinary_input_tokens=input_tokens,
+            prompt_tokens=input_tokens,
+            total_tokens=input_tokens + output_tokens,
+            cache_read_input_tokens=0,
+            cache_write_input_tokens=0,
+        )
+    return ProviderUsage(input_tokens=input_tokens, output_tokens=output_tokens)
+
+
 def committed_cases():
     return load_cases(CASES_ROOT)
 
@@ -165,10 +189,7 @@ def make_paths(tmp_root: str, *, run_id: str = "live-test-run", config=None, gat
 def mock_subject_transport():
     """Deterministic subject mock: correct served model, fixed usage."""
     from tools.behavioral_eval_runner.live.mock_transport import MockTransport
-    from tools.behavioral_eval_runner.live.transport import (
-        ProviderResponse,
-        ProviderUsage,
-    )
+    from tools.behavioral_eval_runner.live.transport import ProviderResponse
 
     def handler(request):
         arm = request.request_id.split(":")[1]
@@ -192,7 +213,9 @@ def mock_subject_transport():
             response_id="mock-subject",
             served_model=request.model,
             text=text,
-            usage=ProviderUsage(input_tokens=len(request.user_content), output_tokens=32),
+            usage=complete_synthetic_usage(
+                request, input_tokens=len(request.user_content), output_tokens=32
+            ),
             stop_reason="end_turn",
         )
 
@@ -203,10 +226,7 @@ def mock_judge_transport():
     """Deterministic judge mock echoing the request hashes with a PASS."""
     from tools.behavioral_eval_runner.live.judge_adapter import LIVE_JUDGE_POLICY
     from tools.behavioral_eval_runner.live.mock_transport import MockTransport
-    from tools.behavioral_eval_runner.live.transport import (
-        ProviderResponse,
-        ProviderUsage,
-    )
+    from tools.behavioral_eval_runner.live.transport import ProviderResponse
     from tools.behavioral_eval_runner.canonical import canonical_json
 
     def handler(request):
@@ -224,7 +244,9 @@ def mock_judge_transport():
             response_id="mock-judge",
             served_model=request.model,
             text=canonical_json(verdict),
-            usage=ProviderUsage(input_tokens=len(request.user_content), output_tokens=64),
+            usage=complete_synthetic_usage(
+                request, input_tokens=len(request.user_content), output_tokens=64
+            ),
             stop_reason="end_turn",
         )
 

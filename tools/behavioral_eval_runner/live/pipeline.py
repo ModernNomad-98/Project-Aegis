@@ -1414,6 +1414,30 @@ def _summary(
     return payload
 
 
+def _dry_run_usage(request, *, output_tokens: int) -> ProviderUsage:
+    """Complete synthetic usage for the request's pinned vendor contract.
+
+    The dry-run mocks stand in for direct provider responses. A request whose
+    vendor contract is inclusive must report the complete mandatory breakdown
+    with explicit zero caches; an exclusive request keeps its existing partial
+    optional breakdown semantics.
+    """
+    from .providers import usage_contract_for_vendor
+
+    input_tokens = len(request.user_content)
+    if usage_contract_for_vendor(request.vendor) == "inclusive":
+        return ProviderUsage(
+            input_tokens=input_tokens,
+            output_tokens=output_tokens,
+            ordinary_input_tokens=input_tokens,
+            prompt_tokens=input_tokens,
+            total_tokens=input_tokens + output_tokens,
+            cache_read_input_tokens=0,
+            cache_write_input_tokens=0,
+        )
+    return ProviderUsage(input_tokens=input_tokens, output_tokens=output_tokens)
+
+
 def _dry_run_subject_transport() -> MockTransport:
     """Deterministic mock subject: two canned texts, chosen by the arm."""
 
@@ -1439,9 +1463,7 @@ def _dry_run_subject_transport() -> MockTransport:
             response_id="mock-subject",
             served_model=request.model,
             text=text,
-            usage=ProviderUsage(
-                input_tokens=len(request.user_content), output_tokens=32
-            ),
+            usage=_dry_run_usage(request, output_tokens=32),
             stop_reason="end_turn",
         )
 
@@ -1466,9 +1488,7 @@ def _dry_run_judge_transport() -> MockTransport:
             response_id="mock-judge",
             served_model=request.model,
             text=canonical_json(verdict),
-            usage=ProviderUsage(
-                input_tokens=len(request.user_content), output_tokens=64
-            ),
+            usage=_dry_run_usage(request, output_tokens=64),
             stop_reason="end_turn",
         )
 

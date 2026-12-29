@@ -45,18 +45,22 @@ PACKAGE_ROOT = helpers.PACKAGE_ROOT
 LIVE_ROOT = os.path.join(PACKAGE_ROOT, "live")
 
 
-def _response(model: str, text: str = "ok", *, served: str | None = None):
+def _response(
+    request, model: str, text: str = "ok", *, served: str | None = None
+):
     return ProviderResponse(
         response_id="r-1",
         served_model=served if served is not None else model,
         text=text,
-        usage=ProviderUsage(10, 5),
+        usage=helpers.complete_synthetic_usage(
+            request, input_tokens=10, output_tokens=5
+        ),
         stop_reason="end_turn",
     )
 
 
 def _fixed_transport(model: str, *, served: str | None = None, text: str = "ok"):
-    return MockTransport(lambda request: _response(model, text, served=served))
+    return MockTransport(lambda request: _response(request, model, text, served=served))
 
 
 class SubjectPinningTests(unittest.TestCase):
@@ -110,7 +114,9 @@ class SubjectPinningTests(unittest.TestCase):
                 response_id="r",
                 served_model="",
                 text="x",
-                usage=ProviderUsage(1, 1),
+                usage=helpers.complete_synthetic_usage(
+                    request, input_tokens=1, output_tokens=1
+                ),
                 stop_reason="end_turn",
             )
         )

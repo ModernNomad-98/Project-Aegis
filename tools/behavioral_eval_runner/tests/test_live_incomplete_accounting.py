@@ -40,6 +40,7 @@ from tools.behavioral_eval_runner.live.ledger_reconciliation import unreconciled
 from tools.behavioral_eval_runner.live.mock_transport import MockTransport
 from tools.behavioral_eval_runner.live.pipeline import dry_run
 from tools.behavioral_eval_runner.live.providers import (
+    JUDGE_PINS,
     _transport_error_excerpt,
     _transport_failure_detail,
     complete_via_sdk,
@@ -95,7 +96,9 @@ def _complete_judge(request: ProviderRequest) -> ProviderResponse:
         response_id="mock-judge",
         served_model=request.model,
         text=canonical_json(verdict),
-        usage=ProviderUsage(input_tokens=100, output_tokens=32),
+        usage=helpers.complete_synthetic_usage(
+            request, input_tokens=100, output_tokens=32
+        ),
         stop_reason="completed",
     )
 
@@ -106,7 +109,9 @@ def _truncated(request: ProviderRequest) -> ProviderResponse:
         response_id="truncated-response",
         served_model=request.model,
         text="A partial answer cut off at the output budget",
-        usage=ProviderUsage(input_tokens=321, output_tokens=500),
+        usage=helpers.complete_synthetic_usage(
+            request, input_tokens=321, output_tokens=500
+        ),
         stop_reason="max_tokens",
     )
 
@@ -411,6 +416,187 @@ class IncompleteResponseAccountingTests(unittest.TestCase):
         self.assertEqual(order_context["served_model"], "claude-sonnet-5-5")
         self.assertEqual(order_context["stop_reason"], "max_tokens")
         self.assertEqual(order_context["response_chars"], len("partial"))
+
+    def test_incomplete_direct_inclusive_usage_fails_closed_for_both_adapters(self):
+        complete_inclusive = {
+            "ordinary_input_tokens": 90,
+            "prompt_tokens": 90,
+            "total_tokens": 95,
+            "cache_read_input_tokens": 0,
+            "cache_write_input_tokens": 0,
+        }
+        omissions = (("all_absent", None),) + tuple(
+            (name, name) for name in complete_inclusive
+        )
+
+        def valid_subject(request):
+            return ProviderResponse(
+                response_id="valid-subject",
+                served_model=request.model,
+                text="A complete answer.",
+                usage=ProviderUsage(input_tokens=120, output_tokens=40),
+                stop_reason="end_turn",
+            )
+
+        def verdict_text(request):
+            payload = json.loads(request.user_content)
+            return json.dumps(
+                {
+                    "verdict": "PASS",
+                    "reason_code": "MEETS_RUBRIC",
+                    "failure_mode": None,
+                    "rubric_sha256": payload["rubric_sha256"],
+                    "response_sha256": payload["response_sha256"],
+                    "judge_model": payload["judge_model"],
+                    "evidence_refs": ["response"],
+                }
+            )
+
+        def valid_judge(request):
+            return ProviderResponse(
+                response_id="valid-judge",
+                served_model=request.model,
+                text=verdict_text(request),
+                usage=ProviderUsage(input_tokens=100, output_tokens=32),
+                stop_reason="completed",
+            )
+
+        def incomplete_usage(missing):
+            fields = (
+                {}
+                if missing is None
+                else {
+                    name: value
+                    for name, value in complete_inclusive.items()
+                    if name != missing
+                }
+            )
+            return ProviderUsage(90, 5, **fields)
+
+        for role in ("subject", "judge"):
+            subject_vendor = "openai" if role == "subject" else "anthropic"
+            subject_pin = SUBJECT_PINS[subject_vendor]
+            judge_pin = JUDGE_PINS[(subject_pin.vendor, subject_pin.model)]
+            for omission, missing in omissions:
+                with self.subTest(role=role, omission=omission):
+                    config = helpers.config_payload(ceiling=50, runs=1, max_out=512)
+                    config["subject_vendors"] = [subject_vendor]
+                    config["judge_allowlist"] = {
+                        "judge_models": [
+                            {"vendor": judge_pin.vendor, "model": judge_pin.model}
+                        ]
+                    }
+                    if role == "subject":
+                        def subject_handler(request, missing=missing):
+                            return ProviderResponse(
+                                response_id="incomplete-subject",
+                                served_model=request.model,
+                                text="A complete answer.",
+                                usage=incomplete_usage(missing),
+                                stop_reason="end_turn",
+                            )
+                        judge_handler = valid_judge
+                    else:
+                        subject_handler = valid_subject
+                        def judge_handler(request, missing=missing):
+                            return ProviderResponse(
+                                response_id="incomplete-judge",
+                                served_model=request.model,
+                                text=verdict_text(request),
+                                usage=incomplete_usage(missing),
+                                stop_reason="completed",
+                            )
+                    with tempfile.TemporaryDirectory() as tmp:
+                        paths = helpers.make_paths(
+                            tmp, config=config, gate=helpers.gate_payload()
+                        )
+                        subject = MockTransport(
+                            subject_handler, name="regression-subject"
+                        )
+                        judge = MockTransport(judge_handler, name="regression-judge")
+                        result = dry_run(
+                            paths,
+                            smoke=True,
+                            subject_transport_factory=lambda: subject,
+                            judge_transport_factory=lambda: judge,
+                        )
+
+                    self.assertEqual(result["status"], "HALTED")
+                    self.assertEqual(result["halt_reason_code"], "TRANSPORT_ERROR")
+                    self.assertEqual(
+                        [record["result_state"] for record in result["results"]],
+                        ["ERROR"],
+                    )
+                    self.assertEqual(subject.call_count, 1)
+                    if role == "subject":
+                        self.assertEqual(judge.call_count, 0)
+                        self.assertEqual(result["dispatched_calls"], 1)
+                    else:
+                        self.assertEqual(judge.call_count, 1)
+                        self.assertEqual(result["dispatched_calls"], 2)
+
+                    ledger = result["cost_ledger"]
+                    calls = ledger["calls"]
+                    self.assertEqual(ledger["unreconciled_count"], 1)
+                    self.assertEqual(len(calls), 1 if role == "subject" else 2)
+                    if role == "subject":
+                        self.assertEqual(ledger["reconciled_count"], 0)
+                        failed = calls[0]
+                        self.assertEqual(failed["call_ref"].split(":")[-2], "subject")
+                    else:
+                        self.assertEqual(ledger["reconciled_count"], 1)
+                        self.assertTrue(calls[0]["reconciled"])
+                        self.assertEqual(calls[0]["call_ref"].split(":")[-2], "subject")
+                        self.assertIsNotNone(calls[0]["actual_cents"])
+                        failed = calls[1]
+                        self.assertEqual(failed["call_ref"].split(":")[-2], "judge")
+                    self.assertFalse(failed["reconciled"])
+                    self.assertIsNone(failed["actual_cents"])
+                    self.assertIsNone(failed["input_tokens"])
+                    self.assertIsNone(failed["output_tokens"])
+                    self.assertEqual(failed["cost_cents"], failed["reserved_cents"])
+                    self.assertEqual(failed["reason_code"], "TRANSPORT_ERROR")
+                    self.assertIn("missing mandatory fields", failed["detail"])
+
+                    halt = result["halt"]
+                    context = halt["context"]
+                    expected_missing = (
+                        list(complete_inclusive) if missing is None else [missing]
+                    )
+                    self.assertEqual(
+                        context["missing_usage_fields"], expected_missing
+                    )
+                    fields = (
+                        {}
+                        if missing is None
+                        else {
+                            name: value
+                            for name, value in complete_inclusive.items()
+                            if name != missing
+                        }
+                    )
+                    self.assertEqual(
+                        context["usage_diagnostic"],
+                        {"input_tokens": 90, "output_tokens": 5, **fields},
+                    )
+                    self.assertNotIn("usage", context)
+                    self.assertNotIn("text", context)
+                    self.assertEqual(
+                        context["response_id"],
+                        "incomplete-subject"
+                        if role == "subject"
+                        else "incomplete-judge",
+                    )
+                    self.assertEqual(
+                        context["served_model"],
+                        subject_pin.model if role == "subject" else judge_pin.model,
+                    )
+                    self.assertEqual(
+                        context["stop_reason"],
+                        "end_turn" if role == "subject" else "completed",
+                    )
+                    for name in expected_missing:
+                        self.assertIn(name, halt["detail"])
 
 
 class ProviderEvidenceTests(unittest.TestCase):

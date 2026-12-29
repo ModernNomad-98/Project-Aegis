@@ -220,6 +220,23 @@ class ProviderUsage:
             ]
         elif contract == "inclusive":
             if not inclusive_violations:
+                mandatory = (
+                    "ordinary_input_tokens",
+                    "prompt_tokens",
+                    "total_tokens",
+                    "cache_read_input_tokens",
+                    "cache_write_input_tokens",
+                )
+                missing = [name for name in mandatory if getattr(self, name) is None]
+                if missing:
+                    raise ProviderTransportError(
+                        "direct inclusive provider usage is missing mandatory fields: "
+                        + ", ".join(missing),
+                        context={
+                            "usage_diagnostic": self.to_dict(),
+                            "missing_usage_fields": missing,
+                        },
+                    )
                 return
             violations = inclusive_violations
         elif contract == "exclusive":
