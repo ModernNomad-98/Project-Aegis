@@ -275,6 +275,143 @@ class IncompleteResponseAccountingTests(unittest.TestCase):
             # ceil((250*200 + 500*1000)/1e6) = ceil(0.55) = 1 cent, pinned literally.
             self.assertEqual(entry["actual_cents"], 1)
 
+    def test_sdk_invalid_usage_is_not_settlement_evidence(self):
+        from tools.behavioral_eval_runner.live.providers import extract_usage
+
+        # (a) A fake SDK response whose usage ProviderUsage.validate rejects must
+        # reach complete_via_sdk/pipeline settlement with the rejected counts only
+        # under usage_diagnostic, and settle the reservation unreconciled.
+        fake = types.ModuleType("anthropic")
+        fake_message = types.SimpleNamespace(
+            id="msg-invalid-usage",
+            model="claude-sonnet-5-5",
+            stop_reason="end_turn",
+            content=[
+                types.SimpleNamespace(type="text", text="usage validation failed")
+            ],
+            usage=types.SimpleNamespace(
+                input_tokens=100, output_tokens=20, total_tokens=50
+            ),
+        )
+
+        class _FakeMessages:
+            def create(self, **kwargs):
+                return fake_message
+
+        class _FakeClient:
+            def __init__(self, **kwargs):
+                self.messages = _FakeMessages()
+
+        fake.Anthropic = _FakeClient
+        captured: list[ProviderTransportError] = []
+
+        def dispatch_via_fake_sdk(inner_request):
+            with mock.patch.dict(sys.modules, {"anthropic": fake}):
+                with mock.patch.dict(os.environ, {}, clear=True):
+                    try:
+                        complete_via_sdk(inner_request, "fake-key")
+                    except ProviderTransportError as exc:
+                        captured.append(exc)
+                        raise
+            raise AssertionError("the fake SDK usage must be rejected")
+
+        with tempfile.TemporaryDirectory() as tmp:
+            paths = _smoke_paths(tmp)
+            subject = MockTransport(dispatch_via_fake_sdk, name="invalid-usage-sdk")
+            result = dry_run(
+                paths,
+                smoke=True,
+                subject_transport_factory=lambda: subject,
+                judge_transport_factory=lambda: MockTransport(_complete_judge),
+            )
+
+        self.assertEqual(len(captured), 1)
+        context = captured[0].context
+        self.assertEqual(result["status"], "HALTED")
+        self.assertEqual(result["halt_reason_code"], "TRANSPORT_ERROR")
+        self.assertNotIn("usage", context)
+        self.assertEqual(
+            context["usage_diagnostic"],
+            {"input_tokens": 100, "output_tokens": 20, "total_tokens": 50},
+        )
+        self.assertEqual(context["response_id"], "msg-invalid-usage")
+        self.assertEqual(context["served_model"], "claude-sonnet-5-5")
+        self.assertEqual(context["stop_reason"], "end_turn")
+        self.assertEqual(
+            context["response_chars"], len("usage validation failed")
+        )
+        ledger = result["cost_ledger"]
+        self.assertEqual(ledger["call_count"], 1)
+        self.assertEqual(ledger["unreconciled_count"], 1)
+        entry = ledger["calls"][0]
+        self.assertFalse(entry["reconciled"])
+        self.assertIsNone(entry["actual_cents"])
+        self.assertEqual(entry["cost_cents"], entry["reserved_cents"])
+        self.assertEqual(entry["reason_code"], "TRANSPORT_ERROR")
+
+        # (b) The OpenAI class violation at providers.py:289 exposes the rejected
+        # counts only under usage_diagnostic and keeps the vendor context.
+        invalid_openai_usage = ProviderUsage(
+            input_tokens=100,
+            output_tokens=20,
+            ordinary_input_tokens=100,
+            prompt_tokens=130,
+            total_tokens=150,
+            cache_read_input_tokens=10,
+            cache_write_input_tokens=0,
+            cache_creation_input_tokens=20,
+        )
+        with self.assertRaises(ProviderTransportError) as openai_caught:
+            extract_usage(invalid_openai_usage, vendor="openai")
+        openai_context = openai_caught.exception.context
+        self.assertEqual(
+            str(openai_caught.exception), "openai usage classes do not reconcile"
+        )
+        self.assertNotIn("usage", openai_context)
+        self.assertEqual(openai_context["vendor"], "openai")
+        self.assertEqual(
+            openai_context["usage_diagnostic"],
+            {
+                "input_tokens": 100,
+                "output_tokens": 20,
+                "ordinary_input_tokens": 100,
+                "prompt_tokens": 130,
+                "total_tokens": 150,
+                "cache_read_input_tokens": 10,
+                "cache_write_input_tokens": 0,
+                "cache_creation_input_tokens": 20,
+            },
+        )
+
+        # (c) Usage validation runs before the envelope checks: an inclusive
+        # class violation wins over the incomplete status, with the envelope
+        # diagnostics preserved and no usage key reintroduced.
+        direct = ProviderResponse(
+            response_id="resp-order",
+            served_model="claude-sonnet-5-5",
+            text="partial",
+            usage=ProviderUsage(
+                input_tokens=100, output_tokens=20, prompt_tokens=101
+            ),
+            stop_reason="max_tokens",
+        )
+        with self.assertRaises(ProviderTransportError) as order_caught:
+            direct.validate(require_model=False, contract="inclusive")
+        order_context = order_caught.exception.context
+        self.assertIn(
+            "usage classes do not reconcile with the inclusive contract",
+            str(order_caught.exception),
+        )
+        self.assertNotIn("usage", order_context)
+        self.assertEqual(
+            order_context["usage_diagnostic"],
+            {"input_tokens": 100, "output_tokens": 20, "prompt_tokens": 101},
+        )
+        self.assertEqual(order_context["response_id"], "resp-order")
+        self.assertEqual(order_context["served_model"], "claude-sonnet-5-5")
+        self.assertEqual(order_context["stop_reason"], "max_tokens")
+        self.assertEqual(order_context["response_chars"], len("partial"))
+
 
 class ProviderEvidenceTests(unittest.TestCase):
     def test_validate_carries_usage_and_stop_reason_on_incomplete_response(self):

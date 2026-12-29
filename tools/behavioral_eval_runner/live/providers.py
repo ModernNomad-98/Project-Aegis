@@ -286,7 +286,7 @@ def extract_usage(usage: Any, *, vendor: str) -> "ProviderUsage":
             ):
                 raise ProviderTransportError(
                     "openai usage classes do not reconcile",
-                    context={"vendor": vendor, "usage": usage.to_dict()},
+                    context={"vendor": vendor, "usage_diagnostic": usage.to_dict()},
                 )
         usage.validate(contract=usage_contract)
         return usage

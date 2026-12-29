@@ -174,7 +174,7 @@ class ProviderUsage:
             if not isinstance(value, int) or isinstance(value, bool) or value < 0:
                 raise ProviderTransportError(
                     f"usage.{name} must be a non-negative int, got {value!r}",
-                    context={"usage": self.to_dict()},
+                    context={"usage_diagnostic": self.to_dict()},
                 )
         if (
             self.ordinary_input_tokens is not None
@@ -182,7 +182,7 @@ class ProviderUsage:
         ):
             raise ProviderTransportError(
                 "usage.ordinary_input_tokens cannot exceed input_tokens",
-                context={"usage": self.to_dict()},
+                context={"usage_diagnostic": self.to_dict()},
             )
         if (
             self.prompt_tokens is not None
@@ -191,7 +191,7 @@ class ProviderUsage:
         ):
             raise ProviderTransportError(
                 "usage.total_tokens must equal prompt_tokens + output_tokens",
-                context={"usage": self.to_dict()},
+                context={"usage_diagnostic": self.to_dict()},
             )
         if (
             self.prompt_tokens is not None
@@ -199,7 +199,7 @@ class ProviderUsage:
         ):
             raise ProviderTransportError(
                 "usage.prompt_tokens cannot be less than input_tokens",
-                context={"usage": self.to_dict()},
+                context={"usage_diagnostic": self.to_dict()},
             )
         if (
             self.total_tokens is not None
@@ -207,7 +207,7 @@ class ProviderUsage:
         ):
             raise ProviderTransportError(
                 "usage.total_tokens cannot be less than input_tokens + output_tokens",
-                context={"usage": self.to_dict()},
+                context={"usage_diagnostic": self.to_dict()},
             )
         inclusive_violations = _inclusive_usage_violations(self)
         exclusive_violations = _exclusive_usage_violations(self)
@@ -229,14 +229,14 @@ class ProviderUsage:
         else:
             raise ProviderTransportError(
                 "unsupported usage contract",
-                context={"contract": contract, "usage": self.to_dict()},
+                context={"contract": contract, "usage_diagnostic": self.to_dict()},
             )
         raise ProviderTransportError(
             "usage classes do not reconcile"
             + (f" with the {contract} contract" if contract is not None else "")
             + ": "
             + "; ".join(violations),
-            context={"usage": self.to_dict()},
+            context={"usage_diagnostic": self.to_dict()},
         )
 
     def to_dict(self) -> dict[str, int]:
@@ -284,14 +284,16 @@ class ProviderResponse:
     usage: ProviderUsage
     stop_reason: str = "UNKNOWN"
 
-    def _evidence(self) -> dict[str, Any]:
+    def _evidence(self, *, include_usage: bool = True) -> dict[str, Any]:
         """Provider evidence to carry into a validation failure (no raw text).
 
         A response envelope can be unusable (for example truncated at the output
         budget) while still carrying the provider's usage telemetry. Every
         validation failure carries that evidence so the caller can account the
         dispatched call at its actual usage instead of losing it; the response
-        itself is still never graded or judged.
+        itself is still never graded or judged. Usage that failed validation is
+        omitted from that evidence with include_usage=False and is carried only
+        under the diagnostic key on the usage error itself.
         """
         evidence: dict[str, Any] = {
             "response_id": self.response_id,
@@ -299,11 +301,24 @@ class ProviderResponse:
             "stop_reason": self.stop_reason,
             "response_chars": len(self.text) if isinstance(self.text, str) else None,
         }
-        if isinstance(self.usage, ProviderUsage):
+        if include_usage and isinstance(self.usage, ProviderUsage):
             evidence["usage"] = self.usage.to_dict()
         return evidence
 
     def validate(self, *, require_model: bool = True, contract: str | None = None) -> None:
+        # Usage is validated before the envelope checks: a rejected usage record
+        # must not be shielded by a later envelope failure, and its counts must
+        # never reach the usage key that failed-dispatch settlement reads.
+        if not isinstance(self.usage, ProviderUsage):
+            raise ProviderTransportError(
+                "response usage must be ProviderUsage",
+                context=self._evidence(include_usage=False),
+            )
+        try:
+            self.usage.validate(contract=contract)
+        except ProviderTransportError as exc:
+            exc.context.update(self._evidence(include_usage=False))
+            raise
         if not isinstance(self.response_id, str):
             raise ProviderTransportError(
                 "response_id must be a string", context=self._evidence()
@@ -331,11 +346,6 @@ class ProviderResponse:
                 "is not graded or judged",
                 context={**self._evidence(), "response_incomplete": True},
             )
-        if not isinstance(self.usage, ProviderUsage):
-            raise ProviderTransportError(
-                "response usage must be ProviderUsage", context=self._evidence()
-            )
-        self.usage.validate(contract=contract)
 
 
 class SubjectTransport(abc.ABC):
