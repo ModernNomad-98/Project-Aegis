@@ -71,6 +71,14 @@ JUDGE_PINS: Mapping[tuple[str, str], ModelPin] = {
     ),
 }
 
+#: Usage-contract semantics for the supported provider vendors: Anthropic raw
+#: input excludes cache classes (exclusive); OpenAI raw input includes them
+#: (inclusive). Unknown vendors must fail closed rather than inherit a default.
+_USAGE_CONTRACTS: Mapping[str, str] = {
+    "anthropic": "exclusive",
+    "openai": "inclusive",
+}
+
 #: The vendor SDK module names (the only place they are written).
 SDK_MODULES: Mapping[str, str] = {
     "anthropic": "anthropic",
@@ -126,6 +134,21 @@ def judge_routes_by_subject() -> dict[str, dict[str, str]]:
     return routes
 
 
+def usage_contract_for_vendor(vendor: str) -> str:
+    """Return the usage contract for a supported provider vendor.
+
+    Unknown vendors fail closed with the existing transport error instead of
+    defaulting to either contract.
+    """
+    for supported_vendor, contract in _USAGE_CONTRACTS.items():
+        if vendor == supported_vendor:
+            return contract
+    raise ProviderTransportError(
+        "unsupported provider usage format",
+        context={"vendor": vendor},
+    )
+
+
 #: Stop reasons that mean the provider did not finish the response; a partial
 #: answer must never be graded or judged.
 #: The OpenAI base URL is pinned explicitly. The Anthropic host is left at the
@@ -168,18 +191,107 @@ def require_clean_transport_environment(environ: Any = None) -> None:
         )
 
 
+_MISSING_USAGE_FIELD = object()
+
+
+def _usage_field(
+    container: Any, name: str, default: Any = _MISSING_USAGE_FIELD
+) -> Any:
+    if isinstance(container, Mapping):
+        return container.get(name, default)
+    return getattr(container, name, default)
+
+
+def _usage_token(value: Any, *, vendor: str, field: str) -> int:
+    if not isinstance(value, int) or isinstance(value, bool) or value < 0:
+        raise ProviderTransportError(
+            f"the provider usage field {field} is missing or malformed",
+            context={"vendor": vendor, "field": field},
+        )
+    return value
+
+
+def _usage_breakdown_token(
+    container: Any, name: str, *, vendor: str, required: bool = False
+) -> int | None:
+    value = _usage_field(container, name)
+    if value is _MISSING_USAGE_FIELD or value is None:
+        if required:
+            raise ProviderTransportError(
+                f"the provider usage cache breakdown is missing mandatory field {name}",
+                context={"vendor": vendor, "field": name},
+            )
+        return None
+    return _usage_token(value, vendor=vendor, field=name)
+
+
 def extract_usage(usage: Any, *, vendor: str) -> "ProviderUsage":
-    """Require usable usage telemetry; a missing field is a STOP, not zero."""
+    """Require usable usage telemetry and reconcile provider-specific classes.
+
+    The pinned response contracts differ in their raw input semantics:
+
+    * ``openai`` Responses: ``input_tokens_details`` (with ``cached_tokens`` and
+      ``cache_write_tokens``), ``output_tokens_details`` (with
+      ``reasoning_tokens``) and ``total_tokens`` are mandatory per the pinned
+      contract; a missing one is a transport failure, never unknown or zero.
+      ``input_tokens`` is inclusive of both cache subsets. Ordinary input is
+      input minus both subsets; prompt is the inclusive input. The two subsets
+      are never added to prompt again.
+    * ``anthropic`` Messages: ``input_tokens`` is the exclusive ordinary input;
+      optional ``cache_read_input_tokens`` and ``cache_creation_input_tokens``
+      add to prompt. Nested creation subtotals must agree with the top-level
+      creation count and are never added twice. Absence of these optional
+      breakdown fields stays unknown (``None``), never zero.
+
+    The raw input/output totals remain the provider's reported values.
+    """
     from .transport import ProviderUsage
 
+    usage_contract = usage_contract_for_vendor(vendor)
     if usage is None:
         raise ProviderTransportError(
             "the provider returned no usage telemetry; the spend cannot be "
             "accounted, so the call is a transport failure",
             context={"vendor": vendor},
         )
-    input_tokens = getattr(usage, "input_tokens", None)
-    output_tokens = getattr(usage, "output_tokens", None)
+    if isinstance(usage, ProviderUsage):
+        usage.validate()
+        if vendor == "openai":
+            required_openai = {
+                "ordinary_input_tokens": usage.ordinary_input_tokens,
+                "prompt_tokens": usage.prompt_tokens,
+                "total_tokens": usage.total_tokens,
+                "cache_read_input_tokens": usage.cache_read_input_tokens,
+                "cache_write_input_tokens": usage.cache_write_input_tokens,
+            }
+            missing_openai = [
+                name for name, value in required_openai.items() if value is None
+            ]
+            if missing_openai:
+                raise ProviderTransportError(
+                    "openai usage is missing mandatory breakdown fields: "
+                    + ", ".join(missing_openai),
+                    context={
+                        "vendor": vendor,
+                        "missing_fields": missing_openai,
+                    },
+                )
+            if (
+                usage.prompt_tokens != usage.input_tokens
+                or usage.total_tokens != usage.prompt_tokens + usage.output_tokens
+                or usage.ordinary_input_tokens
+                + usage.cache_read_input_tokens
+                + usage.cache_write_input_tokens
+                != usage.input_tokens
+            ):
+                raise ProviderTransportError(
+                    "openai usage classes do not reconcile",
+                    context={"vendor": vendor, "usage_diagnostic": usage.to_dict()},
+                )
+        usage.validate(contract=usage_contract)
+        return usage
+    input_tokens = _usage_field(usage, "input_tokens")
+    output_tokens = _usage_field(usage, "output_tokens")
     if (
         not isinstance(input_tokens, int)
         or isinstance(input_tokens, bool)
@@ -195,7 +307,144 @@ def extract_usage(usage: Any, *, vendor: str) -> "ProviderUsage":
             "the provider usage telemetry is negative",
             context={"vendor": vendor},
         )
-    return ProviderUsage(input_tokens, output_tokens)
+    total_reported = _usage_field(usage, "total_tokens", None)
+    if total_reported is not None:
+        total_reported = _usage_token(
+            total_reported, vendor=vendor, field="total_tokens"
+        )
+    if vendor == "openai":
+        if total_reported is None:
+            raise ProviderTransportError(
+                "the provider usage is missing mandatory field total_tokens",
+                context={"vendor": vendor, "field": "total_tokens"},
+            )
+        if total_reported != input_tokens + output_tokens:
+            raise ProviderTransportError(
+                "the provider usage total is inconsistent with input_tokens + output_tokens",
+                context={
+                    "vendor": vendor,
+                    "input_tokens": input_tokens,
+                    "output_tokens": output_tokens,
+                    "total_tokens": total_reported,
+                },
+            )
+        output_details = _usage_field(usage, "output_tokens_details", None)
+        if output_details is None:
+            raise ProviderTransportError(
+                "the provider usage is missing mandatory field output_tokens_details",
+                context={"vendor": vendor, "field": "output_tokens_details"},
+            )
+        reasoning = _usage_breakdown_token(
+            output_details,
+            "reasoning_tokens",
+            vendor=vendor,
+            required=True,
+        )
+        if reasoning > output_tokens:
+            raise ProviderTransportError(
+                "the provider usage output breakdown exceeds output_tokens",
+                context={
+                    "vendor": vendor,
+                    "reasoning_tokens": reasoning,
+                    "output_tokens": output_tokens,
+                },
+            )
+        details = _usage_field(usage, "input_tokens_details", None)
+        if details is None:
+            raise ProviderTransportError(
+                "the provider usage is missing mandatory field input_tokens_details",
+                context={"vendor": vendor, "field": "input_tokens_details"},
+            )
+        cached = _usage_breakdown_token(
+            details, "cached_tokens", vendor=vendor, required=True
+        )
+        writes = _usage_breakdown_token(
+            details, "cache_write_tokens", vendor=vendor, required=True
+        )
+        if cached + writes > input_tokens:
+            raise ProviderTransportError(
+                "the provider usage cache subsets exceed input_tokens",
+                context={
+                    "vendor": vendor,
+                    "input_tokens": input_tokens,
+                    "cached_tokens": cached,
+                    "cache_write_tokens": writes,
+                },
+            )
+        parsed = ProviderUsage(
+            input_tokens,
+            output_tokens,
+            ordinary_input_tokens=input_tokens - cached - writes,
+            prompt_tokens=input_tokens,
+            total_tokens=input_tokens + output_tokens,
+            cache_read_input_tokens=cached,
+            cache_write_input_tokens=writes,
+        )
+        parsed.validate(contract=usage_contract)
+        return parsed
+    # anthropic: input_tokens is the exclusive ordinary input.
+    cache_read = _usage_breakdown_token(
+        usage, "cache_read_input_tokens", vendor=vendor
+    )
+    cache_creation = _usage_breakdown_token(
+        usage, "cache_creation_input_tokens", vendor=vendor
+    )
+    nested_creation = _usage_field(usage, "cache_creation", None)
+    if nested_creation is not None:
+        one_hour = _usage_breakdown_token(
+            nested_creation,
+            "ephemeral_1h_input_tokens",
+            vendor=vendor,
+            required=True,
+        )
+        five_minutes = _usage_breakdown_token(
+            nested_creation,
+            "ephemeral_5m_input_tokens",
+            vendor=vendor,
+            required=True,
+        )
+        nested_total = one_hour + five_minutes
+        if cache_creation is None:
+            cache_creation = nested_total
+        elif cache_creation != nested_total:
+            raise ProviderTransportError(
+                "the provider usage cache-creation subtotals do not match the top-level count",
+                context={
+                    "vendor": vendor,
+                    "cache_creation_input_tokens": cache_creation,
+                    "nested_total": nested_total,
+                },
+            )
+    if cache_read is None and cache_creation is None:
+        parsed = ProviderUsage(
+            input_tokens, output_tokens, total_tokens=total_reported
+        )
+        parsed.validate(contract=usage_contract)
+        return parsed
+    extra: dict[str, int] = {"ordinary_input_tokens": input_tokens}
+    if cache_read is not None:
+        extra["cache_read_input_tokens"] = cache_read
+    if cache_creation is not None:
+        extra["cache_creation_input_tokens"] = cache_creation
+    if cache_read is not None and cache_creation is not None:
+        prompt = input_tokens + cache_read + cache_creation
+        total = prompt + output_tokens
+        if total_reported is not None and total_reported != total:
+            raise ProviderTransportError(
+                "the provider usage total is inconsistent with the reconciled prompt plus output",
+                context={
+                    "vendor": vendor,
+                    "expected_total_tokens": total,
+                    "total_tokens": total_reported,
+                },
+            )
+        extra["prompt_tokens"] = prompt
+        extra["total_tokens"] = total
+    elif total_reported is not None:
+        extra["total_tokens"] = total_reported
+    parsed = ProviderUsage(input_tokens, output_tokens, **extra)
+    parsed.validate(contract=usage_contract)
+    return parsed
 
 
 def _envelope_evidence(

@@ -68,6 +68,22 @@ from .verdict import JudgeOutcome, parse_judge_output
 _RETRYABLE_STATUS_CODES = frozenset({408, 409, 429})
 _AUTH_STATUS_CODES = frozenset({401, 403})
 
+_MISSING_CALIBRATION_USAGE = object()
+
+
+def _calibration_usage_field(
+    container: Any, name: str, default: Any = _MISSING_CALIBRATION_USAGE
+) -> Any:
+    if isinstance(container, Mapping):
+        return container.get(name, default)
+    return getattr(container, name, default)
+
+
+def _calibration_token_count(value: Any) -> int | None:
+    if not isinstance(value, int) or isinstance(value, bool) or value < 0:
+        return None
+    return value
+
 
 @dataclass(frozen=True, slots=True)
 class TransportExceptionTypes:
@@ -261,17 +277,60 @@ class OpenAICalibrationJudgeClient(JudgeClient):
 
     @staticmethod
     def _extract_usage(response: Any) -> ProviderUsage | None:
-        usage = getattr(response, "usage", None)
+        usage = _calibration_usage_field(response, "usage", None)
         if usage is None:
             return None
-        output_details = getattr(usage, "output_tokens_details", None)
-        input_details = getattr(usage, "input_tokens_details", None)
+        input_details = _calibration_usage_field(usage, "input_tokens_details", None)
+        output_details = _calibration_usage_field(usage, "output_tokens_details", None)
         try:
+            # The pinned responses contract makes both breakdown objects and
+            # total_tokens required. Absence is unreconciled, never zero.
+            if input_details is None or output_details is None:
+                return None
+            input_tokens = _calibration_token_count(
+                _calibration_usage_field(usage, "input_tokens")
+            )
+            output_tokens = _calibration_token_count(
+                _calibration_usage_field(usage, "output_tokens")
+            )
+            total_tokens = _calibration_token_count(
+                _calibration_usage_field(usage, "total_tokens")
+            )
+            cached = _calibration_token_count(
+                _calibration_usage_field(input_details, "cached_tokens")
+            )
+            cache_writes = _calibration_token_count(
+                _calibration_usage_field(input_details, "cache_write_tokens")
+            )
+            reasoning = _calibration_token_count(
+                _calibration_usage_field(output_details, "reasoning_tokens")
+            )
+            if None in (
+                input_tokens,
+                output_tokens,
+                total_tokens,
+                cached,
+                cache_writes,
+                reasoning,
+            ):
+                return None
+            if total_tokens != input_tokens + output_tokens:
+                return None
+            if cached + cache_writes > input_tokens:
+                return None
+            if reasoning > output_tokens:
+                return None
+            if cache_writes != 0:
+                # The imported calibration ledger prices full-rate input and
+                # cached reads only. Cache writes are a distinct billed class
+                # it cannot represent; leave the usage unreconciled rather
+                # than silently treating writes as ordinary input.
+                return None
             tokens = ProviderUsage(
-                input_tokens=getattr(usage, "input_tokens"),
-                output_tokens=getattr(usage, "output_tokens"),
-                reasoning_tokens=getattr(output_details, "reasoning_tokens", 0),
-                cached_input_tokens=getattr(input_details, "cached_tokens", 0),
+                input_tokens=input_tokens,
+                output_tokens=output_tokens,
+                reasoning_tokens=reasoning,
+                cached_input_tokens=cached,
             )
             tokens.validate()
             return tokens

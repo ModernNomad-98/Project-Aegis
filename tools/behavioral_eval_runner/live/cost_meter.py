@@ -41,6 +41,13 @@ def ceil_cents(
     return -(-numerator // MICRO_CENTS_PER_CENT)
 
 
+def _token_count(name: str, value: Any) -> int:
+    """Reject non-integer, boolean, negative or fractional token counts."""
+    if not isinstance(value, int) or isinstance(value, bool) or value < 0:
+        raise ValueError(f"{name} must be a non-negative int, got {value!r}")
+    return value
+
+
 @dataclass(frozen=True, slots=True)
 class ReservationHandle:
     """A pre-call reservation; dispatch is forbidden if reserve() raised."""
@@ -89,6 +96,9 @@ class CostMeter:
         self._entries: list[dict[str, Any]] = []
         self._call_index = 0
         self._halt: dict[str, Any] | None = None
+        self._reserved_ids: set[str] = set()
+        self._accounted: dict[str, tuple[tuple[Any, ...], dict[str, Any]]] = {}
+        self._snapshot_pending = False
 
     # ------------------------------------------------------------- properties
     @property
@@ -171,6 +181,7 @@ class CostMeter:
                 context=dict(self._halt or {}),
             ) from exc
         self._call_index += 1
+        self._reserved_ids.add(reservation.reservation_id)
         return ReservationHandle(
             reservation_id=reservation.reservation_id,
             call_index=self._call_index,
@@ -185,6 +196,78 @@ class CostMeter:
         )
 
     # -------------------------------------------------------------- reconcile
+    def _accounting_key(
+        self, handle: ReservationHandle, *identity: Any
+    ) -> tuple[Any, ...]:
+        """Identity of one accounting outcome, including every recorded field."""
+        return (
+            *identity,
+            handle.call_index,
+            handle.call_ref,
+            handle.vendor,
+            handle.model,
+            handle.reserved_cents,
+            handle.input_cents_per_mtok,
+            handle.output_cents_per_mtok,
+            self.ceiling_cents,
+        )
+
+    def _repeat_or_refuse(
+        self, handle: ReservationHandle, key: tuple[Any, ...]
+    ) -> dict[str, Any] | None:
+        """Return a prior identical accounting; refuse a conflicting replay."""
+        prior = self._accounted.get(handle.reservation_id)
+        if prior is not None:
+            prior_key, prior_entry = prior
+            if prior_key == key:
+                self._finish_pending_snapshot()
+                return dict(prior_entry)
+            raise ValueError(
+                f"conflicting usage record for reservation "
+                f"{handle.reservation_id!r}; refusing to rewrite or inflate the report"
+            )
+        if handle.reservation_id not in self._reserved_ids:
+            raise ValueError(
+                f"unknown reservation {handle.reservation_id!r}; refusing to account it"
+            )
+        return None
+
+    def _remember(
+        self,
+        handle: ReservationHandle,
+        key: tuple[Any, ...],
+        entry: Mapping[str, Any],
+    ) -> dict[str, Any]:
+        stored = dict(entry)
+        self._accounted[handle.reservation_id] = (key, dict(stored))
+        self._reserved_ids.discard(handle.reservation_id)
+        return stored
+
+    def _snapshot_accounted(self) -> None:
+        """Write the snapshot after the accounting state is already committed."""
+        self._snapshot_pending = True
+        self._finish_pending_snapshot()
+
+    def _finish_pending_snapshot(self) -> None:
+        if not self._snapshot_pending:
+            return
+        self._snapshot()
+        self._snapshot_pending = False
+
+    def _raise_prior_halt(self, prior_entry: Mapping[str, Any]) -> None:
+        """Reproduce a stored ceiling stop on an identical replay."""
+        if (
+            prior_entry.get("reconciled") is False
+            and prior_entry.get("reason_code") == "BUDGET_CAP"
+        ):
+            halt = dict(self._halt or {})
+            detail = str(halt.get("detail") or "reservation drift")
+            raise CostCeilingHaltError(
+                "the cost meter is halted; identical replay reproduces the "
+                f"ceiling stop: {detail}",
+                context=halt,
+            )
+
     def reconcile(
         self,
         handle: ReservationHandle,
@@ -194,6 +277,15 @@ class CostMeter:
         served_model: str,
     ) -> dict[str, Any]:
         """Record provider usage and release the unused reservation."""
+        input_tokens = _token_count("input_tokens", input_tokens)
+        output_tokens = _token_count("output_tokens", output_tokens)
+        key = self._accounting_key(
+            handle, "RECONCILED", input_tokens, output_tokens, served_model
+        )
+        prior = self._repeat_or_refuse(handle, key)
+        if prior is not None:
+            self._raise_prior_halt(prior)
+            return prior
         actual = ceil_cents(
             input_tokens,
             handle.input_cents_per_mtok,
@@ -229,7 +321,6 @@ class CostMeter:
                 "detail": "reservation drift: actual usage exceeded the reservation",
             }
             self._entries.append(entry)
-            self._snapshot()
             self._record_halt(
                 reason_code="BUDGET_CAP",
                 detail=f"reservation drift: {exc}",
@@ -238,6 +329,8 @@ class CostMeter:
                 vendor=handle.vendor,
                 model=handle.model,
             )
+            self._remember(handle, key, entry)
+            self._snapshot_accounted()
             raise CostCeilingHaltError(
                 f"actual usage exceeded the reservation for {handle.call_ref!r}: {exc}",
                 context=dict(self._halt or {}),
@@ -260,8 +353,9 @@ class CostMeter:
             "reason_code": None,
         }
         self._entries.append(entry)
-        self._snapshot()
-        return dict(entry)
+        stored = self._remember(handle, key, entry)
+        self._snapshot_accounted()
+        return stored
 
     def reconcile_ungraded_response(
         self,
@@ -293,6 +387,24 @@ class CostMeter:
         records the call unreconciled with reason BUDGET_CAP and halts the run:
         usage present implies reconciled only when usage <= reservation.
         """
+        input_tokens = _token_count("input_tokens", input_tokens)
+        output_tokens = _token_count("output_tokens", output_tokens)
+        key = self._accounting_key(
+            handle,
+            "UNGRADED_INCOMPLETE",
+            input_tokens,
+            output_tokens,
+            served_model,
+            reason_code,
+            detail,
+            stop_reason,
+            response_id,
+            response_chars,
+        )
+        prior = self._repeat_or_refuse(handle, key)
+        if prior is not None:
+            self._raise_prior_halt(prior)
+            return prior
         actual = ceil_cents(
             input_tokens,
             handle.input_cents_per_mtok,
@@ -328,7 +440,6 @@ class CostMeter:
                 "detail": "reservation drift: actual usage exceeded the reservation",
             }
             self._entries.append(entry)
-            self._snapshot()
             self._record_halt(
                 reason_code="BUDGET_CAP",
                 detail=f"reservation drift: {exc}",
@@ -337,6 +448,8 @@ class CostMeter:
                 vendor=handle.vendor,
                 model=handle.model,
             )
+            self._remember(handle, key, entry)
+            self._snapshot_accounted()
             raise CostCeilingHaltError(
                 f"actual usage exceeded the reservation for {handle.call_ref!r}: {exc}",
                 context=dict(self._halt or {}),
@@ -364,8 +477,9 @@ class CostMeter:
             "detail": detail,
         }
         self._entries.append(entry)
-        self._snapshot()
-        return dict(entry)
+        stored = self._remember(handle, key, entry)
+        self._snapshot_accounted()
+        return stored
 
     def _snapshot(self) -> None:
         """Write the ledger after every accounted call (atomic replace).
@@ -395,6 +509,10 @@ class CostMeter:
         full reservation is charged conservatively and recorded. The ceiling is
         never restored by a failure, and the ledger never omits the attempt.
         """
+        key = self._accounting_key(handle, "UNRECONCILED", reason_code, detail)
+        prior = self._repeat_or_refuse(handle, key)
+        if prior is not None:
+            return prior
         try:
             self._ledger.reconcile(
                 Reservation(
@@ -428,8 +546,9 @@ class CostMeter:
             "detail": detail,
         }
         self._entries.append(entry)
-        self._snapshot()
-        return dict(entry)
+        stored = self._remember(handle, key, entry)
+        self._snapshot_accounted()
+        return stored
 
     def _record_halt(
         self,

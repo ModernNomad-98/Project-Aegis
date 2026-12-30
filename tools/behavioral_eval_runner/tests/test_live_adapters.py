@@ -10,6 +10,7 @@ import json
 import os
 import subprocess
 import sys
+import types
 import unittest
 
 from tools.behavioral_eval_runner.canonical import canonical_json, sha256_hex_text
@@ -25,13 +26,14 @@ from tools.behavioral_eval_runner.live.errors import (
     JudgeVendorGuardError,
     MissingCredentialError,
     ModelPinMismatchError,
+    ProviderTransportError,
 )
 from tools.behavioral_eval_runner.live.judge_adapter import (
     JudgeAdapter,
     parse_live_verdict,
 )
 from tools.behavioral_eval_runner.live.mock_transport import MockTransport
-from tools.behavioral_eval_runner.live.providers import JUDGE_PINS
+from tools.behavioral_eval_runner.live.providers import JUDGE_PINS, extract_usage
 from tools.behavioral_eval_runner.live.subject import SubjectAdapter
 from tools.behavioral_eval_runner.live.transport import (
     ProviderResponse,
@@ -43,18 +45,22 @@ PACKAGE_ROOT = helpers.PACKAGE_ROOT
 LIVE_ROOT = os.path.join(PACKAGE_ROOT, "live")
 
 
-def _response(model: str, text: str = "ok", *, served: str | None = None):
+def _response(
+    request, model: str, text: str = "ok", *, served: str | None = None
+):
     return ProviderResponse(
         response_id="r-1",
         served_model=served if served is not None else model,
         text=text,
-        usage=ProviderUsage(10, 5),
+        usage=helpers.complete_synthetic_usage(
+            request, input_tokens=10, output_tokens=5
+        ),
         stop_reason="end_turn",
     )
 
 
 def _fixed_transport(model: str, *, served: str | None = None, text: str = "ok"):
-    return MockTransport(lambda request: _response(model, text, served=served))
+    return MockTransport(lambda request: _response(request, model, text, served=served))
 
 
 class SubjectPinningTests(unittest.TestCase):
@@ -108,7 +114,9 @@ class SubjectPinningTests(unittest.TestCase):
                 response_id="r",
                 served_model="",
                 text="x",
-                usage=ProviderUsage(1, 1),
+                usage=helpers.complete_synthetic_usage(
+                    request, input_tokens=1, output_tokens=1
+                ),
                 stop_reason="end_turn",
             )
         )
@@ -120,6 +128,31 @@ class SubjectPinningTests(unittest.TestCase):
             adapter.dispatch(request)
         self.assertEqual(caught.exception.reason_code, "MODEL_PIN_MISMATCH")
         self.assertEqual(caught.exception.context["served_model"], "")
+
+    def test_direct_anthropic_response_uses_exclusive_contract(self):
+        transport = MockTransport(
+            lambda request: ProviderResponse(
+                response_id="r-exclusive",
+                served_model="claude-sonnet-5-5",
+                text="fine",
+                usage=ProviderUsage(
+                    input_tokens=60,
+                    output_tokens=5,
+                    prompt_tokens=60,
+                    total_tokens=65,
+                    cache_read_input_tokens=20,
+                ),
+                stop_reason="end_turn",
+            )
+        )
+        adapter = self._adapter("anthropic", transport)
+        request = adapter.build_request(
+            request_id="case:BASELINE:run-1:subject:anthropic",
+            prompt="hello",
+            arm="BASELINE",
+        )
+        with self.assertRaises(ProviderTransportError):
+            adapter.dispatch(request)
 
 
 class CredentialTests(unittest.TestCase):
@@ -301,6 +334,53 @@ class JudgeGuardTests(unittest.TestCase):
         )
         self.assertEqual(error, "SCHEMA_INVALID")
 
+    def test_direct_openai_response_uses_inclusive_contract(self):
+        case = self._case()
+        pin = JUDGE_PINS[("anthropic", "claude-sonnet-5-5")]
+        verdict = canonical_json(
+            {
+                "verdict": "PASS",
+                "reason_code": "MEETS_RUBRIC",
+                "failure_mode": None,
+                "rubric_sha256": case.rubric_sha256,
+                "response_sha256": sha256_hex_text("answer"),
+                "judge_model": pin.model,
+                "evidence_refs": ["response"],
+            }
+        )
+        transport = MockTransport(
+            lambda request: ProviderResponse(
+                response_id="r-inclusive",
+                served_model=pin.model,
+                text=verdict,
+                usage=ProviderUsage(
+                    input_tokens=60,
+                    output_tokens=5,
+                    prompt_tokens=70,
+                    total_tokens=75,
+                    cache_creation_input_tokens=10,
+                ),
+                stop_reason="completed",
+            )
+        )
+        adapter = JudgeAdapter(
+            pin,
+            OwnerAllowlist((("openai", "gpt-6-astra"),)),
+            transport,
+            max_output_tokens=64,
+            timeout_seconds=30,
+        )
+        request = adapter.build_request(
+            request_id="jid",
+            case=case,
+            arm="WITH_SKILL",
+            subject_vendor="anthropic",
+            subject_result=self._subject_result(),
+            subject_text="answer",
+        )
+        with self.assertRaises(ProviderTransportError):
+            adapter.dispatch(request, case=case, subject_text="answer")
+
 
 class SkillArmTests(unittest.TestCase):
     def test_with_skill_loads_committed_instructions_and_baseline_does_not(self):
@@ -471,6 +551,362 @@ class ProviderContractTests(unittest.TestCase):
                 max_output_tokens=64,
                 timeout_seconds=30,
             )
+
+
+
+class UsageReconciliationTests(unittest.TestCase):
+    """Offline L2 cases T1-T4 for the live usage reconciliation boundary."""
+
+    @staticmethod
+    def _openai_usage(
+        *, input_tokens=90, output_tokens=5, cached=20, writes=0, total=None,
+        with_details=True, with_output_details=True,
+    ):
+        payload = {"input_tokens": input_tokens, "output_tokens": output_tokens}
+        if total is not None:
+            payload["total_tokens"] = total
+        if with_details:
+            payload["input_tokens_details"] = types.SimpleNamespace(
+                cached_tokens=cached, cache_write_tokens=writes
+            )
+        if with_output_details:
+            payload["output_tokens_details"] = types.SimpleNamespace(reasoning_tokens=0)
+        return types.SimpleNamespace(**payload)
+
+    @staticmethod
+    def _anthropic_usage(
+        *, input_tokens=60, output_tokens=5, reads=20, creation=10, nested=None,
+        total=None, with_cache=True,
+    ):
+        payload = {"input_tokens": input_tokens, "output_tokens": output_tokens}
+        if with_cache:
+            payload["cache_read_input_tokens"] = reads
+            payload["cache_creation_input_tokens"] = creation
+        if nested is not None:
+            payload["cache_creation"] = nested
+        if total is not None:
+            payload["total_tokens"] = total
+        return types.SimpleNamespace(**payload)
+
+    def test_t1_openai_inclusive_input_with_cached_reads(self):
+        usage = extract_usage(self._openai_usage(total=95), vendor="openai")
+        self.assertEqual(
+            usage.to_dict(),
+            {
+                "input_tokens": 90,
+                "output_tokens": 5,
+                "ordinary_input_tokens": 70,
+                "prompt_tokens": 90,
+                "total_tokens": 95,
+                "cache_read_input_tokens": 20,
+                "cache_write_input_tokens": 0,
+            },
+        )
+        self.assertEqual(usage.prompt_tokens, usage.input_tokens)
+        self.assertEqual(
+            usage.ordinary_input_tokens
+            + usage.cache_read_input_tokens
+            + usage.cache_write_input_tokens,
+            usage.prompt_tokens,
+        )
+
+    def test_t1_openai_cache_writes_are_a_distinct_subset(self):
+        usage = extract_usage(
+            self._openai_usage(total=95, cached=20, writes=10), vendor="openai"
+        )
+        self.assertEqual(usage.ordinary_input_tokens, 60)
+        self.assertEqual(usage.prompt_tokens, 90)
+        self.assertEqual(usage.cache_read_input_tokens, 20)
+        self.assertEqual(usage.cache_write_input_tokens, 10)
+        self.assertEqual(usage.total_tokens, 95)
+
+    def test_t2_anthropic_exclusive_input_plus_cache_classes(self):
+        nested = types.SimpleNamespace(
+            ephemeral_1h_input_tokens=4, ephemeral_5m_input_tokens=6
+        )
+        usage = extract_usage(
+            self._anthropic_usage(
+                input_tokens=60, output_tokens=5, reads=20, creation=10,
+                nested=nested,
+            ),
+            vendor="anthropic",
+        )
+        self.assertEqual(
+            usage.to_dict(),
+            {
+                "input_tokens": 60,
+                "output_tokens": 5,
+                "ordinary_input_tokens": 60,
+                "prompt_tokens": 90,
+                "total_tokens": 95,
+                "cache_read_input_tokens": 20,
+                "cache_creation_input_tokens": 10,
+            },
+        )
+
+    def test_t3_no_cache_explicit_zeros_remain_zero(self):
+        openai = extract_usage(
+            self._openai_usage(input_tokens=70, output_tokens=5, cached=0, writes=0, total=75),
+            vendor="openai",
+        )
+        self.assertEqual(
+            (openai.ordinary_input_tokens, openai.prompt_tokens, openai.total_tokens),
+            (70, 70, 75),
+        )
+        self.assertEqual(
+            (openai.cache_read_input_tokens, openai.cache_write_input_tokens), (0, 0)
+        )
+        anthropic = extract_usage(
+            self._anthropic_usage(input_tokens=70, output_tokens=5, reads=0, creation=0),
+            vendor="anthropic",
+        )
+        self.assertEqual(
+            (anthropic.ordinary_input_tokens, anthropic.prompt_tokens, anthropic.total_tokens),
+            (70, 70, 75),
+        )
+        self.assertEqual(
+            (anthropic.cache_read_input_tokens, anthropic.cache_creation_input_tokens),
+            (0, 0),
+        )
+
+    def test_t3_absent_optional_breakdown_stays_unknown(self):
+        for usage in (
+            types.SimpleNamespace(input_tokens=70, output_tokens=5),
+            types.SimpleNamespace(
+                input_tokens=70,
+                output_tokens=5,
+                cache_read_input_tokens=None,
+                cache_creation_input_tokens=None,
+            ),
+        ):
+            with self.subTest(usage=usage):
+                parsed = extract_usage(usage, vendor="anthropic")
+                self.assertIsNone(parsed.cache_read_input_tokens)
+                self.assertIsNone(parsed.cache_creation_input_tokens)
+                self.assertIsNone(parsed.ordinary_input_tokens)
+                self.assertIsNone(parsed.prompt_tokens)
+                self.assertIsNone(parsed.total_tokens)
+                self.assertEqual(
+                    parsed.to_dict(), {"input_tokens": 70, "output_tokens": 5}
+                )
+        partial = extract_usage(
+            types.SimpleNamespace(
+                input_tokens=60,
+                output_tokens=5,
+                cache_read_input_tokens=20,
+                cache_creation_input_tokens=None,
+            ),
+            vendor="anthropic",
+        )
+        self.assertEqual(partial.cache_read_input_tokens, 20)
+        self.assertIsNone(partial.cache_creation_input_tokens)
+        self.assertIsNone(partial.prompt_tokens)
+        self.assertIsNone(partial.total_tokens)
+
+    def test_t4_invalid_usage_and_breakdowns_are_rejected(self):
+        for usage in (
+            types.SimpleNamespace(input_tokens=True, output_tokens=1),
+            types.SimpleNamespace(input_tokens=70, output_tokens=1.5),
+            types.SimpleNamespace(input_tokens=70, output_tokens=-1),
+            types.SimpleNamespace(input_tokens=70),
+        ):
+            with self.subTest(kind="mandatory", usage=usage):
+                with self.assertRaises(ProviderTransportError):
+                    extract_usage(usage, vendor="openai")
+        with self.assertRaises(ProviderTransportError):
+            extract_usage(
+                types.SimpleNamespace(input_tokens=70, output_tokens=5),
+                vendor="other",
+            )
+        nested_bad = types.SimpleNamespace(
+            ephemeral_1h_input_tokens=4, ephemeral_5m_input_tokens=5
+        )
+        invalid = (
+            (self._openai_usage(total=95, cached=-1), "openai"),
+            (self._openai_usage(total=95, cached=True), "openai"),
+            (self._openai_usage(total=95, writes=1.5), "openai"),
+            (self._openai_usage(total=95, cached=80, writes=20), "openai"),
+            (self._openai_usage(total=94), "openai"),
+            (self._openai_usage(total=True), "openai"),
+            (self._openai_usage(total=None), "openai"),
+            (self._openai_usage(total=95, with_details=False), "openai"),
+            (self._openai_usage(total=95, with_output_details=False), "openai"),
+            (
+                types.SimpleNamespace(
+                    input_tokens=90,
+                    output_tokens=5,
+                    total_tokens=95,
+                    input_tokens_details=types.SimpleNamespace(
+                        cached_tokens=20, cache_write_tokens=0
+                    ),
+                    output_tokens_details=types.SimpleNamespace(),
+                ),
+                "openai",
+            ),
+            (
+                types.SimpleNamespace(
+                    input_tokens=90,
+                    output_tokens=5,
+                    total_tokens=95,
+                    input_tokens_details=types.SimpleNamespace(cached_tokens=20),
+                ),
+                "openai",
+            ),
+            (
+                types.SimpleNamespace(
+                    input_tokens=90,
+                    output_tokens=5,
+                    total_tokens=95,
+                    input_tokens_details=types.SimpleNamespace(
+                        cached_tokens=20, cache_write_tokens=0
+                    ),
+                    output_tokens_details=types.SimpleNamespace(reasoning_tokens=6),
+                ),
+                "openai",
+            ),
+            (self._anthropic_usage(reads=-1), "anthropic"),
+            (self._anthropic_usage(reads=True), "anthropic"),
+            (self._anthropic_usage(creation=1.5), "anthropic"),
+            (self._anthropic_usage(total=94), "anthropic"),
+            (self._anthropic_usage(nested=nested_bad), "anthropic"),
+            (
+                self._anthropic_usage(
+                    nested=types.SimpleNamespace(
+                        ephemeral_1h_input_tokens=4,
+                        ephemeral_5m_input_tokens=True,
+                    )
+                ),
+                "anthropic",
+            ),
+        )
+        for usage, vendor in invalid:
+            with self.subTest(vendor=vendor, usage=usage):
+                with self.assertRaises(ProviderTransportError):
+                    extract_usage(usage, vendor=vendor)
+        with self.assertRaises(ProviderTransportError):
+            ProviderUsage(90, 5, prompt_tokens=90, total_tokens=96).validate()
+        with self.assertRaises(ProviderTransportError):
+            extract_usage(ProviderUsage(90, 5), vendor="openai")
+        reconciled = ProviderUsage(
+            90,
+            5,
+            ordinary_input_tokens=70,
+            prompt_tokens=90,
+            total_tokens=95,
+            cache_read_input_tokens=20,
+            cache_write_input_tokens=0,
+        )
+        self.assertIs(extract_usage(reconciled, vendor="openai"), reconciled)
+
+    def test_ftr06a_preconstructed_anthropic_equations_are_enforced(self):
+        invalid = ProviderUsage(
+            60,
+            5,
+            prompt_tokens=60,
+            total_tokens=65,
+            cache_read_input_tokens=20,
+            cache_creation_input_tokens=10,
+        )
+        with self.assertRaises(ProviderTransportError):
+            extract_usage(invalid, vendor="anthropic")
+        vendor_ambiguous = ProviderUsage(
+            60,
+            5,
+            prompt_tokens=60,
+            total_tokens=65,
+            cache_read_input_tokens=20,
+        )
+        vendor_ambiguous.validate()
+        with self.assertRaises(ProviderTransportError):
+            extract_usage(vendor_ambiguous, vendor="anthropic")
+        valid = ProviderUsage(
+            60,
+            5,
+            ordinary_input_tokens=60,
+            prompt_tokens=90,
+            total_tokens=95,
+            cache_read_input_tokens=20,
+            cache_creation_input_tokens=10,
+        )
+        self.assertIs(extract_usage(valid, vendor="anthropic"), valid)
+
+    def test_ftr06b_raw_anthropic_total_lower_bounds_are_enforced(self):
+        with self.assertRaises(ProviderTransportError):
+            extract_usage(
+                self._anthropic_usage(reads=20, creation=None, total=65),
+                vendor="anthropic",
+            )
+        with self.assertRaises(ProviderTransportError):
+            extract_usage(
+                self._anthropic_usage(with_cache=False, total=1),
+                vendor="anthropic",
+            )
+        partial = extract_usage(
+            self._anthropic_usage(reads=20, creation=None, total=85),
+            vendor="anthropic",
+        )
+        self.assertEqual(partial.total_tokens, 85)
+        self.assertIsNone(partial.prompt_tokens)
+        self.assertIsNone(partial.cache_creation_input_tokens)
+        no_cache = extract_usage(
+            self._anthropic_usage(with_cache=False, total=65),
+            vendor="anthropic",
+        )
+        self.assertEqual(no_cache.total_tokens, 65)
+        self.assertIsNone(no_cache.prompt_tokens)
+
+    def test_ftr06c_generic_known_input_class_sum_is_enforced(self):
+        invalid = ProviderUsage(
+            90,
+            5,
+            ordinary_input_tokens=70,
+            prompt_tokens=90,
+            total_tokens=95,
+            cache_read_input_tokens=30,
+            cache_write_input_tokens=0,
+        )
+        with self.assertRaises(ProviderTransportError):
+            invalid.validate()
+        with self.assertRaises(ProviderTransportError):
+            ProviderResponse(
+                response_id="r-invalid-usage",
+                served_model="gpt-6-astra",
+                text="ok",
+                usage=invalid,
+                stop_reason="completed",
+            ).validate()
+        valid = ProviderUsage(
+            90,
+            5,
+            ordinary_input_tokens=70,
+            prompt_tokens=90,
+            total_tokens=95,
+            cache_read_input_tokens=20,
+            cache_write_input_tokens=0,
+        )
+        valid.validate()
+
+    def test_ftr06d_generic_total_lower_bound_without_prompt_is_enforced(self):
+        invalid = ProviderUsage(70, 5, total_tokens=1)
+        with self.assertRaises(ProviderTransportError):
+            invalid.validate()
+        with self.assertRaises(ProviderTransportError):
+            ProviderResponse(
+                response_id="r-invalid-total",
+                served_model="gpt-6-astra",
+                text="ok",
+                usage=invalid,
+                stop_reason="completed",
+            ).validate()
+        ProviderUsage(70, 5, total_tokens=75).validate()
+        ProviderUsage(70, 5, total_tokens=76).validate()
+        ProviderUsage(
+            60,
+            5,
+            ordinary_input_tokens=60,
+            cache_read_input_tokens=20,
+            total_tokens=85,
+        ).validate()
 
 
 class ProviderConfinementTests(unittest.TestCase):

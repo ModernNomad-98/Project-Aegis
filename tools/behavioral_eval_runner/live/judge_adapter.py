@@ -24,6 +24,7 @@ from ..judge.verdict import FailureMode, JudgeVerdictReason, JudgeVerdictState
 from .config import ModelPin, OwnerAllowlist
 from .dataset import LiveCase
 from .errors import JudgeRubricSourceError, JudgeVendorGuardError, ModelPinMismatchError
+from .providers import usage_contract_for_vendor
 from .subject import SubjectResult
 from .transport import (
     COMPLETE_STOP_REASONS,
@@ -616,7 +617,7 @@ class JudgeAdapter:
         if allowed_criterion_ids is None:
             allowed_criterion_ids = _criterion_allowlist(case)
         response = self.transport.complete(request)
-        response.validate(require_model=False)
+        response.validate(require_model=False, contract=usage_contract_for_vendor(self.pin.vendor))
         if response.served_model != self.pin.model:
             raise ModelPinMismatchError(
                 f"judge served model {response.served_model!r} differs from the pinned "
