@@ -98,6 +98,7 @@ class CostMeter:
         self._halt: dict[str, Any] | None = None
         self._reserved_ids: set[str] = set()
         self._accounted: dict[str, tuple[tuple[Any, ...], dict[str, Any]]] = {}
+        self._outstanding: dict[str, dict[str, Any]] = {}
         self._snapshot_pending = False
 
     # ------------------------------------------------------------- properties
@@ -182,7 +183,7 @@ class CostMeter:
             ) from exc
         self._call_index += 1
         self._reserved_ids.add(reservation.reservation_id)
-        return ReservationHandle(
+        handle = ReservationHandle(
             reservation_id=reservation.reservation_id,
             call_index=self._call_index,
             call_ref=call_ref,
@@ -194,6 +195,21 @@ class CostMeter:
             input_cents_per_mtok=pin.input_cents_per_mtok,
             output_cents_per_mtok=pin.output_cents_per_mtok,
         )
+        # Record the accepted reservation durably BEFORE the handle is returned:
+        # an interrupted process leaves this outstanding record visible, and a
+        # failed write denies dispatch because reserve() raises.
+        self._outstanding[handle.reservation_id] = {
+            "reservation_id": handle.reservation_id,
+            "call_index": handle.call_index,
+            "call_ref": handle.call_ref,
+            "vendor": handle.vendor,
+            "model": handle.model,
+            "reserved_input_tokens": handle.reserved_input_tokens,
+            "reserved_output_tokens": handle.reserved_output_tokens,
+            "reserved_cents": handle.reserved_cents,
+        }
+        self._write_snapshot()
+        return handle
 
     # -------------------------------------------------------------- reconcile
     def _accounting_key(
@@ -241,6 +257,7 @@ class CostMeter:
         stored = dict(entry)
         self._accounted[handle.reservation_id] = (key, dict(stored))
         self._reserved_ids.discard(handle.reservation_id)
+        self._outstanding.pop(handle.reservation_id, None)
         return stored
 
     def _snapshot_accounted(self) -> None:
@@ -481,12 +498,8 @@ class CostMeter:
         self._snapshot_accounted()
         return stored
 
-    def _snapshot(self) -> None:
-        """Write the ledger after every accounted call (atomic replace).
-
-        A terminated process can then still leave a ledger of what has already
-        been charged, instead of losing the whole run's accounting.
-        """
+    def _write_snapshot(self) -> None:
+        """Atomically persist the current ledger snapshot."""
         if not self.snapshot_path:
             return
         parent = os.path.dirname(os.path.abspath(self.snapshot_path))
@@ -498,6 +511,14 @@ class CostMeter:
             handle.flush()
             os.fsync(handle.fileno())
         os.replace(temp, self.snapshot_path)
+
+    def _snapshot(self) -> None:
+        """Write the ledger after every accounted call (atomic replace).
+
+        A terminated process can then still leave a ledger of what has already
+        been charged, instead of losing the whole run's accounting.
+        """
+        self._write_snapshot()
 
     def release_unreconciled(
         self, handle: ReservationHandle, *, reason_code: str, detail: str
@@ -583,6 +604,13 @@ class CostMeter:
             "ceiling_cents": self.ceiling_cents,
             "max_calls": self.max_calls,
             "calls": [dict(entry) for entry in self._entries],
+            "outstanding_reservations": [
+                dict(entry)
+                for entry in sorted(
+                    self._outstanding.values(),
+                    key=lambda entry: (entry["call_index"], entry["reservation_id"]),
+                )
+            ],
             "call_count": len(self._entries),
             "attempt_count": len(self._entries),
             "reconciled_count": sum(1 for e in self._entries if e["reconciled"]),

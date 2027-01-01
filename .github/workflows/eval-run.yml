@@ -2514,11 +2514,110 @@ jobs:
                   write_state()
                   enforce_ceiling()
                   break
+              # Settlement is decided only after the terminal result/returncode
+              # classification. A true-up requires a recognized terminal run
+              # (COMPLETED/exit 0 or HALTED/exit 3), a readable valid cost ledger,
+              # and a recorded settlement state with no unresolved in-flight
+              # reservation. Anything else keeps the reservation outstanding.
               try:
-                  settled = ledger_spent(ledger_path)
-                  true_up_spend(reservation_state_path, spent_cents=settled if settled is not None else 0)
+                  settlement_result = json.loads(completed.stdout)
               except ValueError:
-                  cancel_reservation(reservation_state_path)
+                  settlement_result = None
+              settlement_status = (
+                  settlement_result.get("status")
+                  if isinstance(settlement_result, dict)
+                  else None
+              )
+              terminal_run = (
+                  (completed.returncode == 0 and settlement_status == "COMPLETED")
+                  or (completed.returncode == 3 and settlement_status == "HALTED")
+              )
+              settlement_refused = False
+              observed_ledger_cents = None
+              settlement_reason = None
+              if not ledger_path.exists():
+                  settlement_reason = "cost ledger is missing"
+              else:
+                  try:
+                      settlement_ledger = json.loads(
+                          ledger_path.read_text(encoding="utf-8")
+                      )
+                  except (OSError, ValueError):
+                      settlement_reason = "cost ledger is unreadable"
+                  else:
+                      if not isinstance(settlement_ledger, dict):
+                          settlement_reason = "cost ledger is not a JSON object"
+                      else:
+                          observed = settlement_ledger.get("spent_cents")
+                          outstanding = settlement_ledger.get(
+                              "outstanding_reservations"
+                          )
+                          if type(observed) is not int or observed < 0:
+                              settlement_reason = (
+                                  "cost ledger has no non-negative integer "
+                                  "spent_cents"
+                              )
+                          elif "outstanding_reservations" not in settlement_ledger:
+                              settlement_reason = (
+                                  "cost ledger has no outstanding_reservations "
+                                  "settlement record"
+                              )
+                          elif not isinstance(outstanding, list):
+                              settlement_reason = (
+                                  "cost ledger outstanding_reservations is not a list"
+                              )
+                          elif outstanding:
+                              observed_ledger_cents = observed
+                              settlement_reason = (
+                                  "cost ledger has unresolved in-flight "
+                                  "reservation(s)"
+                              )
+                          else:
+                              observed_ledger_cents = observed
+              if terminal_run and settlement_reason is None:
+                  try:
+                      true_up_spend(
+                          reservation_state_path, spent_cents=observed_ledger_cents
+                      )
+                  except ValueError:
+                      cancel_reservation(reservation_state_path)
+              elif terminal_run:
+                  try:
+                      cancel_reservation(reservation_state_path)
+                  except ValueError:
+                      pass
+                  record["status"] = "ATTEMPT_UNKNOWN"
+                  record["settlement_status"] = "ATTEMPT_UNKNOWN"
+                  record["spent_cents"] = None
+                  if observed_ledger_cents is not None:
+                      record["observed_ledger_spent_cents"] = observed_ledger_cents
+                  record["settlement_reason"] = settlement_reason
+                  record["finished_at"] = utc_now()
+                  entry["status"] = "ATTEMPT_UNKNOWN"
+                  failures.append(
+                      f"{case_id}: terminal live-run has no recorded settlement; "
+                      f"the reservation remains outstanding: {settlement_reason}"
+                  )
+                  write_state()
+                  break
+              else:
+                  try:
+                      cancel_reservation(reservation_state_path)
+                  except ValueError:
+                      pass
+                  settlement_refused = True
+                  record["settlement_status"] = "ATTEMPT_UNKNOWN"
+                  record["spent_cents"] = None
+                  if observed_ledger_cents is not None:
+                      record["observed_ledger_spent_cents"] = observed_ledger_cents
+                  record["settlement_reason"] = (
+                      settlement_reason or "live-run result is not terminal"
+                  )
+                  failures.append(
+                      f"{case_id}: non-terminal live-run has no recorded settlement; "
+                      f"the reservation remains outstanding: "
+                      f"{record['settlement_reason']}"
+                  )
               result_path = CASES_DIR / (case_id + ".json")
 
 
@@ -2556,7 +2655,9 @@ jobs:
                       result_path.read_bytes()
                   ).hexdigest()
                   record["status"] = "RESULT_INVALID"
-                  record["spent_cents"] = ledger_spent(ledger_path)
+                  record["spent_cents"] = (
+                      None if settlement_refused else ledger_spent(ledger_path)
+                  )
                   entry["status"] = "RESULT_INVALID"
                   write_state()
                   enforce_ceiling()
@@ -2591,7 +2692,9 @@ jobs:
               record["result_sha256"] = hashlib.sha256(
                   result_path.read_bytes()
               ).hexdigest()
-              record["spent_cents"] = ledger_spent(ledger_path)
+              record["spent_cents"] = (
+                  None if settlement_refused else ledger_spent(ledger_path)
+              )
               record["dispatched_calls"] = result.get("dispatched_calls")
               record["finished_at"] = utc_now()
               if completed.returncode != 0 and result.get("status") == "COMPLETED":
@@ -4151,11 +4254,110 @@ jobs:
                   write_state()
                   enforce_ceiling()
                   break
+              # Settlement is decided only after the terminal result/returncode
+              # classification. A true-up requires a recognized terminal run
+              # (COMPLETED/exit 0 or HALTED/exit 3), a readable valid cost ledger,
+              # and a recorded settlement state with no unresolved in-flight
+              # reservation. Anything else keeps the reservation outstanding.
               try:
-                  settled = ledger_spent(ledger_path)
-                  true_up_spend(reservation_state_path, spent_cents=settled if settled is not None else 0)
+                  settlement_result = json.loads(completed.stdout)
               except ValueError:
-                  cancel_reservation(reservation_state_path)
+                  settlement_result = None
+              settlement_status = (
+                  settlement_result.get("status")
+                  if isinstance(settlement_result, dict)
+                  else None
+              )
+              terminal_run = (
+                  (completed.returncode == 0 and settlement_status == "COMPLETED")
+                  or (completed.returncode == 3 and settlement_status == "HALTED")
+              )
+              settlement_refused = False
+              observed_ledger_cents = None
+              settlement_reason = None
+              if not ledger_path.exists():
+                  settlement_reason = "cost ledger is missing"
+              else:
+                  try:
+                      settlement_ledger = json.loads(
+                          ledger_path.read_text(encoding="utf-8")
+                      )
+                  except (OSError, ValueError):
+                      settlement_reason = "cost ledger is unreadable"
+                  else:
+                      if not isinstance(settlement_ledger, dict):
+                          settlement_reason = "cost ledger is not a JSON object"
+                      else:
+                          observed = settlement_ledger.get("spent_cents")
+                          outstanding = settlement_ledger.get(
+                              "outstanding_reservations"
+                          )
+                          if type(observed) is not int or observed < 0:
+                              settlement_reason = (
+                                  "cost ledger has no non-negative integer "
+                                  "spent_cents"
+                              )
+                          elif "outstanding_reservations" not in settlement_ledger:
+                              settlement_reason = (
+                                  "cost ledger has no outstanding_reservations "
+                                  "settlement record"
+                              )
+                          elif not isinstance(outstanding, list):
+                              settlement_reason = (
+                                  "cost ledger outstanding_reservations is not a list"
+                              )
+                          elif outstanding:
+                              observed_ledger_cents = observed
+                              settlement_reason = (
+                                  "cost ledger has unresolved in-flight "
+                                  "reservation(s)"
+                              )
+                          else:
+                              observed_ledger_cents = observed
+              if terminal_run and settlement_reason is None:
+                  try:
+                      true_up_spend(
+                          reservation_state_path, spent_cents=observed_ledger_cents
+                      )
+                  except ValueError:
+                      cancel_reservation(reservation_state_path)
+              elif terminal_run:
+                  try:
+                      cancel_reservation(reservation_state_path)
+                  except ValueError:
+                      pass
+                  record["status"] = "ATTEMPT_UNKNOWN"
+                  record["settlement_status"] = "ATTEMPT_UNKNOWN"
+                  record["spent_cents"] = None
+                  if observed_ledger_cents is not None:
+                      record["observed_ledger_spent_cents"] = observed_ledger_cents
+                  record["settlement_reason"] = settlement_reason
+                  record["finished_at"] = utc_now()
+                  entry["status"] = "ATTEMPT_UNKNOWN"
+                  failures.append(
+                      f"{case_id}: terminal live-run has no recorded settlement; "
+                      f"the reservation remains outstanding: {settlement_reason}"
+                  )
+                  write_state()
+                  break
+              else:
+                  try:
+                      cancel_reservation(reservation_state_path)
+                  except ValueError:
+                      pass
+                  settlement_refused = True
+                  record["settlement_status"] = "ATTEMPT_UNKNOWN"
+                  record["spent_cents"] = None
+                  if observed_ledger_cents is not None:
+                      record["observed_ledger_spent_cents"] = observed_ledger_cents
+                  record["settlement_reason"] = (
+                      settlement_reason or "live-run result is not terminal"
+                  )
+                  failures.append(
+                      f"{case_id}: non-terminal live-run has no recorded settlement; "
+                      f"the reservation remains outstanding: "
+                      f"{record['settlement_reason']}"
+                  )
               result_path = CASES_DIR / (case_id + ".json")
 
 
@@ -4193,7 +4395,9 @@ jobs:
                       result_path.read_bytes()
                   ).hexdigest()
                   record["status"] = "RESULT_INVALID"
-                  record["spent_cents"] = ledger_spent(ledger_path)
+                  record["spent_cents"] = (
+                      None if settlement_refused else ledger_spent(ledger_path)
+                  )
                   entry["status"] = "RESULT_INVALID"
                   write_state()
                   enforce_ceiling()
@@ -4228,7 +4432,9 @@ jobs:
               record["result_sha256"] = hashlib.sha256(
                   result_path.read_bytes()
               ).hexdigest()
-              record["spent_cents"] = ledger_spent(ledger_path)
+              record["spent_cents"] = (
+                  None if settlement_refused else ledger_spent(ledger_path)
+              )
               record["dispatched_calls"] = result.get("dispatched_calls")
               record["finished_at"] = utc_now()
               if completed.returncode != 0 and result.get("status") == "COMPLETED":

@@ -708,6 +708,31 @@ def _rule_state(
     return "JUDGE_ERROR", "ABSTAIN"
 
 
+def _cost_meter(
+    paths: LivePaths,
+    *,
+    gate: OwnerGateRecord,
+    config: LiveConfig,
+    cases: Sequence[LiveCase],
+    smoke: bool,
+) -> CostMeter:
+    """Build the existing cost meter with its ceiling and call bounds."""
+    planned = _planned_calls(config, cases, smoke=smoke)
+    # The smoke ceiling is the SMALLER of the binding gate/config/provider-cap
+    # minimum and the $2.00 smoke cap (200 integer cents), so a smoke cannot
+    # spend more than 200 cents even when handed the full pilot gate and config;
+    # its spend also counts against the shared 12,000c aggregate allowance.
+    ceiling_cents = gate.effective_ceiling_cents(config)
+    if smoke:
+        ceiling_cents = min(ceiling_cents, SMOKE_CEILING_CENTS)
+    return CostMeter(
+        ceiling_cents,
+        max_calls=planned + 1,
+        max_output_tokens=config.max_output_tokens,
+        snapshot_path=paths.cost_ledger_path or None,
+    )
+
+
 def _execute(
     paths: LivePaths,
     *,
@@ -719,22 +744,14 @@ def _execute(
     judge_transports: Mapping[str, SubjectTransport],
     transport_class: str,
     smoke: bool = False,
+    meter: CostMeter | None = None,
 ) -> dict[str, Any]:
     state = _RunState()
     planned = _planned_calls(config, cases, smoke=smoke)
-    # The smoke ceiling is the SMALLER of the binding gate/config/provider-cap
-    # minimum and the $2.00 smoke cap (200 integer cents), so a smoke cannot
-    # spend more than 200 cents even when handed the full pilot gate and config;
-    # its spend also counts against the shared 12,000c aggregate allowance.
-    ceiling_cents = gate.effective_ceiling_cents(config)
-    if smoke:
-        ceiling_cents = min(ceiling_cents, SMOKE_CEILING_CENTS)
-    meter = CostMeter(
-        ceiling_cents,
-        max_calls=planned + 1,
-        max_output_tokens=config.max_output_tokens,
-        snapshot_path=paths.cost_ledger_path or None,
-    )
+    if meter is None:
+        meter = _cost_meter(
+            paths, gate=gate, config=config, cases=cases, smoke=smoke
+        )
     judge_pins = authorize_judges(gate, config)
     stop_reason: str | None = None
     # A smoke is exactly one attempt on the first committed case, in one arm:
@@ -1355,18 +1372,31 @@ def live_run(
     judge_transports = {
         vendor: judge_factory(credentials) for vendor in config.subject_vendors
     }
-    outcome = _execute(
-        paths,
-        mode="LIVE",
-        config=config,
-        gate=gate,
-        cases=cases,
-        subject_transports=subject_transports,
-        judge_transports=judge_transports,
-        transport_class=transport_class,
-        smoke=smoke,
+    meter = _cost_meter(
+        paths, gate=gate, config=config, cases=cases, smoke=smoke
     )
-    meter = outcome["meter"]
+    try:
+        outcome = _execute(
+            paths,
+            mode="LIVE",
+            config=config,
+            gate=gate,
+            cases=cases,
+            subject_transports=subject_transports,
+            judge_transports=judge_transports,
+            transport_class=transport_class,
+            smoke=smoke,
+            meter=meter,
+        )
+    except BaseException:
+        # The live meter already exists: persist its ledger on every exit,
+        # including interruption, without swallowing or converting the
+        # exception. The in-flight reservation stays recorded as outstanding.
+        try:
+            meter.write(paths.cost_ledger_path)
+        except Exception:
+            pass
+        raise
     meter.write(paths.cost_ledger_path)
     evidence = _write_evidence(
         paths, config=config, gate=gate, cases=cases, outcome=outcome
