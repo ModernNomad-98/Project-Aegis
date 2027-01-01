@@ -173,7 +173,7 @@
     },
     {
       "id": "subscription-lifecycle-designer-negative-10",
-      "prompt": "Decide whether this release is ready to ship against the release-readiness checks.",
+      "prompt": "Explicitly invoke release-readiness-reviewer. Decide whether this release is ready to ship against the release-readiness checks.",
       "expected_skill": "release-readiness-reviewer",
       "should_not_trigger": [
         "subscription-lifecycle-designer"

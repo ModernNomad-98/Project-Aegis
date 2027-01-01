@@ -40,7 +40,7 @@
     },
     {
       "id": "forward-ship-gate-goes-to-release-readiness",
-      "prompt": "PR #52 is approved and we want to ship today — is it safe to merge and deploy? Check CI on the release commit, migration risk, rollback path, and flag defaults before we press the button.",
+      "prompt": "Explicitly invoke release-readiness-reviewer. PR #52 is approved and we want to ship today — is it safe to merge and deploy? Check CI on the release commit, migration risk, rollback path, and flag defaults before we press the button.",
       "expected_skill": "release-readiness-reviewer",
       "should_not_trigger": ["agent-governance-audit"],
       "reason": "A forward ship/merge-readiness gate on an upcoming release is release-readiness-reviewer; the governance audit is the retrospective did-it-follow-process verdict on changes already made."

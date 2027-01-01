@@ -94,9 +94,13 @@ chains a manual-only skill. (Auto-selection quality varies by tool — see the s
    [`defect-triage-facilitator`](../../.claude/skills/defect-triage-facilitator/SKILL.md)
    classifies findings and
    [`release-readiness-reviewer`](../../.claude/skills/release-readiness-reviewer/SKILL.md)
-   gates on evidence: with no CI evidence it reports the CI dimension
-   **MISSING** and cannot claim a pass. A direct **is this ready to ship?**
-   request routes to `release-readiness-reviewer`, not a conductor play.
+   gates on evidence through explicit human invocation (manual-only; the
+   conductor never auto-chains it). Where approved requirements establish
+   local-only, it records CI as `not applicable: local-only (<requirement IDs>)`
+   and CI is not a blocker; hosted or unknown applicability keeps the CI floor,
+   reports the CI dimension **MISSING**, and cannot claim a pass. A direct
+   **is this ready to ship?** request routes to `release-readiness-reviewer`,
+   not a conductor play.
 
 4. **Read the report.** One plain-language report lists what was tested, what
    was not and why, the route taken (clickthrough or written-walkthrough) and

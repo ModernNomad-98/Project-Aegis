@@ -1,6 +1,6 @@
 {
   "schema": "aegis.skills-manifest/1",
-  "source_revision": "b6a101155a2229b6c12cf2dbac83de2fcbcb289c",
+  "source_revision": "377d89aaa2c6723b11f7ec3f4ec30d6d783ac421",
   "hash_input": "SKILL.md bytes, CRLF->LF normalized",
   "skills": [
     {
@@ -266,7 +266,7 @@
     {
       "name": "change-classification-gate",
       "path": ".claude/skills/change-classification-gate/SKILL.md",
-      "sha256": "57d0f660b4f95379c90e3ebce0b52b08238250579ff91a7326153940f721f589"
+      "sha256": "aed9397d148f4aa40bf13c65abb20f1ee560390cd77c37f7c1a3ad4be5f13d11"
     },
     {
       "name": "chat-backlog-reconciliation",
@@ -896,7 +896,7 @@
     {
       "name": "qa-orchestrator",
       "path": ".claude/skills/qa-orchestrator/SKILL.md",
-      "sha256": "440f627d8b1beba44c446600bc3d63c996f2a767acc3b50ccf31096737f62482"
+      "sha256": "f3099a6aba35a34df4d416844399686d44418ff6cc912d897a94e47b9d7886cf"
     },
     {
       "name": "qa-strategy-architect",
@@ -931,7 +931,7 @@
     {
       "name": "release-readiness-reviewer",
       "path": ".claude/skills/release-readiness-reviewer/SKILL.md",
-      "sha256": "bde637c81aee37072746e0712378ea6bbf363dffc05fd0a9101a3c97e0da97c3"
+      "sha256": "65942c5bef13efa7ee8f250eefe77cc7dccefefb276ae2836258d51bc3688608"
     },
     {
       "name": "requirements-gathering-facilitator",

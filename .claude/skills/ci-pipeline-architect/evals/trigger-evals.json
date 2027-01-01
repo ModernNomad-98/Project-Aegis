@@ -40,7 +40,7 @@
     },
     {
       "id": "ship-decision-goes-to-release-readiness",
-      "prompt": "CI is green on the release branch — are we actually ready to ship this to production?",
+      "prompt": "Explicitly invoke release-readiness-reviewer. CI is green on the release branch — are we actually ready to ship this to production?",
       "expected_skill": "release-readiness-reviewer",
       "should_not_trigger": [
         "ci-pipeline-architect"

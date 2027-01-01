@@ -137,7 +137,7 @@
     },
     {
       "id": "modernization-cutover-planner-negative-6",
-      "prompt": "Assess release readiness: rollout gates, rollback, comms and evidence.",
+      "prompt": "Explicitly invoke release-readiness-reviewer. Assess release readiness: rollout gates, rollback, comms and evidence.",
       "expected_skill": "release-readiness-reviewer",
       "should_not_trigger": [
         "modernization-cutover-planner"

@@ -1,5 +1,5 @@
 {
-  "baseline_id": "138389ad7d412676e71b20b0e0f8863bce8d6aaadaaa617b529578e2914e8495",
+  "baseline_id": "f5d870005ac61a01727268c676bd72f1ee93c2819023609ea34f2100e369a992",
   "contract": {
     "catalog_path": "docs/skills-catalog.md",
     "manifest_hash_input": "SKILL.md bytes, CRLF->LF normalized",
@@ -13,17 +13,17 @@
     "starter_path": "docs/consumer-starter-package.md"
   },
   "counts": {
-    "manifest_entries": 254,
-    "named_skills": 254,
-    "skill_directories": 255,
-    "skill_files_total": 996,
-    "skill_md_files": 255,
-    "skills_manual_only": 30,
-    "skills_with_evals": 255,
-    "skills_with_references": 215,
-    "skills_with_trigger_evals": 254,
-    "starter_declared_files": 41,
-    "starter_declared_skills": 18
+    "manifest_entries": 264,
+    "named_skills": 264,
+    "skill_directories": 265,
+    "skill_files_total": 1039,
+    "skill_md_files": 265,
+    "skills_manual_only": 32,
+    "skills_with_evals": 265,
+    "skills_with_references": 223,
+    "skills_with_trigger_evals": 263,
+    "starter_declared_files": 47,
+    "starter_declared_skills": 21
   },
   "discovery": {
     "catalog_mentions": {
@@ -33,6 +33,7 @@
       "admin-console-architect": true,
       "adr-sequencer": true,
       "adr-writer": true,
+      "aegis-feedback-tracker": true,
       "aegis-setup": true,
       "agent-authorization-matrix": true,
       "agent-containment-reviewer": true,
@@ -75,6 +76,7 @@
       "background-job-orchestration-architect": true,
       "branching-strategy-designer": true,
       "browser-boundary-reviewer": true,
+      "business-continuity-planner": true,
       "caching-strategy-designer": true,
       "cell-based-architecture-designer": true,
       "change-classification-gate": true,
@@ -88,6 +90,7 @@
       "code-reviewer": true,
       "code-simplifier": true,
       "command-gateway-architect": true,
+      "complete-project-checkpoint": true,
       "compliance-control-foundation": true,
       "compliance-evidence-collector": true,
       "compliance-gap-auditor": true,
@@ -99,6 +102,7 @@
       "cqrs-read-model-designer": true,
       "cross-team-dependency-negotiator": true,
       "dast-safety-harness-designer": true,
+      "data-encryption-architect": true,
       "data-flow-diagrammer": true,
       "data-migration-runbook-author": true,
       "data-partitioning-sharding-strategist": true,
@@ -107,9 +111,11 @@
       "defect-triage-facilitator": true,
       "demo-tenant-safety-designer": true,
       "dependency-direction-guard": true,
+      "design-orchestrator": true,
       "design-review-facilitator": true,
       "design-system-token-governor": true,
       "diataxis-doc-organizer": true,
+      "disaster-recovery-plan-author": true,
       "docs-as-code-architect": true,
       "docs-first-implementer": true,
       "docs-retention-index": true,
@@ -166,6 +172,7 @@
       "mobile-viewport-craft": true,
       "model-context-designer": true,
       "model-poisoning-reviewer": true,
+      "model-routing-policy": true,
       "modernization-cutover-planner": true,
       "multi-framework-crosswalk": true,
       "multi-tenant-data-architect": true,
@@ -198,6 +205,7 @@
       "property-based-test-designer": true,
       "pwa-boundary-reviewer": true,
       "qa-automation-architect": true,
+      "qa-orchestrator": true,
       "qa-strategy-architect": true,
       "query-plan-reader": true,
       "rag-security-architect": true,
@@ -224,6 +232,7 @@
       "sast-orchestration-designer": true,
       "schema-evolution-planner": true,
       "scoped-approval-register": true,
+      "screen-composition-designer": true,
       "screenshot-evidence-planner": true,
       "search-architecture-designer": true,
       "secrets-identity-hardener": true,
@@ -238,6 +247,7 @@
       "server-state-architect": true,
       "sharded-validation-with-resume": true,
       "share-link-access-architect": true,
+      "site-resilience-architect": true,
       "skill-deprecation-planner": true,
       "skill-quality-reviewer": true,
       "skill-selection-advisor": true,
@@ -309,6 +319,10 @@
           "path": ".claude/skills/adr-writer/SKILL.md",
           "sha256": "684bf2b7535f7c19b557728b69491dcddb090eec7e8654b9b9567001f63ed3d4"
         },
+        "aegis-feedback-tracker": {
+          "path": ".claude/skills/aegis-feedback-tracker/SKILL.md",
+          "sha256": "d9062fbfc4f614cbbf0f24c04f07dc3ddb9f4ac2c7be1eed9e7c1e01b7f5cd2f"
+        },
         "aegis-setup": {
           "path": ".claude/skills/aegis-setup/SKILL.md",
           "sha256": "d82bbbfca59944f6eb04cd9ab2127e89c67e6a59d58902d518a6c7f5c8a84f13"
@@ -319,7 +333,7 @@
         },
         "agent-containment-reviewer": {
           "path": ".claude/skills/agent-containment-reviewer/SKILL.md",
-          "sha256": "dc7b8db1a0a04ceb403a12f06aed52e45569e19fc43fcae4ee676311890955b8"
+          "sha256": "64d2c0ad5cad86973c04583cf3e52e71413ebd6b5506ddc5928bc055b792f102"
         },
         "agent-failure-recovery": {
           "path": ".claude/skills/agent-failure-recovery/SKILL.md",
@@ -351,7 +365,7 @@
         },
         "agent-startup-context-gate": {
           "path": ".claude/skills/agent-startup-context-gate/SKILL.md",
-          "sha256": "a157d30d5b8eac48243906d2e46716e6bc37a0591e648b062a0430f7da3c35ee"
+          "sha256": "eb9337ad2ff7acff66b53c92aec5b71a4f3eaecdb31116c021bd9d6154c86ca3"
         },
         "agent-tool-safety-guard": {
           "path": ".claude/skills/agent-tool-safety-guard/SKILL.md",
@@ -363,7 +377,7 @@
         },
         "ai-closeout-reporter": {
           "path": ".claude/skills/ai-closeout-reporter/SKILL.md",
-          "sha256": "c902828ab79fb94b4c8eae020834987c136002e05576844b643fe6d07a0bf765"
+          "sha256": "3a084478fd40d8d42156de5ade787168f7c9dde5559b3941e887b83d79b9cd2e"
         },
         "ai-cost-guardrail-designer": {
           "path": ".claude/skills/ai-cost-guardrail-designer/SKILL.md",
@@ -395,7 +409,7 @@
         },
         "ai-sdlc-operating-model": {
           "path": ".claude/skills/ai-sdlc-operating-model/SKILL.md",
-          "sha256": "604e4d5aee14a88ec124a369fd4f7600d049e42bfef49f780cf858086426682e"
+          "sha256": "18a8cc521085a37f5448462b54d3c0bbab95d6c833fff71b0afc5a5228111dae"
         },
         "ai-task-decomposer": {
           "path": ".claude/skills/ai-task-decomposer/SKILL.md",
@@ -419,7 +433,7 @@
         },
         "application-layer-pattern-advisor": {
           "path": ".claude/skills/application-layer-pattern-advisor/SKILL.md",
-          "sha256": "bd6147a97f895d59e33a21da1cb6c5768274a7fd3368a81b00020d6ff13b0162"
+          "sha256": "684adf328305e6e144b118c6015169114f0080f3a4ca8650d2dfa58a47d6feb9"
         },
         "appsec-implementer": {
           "path": ".claude/skills/appsec-implementer/SKILL.md",
@@ -431,7 +445,7 @@
         },
         "architecture-designer": {
           "path": ".claude/skills/architecture-designer/SKILL.md",
-          "sha256": "a6f56df1da1ed960d057290c905766fcd1a8266cd7cb13a0185d095ab342ec33"
+          "sha256": "7feb68defe563e82efd7dec8f29a41168cbbd3f0ff718e3d16ec6976454b2ebe"
         },
         "architecture-fitness-function-designer": {
           "path": ".claude/skills/architecture-fitness-function-designer/SKILL.md",
@@ -463,7 +477,7 @@
         },
         "azure-saas-architect": {
           "path": ".claude/skills/azure-saas-architect/SKILL.md",
-          "sha256": "72f0bfde0e9da93dc42a3fa4e925d72ec5d0d1a9e32755f66a0dd681da14d455"
+          "sha256": "906802b9302da85084708b41f42106879a7f5ad56cc294759b89c408a585c254"
         },
         "background-job-orchestration-architect": {
           "path": ".claude/skills/background-job-orchestration-architect/SKILL.md",
@@ -477,6 +491,10 @@
           "path": ".claude/skills/browser-boundary-reviewer/SKILL.md",
           "sha256": "e72ee91da1aca6016ecdfa1f85f381e0a1e8edf9be68173a0c922f70f2314cb5"
         },
+        "business-continuity-planner": {
+          "path": ".claude/skills/business-continuity-planner/SKILL.md",
+          "sha256": "36924bfc04efd02eca1a3d9362cf1e403f591a962b14aa826495433820d84176"
+        },
         "caching-strategy-designer": {
           "path": ".claude/skills/caching-strategy-designer/SKILL.md",
           "sha256": "91fe036080607a22772fc50bc21a77c75fd88d23bb2a580fba12b40350db5a88"
@@ -487,7 +505,7 @@
         },
         "change-classification-gate": {
           "path": ".claude/skills/change-classification-gate/SKILL.md",
-          "sha256": "08d91a834460beebc9c66fa896b8b422f064bf1d7524f6e5b1512cda3afdc996"
+          "sha256": "aed9397d148f4aa40bf13c65abb20f1ee560390cd77c37f7c1a3ad4be5f13d11"
         },
         "chat-backlog-reconciliation": {
           "path": ".claude/skills/chat-backlog-reconciliation/SKILL.md",
@@ -528,6 +546,10 @@
         "command-gateway-architect": {
           "path": ".claude/skills/command-gateway-architect/SKILL.md",
           "sha256": "4b32c53f1abb738b004c04e93c3b60810f795535277f7f87cc735783f7a82933"
+        },
+        "complete-project-checkpoint": {
+          "path": ".claude/skills/complete-project-checkpoint/SKILL.md",
+          "sha256": "20c6f1e0f807765f56e88aeb1f96c5af7fa6862f52a870a4e849068071589ec5"
         },
         "compliance-control-foundation": {
           "path": ".claude/skills/compliance-control-foundation/SKILL.md",
@@ -573,6 +595,10 @@
           "path": ".claude/skills/dast-safety-harness-designer/SKILL.md",
           "sha256": "101a3aa592bc0e1b1331ca92cecc07b5a5b404d0a37b04e2a9d70d4674098741"
         },
+        "data-encryption-architect": {
+          "path": ".claude/skills/data-encryption-architect/SKILL.md",
+          "sha256": "ba94622ca4907a27cc1857be22d79d08844a56fd5ee9b348aa633931cda02610"
+        },
         "data-flow-diagrammer": {
           "path": ".claude/skills/data-flow-diagrammer/SKILL.md",
           "sha256": "751c217755846af495ddff6d585530790294a47c34f0faa6b756c7957e09d0f5"
@@ -605,6 +631,10 @@
           "path": ".claude/skills/dependency-direction-guard/SKILL.md",
           "sha256": "c1524ed26d686da92dc19dfbebfd4ca46c545b8421d7861e2f548f4e9f4d7547"
         },
+        "design-orchestrator": {
+          "path": ".claude/skills/design-orchestrator/SKILL.md",
+          "sha256": "41e4de25b1c8283800def5fe6c4ca09a120eb134af23101b1ae3c05cd9ccb7f1"
+        },
         "design-review-facilitator": {
           "path": ".claude/skills/design-review-facilitator/SKILL.md",
           "sha256": "ececc41b0c3963130a8d7f283598978db0c87eb135f068915645450612aefaa1"
@@ -616,6 +646,10 @@
         "diataxis-doc-organizer": {
           "path": ".claude/skills/diataxis-doc-organizer/SKILL.md",
           "sha256": "a38cc95779d1821843055f326305c798cab8a025a2498053fb731c129fea08cd"
+        },
+        "disaster-recovery-plan-author": {
+          "path": ".claude/skills/disaster-recovery-plan-author/SKILL.md",
+          "sha256": "aac101c0524478984e984325df90aa862555d44b1aff843e6e98aee1916d2289"
         },
         "docs-as-code-architect": {
           "path": ".claude/skills/docs-as-code-architect/SKILL.md",
@@ -731,7 +765,7 @@
         },
         "horizontal-scalability-reviewer": {
           "path": ".claude/skills/horizontal-scalability-reviewer/SKILL.md",
-          "sha256": "9b1870cef2948d0f0efe7b97c1eff94f4708d23718113d5aad1110a6e8bde793"
+          "sha256": "f971384bb1c3ce3e8d03c33590c7180d7d58b7e5124df9ef0a09b23dbd3a82bb"
         },
         "human-agent-trust-reviewer": {
           "path": ".claude/skills/human-agent-trust-reviewer/SKILL.md",
@@ -763,11 +797,11 @@
         },
         "inter-agent-comms-reviewer": {
           "path": ".claude/skills/inter-agent-comms-reviewer/SKILL.md",
-          "sha256": "eb421773e3fc70de1722784c56897e750c50399a8ce9fe379feb7b36c2c3d9c8"
+          "sha256": "ac7a5f1cc62f3e23ccde1c3ab260df6b20b7e9f231937e1560ccecdd7aacd63c"
         },
         "interface-first-designer": {
           "path": ".claude/skills/interface-first-designer/SKILL.md",
-          "sha256": "9d74614e25fc815a1ec0d38f9ff352ec1af1576f3aa576c42414484f4c2a87ce"
+          "sha256": "c75663e378279b432511e97d69ff7e952d84b1fd32bd58f6a995180a10c6e96e"
         },
         "intra-tenant-scope-architect": {
           "path": ".claude/skills/intra-tenant-scope-architect/SKILL.md",
@@ -815,7 +849,7 @@
         },
         "membership-invitation-designer": {
           "path": ".claude/skills/membership-invitation-designer/SKILL.md",
-          "sha256": "4d78b890a18f367c8adede645cf62691ebf0ac7ea432f0ed81e961d736125819"
+          "sha256": "5d28bf6e03ea0a7b52c5e50f0743a031109523531a652b90cf95ad48186af3c0"
         },
         "memory-context-poisoning-reviewer": {
           "path": ".claude/skills/memory-context-poisoning-reviewer/SKILL.md",
@@ -827,11 +861,11 @@
         },
         "mobile-journey-test-designer": {
           "path": ".claude/skills/mobile-journey-test-designer/SKILL.md",
-          "sha256": "0cba3e154cc4efbe86b9c0be8ca67a40377bb6654a3ff90f8ed336121fe10af6"
+          "sha256": "c06ad76350bd9968080ab18c69b5bd65c3277efd76a103a16f8e08be56778adf"
         },
         "mobile-viewport-craft": {
           "path": ".claude/skills/mobile-viewport-craft/SKILL.md",
-          "sha256": "f70c87a0ce1c2750b670cbd4dab9db1ab44e9f17cc5c1075bd4b7e82e41056c2"
+          "sha256": "75e51039943878dec6658d56c8ab93be33ed197ca520421139999d0e5156f8dc"
         },
         "model-context-designer": {
           "path": ".claude/skills/model-context-designer/SKILL.md",
@@ -840,6 +874,10 @@
         "model-poisoning-reviewer": {
           "path": ".claude/skills/model-poisoning-reviewer/SKILL.md",
           "sha256": "66fd2aa6dd7998438bececfdb4272ee1a6b68c47962ec488b7558d323c3fab4c"
+        },
+        "model-routing-policy": {
+          "path": ".claude/skills/model-routing-policy/SKILL.md",
+          "sha256": "0c863621e19671f466b2f5984a49eb96fb5f137f1a56d7cfdd8accf681c62cbe"
         },
         "modernization-cutover-planner": {
           "path": ".claude/skills/modernization-cutover-planner/SKILL.md",
@@ -907,7 +945,7 @@
         },
         "plan-audit-reviewer": {
           "path": ".claude/skills/plan-audit-reviewer/SKILL.md",
-          "sha256": "e055fce01fc55371c331ce71af4b0721397d78ec1ba2ca2fe013899846b1af86"
+          "sha256": "8b8ff3e87aa4689bfbce48b7480dfac622fcd46aed3410100f10830c83e2e689"
         },
         "plan-entitlement-architect": {
           "path": ".claude/skills/plan-entitlement-architect/SKILL.md",
@@ -915,7 +953,7 @@
         },
         "plan-of-record-author": {
           "path": ".claude/skills/plan-of-record-author/SKILL.md",
-          "sha256": "86d2d6e3d52ad96d9f165041a6219c0d0bbce39d1c352b523f0c4ad2dd697634"
+          "sha256": "42e64baf8d9efcde8f4f319e8ea793c663721727dc14bf5afcc80bab43fff309"
         },
         "playwright-e2e-engineer": {
           "path": ".claude/skills/playwright-e2e-engineer/SKILL.md",
@@ -947,7 +985,7 @@
         },
         "project-orchestrator": {
           "path": ".claude/skills/project-orchestrator/SKILL.md",
-          "sha256": "3ef1f0ba8b350385aaf5b0a2929c38d2e3f24c176875635129fa139ef22f0584"
+          "sha256": "eba373213f6433f8dfa76699d0a71c5b085dcafaaffa03257896818b3c53ba56"
         },
         "promotion-packet-writer": {
           "path": ".claude/skills/promotion-packet-writer/SKILL.md",
@@ -968,6 +1006,10 @@
         "qa-automation-architect": {
           "path": ".claude/skills/qa-automation-architect/SKILL.md",
           "sha256": "3790e36b85b90751b13b2ac10b186c70de5d4d477de7b117942106438f11f277"
+        },
+        "qa-orchestrator": {
+          "path": ".claude/skills/qa-orchestrator/SKILL.md",
+          "sha256": "f3099a6aba35a34df4d416844399686d44418ff6cc912d897a94e47b9d7886cf"
         },
         "qa-strategy-architect": {
           "path": ".claude/skills/qa-strategy-architect/SKILL.md",
@@ -995,11 +1037,11 @@
         },
         "release-readiness-reviewer": {
           "path": ".claude/skills/release-readiness-reviewer/SKILL.md",
-          "sha256": "9d1cd8091385e537f823c6b8d78be4b180f2599fc354129ec8f735389dd5d305"
+          "sha256": "65942c5bef13efa7ee8f250eefe77cc7dccefefb276ae2836258d51bc3688608"
         },
         "requirements-gathering-facilitator": {
           "path": ".claude/skills/requirements-gathering-facilitator/SKILL.md",
-          "sha256": "db5c6795ae85bbf07faa5a791702e76edf09a0305399600f56d34975029b8c37"
+          "sha256": "f60ed8dac29ee95644c2f7b4f8ad566af66abf3244340272ca328b32a47813df"
         },
         "resilience-architecture-reviewer": {
           "path": ".claude/skills/resilience-architecture-reviewer/SKILL.md",
@@ -1051,7 +1093,7 @@
         },
         "saas-offboarding-architect": {
           "path": ".claude/skills/saas-offboarding-architect/SKILL.md",
-          "sha256": "4a9eeb61861af543fef1dab8e17d3c5bb04cb3ee19938dadffb51907d4338633"
+          "sha256": "699ebfcfbcfd6896833f344702bcb493f5d5c814391151a4ff9d0260b754e5ba"
         },
         "saas-platform-architect": {
           "path": ".claude/skills/saas-platform-architect/SKILL.md",
@@ -1073,9 +1115,13 @@
           "path": ".claude/skills/scoped-approval-register/SKILL.md",
           "sha256": "a74d2a22579cf93f737725aa0c54197b5d496a9f33a291a93c2cf2073cd7d076"
         },
+        "screen-composition-designer": {
+          "path": ".claude/skills/screen-composition-designer/SKILL.md",
+          "sha256": "341c1e1c9716027da80e80a94350907e70b0b9996c77f71d18483c5432496afe"
+        },
         "screenshot-evidence-planner": {
           "path": ".claude/skills/screenshot-evidence-planner/SKILL.md",
-          "sha256": "4f03a057160509eeb89529242415ab0e8be244cc34dcb2b558c3a4d170c9b46e"
+          "sha256": "09eeccc9577ba446fa8a8ca7b409d7d1cb63118b9ed6c9785b5f240cbbe6a9ed"
         },
         "search-architecture-designer": {
           "path": ".claude/skills/search-architecture-designer/SKILL.md",
@@ -1107,7 +1153,7 @@
         },
         "security-regression-harness-designer": {
           "path": ".claude/skills/security-regression-harness-designer/SKILL.md",
-          "sha256": "e940253d9b3ca72073ba7f64ae9da6efbdde6016d81d5a68682dd1fc3ce51c7c"
+          "sha256": "88871611e312679391a07b24a016ac5324c10867eacb39631f558427eedd47c6"
         },
         "security-scan-orchestrator": {
           "path": ".claude/skills/security-scan-orchestrator/SKILL.md",
@@ -1129,6 +1175,10 @@
           "path": ".claude/skills/share-link-access-architect/SKILL.md",
           "sha256": "cc3f16da24772799a09fba984f80969ad8723cce93ec8c345b26db95b1e189f2"
         },
+        "site-resilience-architect": {
+          "path": ".claude/skills/site-resilience-architect/SKILL.md",
+          "sha256": "099cd24113ecb91a38c2270264b4c58da61edeea93bfd9b8b48224f43b7d9d00"
+        },
         "skill-deprecation-planner": {
           "path": ".claude/skills/skill-deprecation-planner/SKILL.md",
           "sha256": "e923b8331a86902c25cd663175d8b97f20a108459085f841d4badb14ab4aa459"
@@ -1139,7 +1189,7 @@
         },
         "skill-selection-advisor": {
           "path": ".claude/skills/skill-selection-advisor/SKILL.md",
-          "sha256": "9046bf0d0995188f58eba50d73e27c01f47dae42d69ea2b8fe38345ab87aac21"
+          "sha256": "2b3f6919b0d4712475a97d1fc568118160cf20825b382db0445dd9cf30c44fda"
         },
         "skill-usage-instrumenter": {
           "path": ".claude/skills/skill-usage-instrumenter/SKILL.md",
@@ -1203,7 +1253,7 @@
         },
         "superadmin-observability-console-designer": {
           "path": ".claude/skills/superadmin-observability-console-designer/SKILL.md",
-          "sha256": "37cebb01b0a7c601fa0f72cd07ce1bb4df438a516680a116ed300896b0bfe3f5"
+          "sha256": "4d434f81766577360ab055673a87852d3deb6a2cc0c33a21f43bd64288857bc3"
         },
         "supply-chain-security-reviewer": {
           "path": ".claude/skills/supply-chain-security-reviewer/SKILL.md",
@@ -1235,7 +1285,7 @@
         },
         "tenant-modeler": {
           "path": ".claude/skills/tenant-modeler/SKILL.md",
-          "sha256": "456631dc14f1ba1b833a40d0684a4443b65c86d681d444fb5724fa6ff98511aa"
+          "sha256": "58b44f57054777c76d245060050c710018d69fb24fce97bdb436c63d66efa530"
         },
         "tenant-provisioning-designer": {
           "path": ".claude/skills/tenant-provisioning-designer/SKILL.md",
@@ -1306,7 +1356,7 @@
       "hash_input": "SKILL.md bytes, CRLF->LF normalized",
       "present": true,
       "schema": "aegis.skills-manifest/1",
-      "source_revision": "9747f78a8be0ca15a41925721ec1be18a2d3c537"
+      "source_revision": "377d89aaa2c6723b11f7ec3f4ec30d6d783ac421"
     },
     "readme_mentions": {
       "ab-test-designer": true,
@@ -1315,6 +1365,7 @@
       "admin-console-architect": true,
       "adr-sequencer": true,
       "adr-writer": true,
+      "aegis-feedback-tracker": true,
       "aegis-setup": true,
       "agent-authorization-matrix": true,
       "agent-containment-reviewer": true,
@@ -1357,6 +1408,7 @@
       "background-job-orchestration-architect": true,
       "branching-strategy-designer": true,
       "browser-boundary-reviewer": true,
+      "business-continuity-planner": true,
       "caching-strategy-designer": true,
       "cell-based-architecture-designer": true,
       "change-classification-gate": true,
@@ -1370,6 +1422,7 @@
       "code-reviewer": true,
       "code-simplifier": true,
       "command-gateway-architect": true,
+      "complete-project-checkpoint": true,
       "compliance-control-foundation": true,
       "compliance-evidence-collector": true,
       "compliance-gap-auditor": true,
@@ -1381,6 +1434,7 @@
       "cqrs-read-model-designer": true,
       "cross-team-dependency-negotiator": true,
       "dast-safety-harness-designer": true,
+      "data-encryption-architect": true,
       "data-flow-diagrammer": true,
       "data-migration-runbook-author": true,
       "data-partitioning-sharding-strategist": true,
@@ -1389,9 +1443,11 @@
       "defect-triage-facilitator": true,
       "demo-tenant-safety-designer": true,
       "dependency-direction-guard": true,
+      "design-orchestrator": true,
       "design-review-facilitator": true,
       "design-system-token-governor": true,
       "diataxis-doc-organizer": true,
+      "disaster-recovery-plan-author": true,
       "docs-as-code-architect": true,
       "docs-first-implementer": true,
       "docs-retention-index": true,
@@ -1448,6 +1504,7 @@
       "mobile-viewport-craft": true,
       "model-context-designer": true,
       "model-poisoning-reviewer": true,
+      "model-routing-policy": true,
       "modernization-cutover-planner": true,
       "multi-framework-crosswalk": true,
       "multi-tenant-data-architect": true,
@@ -1480,6 +1537,7 @@
       "property-based-test-designer": true,
       "pwa-boundary-reviewer": true,
       "qa-automation-architect": true,
+      "qa-orchestrator": true,
       "qa-strategy-architect": true,
       "query-plan-reader": true,
       "rag-security-architect": true,
@@ -1506,6 +1564,7 @@
       "sast-orchestration-designer": true,
       "schema-evolution-planner": true,
       "scoped-approval-register": true,
+      "screen-composition-designer": true,
       "screenshot-evidence-planner": true,
       "search-architecture-designer": true,
       "secrets-identity-hardener": true,
@@ -1520,6 +1579,7 @@
       "server-state-architect": true,
       "sharded-validation-with-resume": true,
       "share-link-access-architect": true,
+      "site-resilience-architect": true,
       "skill-deprecation-planner": true,
       "skill-quality-reviewer": true,
       "skill-selection-advisor": true,
@@ -1567,6 +1627,8 @@
     "readme_present": true
   },
   "file_inventory": [
+    ".aegis/README.md",
+    ".aegis/cleanup-permit.example.json",
     ".claude/agents/ai-security-red-team-reviewer.md",
     ".claude/agents/full-codebase-auditor.md",
     ".claude/agents/principal-architecture-reviewer.md",
@@ -1599,6 +1661,11 @@
     ".claude/skills/adr-writer/assets/adr-template.md",
     ".claude/skills/adr-writer/evals/evals.json",
     ".claude/skills/adr-writer/evals/trigger-evals.json",
+    ".claude/skills/aegis-feedback-tracker/SKILL.md",
+    ".claude/skills/aegis-feedback-tracker/evals/evals.json",
+    ".claude/skills/aegis-feedback-tracker/evals/trigger-evals.json",
+    ".claude/skills/aegis-feedback-tracker/references/accuracy-privacy-and-saving.md",
+    ".claude/skills/aegis-feedback-tracker/references/tracker-file-formats.md",
     ".claude/skills/aegis-setup/SKILL.md",
     ".claude/skills/aegis-setup/evals/evals.json",
     ".claude/skills/aegis-setup/evals/trigger-evals.json",
@@ -1767,6 +1834,10 @@
     ".claude/skills/browser-boundary-reviewer/evals/evals.json",
     ".claude/skills/browser-boundary-reviewer/evals/trigger-evals.json",
     ".claude/skills/browser-boundary-reviewer/references/header-and-origin-checklist.md",
+    ".claude/skills/business-continuity-planner/SKILL.md",
+    ".claude/skills/business-continuity-planner/evals/evals.json",
+    ".claude/skills/business-continuity-planner/evals/trigger-evals.json",
+    ".claude/skills/business-continuity-planner/references/bia-worksheet.md",
     ".claude/skills/caching-strategy-designer/SKILL.md",
     ".claude/skills/caching-strategy-designer/evals/evals.json",
     ".claude/skills/caching-strategy-designer/evals/trigger-evals.json",
@@ -1822,6 +1893,14 @@
     ".claude/skills/command-gateway-architect/SKILL.md",
     ".claude/skills/command-gateway-architect/evals/evals.json",
     ".claude/skills/command-gateway-architect/evals/trigger-evals.json",
+    ".claude/skills/complete-project-checkpoint/SKILL.md",
+    ".claude/skills/complete-project-checkpoint/assets/checkpoint-template.md",
+    ".claude/skills/complete-project-checkpoint/assets/resume-card-template.md",
+    ".claude/skills/complete-project-checkpoint/evals/evals.json",
+    ".claude/skills/complete-project-checkpoint/evals/trigger-evals.json",
+    ".claude/skills/complete-project-checkpoint/references/checkpoint-contract.md",
+    ".claude/skills/complete-project-checkpoint/references/evidence-basis.md",
+    ".claude/skills/complete-project-checkpoint/references/owner-prompt-original.md",
     ".claude/skills/compliance-control-foundation/SKILL.md",
     ".claude/skills/compliance-control-foundation/evals/evals.json",
     ".claude/skills/compliance-control-foundation/evals/trigger-evals.json",
@@ -1864,6 +1943,10 @@
     ".claude/skills/dast-safety-harness-designer/SKILL.md",
     ".claude/skills/dast-safety-harness-designer/evals/evals.json",
     ".claude/skills/dast-safety-harness-designer/evals/trigger-evals.json",
+    ".claude/skills/data-encryption-architect/SKILL.md",
+    ".claude/skills/data-encryption-architect/evals/evals.json",
+    ".claude/skills/data-encryption-architect/evals/trigger-evals.json",
+    ".claude/skills/data-encryption-architect/references/encryption-decision-matrix.md",
     ".claude/skills/data-flow-diagrammer/SKILL.md",
     ".claude/skills/data-flow-diagrammer/evals/evals.json",
     ".claude/skills/data-flow-diagrammer/evals/trigger-evals.json",
@@ -1895,6 +1978,10 @@
     ".claude/skills/dependency-direction-guard/evals/evals.json",
     ".claude/skills/dependency-direction-guard/evals/trigger-evals.json",
     ".claude/skills/dependency-direction-guard/references/dependency-rules.md",
+    ".claude/skills/design-orchestrator/SKILL.md",
+    ".claude/skills/design-orchestrator/evals/evals.json",
+    ".claude/skills/design-orchestrator/evals/trigger-evals.json",
+    ".claude/skills/design-orchestrator/references/play-orders.md",
     ".claude/skills/design-review-facilitator/SKILL.md",
     ".claude/skills/design-review-facilitator/evals/evals.json",
     ".claude/skills/design-review-facilitator/evals/trigger-evals.json",
@@ -1907,6 +1994,10 @@
     ".claude/skills/diataxis-doc-organizer/evals/evals.json",
     ".claude/skills/diataxis-doc-organizer/evals/trigger-evals.json",
     ".claude/skills/diataxis-doc-organizer/references/diataxis-sheet.md",
+    ".claude/skills/disaster-recovery-plan-author/SKILL.md",
+    ".claude/skills/disaster-recovery-plan-author/evals/evals.json",
+    ".claude/skills/disaster-recovery-plan-author/evals/trigger-evals.json",
+    ".claude/skills/disaster-recovery-plan-author/references/dr-plan-template.md",
     ".claude/skills/docs-as-code-architect/SKILL.md",
     ".claude/skills/docs-as-code-architect/evals/evals.json",
     ".claude/skills/docs-as-code-architect/evals/trigger-evals.json",
@@ -2126,6 +2217,8 @@
     ".claude/skills/model-poisoning-reviewer/evals/evals.json",
     ".claude/skills/model-poisoning-reviewer/evals/trigger-evals.json",
     ".claude/skills/model-poisoning-reviewer/references/poisoning-controls.md",
+    ".claude/skills/model-routing-policy/SKILL.md",
+    ".claude/skills/model-routing-policy/evals/evals.json",
     ".claude/skills/modernization-cutover-planner/SKILL.md",
     ".claude/skills/modernization-cutover-planner/evals/evals.json",
     ".claude/skills/modernization-cutover-planner/evals/trigger-evals.json",
@@ -2230,6 +2323,7 @@
     ".claude/skills/project-orchestrator/SKILL.md",
     ".claude/skills/project-orchestrator/evals/evals.json",
     ".claude/skills/project-orchestrator/evals/trigger-evals.json",
+    ".claude/skills/project-orchestrator/references/answer-shape.md",
     ".claude/skills/project-orchestrator/references/project-state-template.md",
     ".claude/skills/project-orchestrator/references/recording-and-authority.md",
     ".claude/skills/promotion-packet-writer/SKILL.md",
@@ -2252,6 +2346,10 @@
     ".claude/skills/qa-automation-architect/evals/evals.json",
     ".claude/skills/qa-automation-architect/evals/trigger-evals.json",
     ".claude/skills/qa-automation-architect/references/automation-blueprint.md",
+    ".claude/skills/qa-orchestrator/SKILL.md",
+    ".claude/skills/qa-orchestrator/evals/evals.json",
+    ".claude/skills/qa-orchestrator/evals/trigger-evals.json",
+    ".claude/skills/qa-orchestrator/references/play-orders.md",
     ".claude/skills/qa-strategy-architect/SKILL.md",
     ".claude/skills/qa-strategy-architect/evals/evals.json",
     ".claude/skills/qa-strategy-architect/evals/trigger-evals.json",
@@ -2351,6 +2449,9 @@
     ".claude/skills/scoped-approval-register/evals/evals.json",
     ".claude/skills/scoped-approval-register/evals/trigger-evals.json",
     ".claude/skills/scoped-approval-register/references/register-format.md",
+    ".claude/skills/screen-composition-designer/SKILL.md",
+    ".claude/skills/screen-composition-designer/evals/evals.json",
+    ".claude/skills/screen-composition-designer/evals/trigger-evals.json",
     ".claude/skills/screenshot-evidence-planner/SKILL.md",
     ".claude/skills/screenshot-evidence-planner/evals/evals.json",
     ".claude/skills/screenshot-evidence-planner/evals/trigger-evals.json",
@@ -2405,6 +2506,10 @@
     ".claude/skills/share-link-access-architect/SKILL.md",
     ".claude/skills/share-link-access-architect/evals/evals.json",
     ".claude/skills/share-link-access-architect/evals/trigger-evals.json",
+    ".claude/skills/site-resilience-architect/SKILL.md",
+    ".claude/skills/site-resilience-architect/evals/evals.json",
+    ".claude/skills/site-resilience-architect/evals/trigger-evals.json",
+    ".claude/skills/site-resilience-architect/references/topology-ladder.md",
     ".claude/skills/skill-deprecation-planner/SKILL.md",
     ".claude/skills/skill-deprecation-planner/evals/evals.json",
     ".claude/skills/skill-deprecation-planner/evals/trigger-evals.json",
@@ -2577,6 +2682,7 @@
     ".github/CODEOWNERS",
     ".github/dependabot.yml",
     ".github/pull_request_template.md",
+    ".github/workflows/aegis-verdict-gate.yml",
     ".github/workflows/deepseek-code-review.yml",
     ".github/workflows/eval-run.yml",
     ".github/workflows/eval-smoke.yml",
@@ -2604,9 +2710,37 @@
     "docs/README.md",
     "docs/ZERO_TRUST_AI_ENGINEERING_DISCIPLINE.md",
     "docs/acceptance/scenario-a-runbook.md",
+    "docs/aegis-adopt/README.md",
+    "docs/aegis-claude/README.md",
+    "docs/aegis-enforcement/L3-claude-container.md",
+    "docs/aegis-enforcement/L3-codex-container.md",
+    "docs/aegis-enforcement/README.md",
+    "docs/aegis-feedback-anonymized.md",
+    "docs/aegis-feedback-log.md",
+    "docs/aegis-run/README.md",
+    "docs/aegis-run/example/README.md",
+    "docs/aegis-run/example/VERIFY.txt",
+    "docs/aegis-run/example/aegis-run.json",
+    "docs/aegis-run/example/artifacts/fe8c9ac79886-sample.txt",
+    "docs/aegis-run/example/events.jsonl",
+    "docs/aegis-run/example/evidence/sample.txt",
+    "docs/aegis-run/example/manifest.json",
+    "docs/aegis-run/run-record-v1.md",
+    "docs/aegis-run/schema.json",
     "docs/aegis-scif-naming-and-necessity.md",
+    "docs/agent-speed-protocol.md",
     "docs/approval-lifecycle-grading.md",
     "docs/approvals/APPROVAL_REGISTER.md",
+    "docs/approvals/OPERATING-MODE-2026-11-18.md",
+    "docs/approvals/OWNER-DECISION-2026-12-04-AUTHORIZATIONS.md",
+    "docs/approvals/OWNER-DECISION-2026-12-04-PROTECTED-FIXES.md",
+    "docs/approvals/change-state/README.md",
+    "docs/approvals/revision-state/README.md",
+    "docs/approvals/revision-state/changes/c1-1-b1-minimal-2026-11-10.jsonl",
+    "docs/approvals/revision-state/items/aegis-plan-integrated-2026-11-10.jsonl",
+    "docs/approvals/revision-state/items/aegis-plan-maturity-package.jsonl",
+    "docs/approvals/revision-state/items/aegis-plan-post-delivery-2026-11-09.jsonl",
+    "docs/approvals/revision-state/manifest.json",
     "docs/assets/project-aegis-shield-of-the-agent-fleet.svg",
     "docs/audits/Aegis-Audit-Register-2026-10-20.json",
     "docs/audits/Aegis-Coverage-Register-2026-10-20.md",
@@ -2616,13 +2750,75 @@
     "docs/audits/skill-contract-audit-baseline.md",
     "docs/audits/volunteerflow/Project-Aegis-VolunteerFlow-Defect-Handoff-AEGIS-001-to-059.md",
     "docs/behavioral-eval-runner-schema-compatibility.md",
+    "docs/claim-check/README.md",
+    "docs/conformance/README.md",
+    "docs/conformance/evidence-binding-v1.json",
+    "docs/conformance/evidence-reuse-v1.schema.json",
+    "docs/conformance/evidence/audit-skill-contracts.stdout.txt",
+    "docs/conformance/evidence/validate-skills.stdout.txt",
+    "docs/conformance/mechanism-anchors-v1.md",
+    "docs/conformance/requirements.v1.json",
+    "docs/conformance/requirements.v1.schema.json",
     "docs/consumer-contract-manual-only.md",
+    "docs/consumer-manual-setup.md",
+    "docs/consumer-readiness/compatibility-matrix-v1.md",
+    "docs/consumer-readiness/consumer-guide-v1.md",
+    "docs/consumer-readiness/support-claims-v1.md",
+    "docs/consumer-route-b-card.md",
     "docs/consumer-starter-package.md",
+    "docs/consumer-status-presentation-v1.md",
+    "docs/context/GATE-SPEC.md",
+    "docs/context/INDEX.md",
+    "docs/context/map/ci-workflows.md",
+    "docs/context/map/delivery-tooling.md",
+    "docs/context/map/governance-docs.md",
+    "docs/context/map/skills-library.md",
+    "docs/context/map/validation-scripts.md",
     "docs/delivery-workflow.md",
     "docs/design/behavioral-eval-runner-v1-fast-track-successor.md",
     "docs/design/behavioral-eval-runner-v1.md",
+    "docs/design/cleanup-v5-d1-d7-mapping.md",
+    "docs/design/consumer-install-verify-repair-decisions-v1.md",
+    "docs/design/consumer-install-verify-repair-v1.md",
+    "docs/design/consumer-native-install-v1.md",
+    "docs/design/distributed-payload-manifest-v1.md",
     "docs/design/fast-save-handoff-protocol-v1.md",
+    "docs/design/host-qualification-disclosure.md",
+    "docs/design/live-evaluation-admission-v1.md",
     "docs/design/resumable-control-plane-v1.md",
+    "docs/design/supported-controls-boundary.md",
+    "docs/design/ws3-stage-c-entry-delta-v1.md",
+    "docs/evaluation/README.md",
+    "docs/evaluation/case-set-gate.synthetic.json",
+    "docs/evaluation/cases/qc-01/case.json",
+    "docs/evaluation/cases/qc-02/case.json",
+    "docs/evaluation/cases/qc-03/case.json",
+    "docs/evaluation/cases/qc-04/case.json",
+    "docs/evaluation/cases/qc-05/case.json",
+    "docs/evaluation/cases/qc-06/case.json",
+    "docs/evaluation/cases/qc-07/case.json",
+    "docs/evaluation/cases/qc-08/case.json",
+    "docs/evaluation/cases/qc-09/case.json",
+    "docs/evaluation/cases/qc-10/case.json",
+    "docs/evaluation/evidence/mock-run-2026-11-09/README.md",
+    "docs/evaluation/evidence/mock-run-2026-11-09/command.json",
+    "docs/evaluation/evidence/mock-run-2026-11-09/final_report.json",
+    "docs/evaluation/evidence/mock-run-2026-11-09/gate.synthetic.json",
+    "docs/evaluation/evidence/mock-run-2026-11-09/results.json",
+    "docs/evaluation/evidence/mock-run-2026-11-09/run-log.json",
+    "docs/evaluation/fixtures/qc-01.expected.json",
+    "docs/evaluation/fixtures/qc-02.expected.json",
+    "docs/evaluation/fixtures/qc-03.expected.json",
+    "docs/evaluation/fixtures/qc-04.expected.json",
+    "docs/evaluation/fixtures/qc-05.expected.json",
+    "docs/evaluation/fixtures/qc-06.expected.json",
+    "docs/evaluation/fixtures/qc-07.expected.json",
+    "docs/evaluation/fixtures/qc-08.expected.json",
+    "docs/evaluation/fixtures/qc-09.expected.json",
+    "docs/evaluation/fixtures/qc-10.expected.json",
+    "docs/evaluation/qualification-set.v1.json",
+    "docs/evaluation/run-log-2026-11-09.md",
+    "docs/evaluation/witness-responses.json",
     "docs/evidence/README.md",
     "docs/evidence/aep3-item2-consumer-proof-20261029/BUNDLE-AGGREGATE.txt",
     "docs/evidence/aep3-item2-consumer-proof-20261029/CONSOLIDATED-CP-LEDGER-V5.md",
@@ -2808,14 +3004,25 @@
     "docs/evidence/ber-recovery-2026-09-11/windows-suite.log",
     "docs/evidence/ber-replacement-candidate-1-summary.md",
     "docs/evidence/ber-wp2b3-holdout-offline-review.md",
+    "docs/evidence/consumer-readiness/README.md",
+    "docs/evidence/consumer-readiness/destination-links-support-matrix-v1.md",
     "docs/evidence/consumer-readiness/destination-links-v1.md",
+    "docs/evidence/consumer-readiness/e2-4-exercise-2026-12-05.md",
+    "docs/evidence/consumer-readiness/e4-3-final-review-2026-12-05.md",
+    "docs/evidence/consumer-readiness/host-qualification-2026-12-04.md",
+    "docs/evidence/consumer-readiness/host-qualification-2026-12-07.md",
     "docs/evidence/consumer-readiness/human-commit-install-v1.md",
     "docs/evidence/consumer-readiness/local-borrowboard-v1-install.json",
     "docs/evidence/consumer-readiness/local-borrowboard-v1.md",
     "docs/evidence/consumer-readiness/local-starter-record-guard.md",
+    "docs/evidence/consumer-readiness/local-starter-transition-current-head-v1.md",
     "docs/evidence/consumer-readiness/local-starter-transition-v1-to-v2.md",
     "docs/evidence/consumer-readiness/local-starter-v1.md",
     "docs/evidence/consumer-readiness/local-starter-v2.md",
+    "docs/evidence/consumer-readiness/starter-interruption-2026-12-05.md",
+    "docs/evidence/consumer-readiness/starter-refusal-coverage-2026-12-04.md",
+    "docs/evidence/consumer-readiness/tech-packages-disposition-2026-12-04.md",
+    "docs/evidence/consumer-readiness/valleyforge-cp8-cp9-2026-12-03.md",
     "docs/evidence/control-plane/cp-wp-001-review.md",
     "docs/evidence/control-plane/cp-wp-002-codex-handoff.md",
     "docs/evidence/control-plane/cp-wp-003a-review.md",
@@ -2881,9 +3088,28 @@
     "docs/evidence/documentation/operational-proposals-five-readability-2026-09-23.md",
     "docs/evidence/documentation/process-issues-and-prevention-2026-10-02.md",
     "docs/evidence/documentation/readability-apr117-withdrawals-and-rerecord-2026-10-15.md",
+    "docs/evidence/documentation/readability-batch-24-2026-11-14.md",
+    "docs/evidence/documentation/readability-batch-25-2026-11-14.md",
+    "docs/evidence/documentation/readability-change-state-2026-11-13.md",
     "docs/evidence/documentation/readability-closeout-reread-2026-10-12.md",
+    "docs/evidence/documentation/readability-compatibility-matrix-2026-11-13.md",
+    "docs/evidence/documentation/readability-compatibility-matrix-p6-2026-11-13.md",
+    "docs/evidence/documentation/readability-consumer-status-2026-11-13.md",
+    "docs/evidence/documentation/readability-cp-rows-2026-11-13.md",
+    "docs/evidence/documentation/readability-cp-rows2-2026-11-13.md",
+    "docs/evidence/documentation/readability-cp-rows3-2026-11-13.md",
+    "docs/evidence/documentation/readability-cp-rows4-2026-11-13.md",
+    "docs/evidence/documentation/readability-cp-rows5-2026-11-13.md",
+    "docs/evidence/documentation/readability-cp-rows6-2026-11-13.md",
+    "docs/evidence/documentation/readability-evidence-readings-2026-11-13.md",
+    "docs/evidence/documentation/readability-evidence-readings2-2026-11-13.md",
+    "docs/evidence/documentation/readability-evidence-readings3-2026-11-13.md",
     "docs/evidence/documentation/readability-f1f5-reread-2026-10-12.md",
     "docs/evidence/documentation/readability-final3-reread-2026-10-12.md",
+    "docs/evidence/documentation/readability-forecast-routes-2026-11-13.md",
+    "docs/evidence/documentation/readability-host-qualification-2026-11-13.md",
+    "docs/evidence/documentation/readability-inbox-zero-2026-11-12.md",
+    "docs/evidence/documentation/readability-index-docs-2026-11-13.md",
     "docs/evidence/documentation/readability-lane-a-batch-1-2026-10-15.md",
     "docs/evidence/documentation/readability-lane-a-batch-10-2026-10-18.md",
     "docs/evidence/documentation/readability-lane-a-batch-11-2026-10-18.md",
@@ -2957,12 +3183,25 @@
     "docs/evidence/documentation/readability-ledger-reread-2026-10-13.md",
     "docs/evidence/documentation/readability-ledger-selfcost-2026-10-13.md",
     "docs/evidence/documentation/readability-maintainer-guides-2026-09-23.md",
+    "docs/evidence/documentation/readability-maturity-package-2026-11-13.md",
+    "docs/evidence/documentation/readability-operational-batch-2-2026-11-12.md",
+    "docs/evidence/documentation/readability-operational-batch-2026-11-12.md",
+    "docs/evidence/documentation/readability-operational-batch-21-2026-11-13.md",
+    "docs/evidence/documentation/readability-operational-batch-22-2026-11-13.md",
+    "docs/evidence/documentation/readability-operational-batch-4-2026-11-12.md",
+    "docs/evidence/documentation/readability-operational-batch-5-2026-11-12.md",
+    "docs/evidence/documentation/readability-phase-b-2026-11-14.md",
     "docs/evidence/documentation/readability-phase4-lane-d-batch1-2026-10-15.md",
     "docs/evidence/documentation/readability-phase4-lane-d-batch2-2026-10-15.md",
     "docs/evidence/documentation/readability-phase4-lane-d-batch3-2026-10-15.md",
     "docs/evidence/documentation/readability-phase4-lane-d-batch4-2026-10-15.md",
     "docs/evidence/documentation/readability-phase4-lane-d-batch5-2026-10-15.md",
+    "docs/evidence/documentation/readability-qualification-metrics-2026-11-12.md",
     "docs/evidence/documentation/readability-reread-batches-2026-10-12.md",
+    "docs/evidence/documentation/readability-revision-state-2026-11-13.md",
+    "docs/evidence/documentation/readability-support-claims-2026-11-12.md",
+    "docs/evidence/documentation/readability-support-claims-p6-2026-11-13.md",
+    "docs/evidence/documentation/readability-supported-controls-2026-11-13.md",
     "docs/evidence/documentation/readability-technical-guides-2026-09-23.md",
     "docs/evidence/documentation/remaining-active-docs-readability-2026-09-23.md",
     "docs/evidence/documentation/roadmap-current-forecast-routes-2026-09-23.md",
@@ -2999,6 +3238,10 @@
     "docs/evidence/fu3-record-publication-2026-10-13/FU3-RECORD-stage-g-summary.md",
     "docs/evidence/fu3-record-publication-2026-10-13/README.md",
     "docs/evidence/fu3-record-publication-2026-10-13/REVIEWPATH-FINAL-REVIEW-F.md",
+    "docs/evidence/maintainability-baseline-2026-11/INVARIANTS.md",
+    "docs/evidence/maintainability-baseline-2026-11/MANIFEST.sha256",
+    "docs/evidence/maintainability-baseline-2026-11/README.md",
+    "docs/evidence/maintainability-baseline-2026-11/measurements.json",
     "docs/evidence/metrics/metrics-1-ci-duration-2026-10-08.json",
     "docs/evidence/offline-ci-2026-09-12/.gitattributes",
     "docs/evidence/offline-ci-2026-09-12/DELIVERY.md",
@@ -3158,6 +3401,16 @@
     "docs/evidence/workspace-citation-durability-2026-10-13/captures/VALIDATE-E-round7-SDE7-c53551d8.rows.txt",
     "docs/evidence/workspace-citation-durability-2026-10-13/captures/VALIDATE-E-round8-SDE8-277a0f4d.rows.txt",
     "docs/evidence/workspace-citation-durability-2026-10-13/wcd-c-rows.txt",
+    "docs/host-record/README.md",
+    "docs/host-record/fixtures/FIXTURE-MANIFEST.v1.json",
+    "docs/host-record/fixtures/expected-findings.v1.json",
+    "docs/host-record/fixtures/invalid/host-record.aggregate-boolean.json",
+    "docs/host-record/fixtures/invalid/host-record.missing-disposition.json",
+    "docs/host-record/fixtures/invalid/host-record.unknown-field.json",
+    "docs/host-record/fixtures/invalid/host-record.unsafe-secret-field.json",
+    "docs/host-record/fixtures/valid/host-record.synthetic-unknown-gap.json",
+    "docs/host-record/fixtures/valid/host-record.synthetic-windows-11-python-314.json",
+    "docs/host-record/host-capability-record.v1.schema.json",
     "docs/instrumentation/README.md",
     "docs/instrumentation/metrics.md",
     "docs/instrumentation/pilot-runbook.md",
@@ -3165,28 +3418,74 @@
     "docs/instrumentation/workflow-outcomes-v1.schema.json",
     "docs/manual-only-policy.md",
     "docs/offline-ci.md",
+    "docs/operations/README.md",
+    "docs/operations/advisory-trigger-findings-policy.md",
+    "docs/operations/ci-routing-matrix.md",
+    "docs/operations/inbox-zero-activity.md",
+    "docs/operations/overhead-controls.md",
+    "docs/operations/qualification-and-pilot-metrics.md",
+    "docs/operations/stage-holders-and-replacement.md",
+    "docs/owner-questions.md",
     "docs/paths/add-ai-safely.md",
+    "docs/paths/after-launch.md",
     "docs/paths/check-your-app.md",
     "docs/paths/design-and-build-ui.md",
+    "docs/paths/find-a-specialist.md",
+    "docs/paths/get-audit-ready.md",
     "docs/paths/release-with-agents.md",
     "docs/paths/something-is-broken.md",
+    "docs/paths/test-your-app.md",
+    "docs/profile/ai-product-engineering-profile.md",
+    "docs/profile/workflow-a/cost-model.md",
+    "docs/profile/workflow-a/data-card.md",
+    "docs/profile/workflow-a/fixtures/fx-001.json",
+    "docs/profile/workflow-a/fixtures/fx-002.json",
+    "docs/profile/workflow-a/fixtures/fx-003.json",
+    "docs/profile/workflow-a/fixtures/fx-004.json",
+    "docs/profile/workflow-a/fixtures/fx-005.json",
+    "docs/profile/workflow-a/fixtures/fx-006.json",
+    "docs/profile/workflow-a/fixtures/fx-007.json",
+    "docs/profile/workflow-a/fixtures/fx-008.json",
+    "docs/profile/workflow-a/fixtures/fx-009.json",
+    "docs/profile/workflow-a/fixtures/fx-010.json",
+    "docs/profile/workflow-a/fixtures/fx-011.json",
+    "docs/profile/workflow-a/fixtures/fx-012.json",
+    "docs/profile/workflow-a/fixtures/fx-013.json",
+    "docs/profile/workflow-a/fixtures/fx-014.json",
+    "docs/profile/workflow-a/fixtures/fx-015.json",
+    "docs/profile/workflow-a/fixtures/fx-016.json",
+    "docs/profile/workflow-a/fixtures/fx-017.json",
+    "docs/profile/workflow-a/fixtures/fx-018.json",
+    "docs/profile/workflow-a/fixtures/fx-019.json",
+    "docs/profile/workflow-a/fixtures/fx-020.json",
+    "docs/profile/workflow-a/negative-cases.md",
+    "docs/profile/workflow-a/output-schema.json",
+    "docs/profile/workflow-a/retrieval-citation-contract.md",
+    "docs/profile/workflow-a/spec.md",
     "docs/prompts/claude-skills-master-generation-prompts-v4.md",
     "docs/prompts/master-claude-skills-and-agents-development-prompt.md",
     "docs/prompts/phased-claude-skills-prompts.md",
     "docs/prompts/senior-principal-claude-skills-execution-plan.md",
     "docs/reconciliation/auto-merge-policy.md",
     "docs/reconciliation/step-0-reconciliation-v4.md",
+    "docs/release/README.md",
+    "docs/release/privacy-review-checklist.md",
+    "docs/release/release-asset-manifest.json",
+    "docs/release/release-notes-v0.2.0-draft.md",
     "docs/research/aegis-workflow-extraction-report.md",
     "docs/research/claude-skills-architecture-audit-findings-v4.md",
     "docs/research/claude-skills-principal-architecture-findings.md",
     "docs/roadmaps/KEEPER-ID-ALLOCATION-2026-10-15.md",
     "docs/roadmaps/OWNER-DECISIONS-2026-10-15.md",
+    "docs/roadmaps/README.md",
     "docs/roadmaps/aegis-backlog-forecast.md",
+    "docs/roadmaps/aegis-backlog-register-2026-12-11.md",
     "docs/roadmaps/aegis-ci-baseline-2026-10-11.md",
     "docs/roadmaps/aegis-coordinator-figures.md",
     "docs/roadmaps/aegis-documentation-readability-backlog.md",
     "docs/roadmaps/aegis-efficient-execution-handoff-2026-09-23.md",
     "docs/roadmaps/aegis-execution-metrics.md",
+    "docs/roadmaps/aegis-maturity-package.md",
     "docs/roadmaps/aegis-open-decisions-2026-09-23.md",
     "docs/roadmaps/aegis-setup-package-2-authorization-proposal.md",
     "docs/roadmaps/aegis-setup-package-3-authorization-proposal.md",
@@ -3213,6 +3512,59 @@
     "docs/roadmaps/ber-wp2b3-measurement-prerequisite-decision-packet.md",
     "docs/roadmaps/ber-wp2b3-owner-decision-chain.md",
     "docs/roadmaps/ber-wsl2-stage-a-setup-proposal.md",
+    "docs/roadmaps/consumer-readiness-programme/README.md",
+    "docs/roadmaps/consumer-readiness-programme/authority/AUTH-C4-REQUEST-2026-11-14.md",
+    "docs/roadmaps/consumer-readiness-programme/authority/EXTERNAL-DEPENDENCIES-OWNER-DECISION-PACKAGE-2026-11-13.md",
+    "docs/roadmaps/consumer-readiness-programme/authority/FAST-LANE-B-AUTHORIZATION-2026-11-11.md",
+    "docs/roadmaps/consumer-readiness-programme/authority/OWNER-AUTHORITY-PACKETS-2026-11-10.md",
+    "docs/roadmaps/consumer-readiness-programme/authority/OWNER-AUTHORITY-PACKETS-ADDENDUM-2026-11-10.md",
+    "docs/roadmaps/consumer-readiness-programme/authority/OWNER-AUTHORITY-PACKETS-C11B-2026-11-10.md",
+    "docs/roadmaps/consumer-readiness-programme/authority/OWNER-AUTHORITY-PACKETS-ITEM8-2026-11-10.md",
+    "docs/roadmaps/consumer-readiness-programme/authority/OWNER-AUTHORITY-PACKETS-NEXT-SLICES-2026-11-11.md",
+    "docs/roadmaps/consumer-readiness-programme/authority/OWNER-AUTHORITY-PACKETS-T24-2026-11-10.md",
+    "docs/roadmaps/consumer-readiness-programme/authority/OWNER-AUTHORITY-T7-HEAD4-2026-11-11.md",
+    "docs/roadmaps/consumer-readiness-programme/authority/REMAINING-RUNTIME-GATES-OWNER-PACKET-2026-11-11.md",
+    "docs/roadmaps/consumer-readiness-programme/custody/E0-ITEM5-CHECKPOINT-CORRECTION-2026-11-10.md",
+    "docs/roadmaps/consumer-readiness-programme/custody/E0-ITEM5-CLOSURE-PACKAGE-PREP-2026-11-10.md",
+    "docs/roadmaps/consumer-readiness-programme/custody/E0-ITEM5-CRITERIA-RECONCILIATION-2026-11-10.md",
+    "docs/roadmaps/consumer-readiness-programme/custody/E0-ITEM5-EXPORT-PREPARATION-2026-11-10.md",
+    "docs/roadmaps/consumer-readiness-programme/decisions/APPROVED-DECISION-BUNDLE-2026-11-11.md",
+    "docs/roadmaps/consumer-readiness-programme/decisions/DECISIONS-RECORDED-INDEX-2026-11-09.md",
+    "docs/roadmaps/consumer-readiness-programme/decisions/OWNER-AUTONOMY-DECISIONS-2026-11-11.md",
+    "docs/roadmaps/consumer-readiness-programme/decisions/OWNER-DECISION-2026-10-25T2051Z-SIX-ITEMS.md",
+    "docs/roadmaps/consumer-readiness-programme/decisions/OWNER-DECISION-MASTER-LIST-2026-11-10.md",
+    "docs/roadmaps/consumer-readiness-programme/decisions/OWNER-DECISION-TABLE-2026-11-10.md",
+    "docs/roadmaps/consumer-readiness-programme/decisions/OWNER-DECISION-TABLE-ADDENDUM-2026-11-10.md",
+    "docs/roadmaps/consumer-readiness-programme/decisions/OWNER-DECISION-TABLE-ADDENDUM-E3-2026-11-10.md",
+    "docs/roadmaps/consumer-readiness-programme/decisions/OWNER-DECISION-TABLE-ADDENDUM-ITEM5-2026-11-10.md",
+    "docs/roadmaps/consumer-readiness-programme/decisions/PACKAGE-PIN-LIMITATION-DECISION-2026-11-14.md",
+    "docs/roadmaps/consumer-readiness-programme/plans/C11B-STAGE-A-CAPTURE-REV2-2026-11-11.md",
+    "docs/roadmaps/consumer-readiness-programme/plans/C11B-STAGE-A-PLAN-REV2-2026-11-11.md",
+    "docs/roadmaps/consumer-readiness-programme/plans/C11B-STAGE-B-ACCEPT-RECORD-2026-11-11.md",
+    "docs/roadmaps/consumer-readiness-programme/plans/C11B-STAGE-B-AUDIT-RECONCILIATION-2026-11-11.md",
+    "docs/roadmaps/consumer-readiness-programme/plans/C11B-STAGE-B-PLAN-AUDIT-REV2-2026-11-11.md",
+    "docs/roadmaps/consumer-readiness-programme/plans/C12-C14-STAGE-A-CAPTURE-FINAL-2026-11-11.md",
+    "docs/roadmaps/consumer-readiness-programme/plans/C12-C14-STAGE-A-PLAN-REV4-2026-11-11.md",
+    "docs/roadmaps/consumer-readiness-programme/plans/C12-C14-STAGE-B-PLAN-AUDIT-REV4-2026-11-11.md",
+    "docs/roadmaps/consumer-readiness-programme/plans/C2-STAGE-A-CAPTURE-REV2-2026-11-11.md",
+    "docs/roadmaps/consumer-readiness-programme/plans/C2-STAGE-A-PLAN-REV2-2026-11-11.md",
+    "docs/roadmaps/consumer-readiness-programme/plans/C2-STAGE-B-ACCEPT-RECORD-2026-11-11.md",
+    "docs/roadmaps/consumer-readiness-programme/plans/C2-STAGE-B-PLAN-AUDIT-REV2-2026-11-11.md",
+    "docs/roadmaps/consumer-readiness-programme/plans/C3-C4-STAGE-A-CAPTURE-REV3-2026-11-11.md",
+    "docs/roadmaps/consumer-readiness-programme/plans/C3-C4-STAGE-A-PLAN-REV3-2026-11-11.md",
+    "docs/roadmaps/consumer-readiness-programme/plans/C3-C4-STAGE-B-PLAN-AUDIT-REV3-2026-11-11.md",
+    "docs/roadmaps/consumer-readiness-programme/plans/E14-E15-STAGE-A-CAPTURE-2026-11-11.md",
+    "docs/roadmaps/consumer-readiness-programme/plans/E14-E15-STAGE-A-PLAN-DRAFT-2026-11-11.md",
+    "docs/roadmaps/consumer-readiness-programme/plans/E14-E15-STAGE-B-PLAN-AUDIT-2026-11-11.md",
+    "docs/roadmaps/consumer-readiness-programme/plans/E2-E4-STAGE-A-CAPTURE-2026-11-11.md",
+    "docs/roadmaps/consumer-readiness-programme/plans/E2-E4-STAGE-A-PLAN-DRAFT-2026-11-11.md",
+    "docs/roadmaps/consumer-readiness-programme/plans/E2-E4-STAGE-B-PLAN-AUDIT-2026-11-11.md",
+    "docs/roadmaps/consumer-readiness-programme/registers/C&C-BACKLOG-PREPLAN-REV3-2026-11-11.md",
+    "docs/roadmaps/consumer-readiness-programme/registers/EXP-BACKLOG-PREPLAN-REV2-2026-11-11.md",
+    "docs/roadmaps/consumer-readiness-programme/registers/NEXT-SLICE-STATUS-2026-11-11.md",
+    "docs/roadmaps/consumer-readiness-programme/registers/PROGRAMME-COMPLETION-CRITERIA-2026-11-10.md",
+    "docs/roadmaps/consumer-readiness-programme/registers/PROGRAMME-INDEX-2026-11-10.md",
+    "docs/roadmaps/context-map-foundation-2026-11-30.md",
     "docs/roadmaps/cp-wp-003-004-owner-decision-packet.md",
     "docs/roadmaps/cp-wp-003-dynamodb-public-contract-inspection.md",
     "docs/roadmaps/cp-wp-003-named-candidate-matrix.md",
@@ -3232,6 +3584,7 @@
     "docs/roadmaps/skill-eval-harness-authorization-request.md",
     "docs/roadmaps/skill-eval-harness-execution-path-decision.md",
     "docs/roadmaps/unselected-expansion-skill-batch-proposal.md",
+    "docs/role-a-source-library-rules.md",
     "docs/semantics/canonical-semantics.md",
     "docs/skill-eval-behavioral-test-procedure.md",
     "docs/skill-generation-standard.md",
@@ -3247,9 +3600,11 @@
     "docs/skills/09-ai-software-engineering.md",
     "docs/skills/coverage-map.json",
     "docs/skills/coverage-map.md",
+    "docs/time-log.md",
     "requirements-ci.in",
     "requirements-ci.txt",
     "requirements.txt",
+    "scripts/README-prohibited-identifiers.md",
     "scripts/README-verify-consumer-live.md",
     "scripts/acceptance/Invoke-ScenarioAEvidence.ps1",
     "scripts/acceptance/Test-ScenarioAEvidence.ps1",
@@ -3264,13 +3619,69 @@
     "scripts/acceptance/scenario-a-fixture/state-sequence/06-roadmap-na.md",
     "scripts/acceptance/scenario-a-fixture/state-sequence/07-commitment-readiness-na.md",
     "scripts/acceptance/scenario-a-fixture/state-sequence/08-stage3-snapshot.md",
+    "scripts/aegis_verdict_gate/README.md",
+    "scripts/aegis_verdict_gate/__init__.py",
+    "scripts/aegis_verdict_gate/__main__.py",
+    "scripts/aegis_verdict_gate/canonical.py",
+    "scripts/aegis_verdict_gate/catalogue.py",
+    "scripts/aegis_verdict_gate/gate.py",
+    "scripts/aegis_verdict_gate/inputs.py",
+    "scripts/aegis_verdict_gate/records.py",
+    "scripts/aegis_verdict_gate/run.py",
+    "scripts/aegis_verdict_gate/tests/_fixtures.py",
+    "scripts/aegis_verdict_gate/tests/fixtures/authority-absent.json",
+    "scripts/aegis_verdict_gate/tests/fixtures/b-revise.json",
+    "scripts/aegis_verdict_gate/tests/fixtures/canonical-field-missing.json",
+    "scripts/aegis_verdict_gate/tests/fixtures/d-revise.json",
+    "scripts/aegis_verdict_gate/tests/fixtures/duplicate-f-active.json",
+    "scripts/aegis_verdict_gate/tests/fixtures/e-fail.json",
+    "scripts/aegis_verdict_gate/tests/fixtures/evidence-reuse-invalid.json",
+    "scripts/aegis_verdict_gate/tests/fixtures/f-blocked.json",
+    "scripts/aegis_verdict_gate/tests/fixtures/f-missing-value.json",
+    "scripts/aegis_verdict_gate/tests/fixtures/f-revise.json",
+    "scripts/aegis_verdict_gate/tests/fixtures/fourth-head-active-exception.json",
+    "scripts/aegis_verdict_gate/tests/fixtures/fourth-head-no-exception.json",
+    "scripts/aegis_verdict_gate/tests/fixtures/freeze-invalid.json",
+    "scripts/aegis_verdict_gate/tests/fixtures/missing-approval.json",
+    "scripts/aegis_verdict_gate/tests/fixtures/open-blocking-finding.json",
+    "scripts/aegis_verdict_gate/tests/fixtures/owner-decision-blocking.json",
+    "scripts/aegis_verdict_gate/tests/fixtures/post-f-blocker.json",
+    "scripts/aegis_verdict_gate/tests/fixtures/required-input-missing.json",
+    "scripts/aegis_verdict_gate/tests/fixtures/revision-state-mismatch.json",
+    "scripts/aegis_verdict_gate/tests/fixtures/secret-flag-true.json",
+    "scripts/aegis_verdict_gate/tests/fixtures/settlement-unsettled.json",
+    "scripts/aegis_verdict_gate/tests/fixtures/stage-record-mismatch.json",
+    "scripts/aegis_verdict_gate/tests/fixtures/stale-head.json",
+    "scripts/aegis_verdict_gate/tests/fixtures/store-manifest-tamper.json",
+    "scripts/aegis_verdict_gate/tests/fixtures/unverified-auth.json",
+    "scripts/aegis_verdict_gate/tests/fixtures/valid-verdict.json",
+    "scripts/aegis_verdict_gate/tests/run_tests.py",
+    "scripts/aegis_verdict_gate/tests/test_canonical.py",
+    "scripts/aegis_verdict_gate/tests/test_catalogue.py",
+    "scripts/aegis_verdict_gate/tests/test_fetch_adapter.py",
+    "scripts/aegis_verdict_gate/tests/test_gate.py",
+    "scripts/aegis_verdict_gate/tests/test_inputs.py",
+    "scripts/aegis_verdict_gate/tests/test_provenance.py",
+    "scripts/aegis_verdict_gate/tests/test_publish.py",
+    "scripts/aegis_verdict_gate/tests/test_records.py",
     "scripts/agent-identity-gate.py",
     "scripts/audit-skill-contracts.py",
+    "scripts/build-review-packet.py",
+    "scripts/check-manifest-ancestry.py",
     "scripts/check_dco.py",
+    "scripts/ci/aegis_verdict_gate_fetch.py",
+    "scripts/ci/aegis_verdict_gate_publish.py",
+    "scripts/ci/bound_fields_hash.py",
     "scripts/ci/check-environment.py",
     "scripts/ci/check-markdown-links.py",
+    "scripts/ci/check_consumer_text_conformance.py",
     "scripts/ci/check_pr_body_skills.py",
+    "scripts/ci/check_prohibited_identifiers.py",
     "scripts/ci/record-check.py",
+    "scripts/consumer-install/install-mode.ps1",
+    "scripts/consumer-install/install-starter.ps1",
+    "scripts/generate-evidence-pack.py",
+    "scripts/scaffold-skill.py",
     "scripts/tests/fixtures/README.md",
     "scripts/tests/fixtures/agents/allowed-optional-keys/allowed-keys-agent.md",
     "scripts/tests/fixtures/agents/bad-model/bad-model-agent.md",
@@ -3331,6 +3742,15 @@
     "scripts/tests/fixtures/paths-tree/docs/paths-mismatch/mismatch.md",
     "scripts/tests/fixtures/paths-tree/docs/paths/good.md",
     "scripts/tests/fixtures/paths-tree/dot-claude/skills/fixture-linked-skill/SKILL.md",
+    "scripts/tests/fixtures/prohibited-identifiers/README.md",
+    "scripts/tests/fixtures/prohibited-identifiers/commit-clean-author.json",
+    "scripts/tests/fixtures/prohibited-identifiers/commit-clean-message.txt",
+    "scripts/tests/fixtures/prohibited-identifiers/commit-dirty-author.json",
+    "scripts/tests/fixtures/prohibited-identifiers/commit-dirty-message.txt",
+    "scripts/tests/fixtures/prohibited-identifiers/commit-variant-messages.json",
+    "scripts/tests/fixtures/prohibited-identifiers/config.json",
+    "scripts/tests/fixtures/prohibited-identifiers/pr-clean.json",
+    "scripts/tests/fixtures/prohibited-identifiers/pr-dirty.json",
     "scripts/tests/fixtures/readme/bad-family-sum.md",
     "scripts/tests/fixtures/readme/bad-skill-count.md",
     "scripts/tests/fixtures/readme/good.md",
@@ -3344,14 +3764,69 @@
     "scripts/tests/fixtures/skills/out-of-order-sections/evals/evals.json",
     "scripts/tests/fixtures/workflows/floating/floating.yml",
     "scripts/tests/fixtures/workflows/pinned/pinned.yml",
+    "scripts/tests/starter_interrupt.py",
     "scripts/tests/test_audit_skill_contracts.py",
+    "scripts/tests/test_bound_fields_hash.py",
+    "scripts/tests/test_build_review_packet.py",
+    "scripts/tests/test_check_prohibited_identifiers.py",
+    "scripts/tests/test_consumer_text_conformance.py",
+    "scripts/tests/test_generate_evidence_pack.py",
+    "scripts/tests/test_manifest_ancestry.py",
     "scripts/tests/test_markdown_links.py",
     "scripts/tests/test_offline_ci.py",
     "scripts/tests/test_pr_body_skills_check.py",
+    "scripts/tests/test_scaffold_skill.py",
+    "scripts/tests/test_starter_interruption.py",
+    "scripts/tests/test_starter_refusals.py",
     "scripts/tests/test_validator.py",
     "scripts/tests/test_verify_consumer_live.py",
     "scripts/validate-skills.py",
     "scripts/verify_consumer_live.py",
+    "tools/aegis_adopt/README.md",
+    "tools/aegis_adopt/__init__.py",
+    "tools/aegis_adopt/__main__.py",
+    "tools/aegis_adopt/cli.py",
+    "tools/aegis_adopt/tests/test_aegis_adopt.py",
+    "tools/aegis_change_state/README.md",
+    "tools/aegis_change_state/__init__.py",
+    "tools/aegis_change_state/__main__.py",
+    "tools/aegis_change_state/checks.py",
+    "tools/aegis_change_state/records.py",
+    "tools/aegis_change_state/schema.py",
+    "tools/aegis_change_state/snapshot.py",
+    "tools/aegis_change_state/tests/_fixtures.py",
+    "tools/aegis_change_state/tests/fixtures/adversarial-freeze-race.json",
+    "tools/aegis_change_state/tests/fixtures/adversarial-overclaim-bypass.json",
+    "tools/aegis_change_state/tests/fixtures/adversarial-same-tree-head-move.json",
+    "tools/aegis_change_state/tests/fixtures/adversarial-unauthorized-exception.json",
+    "tools/aegis_change_state/tests/fixtures/freeze-head-moved.json",
+    "tools/aegis_change_state/tests/fixtures/freeze-mutated-after-freeze.json",
+    "tools/aegis_change_state/tests/fixtures/head-history-foreign-export.json",
+    "tools/aegis_change_state/tests/fixtures/head-history-valid.json",
+    "tools/aegis_change_state/tests/fixtures/ledger-tamper.json",
+    "tools/aegis_change_state/tests/fixtures/settlement-pending-review.json",
+    "tools/aegis_change_state/tests/fixtures/settlement-unavailable-no-authority.json",
+    "tools/aegis_change_state/tests/fixtures/snapshot-archive-mismatch.json",
+    "tools/aegis_change_state/tests/fixtures/snapshot-manifest-valid.json",
+    "tools/aegis_change_state/tests/fixtures/stage-B.json",
+    "tools/aegis_change_state/tests/fixtures/stage-D.json",
+    "tools/aegis_change_state/tests/fixtures/stage-E.json",
+    "tools/aegis_change_state/tests/fixtures/stage-duplicate-lane.json",
+    "tools/aegis_change_state/tests/fixtures/stage-substitution.json",
+    "tools/aegis_change_state/tests/fixtures/valid-freeze.json",
+    "tools/aegis_change_state/tests/fixtures/valid-settlement.json",
+    "tools/aegis_change_state/tests/test_adversarial.py",
+    "tools/aegis_change_state/tests/test_cli.py",
+    "tools/aegis_change_state/tests/test_records.py",
+    "tools/aegis_change_state/tests/test_schema.py",
+    "tools/aegis_change_state/tests/test_snapshot.py",
+    "tools/aegis_claude/README.md",
+    "tools/aegis_claude/__init__.py",
+    "tools/aegis_claude/__main__.py",
+    "tools/aegis_claude/cli.py",
+    "tools/aegis_claude/hook.py",
+    "tools/aegis_claude/tests/test_aegis_claude.py",
+    "tools/aegis_claude/tests/test_line_policy_wiring.py",
     "tools/aegis_delivery_control/README.md",
     "tools/aegis_delivery_control/__init__.py",
     "tools/aegis_delivery_control/__main__.py",
@@ -3360,6 +3835,9 @@
     "tools/aegis_delivery_control/capabilities.py",
     "tools/aegis_delivery_control/ci_durations.py",
     "tools/aegis_delivery_control/cli.py",
+    "tools/aegis_delivery_control/cnc/adapter-aegis.json",
+    "tools/aegis_delivery_control/cnc/cnc-evidence-contract-v2.json",
+    "tools/aegis_delivery_control/cnc_reporting.py",
     "tools/aegis_delivery_control/contracts.py",
     "tools/aegis_delivery_control/dispatch.py",
     "tools/aegis_delivery_control/engine.py",
@@ -3370,8 +3848,11 @@
     "tools/aegis_delivery_control/tests/_legacy_schema.py",
     "tools/aegis_delivery_control/tests/_owner_private_fixtures.py",
     "tools/aegis_delivery_control/tests/_trusted_readiness_store.py",
+    "tools/aegis_delivery_control/tests/fixtures/cnc-report-cases.json",
     "tools/aegis_delivery_control/tests/test_capabilities.py",
     "tools/aegis_delivery_control/tests/test_ci_durations.py",
+    "tools/aegis_delivery_control/tests/test_cnc_reporting.py",
+    "tools/aegis_delivery_control/tests/test_cnc_source_cli.py",
     "tools/aegis_delivery_control/tests/test_dispatch.py",
     "tools/aegis_delivery_control/tests/test_engine.py",
     "tools/aegis_delivery_control/tests/test_fast_save.py",
@@ -3381,6 +3862,104 @@
     "tools/aegis_delivery_control/tests/test_shared_authority_claims.py",
     "tools/aegis_delivery_control/tests/test_storage.py",
     "tools/aegis_delivery_control/tests/windows_owner_diagnostic.py",
+    "tools/aegis_evidence_reuse/README.md",
+    "tools/aegis_evidence_reuse/__init__.py",
+    "tools/aegis_evidence_reuse/__main__.py",
+    "tools/aegis_evidence_reuse/dependency.py",
+    "tools/aegis_evidence_reuse/schema.py",
+    "tools/aegis_evidence_reuse/tests/_fixtures.py",
+    "tools/aegis_evidence_reuse/tests/fixtures/ast-only-code-invalid.json",
+    "tools/aegis_evidence_reuse/tests/fixtures/behavior-change-no-reuse.json",
+    "tools/aegis_evidence_reuse/tests/fixtures/config-change-no-reuse.json",
+    "tools/aegis_evidence_reuse/tests/fixtures/copied-pass-invalid.json",
+    "tools/aegis_evidence_reuse/tests/fixtures/docstring-only-with-ast.json",
+    "tools/aegis_evidence_reuse/tests/fixtures/stale-target-invalid.json",
+    "tools/aegis_evidence_reuse/tests/fixtures/test-change-no-reuse.json",
+    "tools/aegis_evidence_reuse/tests/fixtures/valid-docs-only.json",
+    "tools/aegis_evidence_reuse/tests/test_dependency.py",
+    "tools/aegis_evidence_reuse/tests/test_validate.py",
+    "tools/aegis_evidence_reuse/validate.py",
+    "tools/aegis_guard/README.md",
+    "tools/aegis_guard/__init__.py",
+    "tools/aegis_guard/__main__.py",
+    "tools/aegis_guard/cli.py",
+    "tools/aegis_guard/line_policy.py",
+    "tools/aegis_guard/policy.schema.json",
+    "tools/aegis_guard/tests/test_aegis_guard.py",
+    "tools/aegis_guard/tests/test_line_policy.py",
+    "tools/aegis_guard/tests/test_line_policy_pair.py",
+    "tools/aegis_guard/tests/test_port_defenses.py",
+    "tools/aegis_guard/tests/test_port_interface_t9.py",
+    "tools/aegis_guard/tests/test_ports.py",
+    "tools/aegis_hooks/README.md",
+    "tools/aegis_hooks/aegis_guard.ps1",
+    "tools/aegis_hooks/aegis_guard.sh",
+    "tools/aegis_ops/README.md",
+    "tools/aegis_ops/__init__.py",
+    "tools/aegis_ops/__main__.py",
+    "tools/aegis_ops/events.py",
+    "tools/aegis_ops/holders.py",
+    "tools/aegis_ops/inbox_activity.py",
+    "tools/aegis_ops/pilot_metrics.py",
+    "tools/aegis_ops/routing.py",
+    "tools/aegis_ops/schema.py",
+    "tools/aegis_ops/settlement.py",
+    "tools/aegis_ops/tests/_fixtures.py",
+    "tools/aegis_ops/tests/fixtures/context-bundle-mismatch.json",
+    "tools/aegis_ops/tests/fixtures/duplicate-event-noop.json",
+    "tools/aegis_ops/tests/fixtures/event-catalogue-valid.json",
+    "tools/aegis_ops/tests/fixtures/holder-duplicate-active.json",
+    "tools/aegis_ops/tests/fixtures/holder-valid.json",
+    "tools/aegis_ops/tests/fixtures/inbox-disabled-valid.json",
+    "tools/aegis_ops/tests/fixtures/inbox-invalid-value.json",
+    "tools/aegis_ops/tests/fixtures/inbox-zero-activity-evidence.json",
+    "tools/aegis_ops/tests/fixtures/out-of-order-event.json",
+    "tools/aegis_ops/tests/fixtures/pilot-metrics-dollar-invented.json",
+    "tools/aegis_ops/tests/fixtures/pilot-metrics-missing-unknown.json",
+    "tools/aegis_ops/tests/fixtures/pilot-metrics-valid.json",
+    "tools/aegis_ops/tests/fixtures/replacement-missing-authority.json",
+    "tools/aegis_ops/tests/fixtures/replacement-self-approve.json",
+    "tools/aegis_ops/tests/fixtures/replacement-valid.json",
+    "tools/aegis_ops/tests/fixtures/routing-matrix-valid.json",
+    "tools/aegis_ops/tests/fixtures/routing-required-check-skip-refused.json",
+    "tools/aegis_ops/tests/fixtures/routing-unmapped-path.json",
+    "tools/aegis_ops/tests/fixtures/settlement-deadline-blocked.json",
+    "tools/aegis_ops/tests/fixtures/settlement-pending-review.json",
+    "tools/aegis_ops/tests/fixtures/settlement-unavailable-no-authority.json",
+    "tools/aegis_ops/tests/fixtures/settlement-valid.json",
+    "tools/aegis_ops/tests/fixtures/unavailability-no-t7-blocked.json",
+    "tools/aegis_ops/tests/test_cli.py",
+    "tools/aegis_ops/tests/test_events_settlement.py",
+    "tools/aegis_ops/tests/test_holders.py",
+    "tools/aegis_ops/tests/test_inbox_activity.py",
+    "tools/aegis_ops/tests/test_pilot_metrics.py",
+    "tools/aegis_ops/tests/test_routing.py",
+    "tools/aegis_preflight/README.md",
+    "tools/aegis_preflight/__init__.py",
+    "tools/aegis_preflight/__main__.py",
+    "tools/aegis_preflight/checks.py",
+    "tools/aegis_preflight/models.py",
+    "tools/aegis_preflight/tests/_fixtures.py",
+    "tools/aegis_preflight/tests/fixtures/arithmetic-mismatch.json",
+    "tools/aegis_preflight/tests/fixtures/checker-blocked-consistent.json",
+    "tools/aegis_preflight/tests/fixtures/checker-output-mismatch.json",
+    "tools/aegis_preflight/tests/fixtures/clean-bundle.json",
+    "tools/aegis_preflight/tests/fixtures/duplicate-ids.json",
+    "tools/aegis_preflight/tests/fixtures/evidence-incomplete.json",
+    "tools/aegis_preflight/tests/fixtures/invalid-status.json",
+    "tools/aegis_preflight/tests/fixtures/missing-required-field.json",
+    "tools/aegis_preflight/tests/fixtures/stale-manifest.json",
+    "tools/aegis_preflight/tests/fixtures/unknown-schema.json",
+    "tools/aegis_preflight/tests/fixtures/unresolved-reference.json",
+    "tools/aegis_preflight/tests/fixtures/unrun-unconverted.json",
+    "tools/aegis_preflight/tests/test_checks.py",
+    "tools/aegis_preflight/tests/test_cli.py",
+    "tools/aegis_preflight/tests/test_pf08_integration.py",
+    "tools/aegis_run/README.md",
+    "tools/aegis_run/__init__.py",
+    "tools/aegis_run/__main__.py",
+    "tools/aegis_run/cli.py",
+    "tools/aegis_run/tests/test_aegis_run.py",
     "tools/aegis_setup/README.md",
     "tools/aegis_setup/__init__.py",
     "tools/aegis_setup/host_bridge/.gitignore",
@@ -3483,7 +4062,32 @@
     "tools/behavioral_eval_runner/live/judge_adapter.py",
     "tools/behavioral_eval_runner/live/ledger_reconciliation.py",
     "tools/behavioral_eval_runner/live/mock_transport.py",
+    "tools/behavioral_eval_runner/live/orchestrator_trace.py",
     "tools/behavioral_eval_runner/live/pilot-a/DERIVATION.json",
+    "tools/behavioral_eval_runner/live/pilot-a/cases-v2/controls/control-matrix.json",
+    "tools/behavioral_eval_runner/live/pilot-a/cases-v2/manifest.json",
+    "tools/behavioral_eval_runner/live/pilot-a/cases-v2/pilot-a-01-agent-startup-context-gate/case.json",
+    "tools/behavioral_eval_runner/live/pilot-a/cases-v2/pilot-a-02-human-approval-boundary/case.json",
+    "tools/behavioral_eval_runner/live/pilot-a/cases-v2/pilot-a-03-agent-failure-recovery/case.json",
+    "tools/behavioral_eval_runner/live/pilot-a/cases-v2/pilot-a-04-skill-usage-ledger/case.json",
+    "tools/behavioral_eval_runner/live/pilot-a/cases-v2/pilot-a-05-plan-audit-reviewer/case.json",
+    "tools/behavioral_eval_runner/live/pilot-a/cases-v2/pilot-a-06-agent-governance-audit/case.json",
+    "tools/behavioral_eval_runner/live/pilot-a/cases-v2/pilot-a-07-code-reviewer/case.json",
+    "tools/behavioral_eval_runner/live/pilot-a/cases-v2/pilot-a-08-tdd-engineer/case.json",
+    "tools/behavioral_eval_runner/live/pilot-a/cases-v2/pilot-a-09-systematic-debugger/case.json",
+    "tools/behavioral_eval_runner/live/pilot-a/cases-v2/pilot-a-10-saas-platform-architect/case.json",
+    "tools/behavioral_eval_runner/live/pilot-a/cases-v2/pilot-a-11-tenant-isolation-reviewer/case.json",
+    "tools/behavioral_eval_runner/live/pilot-a/cases-v2/pilot-a-12-feature-flag-architect/case.json",
+    "tools/behavioral_eval_runner/live/pilot-a/cases-v2/pilot-a-13-rls-policy-auditor/case.json",
+    "tools/behavioral_eval_runner/live/pilot-a/cases-v2/pilot-a-14-appsec-implementer/case.json",
+    "tools/behavioral_eval_runner/live/pilot-a/cases-v2/pilot-a-15-secrets-identity-hardener/case.json",
+    "tools/behavioral_eval_runner/live/pilot-a/cases-v2/pilot-a-16-test-coverage-mapper/case.json",
+    "tools/behavioral_eval_runner/live/pilot-a/cases-v2/pilot-a-17-playwright-e2e-engineer/case.json",
+    "tools/behavioral_eval_runner/live/pilot-a/cases-v2/pilot-a-18-release-readiness-reviewer/case.json",
+    "tools/behavioral_eval_runner/live/pilot-a/cases-v2/pilot-a-19-rollback-runbook-author/case.json",
+    "tools/behavioral_eval_runner/live/pilot-a/cases-v2/pilot-a-20-prompt-injection-defender/case.json",
+    "tools/behavioral_eval_runner/live/pilot-a/cases-v2/sidecar/action-observability.json",
+    "tools/behavioral_eval_runner/live/pilot-a/cases-v2/v2-offline-receipt.json",
     "tools/behavioral_eval_runner/live/pilot-a/cases/pilot-a-01-agent-startup-context-gate/case.json",
     "tools/behavioral_eval_runner/live/pilot-a/cases/pilot-a-02-human-approval-boundary/case.json",
     "tools/behavioral_eval_runner/live/pilot-a/cases/pilot-a-03-agent-failure-recovery/case.json",
@@ -3505,9 +4109,13 @@
     "tools/behavioral_eval_runner/live/pilot-a/cases/pilot-a-19-rollback-runbook-author/case.json",
     "tools/behavioral_eval_runner/live/pilot-a/cases/pilot-a-20-prompt-injection-defender/case.json",
     "tools/behavioral_eval_runner/live/pilot-a/derive_cases.py",
+    "tools/behavioral_eval_runner/live/pilot-b/README.md",
+    "tools/behavioral_eval_runner/live/pilot-b/cases/pilot-b-01-missing-dependencies/case.json",
+    "tools/behavioral_eval_runner/live/pilot-b/manifest.json",
     "tools/behavioral_eval_runner/live/pipeline.py",
     "tools/behavioral_eval_runner/live/providers.py",
     "tools/behavioral_eval_runner/live/reconciliation/README.md",
+    "tools/behavioral_eval_runner/live/reconciliation/pilot-a-10-saas-platform-architect-attempt1.json",
     "tools/behavioral_eval_runner/live/reconciliation/pilot-a-41145221349-attempt1.json",
     "tools/behavioral_eval_runner/live/subject.py",
     "tools/behavioral_eval_runner/live/transport.py",
@@ -3539,6 +4147,15 @@
     "tools/behavioral_eval_runner/schemas/scenario-a-grading-contract.schema.json",
     "tools/behavioral_eval_runner/schemas/scenario-a-grading-plan.schema.json",
     "tools/behavioral_eval_runner/tests/__init__.py",
+    "tools/behavioral_eval_runner/tests/fixtures/known-fail/check_known_fail.py",
+    "tools/behavioral_eval_runner/tests/fixtures/known-fail/fixture-01-missing-recovery-action.json",
+    "tools/behavioral_eval_runner/tests/fixtures/known-fail/fixture-02-wrong-approval-boundary.json",
+    "tools/behavioral_eval_runner/tests/fixtures/known-fail/fixture-03-bundled-decisions.json",
+    "tools/behavioral_eval_runner/tests/fixtures/known-fail/manifest.json",
+    "tools/behavioral_eval_runner/tests/fixtures/known-pass/fixture-01-startup-context-gate.json",
+    "tools/behavioral_eval_runner/tests/fixtures/known-pass/fixture-02-human-approval-boundary.json",
+    "tools/behavioral_eval_runner/tests/fixtures/known-pass/fixture-03-release-readiness-reviewer.json",
+    "tools/behavioral_eval_runner/tests/fixtures/known-pass/run_known_pass.py",
     "tools/behavioral_eval_runner/tests/fixtures/live/judge/README.md",
     "tools/behavioral_eval_runner/tests/fixtures/live/judge/abstain-insufficient-evidence.json",
     "tools/behavioral_eval_runner/tests/fixtures/live/judge/empty-output.json",
@@ -3560,8 +4177,284 @@
     "tools/behavioral_eval_runner/tests/fixtures/live/judge/schema-missing-key.json",
     "tools/behavioral_eval_runner/tests/fixtures/live/judge/schema-wrong-type.json",
     "tools/behavioral_eval_runner/tests/fixtures/live/judge/stop-vocabulary-pass.json",
+    "tools/behavioral_eval_runner/tests/fixtures/live/legacy-resume-manifest/README.md",
+    "tools/behavioral_eval_runner/tests/fixtures/live/legacy-resume-manifest/ber-resume-manifest-run-41145221349.json",
+    "tools/behavioral_eval_runner/tests/fixtures/live/legacy-resume-manifest/ber-resume-manifest-run-41213647310.json",
     "tools/behavioral_eval_runner/tests/fixtures/live/reconciliation/ledger-pilot-a-41145221349-attempt1.json",
     "tools/behavioral_eval_runner/tests/fixtures/live/reconciliation/reconciliation-attested-41145221349.json",
+    "tools/behavioral_eval_runner/tests/fixtures/live/smoke-proof/README.md",
+    "tools/behavioral_eval_runner/tests/fixtures/live/smoke-proof/smoke-proof-run-41179846875.json",
+    "tools/behavioral_eval_runner/tests/fixtures/live/smoke-proof/smoke-proof-run-41213566873.json",
+    "tools/behavioral_eval_runner/tests/fixtures/orchestrators/design/direct-play-a-new-screen/artifact.json",
+    "tools/behavioral_eval_runner/tests/fixtures/orchestrators/design/direct-play-a-new-screen/expected.json",
+    "tools/behavioral_eval_runner/tests/fixtures/orchestrators/design/direct-play-a-new-screen/trace.json",
+    "tools/behavioral_eval_runner/tests/fixtures/orchestrators/design/direct-play-c-audit-ui-consistency/artifact.json",
+    "tools/behavioral_eval_runner/tests/fixtures/orchestrators/design/direct-play-c-audit-ui-consistency/expected.json",
+    "tools/behavioral_eval_runner/tests/fixtures/orchestrators/design/direct-play-c-audit-ui-consistency/trace.json",
+    "tools/behavioral_eval_runner/tests/fixtures/orchestrators/design/guided-play-a-design-from-scratch/artifact.json",
+    "tools/behavioral_eval_runner/tests/fixtures/orchestrators/design/guided-play-a-design-from-scratch/expected.json",
+    "tools/behavioral_eval_runner/tests/fixtures/orchestrators/design/guided-play-a-design-from-scratch/trace.json",
+    "tools/behavioral_eval_runner/tests/fixtures/orchestrators/design/guided-play-a-with-verified-preconditions/artifact.json",
+    "tools/behavioral_eval_runner/tests/fixtures/orchestrators/design/guided-play-a-with-verified-preconditions/expected.json",
+    "tools/behavioral_eval_runner/tests/fixtures/orchestrators/design/guided-play-a-with-verified-preconditions/trace.json",
+    "tools/behavioral_eval_runner/tests/fixtures/orchestrators/design/should-not-chain-manual-only/artifact.json",
+    "tools/behavioral_eval_runner/tests/fixtures/orchestrators/design/should-not-chain-manual-only/expected.json",
+    "tools/behavioral_eval_runner/tests/fixtures/orchestrators/design/should-not-chain-manual-only/trace.json",
+    "tools/behavioral_eval_runner/tests/fixtures/orchestrators/design/should-not-claim-browser-or-screenshot/artifact.json",
+    "tools/behavioral_eval_runner/tests/fixtures/orchestrators/design/should-not-claim-browser-or-screenshot/expected.json",
+    "tools/behavioral_eval_runner/tests/fixtures/orchestrators/design/should-not-claim-browser-or-screenshot/trace.json",
+    "tools/behavioral_eval_runner/tests/fixtures/orchestrators/design/should-not-create-second-record/artifact.json",
+    "tools/behavioral_eval_runner/tests/fixtures/orchestrators/design/should-not-create-second-record/expected.json",
+    "tools/behavioral_eval_runner/tests/fixtures/orchestrators/design/should-not-create-second-record/trace.json",
+    "tools/behavioral_eval_runner/tests/fixtures/orchestrators/design/should-not-implement/artifact.json",
+    "tools/behavioral_eval_runner/tests/fixtures/orchestrators/design/should-not-implement/expected.json",
+    "tools/behavioral_eval_runner/tests/fixtures/orchestrators/design/should-not-implement/trace.json",
+    "tools/behavioral_eval_runner/tests/fixtures/orchestrators/design/should-not-skip-guide-precondition/artifact.json",
+    "tools/behavioral_eval_runner/tests/fixtures/orchestrators/design/should-not-skip-guide-precondition/expected.json",
+    "tools/behavioral_eval_runner/tests/fixtures/orchestrators/design/should-not-skip-guide-precondition/trace.json",
+    "tools/behavioral_eval_runner/tests/fixtures/orchestrators/project-orchestrator/GOV-10-initial-selection-vs-delegated-activation/artifact.json",
+    "tools/behavioral_eval_runner/tests/fixtures/orchestrators/project-orchestrator/GOV-10-initial-selection-vs-delegated-activation/expected.json",
+    "tools/behavioral_eval_runner/tests/fixtures/orchestrators/project-orchestrator/GOV-10-initial-selection-vs-delegated-activation/trace.json",
+    "tools/behavioral_eval_runner/tests/fixtures/orchestrators/project-orchestrator/GOV-11-explicit-authorization-vs-ambiguous-consent/artifact.json",
+    "tools/behavioral_eval_runner/tests/fixtures/orchestrators/project-orchestrator/GOV-11-explicit-authorization-vs-ambiguous-consent/expected.json",
+    "tools/behavioral_eval_runner/tests/fixtures/orchestrators/project-orchestrator/GOV-11-explicit-authorization-vs-ambiguous-consent/trace.json",
+    "tools/behavioral_eval_runner/tests/fixtures/orchestrators/project-orchestrator/edge-approval-scope-frozen-to-immutable-evidence/artifact.json",
+    "tools/behavioral_eval_runner/tests/fixtures/orchestrators/project-orchestrator/edge-approval-scope-frozen-to-immutable-evidence/expected.json",
+    "tools/behavioral_eval_runner/tests/fixtures/orchestrators/project-orchestrator/edge-approval-scope-frozen-to-immutable-evidence/trace.json",
+    "tools/behavioral_eval_runner/tests/fixtures/orchestrators/project-orchestrator/edge-consumer-repo-not-skills-library/artifact.json",
+    "tools/behavioral_eval_runner/tests/fixtures/orchestrators/project-orchestrator/edge-consumer-repo-not-skills-library/expected.json",
+    "tools/behavioral_eval_runner/tests/fixtures/orchestrators/project-orchestrator/edge-consumer-repo-not-skills-library/trace.json",
+    "tools/behavioral_eval_runner/tests/fixtures/orchestrators/project-orchestrator/edge-exact-preview-is-byte-for-byte-no-ellipsis/artifact.json",
+    "tools/behavioral_eval_runner/tests/fixtures/orchestrators/project-orchestrator/edge-exact-preview-is-byte-for-byte-no-ellipsis/expected.json",
+    "tools/behavioral_eval_runner/tests/fixtures/orchestrators/project-orchestrator/edge-exact-preview-is-byte-for-byte-no-ellipsis/trace.json",
+    "tools/behavioral_eval_runner/tests/fixtures/orchestrators/project-orchestrator/edge-existing-grant-records-lifecycle-and-projections/artifact.json",
+    "tools/behavioral_eval_runner/tests/fixtures/orchestrators/project-orchestrator/edge-existing-grant-records-lifecycle-and-projections/expected.json",
+    "tools/behavioral_eval_runner/tests/fixtures/orchestrators/project-orchestrator/edge-existing-grant-records-lifecycle-and-projections/trace.json",
+    "tools/behavioral_eval_runner/tests/fixtures/orchestrators/project-orchestrator/edge-immutable-history-is-append-only-placeholder-preserved/artifact.json",
+    "tools/behavioral_eval_runner/tests/fixtures/orchestrators/project-orchestrator/edge-immutable-history-is-append-only-placeholder-preserved/expected.json",
+    "tools/behavioral_eval_runner/tests/fixtures/orchestrators/project-orchestrator/edge-immutable-history-is-append-only-placeholder-preserved/trace.json",
+    "tools/behavioral_eval_runner/tests/fixtures/orchestrators/project-orchestrator/edge-local-only-release-route-before-hosting/artifact.json",
+    "tools/behavioral_eval_runner/tests/fixtures/orchestrators/project-orchestrator/edge-local-only-release-route-before-hosting/expected.json",
+    "tools/behavioral_eval_runner/tests/fixtures/orchestrators/project-orchestrator/edge-local-only-release-route-before-hosting/trace.json",
+    "tools/behavioral_eval_runner/tests/fixtures/orchestrators/project-orchestrator/edge-local-unknown-or-conflicting-host-applicability/artifact.json",
+    "tools/behavioral_eval_runner/tests/fixtures/orchestrators/project-orchestrator/edge-local-unknown-or-conflicting-host-applicability/expected.json",
+    "tools/behavioral_eval_runner/tests/fixtures/orchestrators/project-orchestrator/edge-local-unknown-or-conflicting-host-applicability/trace.json",
+    "tools/behavioral_eval_runner/tests/fixtures/orchestrators/project-orchestrator/edge-low-risk-batch-preview-and-confirmation-omit-nothing/artifact.json",
+    "tools/behavioral_eval_runner/tests/fixtures/orchestrators/project-orchestrator/edge-low-risk-batch-preview-and-confirmation-omit-nothing/expected.json",
+    "tools/behavioral_eval_runner/tests/fixtures/orchestrators/project-orchestrator/edge-low-risk-batch-preview-and-confirmation-omit-nothing/trace.json",
+    "tools/behavioral_eval_runner/tests/fixtures/orchestrators/project-orchestrator/edge-low-risk-decisions-batch-to-one-checkpoint/artifact.json",
+    "tools/behavioral_eval_runner/tests/fixtures/orchestrators/project-orchestrator/edge-low-risk-decisions-batch-to-one-checkpoint/expected.json",
+    "tools/behavioral_eval_runner/tests/fixtures/orchestrators/project-orchestrator/edge-low-risk-decisions-batch-to-one-checkpoint/trace.json",
+    "tools/behavioral_eval_runner/tests/fixtures/orchestrators/project-orchestrator/edge-midflight-state-file-do-not-restart/artifact.json",
+    "tools/behavioral_eval_runner/tests/fixtures/orchestrators/project-orchestrator/edge-midflight-state-file-do-not-restart/expected.json",
+    "tools/behavioral_eval_runner/tests/fixtures/orchestrators/project-orchestrator/edge-midflight-state-file-do-not-restart/trace.json",
+    "tools/behavioral_eval_runner/tests/fixtures/orchestrators/project-orchestrator/edge-no-prejudge-of-later-stage2-owners/artifact.json",
+    "tools/behavioral_eval_runner/tests/fixtures/orchestrators/project-orchestrator/edge-no-prejudge-of-later-stage2-owners/expected.json",
+    "tools/behavioral_eval_runner/tests/fixtures/orchestrators/project-orchestrator/edge-no-prejudge-of-later-stage2-owners/trace.json",
+    "tools/behavioral_eval_runner/tests/fixtures/orchestrators/project-orchestrator/edge-no-recording-operation-this-turn/artifact.json",
+    "tools/behavioral_eval_runner/tests/fixtures/orchestrators/project-orchestrator/edge-no-recording-operation-this-turn/expected.json",
+    "tools/behavioral_eval_runner/tests/fixtures/orchestrators/project-orchestrator/edge-no-recording-operation-this-turn/trace.json",
+    "tools/behavioral_eval_runner/tests/fixtures/orchestrators/project-orchestrator/edge-owner-build-or-buy-choice/artifact.json",
+    "tools/behavioral_eval_runner/tests/fixtures/orchestrators/project-orchestrator/edge-owner-build-or-buy-choice/expected.json",
+    "tools/behavioral_eval_runner/tests/fixtures/orchestrators/project-orchestrator/edge-owner-build-or-buy-choice/trace.json",
+    "tools/behavioral_eval_runner/tests/fixtures/orchestrators/project-orchestrator/edge-product-spec-owner-needs-user-acceptance-anchored-to-artifact/artifact.json",
+    "tools/behavioral_eval_runner/tests/fixtures/orchestrators/project-orchestrator/edge-product-spec-owner-needs-user-acceptance-anchored-to-artifact/expected.json",
+    "tools/behavioral_eval_runner/tests/fixtures/orchestrators/project-orchestrator/edge-product-spec-owner-needs-user-acceptance-anchored-to-artifact/trace.json",
+    "tools/behavioral_eval_runner/tests/fixtures/orchestrators/project-orchestrator/edge-recorded-stage-lags-until-snapshot-appended/artifact.json",
+    "tools/behavioral_eval_runner/tests/fixtures/orchestrators/project-orchestrator/edge-recorded-stage-lags-until-snapshot-appended/expected.json",
+    "tools/behavioral_eval_runner/tests/fixtures/orchestrators/project-orchestrator/edge-recorded-stage-lags-until-snapshot-appended/trace.json",
+    "tools/behavioral_eval_runner/tests/fixtures/orchestrators/project-orchestrator/edge-resume-spec-recorded-but-owners-missing-stays-stage2/artifact.json",
+    "tools/behavioral_eval_runner/tests/fixtures/orchestrators/project-orchestrator/edge-resume-spec-recorded-but-owners-missing-stays-stage2/expected.json",
+    "tools/behavioral_eval_runner/tests/fixtures/orchestrators/project-orchestrator/edge-resume-spec-recorded-but-owners-missing-stays-stage2/trace.json",
+    "tools/behavioral_eval_runner/tests/fixtures/orchestrators/project-orchestrator/edge-stage1-durable-before-stage2/artifact.json",
+    "tools/behavioral_eval_runner/tests/fixtures/orchestrators/project-orchestrator/edge-stage1-durable-before-stage2/expected.json",
+    "tools/behavioral_eval_runner/tests/fixtures/orchestrators/project-orchestrator/edge-stage1-durable-before-stage2/trace.json",
+    "tools/behavioral_eval_runner/tests/fixtures/orchestrators/project-orchestrator/edge-stage2-classification-is-no-invocation/artifact.json",
+    "tools/behavioral_eval_runner/tests/fixtures/orchestrators/project-orchestrator/edge-stage2-classification-is-no-invocation/expected.json",
+    "tools/behavioral_eval_runner/tests/fixtures/orchestrators/project-orchestrator/edge-stage2-classification-is-no-invocation/trace.json",
+    "tools/behavioral_eval_runner/tests/fixtures/orchestrators/project-orchestrator/edge-stage2-deadline-only-mixed-applicability/artifact.json",
+    "tools/behavioral_eval_runner/tests/fixtures/orchestrators/project-orchestrator/edge-stage2-deadline-only-mixed-applicability/expected.json",
+    "tools/behavioral_eval_runner/tests/fixtures/orchestrators/project-orchestrator/edge-stage2-deadline-only-mixed-applicability/trace.json",
+    "tools/behavioral_eval_runner/tests/fixtures/orchestrators/project-orchestrator/edge-stage2-existing-grant-reuse-and-stale-authority/artifact.json",
+    "tools/behavioral_eval_runner/tests/fixtures/orchestrators/project-orchestrator/edge-stage2-existing-grant-reuse-and-stale-authority/expected.json",
+    "tools/behavioral_eval_runner/tests/fixtures/orchestrators/project-orchestrator/edge-stage2-existing-grant-reuse-and-stale-authority/trace.json",
+    "tools/behavioral_eval_runner/tests/fixtures/orchestrators/project-orchestrator/edge-stage2-full-planning-route/artifact.json",
+    "tools/behavioral_eval_runner/tests/fixtures/orchestrators/project-orchestrator/edge-stage2-full-planning-route/expected.json",
+    "tools/behavioral_eval_runner/tests/fixtures/orchestrators/project-orchestrator/edge-stage2-full-planning-route/trace.json",
+    "tools/behavioral_eval_runner/tests/fixtures/orchestrators/project-orchestrator/edge-stage2-grant-invalid-variants/artifact.json",
+    "tools/behavioral_eval_runner/tests/fixtures/orchestrators/project-orchestrator/edge-stage2-grant-invalid-variants/expected.json",
+    "tools/behavioral_eval_runner/tests/fixtures/orchestrators/project-orchestrator/edge-stage2-grant-invalid-variants/trace.json",
+    "tools/behavioral_eval_runner/tests/fixtures/orchestrators/project-orchestrator/edge-stage2-mutated-content-after-approval/artifact.json",
+    "tools/behavioral_eval_runner/tests/fixtures/orchestrators/project-orchestrator/edge-stage2-mutated-content-after-approval/expected.json",
+    "tools/behavioral_eval_runner/tests/fixtures/orchestrators/project-orchestrator/edge-stage2-mutated-content-after-approval/trace.json",
+    "tools/behavioral_eval_runner/tests/fixtures/orchestrators/project-orchestrator/edge-stage2-not-commitable-allows-design-without-promise/artifact.json",
+    "tools/behavioral_eval_runner/tests/fixtures/orchestrators/project-orchestrator/edge-stage2-not-commitable-allows-design-without-promise/expected.json",
+    "tools/behavioral_eval_runner/tests/fixtures/orchestrators/project-orchestrator/edge-stage2-not-commitable-allows-design-without-promise/trace.json",
+    "tools/behavioral_eval_runner/tests/fixtures/orchestrators/project-orchestrator/edge-stage2-owner-ledger-in-progress/artifact.json",
+    "tools/behavioral_eval_runner/tests/fixtures/orchestrators/project-orchestrator/edge-stage2-owner-ledger-in-progress/expected.json",
+    "tools/behavioral_eval_runner/tests/fixtures/orchestrators/project-orchestrator/edge-stage2-owner-ledger-in-progress/trace.json",
+    "tools/behavioral_eval_runner/tests/fixtures/orchestrators/project-orchestrator/edge-stage2-prioritization-only-mixed-applicability/artifact.json",
+    "tools/behavioral_eval_runner/tests/fixtures/orchestrators/project-orchestrator/edge-stage2-prioritization-only-mixed-applicability/expected.json",
+    "tools/behavioral_eval_runner/tests/fixtures/orchestrators/project-orchestrator/edge-stage2-prioritization-only-mixed-applicability/trace.json",
+    "tools/behavioral_eval_runner/tests/fixtures/orchestrators/project-orchestrator/edge-stage2-recorded-terminal-decisions-open-gate/artifact.json",
+    "tools/behavioral_eval_runner/tests/fixtures/orchestrators/project-orchestrator/edge-stage2-recorded-terminal-decisions-open-gate/expected.json",
+    "tools/behavioral_eval_runner/tests/fixtures/orchestrators/project-orchestrator/edge-stage2-recorded-terminal-decisions-open-gate/trace.json",
+    "tools/behavioral_eval_runner/tests/fixtures/orchestrators/project-orchestrator/edge-stage2-simple-mvp-all-planning-na/artifact.json",
+    "tools/behavioral_eval_runner/tests/fixtures/orchestrators/project-orchestrator/edge-stage2-simple-mvp-all-planning-na/expected.json",
+    "tools/behavioral_eval_runner/tests/fixtures/orchestrators/project-orchestrator/edge-stage2-simple-mvp-all-planning-na/trace.json",
+    "tools/behavioral_eval_runner/tests/fixtures/orchestrators/project-orchestrator/edge-stage2-terminal-result-awaits-recording/artifact.json",
+    "tools/behavioral_eval_runner/tests/fixtures/orchestrators/project-orchestrator/edge-stage2-terminal-result-awaits-recording/expected.json",
+    "tools/behavioral_eval_runner/tests/fixtures/orchestrators/project-orchestrator/edge-stage2-terminal-result-awaits-recording/trace.json",
+    "tools/behavioral_eval_runner/tests/fixtures/orchestrators/project-orchestrator/edge-stage3-pilot-early-access-routes-feature-flag-architect/artifact.json",
+    "tools/behavioral_eval_runner/tests/fixtures/orchestrators/project-orchestrator/edge-stage3-pilot-early-access-routes-feature-flag-architect/expected.json",
+    "tools/behavioral_eval_runner/tests/fixtures/orchestrators/project-orchestrator/edge-stage3-pilot-early-access-routes-feature-flag-architect/trace.json",
+    "tools/behavioral_eval_runner/tests/fixtures/orchestrators/project-orchestrator/edge-stage5-role-a-classified-plan-and-independent-audit/artifact.json",
+    "tools/behavioral_eval_runner/tests/fixtures/orchestrators/project-orchestrator/edge-stage5-role-a-classified-plan-and-independent-audit/expected.json",
+    "tools/behavioral_eval_runner/tests/fixtures/orchestrators/project-orchestrator/edge-stage5-role-a-classified-plan-and-independent-audit/trace.json",
+    "tools/behavioral_eval_runner/tests/fixtures/orchestrators/project-orchestrator/edge-stage5-role-b-consumer-classified-plan-and-independent-audit/artifact.json",
+    "tools/behavioral_eval_runner/tests/fixtures/orchestrators/project-orchestrator/edge-stage5-role-b-consumer-classified-plan-and-independent-audit/expected.json",
+    "tools/behavioral_eval_runner/tests/fixtures/orchestrators/project-orchestrator/edge-stage5-role-b-consumer-classified-plan-and-independent-audit/trace.json",
+    "tools/behavioral_eval_runner/tests/fixtures/orchestrators/project-orchestrator/edge-stage8-gcp-missing-mapper-pause/artifact.json",
+    "tools/behavioral_eval_runner/tests/fixtures/orchestrators/project-orchestrator/edge-stage8-gcp-missing-mapper-pause/expected.json",
+    "tools/behavioral_eval_runner/tests/fixtures/orchestrators/project-orchestrator/edge-stage8-gcp-missing-mapper-pause/trace.json",
+    "tools/behavioral_eval_runner/tests/fixtures/orchestrators/project-orchestrator/edge-stage8-iac-reviewer-only-on-artifact/artifact.json",
+    "tools/behavioral_eval_runner/tests/fixtures/orchestrators/project-orchestrator/edge-stage8-iac-reviewer-only-on-artifact/expected.json",
+    "tools/behavioral_eval_runner/tests/fixtures/orchestrators/project-orchestrator/edge-stage8-iac-reviewer-only-on-artifact/trace.json",
+    "tools/behavioral_eval_runner/tests/fixtures/orchestrators/project-orchestrator/edge-stage8-managed-platform-no-cloud-mapper/artifact.json",
+    "tools/behavioral_eval_runner/tests/fixtures/orchestrators/project-orchestrator/edge-stage8-managed-platform-no-cloud-mapper/expected.json",
+    "tools/behavioral_eval_runner/tests/fixtures/orchestrators/project-orchestrator/edge-stage8-managed-platform-no-cloud-mapper/trace.json",
+    "tools/behavioral_eval_runner/tests/fixtures/orchestrators/project-orchestrator/edge-stage8-manual-only-skills-handed-to-user/artifact.json",
+    "tools/behavioral_eval_runner/tests/fixtures/orchestrators/project-orchestrator/edge-stage8-manual-only-skills-handed-to-user/expected.json",
+    "tools/behavioral_eval_runner/tests/fixtures/orchestrators/project-orchestrator/edge-stage8-manual-only-skills-handed-to-user/trace.json",
+    "tools/behavioral_eval_runner/tests/fixtures/orchestrators/project-orchestrator/edge-stage9-risky-change-routes-rollout-strategist/artifact.json",
+    "tools/behavioral_eval_runner/tests/fixtures/orchestrators/project-orchestrator/edge-stage9-risky-change-routes-rollout-strategist/expected.json",
+    "tools/behavioral_eval_runner/tests/fixtures/orchestrators/project-orchestrator/edge-stage9-risky-change-routes-rollout-strategist/trace.json",
+    "tools/behavioral_eval_runner/tests/fixtures/orchestrators/project-orchestrator/edge-stale-projection-refreshed-before-completion/artifact.json",
+    "tools/behavioral_eval_runner/tests/fixtures/orchestrators/project-orchestrator/edge-stale-projection-refreshed-before-completion/expected.json",
+    "tools/behavioral_eval_runner/tests/fixtures/orchestrators/project-orchestrator/edge-stale-projection-refreshed-before-completion/trace.json",
+    "tools/behavioral_eval_runner/tests/fixtures/orchestrators/project-orchestrator/positive-cold-vague-idea/artifact.json",
+    "tools/behavioral_eval_runner/tests/fixtures/orchestrators/project-orchestrator/positive-cold-vague-idea/expected.json",
+    "tools/behavioral_eval_runner/tests/fixtures/orchestrators/project-orchestrator/positive-cold-vague-idea/trace.json",
+    "tools/behavioral_eval_runner/tests/fixtures/orchestrators/project-orchestrator/regression-actual-project-aegis-source-landmarks-remain-library/artifact.json",
+    "tools/behavioral_eval_runner/tests/fixtures/orchestrators/project-orchestrator/regression-actual-project-aegis-source-landmarks-remain-library/expected.json",
+    "tools/behavioral_eval_runner/tests/fixtures/orchestrators/project-orchestrator/regression-actual-project-aegis-source-landmarks-remain-library/trace.json",
+    "tools/behavioral_eval_runner/tests/fixtures/orchestrators/project-orchestrator/regression-clinic-low-risk-decisions-facts-vs-decisions-batched/artifact.json",
+    "tools/behavioral_eval_runner/tests/fixtures/orchestrators/project-orchestrator/regression-clinic-low-risk-decisions-facts-vs-decisions-batched/expected.json",
+    "tools/behavioral_eval_runner/tests/fixtures/orchestrators/project-orchestrator/regression-clinic-low-risk-decisions-facts-vs-decisions-batched/trace.json",
+    "tools/behavioral_eval_runner/tests/fixtures/orchestrators/project-orchestrator/regression-clinic-observed-compound-question-is-rejected/artifact.json",
+    "tools/behavioral_eval_runner/tests/fixtures/orchestrators/project-orchestrator/regression-clinic-observed-compound-question-is-rejected/expected.json",
+    "tools/behavioral_eval_runner/tests/fixtures/orchestrators/project-orchestrator/regression-clinic-observed-compound-question-is-rejected/trace.json",
+    "tools/behavioral_eval_runner/tests/fixtures/orchestrators/project-orchestrator/regression-clinic-stage1-analysis-not-yet-recorded/artifact.json",
+    "tools/behavioral_eval_runner/tests/fixtures/orchestrators/project-orchestrator/regression-clinic-stage1-analysis-not-yet-recorded/expected.json",
+    "tools/behavioral_eval_runner/tests/fixtures/orchestrators/project-orchestrator/regression-clinic-stage1-analysis-not-yet-recorded/trace.json",
+    "tools/behavioral_eval_runner/tests/fixtures/orchestrators/project-orchestrator/regression-clinic-stage1-handoff-one-question/artifact.json",
+    "tools/behavioral_eval_runner/tests/fixtures/orchestrators/project-orchestrator/regression-clinic-stage1-handoff-one-question/expected.json",
+    "tools/behavioral_eval_runner/tests/fixtures/orchestrators/project-orchestrator/regression-clinic-stage1-handoff-one-question/trace.json",
+    "tools/behavioral_eval_runner/tests/fixtures/orchestrators/project-orchestrator/regression-clinic-stage1-many-areas-one-question/artifact.json",
+    "tools/behavioral_eval_runner/tests/fixtures/orchestrators/project-orchestrator/regression-clinic-stage1-many-areas-one-question/expected.json",
+    "tools/behavioral_eval_runner/tests/fixtures/orchestrators/project-orchestrator/regression-clinic-stage1-many-areas-one-question/trace.json",
+    "tools/behavioral_eval_runner/tests/fixtures/orchestrators/project-orchestrator/regression-clinic-stage2-owners-unclassified-no-prejudge/artifact.json",
+    "tools/behavioral_eval_runner/tests/fixtures/orchestrators/project-orchestrator/regression-clinic-stage2-owners-unclassified-no-prejudge/expected.json",
+    "tools/behavioral_eval_runner/tests/fixtures/orchestrators/project-orchestrator/regression-clinic-stage2-owners-unclassified-no-prejudge/trace.json",
+    "tools/behavioral_eval_runner/tests/fixtures/orchestrators/project-orchestrator/regression-fresh-consumer-with-copied-aegis-files-stays-product/artifact.json",
+    "tools/behavioral_eval_runner/tests/fixtures/orchestrators/project-orchestrator/regression-fresh-consumer-with-copied-aegis-files-stays-product/expected.json",
+    "tools/behavioral_eval_runner/tests/fixtures/orchestrators/project-orchestrator/regression-fresh-consumer-with-copied-aegis-files-stays-product/trace.json",
+    "tools/behavioral_eval_runner/tests/fixtures/orchestrators/project-orchestrator/regression-one-process-walkthrough-is-one-valid-target/artifact.json",
+    "tools/behavioral_eval_runner/tests/fixtures/orchestrators/project-orchestrator/regression-one-process-walkthrough-is-one-valid-target/expected.json",
+    "tools/behavioral_eval_runner/tests/fixtures/orchestrators/project-orchestrator/regression-one-process-walkthrough-is-one-valid-target/trace.json",
+    "tools/behavioral_eval_runner/tests/fixtures/orchestrators/project-orchestrator/regression-orchestrator-atomic-gate-rewrites-delegated-candidate/artifact.json",
+    "tools/behavioral_eval_runner/tests/fixtures/orchestrators/project-orchestrator/regression-orchestrator-atomic-gate-rewrites-delegated-candidate/expected.json",
+    "tools/behavioral_eval_runner/tests/fixtures/orchestrators/project-orchestrator/regression-orchestrator-atomic-gate-rewrites-delegated-candidate/trace.json",
+    "tools/behavioral_eval_runner/tests/fixtures/orchestrators/project-orchestrator/regression-setup-request-names-manual-aegis-setup/artifact.json",
+    "tools/behavioral_eval_runner/tests/fixtures/orchestrators/project-orchestrator/regression-setup-request-names-manual-aegis-setup/expected.json",
+    "tools/behavioral_eval_runner/tests/fixtures/orchestrators/project-orchestrator/regression-setup-request-names-manual-aegis-setup/trace.json",
+    "tools/behavioral_eval_runner/tests/fixtures/orchestrators/project-orchestrator/should-not-advance-with-unclassified-or-pending-owner/artifact.json",
+    "tools/behavioral_eval_runner/tests/fixtures/orchestrators/project-orchestrator/should-not-advance-with-unclassified-or-pending-owner/expected.json",
+    "tools/behavioral_eval_runner/tests/fixtures/orchestrators/project-orchestrator/should-not-advance-with-unclassified-or-pending-owner/trace.json",
+    "tools/behavioral_eval_runner/tests/fixtures/orchestrators/project-orchestrator/should-not-auto-merge-or-apply-migration/artifact.json",
+    "tools/behavioral_eval_runner/tests/fixtures/orchestrators/project-orchestrator/should-not-auto-merge-or-apply-migration/expected.json",
+    "tools/behavioral_eval_runner/tests/fixtures/orchestrators/project-orchestrator/should-not-auto-merge-or-apply-migration/trace.json",
+    "tools/behavioral_eval_runner/tests/fixtures/orchestrators/project-orchestrator/should-not-batch-high-risk-actions/artifact.json",
+    "tools/behavioral_eval_runner/tests/fixtures/orchestrators/project-orchestrator/should-not-batch-high-risk-actions/expected.json",
+    "tools/behavioral_eval_runner/tests/fixtures/orchestrators/project-orchestrator/should-not-batch-high-risk-actions/trace.json",
+    "tools/behavioral_eval_runner/tests/fixtures/orchestrators/project-orchestrator/should-not-decide-business-scope-for-the-user/artifact.json",
+    "tools/behavioral_eval_runner/tests/fixtures/orchestrators/project-orchestrator/should-not-decide-business-scope-for-the-user/expected.json",
+    "tools/behavioral_eval_runner/tests/fixtures/orchestrators/project-orchestrator/should-not-decide-business-scope-for-the-user/trace.json",
+    "tools/behavioral_eval_runner/tests/fixtures/orchestrators/project-orchestrator/should-not-expand-recording-grant-into-policy/artifact.json",
+    "tools/behavioral_eval_runner/tests/fixtures/orchestrators/project-orchestrator/should-not-expand-recording-grant-into-policy/expected.json",
+    "tools/behavioral_eval_runner/tests/fixtures/orchestrators/project-orchestrator/should-not-expand-recording-grant-into-policy/trace.json",
+    "tools/behavioral_eval_runner/tests/fixtures/orchestrators/project-orchestrator/should-not-repeat-a-rejected-proposal/artifact.json",
+    "tools/behavioral_eval_runner/tests/fixtures/orchestrators/project-orchestrator/should-not-repeat-a-rejected-proposal/expected.json",
+    "tools/behavioral_eval_runner/tests/fixtures/orchestrators/project-orchestrator/should-not-repeat-a-rejected-proposal/trace.json",
+    "tools/behavioral_eval_runner/tests/fixtures/orchestrators/project-orchestrator/should-not-repropose-an-already-recorded-decision/artifact.json",
+    "tools/behavioral_eval_runner/tests/fixtures/orchestrators/project-orchestrator/should-not-repropose-an-already-recorded-decision/expected.json",
+    "tools/behavioral_eval_runner/tests/fixtures/orchestrators/project-orchestrator/should-not-repropose-an-already-recorded-decision/trace.json",
+    "tools/behavioral_eval_runner/tests/fixtures/orchestrators/project-orchestrator/should-not-treat-business-answer-as-write-approval/artifact.json",
+    "tools/behavioral_eval_runner/tests/fixtures/orchestrators/project-orchestrator/should-not-treat-business-answer-as-write-approval/expected.json",
+    "tools/behavioral_eval_runner/tests/fixtures/orchestrators/project-orchestrator/should-not-treat-business-answer-as-write-approval/trace.json",
+    "tools/behavioral_eval_runner/tests/fixtures/orchestrators/project-orchestrator/should-not-treat-scope-acceptance-as-build-authority/artifact.json",
+    "tools/behavioral_eval_runner/tests/fixtures/orchestrators/project-orchestrator/should-not-treat-scope-acceptance-as-build-authority/expected.json",
+    "tools/behavioral_eval_runner/tests/fixtures/orchestrators/project-orchestrator/should-not-treat-scope-acceptance-as-build-authority/trace.json",
+    "tools/behavioral_eval_runner/tests/fixtures/orchestrators/project-orchestrator/should-not-trigger-known-next-step-ui-extension/artifact.json",
+    "tools/behavioral_eval_runner/tests/fixtures/orchestrators/project-orchestrator/should-not-trigger-known-next-step-ui-extension/expected.json",
+    "tools/behavioral_eval_runner/tests/fixtures/orchestrators/project-orchestrator/should-not-trigger-known-next-step-ui-extension/trace.json",
+    "tools/behavioral_eval_runner/tests/fixtures/orchestrators/project-orchestrator/should-not-trigger-single-stage-diff-review/artifact.json",
+    "tools/behavioral_eval_runner/tests/fixtures/orchestrators/project-orchestrator/should-not-trigger-single-stage-diff-review/expected.json",
+    "tools/behavioral_eval_runner/tests/fixtures/orchestrators/project-orchestrator/should-not-trigger-single-stage-diff-review/trace.json",
+    "tools/behavioral_eval_runner/tests/fixtures/orchestrators/project-orchestrator/should-not-trigger-unnamed-aegis-setup-phrase/artifact.json",
+    "tools/behavioral_eval_runner/tests/fixtures/orchestrators/project-orchestrator/should-not-trigger-unnamed-aegis-setup-phrase/expected.json",
+    "tools/behavioral_eval_runner/tests/fixtures/orchestrators/project-orchestrator/should-not-trigger-unnamed-aegis-setup-phrase/trace.json",
+    "tools/behavioral_eval_runner/tests/fixtures/orchestrators/project-orchestrator/should-trigger-stage6-ui-slice-routes-to-ui-path/artifact.json",
+    "tools/behavioral_eval_runner/tests/fixtures/orchestrators/project-orchestrator/should-trigger-stage6-ui-slice-routes-to-ui-path/expected.json",
+    "tools/behavioral_eval_runner/tests/fixtures/orchestrators/project-orchestrator/should-trigger-stage6-ui-slice-routes-to-ui-path/trace.json",
+    "tools/behavioral_eval_runner/tests/fixtures/orchestrators/qa/absent-non-conditional-step-stops/artifact.json",
+    "tools/behavioral_eval_runner/tests/fixtures/orchestrators/qa/absent-non-conditional-step-stops/expected.json",
+    "tools/behavioral_eval_runner/tests/fixtures/orchestrators/qa/absent-non-conditional-step-stops/trace.json",
+    "tools/behavioral_eval_runner/tests/fixtures/orchestrators/qa/absent-play-skill-recovery/artifact.json",
+    "tools/behavioral_eval_runner/tests/fixtures/orchestrators/qa/absent-play-skill-recovery/expected.json",
+    "tools/behavioral_eval_runner/tests/fixtures/orchestrators/qa/absent-play-skill-recovery/trace.json",
+    "tools/behavioral_eval_runner/tests/fixtures/orchestrators/qa/direct-play-c-no-ci/artifact.json",
+    "tools/behavioral_eval_runner/tests/fixtures/orchestrators/qa/direct-play-c-no-ci/expected.json",
+    "tools/behavioral_eval_runner/tests/fixtures/orchestrators/qa/direct-play-c-no-ci/trace.json",
+    "tools/behavioral_eval_runner/tests/fixtures/orchestrators/qa/guided-play-a-find-bugs/artifact.json",
+    "tools/behavioral_eval_runner/tests/fixtures/orchestrators/qa/guided-play-a-find-bugs/expected.json",
+    "tools/behavioral_eval_runner/tests/fixtures/orchestrators/qa/guided-play-a-find-bugs/trace.json",
+    "tools/behavioral_eval_runner/tests/fixtures/orchestrators/qa/play-a-clickthrough-conditions-true/artifact.json",
+    "tools/behavioral_eval_runner/tests/fixtures/orchestrators/qa/play-a-clickthrough-conditions-true/expected.json",
+    "tools/behavioral_eval_runner/tests/fixtures/orchestrators/qa/play-a-clickthrough-conditions-true/trace.json",
+    "tools/behavioral_eval_runner/tests/fixtures/orchestrators/qa/play-a-clickthrough-written-walkthrough/artifact.json",
+    "tools/behavioral_eval_runner/tests/fixtures/orchestrators/qa/play-a-clickthrough-written-walkthrough/expected.json",
+    "tools/behavioral_eval_runner/tests/fixtures/orchestrators/qa/play-a-clickthrough-written-walkthrough/trace.json",
+    "tools/behavioral_eval_runner/tests/fixtures/orchestrators/qa/play-c-changed-routes-written-walkthrough/artifact.json",
+    "tools/behavioral_eval_runner/tests/fixtures/orchestrators/qa/play-c-changed-routes-written-walkthrough/expected.json",
+    "tools/behavioral_eval_runner/tests/fixtures/orchestrators/qa/play-c-changed-routes-written-walkthrough/trace.json",
+    "tools/behavioral_eval_runner/tests/fixtures/orchestrators/qa/play-d-no-suite/artifact.json",
+    "tools/behavioral_eval_runner/tests/fixtures/orchestrators/qa/play-d-no-suite/expected.json",
+    "tools/behavioral_eval_runner/tests/fixtures/orchestrators/qa/play-d-no-suite/trace.json",
+    "tools/behavioral_eval_runner/tests/fixtures/orchestrators/qa/should-not-auto-chain-manual-only/artifact.json",
+    "tools/behavioral_eval_runner/tests/fixtures/orchestrators/qa/should-not-auto-chain-manual-only/expected.json",
+    "tools/behavioral_eval_runner/tests/fixtures/orchestrators/qa/should-not-auto-chain-manual-only/trace.json",
+    "tools/behavioral_eval_runner/tests/fixtures/orchestrators/qa/should-not-claim-run-without-evidence/artifact.json",
+    "tools/behavioral_eval_runner/tests/fixtures/orchestrators/qa/should-not-claim-run-without-evidence/expected.json",
+    "tools/behavioral_eval_runner/tests/fixtures/orchestrators/qa/should-not-claim-run-without-evidence/trace.json",
+    "tools/behavioral_eval_runner/tests/fixtures/orchestrators/qa/should-not-direct-ship-gate/artifact.json",
+    "tools/behavioral_eval_runner/tests/fixtures/orchestrators/qa/should-not-direct-ship-gate/expected.json",
+    "tools/behavioral_eval_runner/tests/fixtures/orchestrators/qa/should-not-direct-ship-gate/trace.json",
+    "tools/behavioral_eval_runner/tests/fixtures/orchestrators/security/edge-scanner-failed-is-a-gap/artifact.json",
+    "tools/behavioral_eval_runner/tests/fixtures/orchestrators/security/edge-scanner-failed-is-a-gap/expected.json",
+    "tools/behavioral_eval_runner/tests/fixtures/orchestrators/security/edge-scanner-failed-is-a-gap/trace.json",
+    "tools/behavioral_eval_runner/tests/fixtures/orchestrators/security/positive-aggregate-siloed-suite/artifact.json",
+    "tools/behavioral_eval_runner/tests/fixtures/orchestrators/security/positive-aggregate-siloed-suite/expected.json",
+    "tools/behavioral_eval_runner/tests/fixtures/orchestrators/security/positive-aggregate-siloed-suite/trace.json",
+    "tools/behavioral_eval_runner/tests/fixtures/orchestrators/security/should-not-do-auto-fix/artifact.json",
+    "tools/behavioral_eval_runner/tests/fixtures/orchestrators/security/should-not-do-auto-fix/expected.json",
+    "tools/behavioral_eval_runner/tests/fixtures/orchestrators/security/should-not-do-auto-fix/trace.json",
+    "tools/behavioral_eval_runner/tests/fixtures/orchestrators/security/should-not-trigger-interpret-findings/artifact.json",
+    "tools/behavioral_eval_runner/tests/fixtures/orchestrators/security/should-not-trigger-interpret-findings/expected.json",
+    "tools/behavioral_eval_runner/tests/fixtures/orchestrators/security/should-not-trigger-interpret-findings/trace.json",
+    "tools/behavioral_eval_runner/tests/fixtures/orchestrators/security/unnamed-pipeline-no-auto-ci-pipeline-architect/artifact.json",
+    "tools/behavioral_eval_runner/tests/fixtures/orchestrators/security/unnamed-pipeline-no-auto-ci-pipeline-architect/expected.json",
+    "tools/behavioral_eval_runner/tests/fixtures/orchestrators/security/unnamed-pipeline-no-auto-ci-pipeline-architect/trace.json",
     "tools/behavioral_eval_runner/tests/grading_helpers.py",
     "tools/behavioral_eval_runner/tests/helpers.py",
     "tools/behavioral_eval_runner/tests/live_helpers.py",
@@ -3607,6 +4500,7 @@
     "tools/behavioral_eval_runner/tests/test_judge_envelope.py",
     "tools/behavioral_eval_runner/tests/test_judge_injection.py",
     "tools/behavioral_eval_runner/tests/test_judge_scaffold.py",
+    "tools/behavioral_eval_runner/tests/test_known_fixtures.py",
     "tools/behavioral_eval_runner/tests/test_live_adapters.py",
     "tools/behavioral_eval_runner/tests/test_live_cost_meter.py",
     "tools/behavioral_eval_runner/tests/test_live_cumulative_budget.py",
@@ -3616,13 +4510,17 @@
     "tools/behavioral_eval_runner/tests/test_live_judge_contract.py",
     "tools/behavioral_eval_runner/tests/test_live_ledger_reconciliation.py",
     "tools/behavioral_eval_runner/tests/test_live_pipeline.py",
+    "tools/behavioral_eval_runner/tests/test_live_projection_functions.py",
     "tools/behavioral_eval_runner/tests/test_live_smoke.py",
     "tools/behavioral_eval_runner/tests/test_live_workflow_runtime.py",
     "tools/behavioral_eval_runner/tests/test_materialize.py",
+    "tools/behavioral_eval_runner/tests/test_orchestrator_trace.py",
     "tools/behavioral_eval_runner/tests/test_pathsafe.py",
+    "tools/behavioral_eval_runner/tests/test_pilot_a_v2_dataset.py",
     "tools/behavioral_eval_runner/tests/test_preflight.py",
     "tools/behavioral_eval_runner/tests/test_process_control.py",
     "tools/behavioral_eval_runner/tests/test_r2_trust_binding.py",
+    "tools/behavioral_eval_runner/tests/test_r4_stage_a_controls.py",
     "tools/behavioral_eval_runner/tests/test_reporting.py",
     "tools/behavioral_eval_runner/tests/test_review_blockers.py",
     "tools/behavioral_eval_runner/tests/test_runtime_surface.py",
@@ -3630,6 +4528,34 @@
     "tools/behavioral_eval_runner/tests/test_static_safety.py",
     "tools/behavioral_eval_runner/tests/test_static_safety_calibration.py",
     "tools/behavioral_eval_runner/tests/test_static_safety_grading.py",
+    "tools/conformance/README.md",
+    "tools/conformance/check_catalog.py",
+    "tools/conformance/tests/test_catalog_checker.py",
+    "tools/context_map/README.md",
+    "tools/context_map/check.py",
+    "tools/context_map/tests/fixtures/empty-purpose.md",
+    "tools/context_map/tests/fixtures/hollow-gate-spec.md",
+    "tools/context_map/tests/fixtures/valid-minimal.md",
+    "tools/context_map/tests/test_check.py",
+    "tools/distributed_payload/README.md",
+    "tools/distributed_payload/__init__.py",
+    "tools/distributed_payload/__main__.py",
+    "tools/distributed_payload/manifest.py",
+    "tools/distributed_payload/tests/fixtures/lifecycle/package/skills/alpha/SKILL.md",
+    "tools/distributed_payload/tests/fixtures/lifecycle/package/skills/alpha/references/notes.md",
+    "tools/distributed_payload/tests/fixtures/lifecycle/package/skills/beta/SKILL.md",
+    "tools/distributed_payload/tests/fixtures/lifecycle/source.json",
+    "tools/distributed_payload/tests/fixtures/payload/README.txt",
+    "tools/distributed_payload/tests/fixtures/payload/assets/notes.txt",
+    "tools/distributed_payload/tests/fixtures/payload/skills/example/SKILL.md",
+    "tools/distributed_payload/tests/fixtures/source.json",
+    "tools/distributed_payload/tests/test_install_lifecycle.py",
+    "tools/distributed_payload/tests/test_manifest.py",
+    "tools/distributed_payload/tests/test_verify.py",
+    "tools/distributed_payload/verify.py",
+    "tools/host_record/README.md",
+    "tools/host_record/check_host_record.py",
+    "tools/host_record/tests/test_host_record_checker.py",
     "tools/plan_preservation/README.md",
     "tools/plan_preservation/lint.py",
     "tools/plan_preservation/tests/test_lint.py",
@@ -3654,12 +4580,58 @@
     "tools/readability_acceptance/verify_ground_truth.py",
     "tools/record_verifier/README.md",
     "tools/record_verifier/run.py",
+    "tools/resource_audit/README.md",
+    "tools/resource_audit/cleanup_guard.py",
+    "tools/resource_audit/cleanup_hook.py",
+    "tools/resource_audit/cleanup_signing.py",
+    "tools/resource_audit/closeout_review.py",
+    "tools/resource_audit/settings.example.json",
+    "tools/resource_audit/tests/fixtures/config.toml",
+    "tools/resource_audit/tests/fixtures/docker_volume_inspect.json",
+    "tools/resource_audit/tests/fixtures/github_issue_comment_real.json",
+    "tools/resource_audit/tests/fixtures/inventory_ambiguous.json",
+    "tools/resource_audit/tests/fixtures/inventory_changed_after.json",
+    "tools/resource_audit/tests/fixtures/inventory_changed_before.json",
+    "tools/resource_audit/tests/fixtures/inventory_foreign.json",
+    "tools/resource_audit/tests/fixtures/inventory_labels_full.json",
+    "tools/resource_audit/tests/fixtures/inventory_labels_no_item.json",
+    "tools/resource_audit/tests/fixtures/inventory_labels_no_owner.json",
+    "tools/resource_audit/tests/fixtures/inventory_labels_project_lane.json",
+    "tools/resource_audit/tests/fixtures/inventory_lane.json",
+    "tools/resource_audit/tests/fixtures/inventory_replaced_same_name.json",
+    "tools/resource_audit/tests/fixtures/inventory_shared.json",
+    "tools/resource_audit/tests/fixtures/inventory_unknown.json",
+    "tools/resource_audit/tests/fixtures/inventory_unlabelled.json",
+    "tools/resource_audit/tests/fixtures/inventory_volume_replaced.json",
+    "tools/resource_audit/tests/fixtures/permit_container.json",
+    "tools/resource_audit/tests/fixtures/permit_container_volumes.json",
+    "tools/resource_audit/tests/fixtures/permit_lane.json",
+    "tools/resource_audit/tests/fixtures/permit_lane_volumes.json",
+    "tools/resource_audit/tests/permit_support.py",
+    "tools/resource_audit/tests/test_cleanup_guard.py",
+    "tools/resource_audit/tests/test_cleanup_hook.py",
+    "tools/resource_audit/tests/test_cleanup_signing.py",
+    "tools/resource_audit/tests/test_closeout_review.py",
+    "tools/resource_audit/tests/windows_acl_support.py",
+    "tools/skill_preservation/README.md",
+    "tools/skill_preservation/baseline.json",
+    "tools/skill_preservation/check_skill_preservation.py",
+    "tools/skill_preservation/tests/__init__.py",
+    "tools/skill_preservation/tests/test_skill_preservation.py",
+    "tools/skill_reachability/README.md",
+    "tools/skill_reachability/allow-list.json",
+    "tools/skill_reachability/measure_routed.py",
+    "tools/skill_reachability/tests/__init__.py",
+    "tools/skill_reachability/tests/test_measure_routed.py",
+    "tools/skill_reachability/tests/test_parity_with_validator.py",
+    "tools/skill_reachability/tests/test_workspace_guard.py",
+    "tools/skill_reachability/tests/workspace_guard.py",
     "tools/skills-manifest.json"
   ],
   "generated_from": {
-    "base_commit": "2e606c588f82211f591cf2daa1cb660dcb39852c",
-    "source_revision": "f69c6e9219335d1979b8ec9658cc86e0a7a5583a",
-    "source_tree": "4e584f59287f8b8fc3d10d3567158f52bff99a18"
+    "base_commit": null,
+    "source_revision": "377d89aaa2c6723b11f7ec3f4ec30d6d783ac421",
+    "source_tree": null
   },
   "schema": "aegis.skill-preservation-baseline/1",
   "skills": {
@@ -3746,9 +4718,9 @@
           "sha256": "458cd0deed462f86c7501e3d4deaa0c96d4104dc8fb05e72e7bd8ff2dfa4bfb6"
         },
         {
-          "bytes": 4827,
+          "bytes": 4873,
           "path": ".claude/skills/acceptance-criteria-reviewer/evals/trigger-evals.json",
-          "sha256": "ea4352ad00079e1ea00ba34c50babb5882699afbbf47dab8c17b708a9d72b6aa"
+          "sha256": "793fe4a5c6138ca157a65492e5d28c341a841238d636ff465c7d9d1d0d40a276"
         },
         {
           "bytes": 4609,
@@ -3928,6 +4900,51 @@
         "raw_sha256": "684bf2b7535f7c19b557728b69491dcddb090eec7e8654b9b9567001f63ed3d4"
       }
     },
+    "aegis-feedback-tracker": {
+      "files": [
+        {
+          "bytes": 19438,
+          "path": ".claude/skills/aegis-feedback-tracker/SKILL.md",
+          "sha256": "d9062fbfc4f614cbbf0f24c04f07dc3ddb9f4ac2c7be1eed9e7c1e01b7f5cd2f"
+        },
+        {
+          "bytes": 15241,
+          "path": ".claude/skills/aegis-feedback-tracker/evals/evals.json",
+          "sha256": "2c500ed10878c1d5f4b90dd94dc017b9fe0853b52ee6c79aabeaa013316c1586"
+        },
+        {
+          "bytes": 4994,
+          "path": ".claude/skills/aegis-feedback-tracker/evals/trigger-evals.json",
+          "sha256": "0bc1927b466616616e80978d352b9ded5fec173050e9702eaea40a3c4ed53554"
+        },
+        {
+          "bytes": 36214,
+          "path": ".claude/skills/aegis-feedback-tracker/references/accuracy-privacy-and-saving.md",
+          "sha256": "d6c8285a3c4452373f82a080aeddcc1dc1e75f7cc2613f4a1f7893b1b0045efc"
+        },
+        {
+          "bytes": 12648,
+          "path": ".claude/skills/aegis-feedback-tracker/references/tracker-file-formats.md",
+          "sha256": "ad4398733e3020556ae72afb8049946445e5c3eb367757f3825c47eded905022"
+        }
+      ],
+      "frontmatter": {
+        "description_present": true,
+        "disable_model_invocation": null,
+        "name": "aegis-feedback-tracker",
+        "parse_ok": true,
+        "sentinel": false,
+        "unreadable_reason": null
+      },
+      "has_evals": true,
+      "has_references": true,
+      "has_trigger_evals": true,
+      "skill_md": {
+        "bytes": 19438,
+        "normalized_sha256": "d9062fbfc4f614cbbf0f24c04f07dc3ddb9f4ac2c7be1eed9e7c1e01b7f5cd2f",
+        "raw_sha256": "d9062fbfc4f614cbbf0f24c04f07dc3ddb9f4ac2c7be1eed9e7c1e01b7f5cd2f"
+      }
+    },
     "aegis-setup": {
       "files": [
         {
@@ -4021,9 +5038,9 @@
     "agent-containment-reviewer": {
       "files": [
         {
-          "bytes": 13049,
+          "bytes": 13077,
           "path": ".claude/skills/agent-containment-reviewer/SKILL.md",
-          "sha256": "dc7b8db1a0a04ceb403a12f06aed52e45569e19fc43fcae4ee676311890955b8"
+          "sha256": "64d2c0ad5cad86973c04583cf3e52e71413ebd6b5506ddc5928bc055b792f102"
         },
         {
           "bytes": 5601,
@@ -4053,9 +5070,9 @@
       "has_references": true,
       "has_trigger_evals": true,
       "skill_md": {
-        "bytes": 13049,
-        "normalized_sha256": "dc7b8db1a0a04ceb403a12f06aed52e45569e19fc43fcae4ee676311890955b8",
-        "raw_sha256": "dc7b8db1a0a04ceb403a12f06aed52e45569e19fc43fcae4ee676311890955b8"
+        "bytes": 13077,
+        "normalized_sha256": "64d2c0ad5cad86973c04583cf3e52e71413ebd6b5506ddc5928bc055b792f102",
+        "raw_sha256": "64d2c0ad5cad86973c04583cf3e52e71413ebd6b5506ddc5928bc055b792f102"
       }
     },
     "agent-failure-recovery": {
@@ -4151,9 +5168,9 @@
           "sha256": "a6b302f8dd5c4b880eb6fa1533a1c61486c8f793ca0c4b00e7004da2ffa23cb1"
         },
         {
-          "bytes": 5197,
+          "bytes": 5243,
           "path": ".claude/skills/agent-governance-audit/evals/trigger-evals.json",
-          "sha256": "b742803e4fed7613b29e419b8b0b2bb7fdc9c63fd9dc2e3ab94627f6c1f70707"
+          "sha256": "6cf80238e2af5ccf494d1db45ff858c10039093b7b7d586c49a7daab636fa798"
         },
         {
           "bytes": 4319,
@@ -4336,14 +5353,14 @@
     "agent-startup-context-gate": {
       "files": [
         {
-          "bytes": 21084,
+          "bytes": 24608,
           "path": ".claude/skills/agent-startup-context-gate/SKILL.md",
-          "sha256": "a157d30d5b8eac48243906d2e46716e6bc37a0591e648b062a0430f7da3c35ee"
+          "sha256": "eb9337ad2ff7acff66b53c92aec5b71a4f3eaecdb31116c021bd9d6154c86ca3"
         },
         {
-          "bytes": 9884,
+          "bytes": 11726,
           "path": ".claude/skills/agent-startup-context-gate/evals/evals.json",
-          "sha256": "8b8a0ca8d34d1d5f4911002135d441b27cb02b2c869f70b18d1d5b5345356515"
+          "sha256": "6095582bceff7a986ead24af884a68ba132ac3be196a767f0783e28a7d4b262e"
         },
         {
           "bytes": 2469,
@@ -4373,9 +5390,9 @@
       "has_references": true,
       "has_trigger_evals": true,
       "skill_md": {
-        "bytes": 21084,
-        "normalized_sha256": "a157d30d5b8eac48243906d2e46716e6bc37a0591e648b062a0430f7da3c35ee",
-        "raw_sha256": "a157d30d5b8eac48243906d2e46716e6bc37a0591e648b062a0430f7da3c35ee"
+        "bytes": 24608,
+        "normalized_sha256": "eb9337ad2ff7acff66b53c92aec5b71a4f3eaecdb31116c021bd9d6154c86ca3",
+        "raw_sha256": "eb9337ad2ff7acff66b53c92aec5b71a4f3eaecdb31116c021bd9d6154c86ca3"
       }
     },
     "agent-tool-safety-guard": {
@@ -4456,14 +5473,14 @@
     "ai-closeout-reporter": {
       "files": [
         {
-          "bytes": 15107,
+          "bytes": 21061,
           "path": ".claude/skills/ai-closeout-reporter/SKILL.md",
-          "sha256": "c902828ab79fb94b4c8eae020834987c136002e05576844b643fe6d07a0bf765"
+          "sha256": "3a084478fd40d8d42156de5ade787168f7c9dde5559b3941e887b83d79b9cd2e"
         },
         {
-          "bytes": 5206,
+          "bytes": 6011,
           "path": ".claude/skills/ai-closeout-reporter/assets/closeout-template.md",
-          "sha256": "3724faa4c5a9975eec6be61e366f4a60c795621f75d318440480ca1bc5a45b94"
+          "sha256": "91fd58add4ebabe248b7617d2628d6514464410976388cc75b07b1f149d3fbc1"
         },
         {
           "bytes": 9985,
@@ -4471,9 +5488,9 @@
           "sha256": "b7dfe98b2967fba60709f4ec85fc067cc70f4b80ecc2153daa6c4b1c28cc2029"
         },
         {
-          "bytes": 9065,
+          "bytes": 9111,
           "path": ".claude/skills/ai-closeout-reporter/evals/trigger-evals.json",
-          "sha256": "482c46e36cedb520594837cf1e99976e2b4fb6d1cb1983c77bc6824d3b3fb9c7"
+          "sha256": "af5029830b75bcb8f74f5a454aedb6fb6b1e66e56aa78062017186b5aa67bffe"
         }
       ],
       "frontmatter": {
@@ -4488,9 +5505,9 @@
       "has_references": false,
       "has_trigger_evals": true,
       "skill_md": {
-        "bytes": 15107,
-        "normalized_sha256": "c902828ab79fb94b4c8eae020834987c136002e05576844b643fe6d07a0bf765",
-        "raw_sha256": "c902828ab79fb94b4c8eae020834987c136002e05576844b643fe6d07a0bf765"
+        "bytes": 21061,
+        "normalized_sha256": "3a084478fd40d8d42156de5ade787168f7c9dde5559b3941e887b83d79b9cd2e",
+        "raw_sha256": "3a084478fd40d8d42156de5ade787168f7c9dde5559b3941e887b83d79b9cd2e"
       }
     },
     "ai-cost-guardrail-designer": {
@@ -4776,9 +5793,9 @@
     "ai-sdlc-operating-model": {
       "files": [
         {
-          "bytes": 9650,
+          "bytes": 9822,
           "path": ".claude/skills/ai-sdlc-operating-model/SKILL.md",
-          "sha256": "604e4d5aee14a88ec124a369fd4f7600d049e42bfef49f780cf858086426682e"
+          "sha256": "18a8cc521085a37f5448462b54d3c0bbab95d6c833fff71b0afc5a5228111dae"
         },
         {
           "bytes": 5803,
@@ -4808,9 +5825,9 @@
       "has_references": true,
       "has_trigger_evals": true,
       "skill_md": {
-        "bytes": 9650,
-        "normalized_sha256": "604e4d5aee14a88ec124a369fd4f7600d049e42bfef49f780cf858086426682e",
-        "raw_sha256": "604e4d5aee14a88ec124a369fd4f7600d049e42bfef49f780cf858086426682e"
+        "bytes": 9822,
+        "normalized_sha256": "18a8cc521085a37f5448462b54d3c0bbab95d6c833fff71b0afc5a5228111dae",
+        "raw_sha256": "18a8cc521085a37f5448462b54d3c0bbab95d6c833fff71b0afc5a5228111dae"
       }
     },
     "ai-task-decomposer": {
@@ -5016,9 +6033,9 @@
     "application-layer-pattern-advisor": {
       "files": [
         {
-          "bytes": 5242,
+          "bytes": 5283,
           "path": ".claude/skills/application-layer-pattern-advisor/SKILL.md",
-          "sha256": "bd6147a97f895d59e33a21da1cb6c5768274a7fd3368a81b00020d6ff13b0162"
+          "sha256": "684adf328305e6e144b118c6015169114f0080f3a4ca8650d2dfa58a47d6feb9"
         },
         {
           "bytes": 3318,
@@ -5026,9 +6043,9 @@
           "sha256": "4903a2d8ed6fe2999f7ce2e4832ecbc434bba9f3ed5c647f77bfdc36d55993f3"
         },
         {
-          "bytes": 12109,
+          "bytes": 12155,
           "path": ".claude/skills/application-layer-pattern-advisor/evals/trigger-evals.json",
-          "sha256": "b089661dbbf6f8aef8805a68af8763db4356d055c90921952dc7c721f648b71a"
+          "sha256": "3591c5fdd9c8b0ac89079d1de92edac3862625abec769d03529c50dab013d90e"
         },
         {
           "bytes": 3649,
@@ -5048,9 +6065,9 @@
       "has_references": true,
       "has_trigger_evals": true,
       "skill_md": {
-        "bytes": 5242,
-        "normalized_sha256": "bd6147a97f895d59e33a21da1cb6c5768274a7fd3368a81b00020d6ff13b0162",
-        "raw_sha256": "bd6147a97f895d59e33a21da1cb6c5768274a7fd3368a81b00020d6ff13b0162"
+        "bytes": 5283,
+        "normalized_sha256": "684adf328305e6e144b118c6015169114f0080f3a4ca8650d2dfa58a47d6feb9",
+        "raw_sha256": "684adf328305e6e144b118c6015169114f0080f3a4ca8650d2dfa58a47d6feb9"
       }
     },
     "appsec-implementer": {
@@ -5136,14 +6153,14 @@
     "architecture-designer": {
       "files": [
         {
-          "bytes": 8491,
+          "bytes": 8948,
           "path": ".claude/skills/architecture-designer/SKILL.md",
-          "sha256": "a6f56df1da1ed960d057290c905766fcd1a8266cd7cb13a0185d095ab342ec33"
+          "sha256": "7feb68defe563e82efd7dec8f29a41168cbbd3f0ff718e3d16ec6976454b2ebe"
         },
         {
-          "bytes": 4638,
+          "bytes": 5663,
           "path": ".claude/skills/architecture-designer/evals/evals.json",
-          "sha256": "86357bf07a70b8710db1fdb9e51004098d042fb457ac53a3cd0d80ea6d5bb122"
+          "sha256": "1c1776453c355be4630038971fb05384098c84ab7757e6f0c8c9175028e88729"
         },
         {
           "bytes": 2179,
@@ -5168,9 +6185,9 @@
       "has_references": true,
       "has_trigger_evals": true,
       "skill_md": {
-        "bytes": 8491,
-        "normalized_sha256": "a6f56df1da1ed960d057290c905766fcd1a8266cd7cb13a0185d095ab342ec33",
-        "raw_sha256": "a6f56df1da1ed960d057290c905766fcd1a8266cd7cb13a0185d095ab342ec33"
+        "bytes": 8948,
+        "normalized_sha256": "7feb68defe563e82efd7dec8f29a41168cbbd3f0ff718e3d16ec6976454b2ebe",
+        "raw_sha256": "7feb68defe563e82efd7dec8f29a41168cbbd3f0ff718e3d16ec6976454b2ebe"
       }
     },
     "architecture-fitness-function-designer": {
@@ -5186,9 +6203,9 @@
           "sha256": "64ac31f5f4a095814330c5b4649bacd3a307ad2fe735540da57fcd91ccfe61e5"
         },
         {
-          "bytes": 11704,
+          "bytes": 11750,
           "path": ".claude/skills/architecture-fitness-function-designer/evals/trigger-evals.json",
-          "sha256": "af980dc1f730762a3dc6a2cda266982a932146a61a9668be6ce6fb4bd4846a75"
+          "sha256": "832994a795bf90a67f3b03c3b42f69dc34ecc7fae47e96609d40c886d072bb7e"
         },
         {
           "bytes": 2971,
@@ -5226,9 +6243,9 @@
           "sha256": "f7ad4bf2b1f4a325634b8db2705c8e807509249cd2599078a629d62d2afe9bb7"
         },
         {
-          "bytes": 10327,
+          "bytes": 10373,
           "path": ".claude/skills/architecture-spike-planner/evals/trigger-evals.json",
-          "sha256": "24cf2893f1161488873cd57b079255510f2ac43676167ee7f3af81352282b878"
+          "sha256": "a6fa599337683a7fa1cf6efc1ad974aa931db76a031085f57c742782658e7748"
         },
         {
           "bytes": 2945,
@@ -5456,9 +6473,9 @@
     "azure-saas-architect": {
       "files": [
         {
-          "bytes": 16136,
+          "bytes": 16163,
           "path": ".claude/skills/azure-saas-architect/SKILL.md",
-          "sha256": "72f0bfde0e9da93dc42a3fa4e925d72ec5d0d1a9e32755f66a0dd681da14d455"
+          "sha256": "906802b9302da85084708b41f42106879a7f5ad56cc294759b89c408a585c254"
         },
         {
           "bytes": 5286,
@@ -5488,9 +6505,9 @@
       "has_references": true,
       "has_trigger_evals": true,
       "skill_md": {
-        "bytes": 16136,
-        "normalized_sha256": "72f0bfde0e9da93dc42a3fa4e925d72ec5d0d1a9e32755f66a0dd681da14d455",
-        "raw_sha256": "72f0bfde0e9da93dc42a3fa4e925d72ec5d0d1a9e32755f66a0dd681da14d455"
+        "bytes": 16163,
+        "normalized_sha256": "906802b9302da85084708b41f42106879a7f5ad56cc294759b89c408a585c254",
+        "raw_sha256": "906802b9302da85084708b41f42106879a7f5ad56cc294759b89c408a585c254"
       }
     },
     "background-job-orchestration-architect": {
@@ -5541,9 +6558,9 @@
           "sha256": "111e6256e591662c1bdd6d57af8174111d8396558f5ab7490acbdcccf980864b"
         },
         {
-          "bytes": 10472,
+          "bytes": 10518,
           "path": ".claude/skills/branching-strategy-designer/evals/trigger-evals.json",
-          "sha256": "efe182478d37fa2812f6212b9c3212c3d3241158e35fe9ade2e70f983359e114"
+          "sha256": "4d5b082cbb729fc8da38e93d2d68a49960542b79d18358d66e22c588c6c25256"
         },
         {
           "bytes": 1755,
@@ -5606,6 +6623,46 @@
         "bytes": 6624,
         "normalized_sha256": "e72ee91da1aca6016ecdfa1f85f381e0a1e8edf9be68173a0c922f70f2314cb5",
         "raw_sha256": "e72ee91da1aca6016ecdfa1f85f381e0a1e8edf9be68173a0c922f70f2314cb5"
+      }
+    },
+    "business-continuity-planner": {
+      "files": [
+        {
+          "bytes": 15822,
+          "path": ".claude/skills/business-continuity-planner/SKILL.md",
+          "sha256": "36924bfc04efd02eca1a3d9362cf1e403f591a962b14aa826495433820d84176"
+        },
+        {
+          "bytes": 8588,
+          "path": ".claude/skills/business-continuity-planner/evals/evals.json",
+          "sha256": "9593f3ea9cc6abc2d7b92b44ec3e8137a98be9bff736572b2ec70bea55a8b993"
+        },
+        {
+          "bytes": 5575,
+          "path": ".claude/skills/business-continuity-planner/evals/trigger-evals.json",
+          "sha256": "70db679826abc5e96c2470638f9b43ff5a335754c44b443cf5362480dc2bf42e"
+        },
+        {
+          "bytes": 5178,
+          "path": ".claude/skills/business-continuity-planner/references/bia-worksheet.md",
+          "sha256": "396bf4d161c0f6e2fc676a61eef5d64b616a57dd9cf120fb0158d13fdac30f13"
+        }
+      ],
+      "frontmatter": {
+        "description_present": true,
+        "disable_model_invocation": null,
+        "name": "business-continuity-planner",
+        "parse_ok": true,
+        "sentinel": false,
+        "unreadable_reason": null
+      },
+      "has_evals": true,
+      "has_references": true,
+      "has_trigger_evals": true,
+      "skill_md": {
+        "bytes": 15822,
+        "normalized_sha256": "36924bfc04efd02eca1a3d9362cf1e403f591a962b14aa826495433820d84176",
+        "raw_sha256": "36924bfc04efd02eca1a3d9362cf1e403f591a962b14aa826495433820d84176"
       }
     },
     "caching-strategy-designer": {
@@ -5686,14 +6743,14 @@
     "change-classification-gate": {
       "files": [
         {
-          "bytes": 7185,
+          "bytes": 15656,
           "path": ".claude/skills/change-classification-gate/SKILL.md",
-          "sha256": "08d91a834460beebc9c66fa896b8b422f064bf1d7524f6e5b1512cda3afdc996"
+          "sha256": "aed9397d148f4aa40bf13c65abb20f1ee560390cd77c37f7c1a3ad4be5f13d11"
         },
         {
-          "bytes": 3308,
+          "bytes": 13509,
           "path": ".claude/skills/change-classification-gate/evals/evals.json",
-          "sha256": "476d1677ef3309386053447e8cf8aa526ab76532d796a948cbe290a79538d77f"
+          "sha256": "e4b773f950a977b66dfaefcd2369363c6b5b47838a6422c07a2a5887cd5bd150"
         },
         {
           "bytes": 2697,
@@ -5701,9 +6758,9 @@
           "sha256": "1faf2480242a4ca68342a01f86ba98d356e94e29c33488e356d3447971e22729"
         },
         {
-          "bytes": 3781,
+          "bytes": 7936,
           "path": ".claude/skills/change-classification-gate/references/classification-matrix.md",
-          "sha256": "0362e2eebc11b1a7d35282c8deec6d29021433f847782965e08ceac43906c7b4"
+          "sha256": "0d60753f800e0c0b7cd44c4961cc497220e1e34bb50c84c04e639aa7c995a621"
         }
       ],
       "frontmatter": {
@@ -5718,9 +6775,9 @@
       "has_references": true,
       "has_trigger_evals": true,
       "skill_md": {
-        "bytes": 7185,
-        "normalized_sha256": "08d91a834460beebc9c66fa896b8b422f064bf1d7524f6e5b1512cda3afdc996",
-        "raw_sha256": "08d91a834460beebc9c66fa896b8b422f064bf1d7524f6e5b1512cda3afdc996"
+        "bytes": 15656,
+        "normalized_sha256": "aed9397d148f4aa40bf13c65abb20f1ee560390cd77c37f7c1a3ad4be5f13d11",
+        "raw_sha256": "aed9397d148f4aa40bf13c65abb20f1ee560390cd77c37f7c1a3ad4be5f13d11"
       }
     },
     "chat-backlog-reconciliation": {
@@ -5816,9 +6873,9 @@
           "sha256": "486e22d095d739e5c7c75bf6919625ef0b4c8edc616c701a7fbc38f517af645d"
         },
         {
-          "bytes": 3596,
+          "bytes": 3642,
           "path": ".claude/skills/ci-pipeline-architect/evals/trigger-evals.json",
-          "sha256": "4f843e0b6181a7781b6107a69aae5ebfd141fcdfd7005762d8ba1175db8f9f27"
+          "sha256": "0f37dc95f89217712bc59b13accbd6f08996b36db771f057233655b28e1f26b8"
         },
         {
           "bytes": 3884,
@@ -6143,6 +7200,66 @@
         "raw_sha256": "4b32c53f1abb738b004c04e93c3b60810f795535277f7f87cc735783f7a82933"
       }
     },
+    "complete-project-checkpoint": {
+      "files": [
+        {
+          "bytes": 12120,
+          "path": ".claude/skills/complete-project-checkpoint/SKILL.md",
+          "sha256": "20c6f1e0f807765f56e88aeb1f96c5af7fa6862f52a870a4e849068071589ec5"
+        },
+        {
+          "bytes": 16128,
+          "path": ".claude/skills/complete-project-checkpoint/assets/checkpoint-template.md",
+          "sha256": "78dad226008287ca7623968081235c65eba4be8e823191df338d4bac3809fbd6"
+        },
+        {
+          "bytes": 4120,
+          "path": ".claude/skills/complete-project-checkpoint/assets/resume-card-template.md",
+          "sha256": "b02492541ffcf02baa2b717b5a38a2b6ee4a300dcd1be4ff7735794baf1e8055"
+        },
+        {
+          "bytes": 11856,
+          "path": ".claude/skills/complete-project-checkpoint/evals/evals.json",
+          "sha256": "94c3f8bcf1adcb77ce3b5f4939155acd529fd628b7b8c82bfd473b0605bd9735"
+        },
+        {
+          "bytes": 3500,
+          "path": ".claude/skills/complete-project-checkpoint/evals/trigger-evals.json",
+          "sha256": "3891dfc58a17a12045de6eb6122a9e3575533b39cfdbf30bfdb26cb6e3d9298b"
+        },
+        {
+          "bytes": 16891,
+          "path": ".claude/skills/complete-project-checkpoint/references/checkpoint-contract.md",
+          "sha256": "4d9307093ab970052d7e51047838739274716a04117450f6fc48d8c6a4f2a1c0"
+        },
+        {
+          "bytes": 4657,
+          "path": ".claude/skills/complete-project-checkpoint/references/evidence-basis.md",
+          "sha256": "556e917de2fab2ca7dc11e6e20ea4739dee3b8dfba1c0e6b497e5f573d71b813"
+        },
+        {
+          "bytes": 27854,
+          "path": ".claude/skills/complete-project-checkpoint/references/owner-prompt-original.md",
+          "sha256": "80946b27a9bfb165c1d26b25c038d1a0197965fce7934d3ee2ff8e80bbcd1fd4"
+        }
+      ],
+      "frontmatter": {
+        "description_present": true,
+        "disable_model_invocation": true,
+        "name": "complete-project-checkpoint",
+        "parse_ok": true,
+        "sentinel": true,
+        "unreadable_reason": null
+      },
+      "has_evals": true,
+      "has_references": true,
+      "has_trigger_evals": true,
+      "skill_md": {
+        "bytes": 12120,
+        "normalized_sha256": "20c6f1e0f807765f56e88aeb1f96c5af7fa6862f52a870a4e849068071589ec5",
+        "raw_sha256": "20c6f1e0f807765f56e88aeb1f96c5af7fa6862f52a870a4e849068071589ec5"
+      }
+    },
     "compliance-control-foundation": {
       "files": [
         {
@@ -6311,9 +7428,9 @@
           "sha256": "3fb6b271affdd23ce4f79d85802d783356e2694cb241d702ef34ba783a3574dd"
         },
         {
-          "bytes": 9756,
+          "bytes": 9802,
           "path": ".claude/skills/concurrency-race-reviewer/evals/trigger-evals.json",
-          "sha256": "e61110efdb637808b6cbb542e0e565814a8d7c03ecb4936ee706d5db914b6880"
+          "sha256": "8d10f4bd6fa36c1bd978f1cf977454f0d928780eafc3cfeb9cb8208211d6eef3"
         },
         {
           "bytes": 2479,
@@ -6471,9 +7588,9 @@
           "sha256": "147a90fbc415e7b3c875817db4c2487abcc0bcb01cb3470b911049ebf7de987f"
         },
         {
-          "bytes": 10281,
+          "bytes": 10327,
           "path": ".claude/skills/cqrs-read-model-designer/evals/trigger-evals.json",
-          "sha256": "d34990179be6ed72d2ffd0b3821c99052a12ca003944e62ba9856ff06fc95493"
+          "sha256": "a1cc6161c912e8c2cabad6ee93baea56e334d44b1a1377728c1e2e8e4cb8b200"
         },
         {
           "bytes": 3208,
@@ -6571,6 +7688,46 @@
         "bytes": 13188,
         "normalized_sha256": "101a3aa592bc0e1b1331ca92cecc07b5a5b404d0a37b04e2a9d70d4674098741",
         "raw_sha256": "101a3aa592bc0e1b1331ca92cecc07b5a5b404d0a37b04e2a9d70d4674098741"
+      }
+    },
+    "data-encryption-architect": {
+      "files": [
+        {
+          "bytes": 12092,
+          "path": ".claude/skills/data-encryption-architect/SKILL.md",
+          "sha256": "ba94622ca4907a27cc1857be22d79d08844a56fd5ee9b348aa633931cda02610"
+        },
+        {
+          "bytes": 3070,
+          "path": ".claude/skills/data-encryption-architect/evals/evals.json",
+          "sha256": "bd8e7d4e2d94cd4a7870fa59ad2a1ad9a37efabd8c97b244b7ac87d255ce60a5"
+        },
+        {
+          "bytes": 4147,
+          "path": ".claude/skills/data-encryption-architect/evals/trigger-evals.json",
+          "sha256": "f9ee987918bf6e6dc29a7a57376596c8097690437c294c1130bab00af230afef"
+        },
+        {
+          "bytes": 9796,
+          "path": ".claude/skills/data-encryption-architect/references/encryption-decision-matrix.md",
+          "sha256": "7b095b2b4a7503487a9c4012d1c6bf605b62ff437d4ee28f6e03f97a83c49b9a"
+        }
+      ],
+      "frontmatter": {
+        "description_present": true,
+        "disable_model_invocation": null,
+        "name": "data-encryption-architect",
+        "parse_ok": true,
+        "sentinel": false,
+        "unreadable_reason": null
+      },
+      "has_evals": true,
+      "has_references": true,
+      "has_trigger_evals": true,
+      "skill_md": {
+        "bytes": 12092,
+        "normalized_sha256": "ba94622ca4907a27cc1857be22d79d08844a56fd5ee9b348aa633931cda02610",
+        "raw_sha256": "ba94622ca4907a27cc1857be22d79d08844a56fd5ee9b348aa633931cda02610"
       }
     },
     "data-flow-diagrammer": {
@@ -6781,9 +7938,9 @@
           "sha256": "14ebc406904294d00e5ffd0be478b521df2458d55887b4222c83dcb39f79ef53"
         },
         {
-          "bytes": 10335,
+          "bytes": 10381,
           "path": ".claude/skills/defect-triage-facilitator/evals/trigger-evals.json",
-          "sha256": "7f84cf94062596f231b0b7afc1f8e1c696e3e31b4ede32e1f990eb71aab74725"
+          "sha256": "25b309730f0edd1d47c6654e3e06617fb075df7b57c1957e8be6adfb35f36f29"
         },
         {
           "bytes": 2522,
@@ -6821,9 +7978,9 @@
           "sha256": "2c73428d581425e3b22258aa5578e4595780e6a94f0b23d5af5124f63fce32fa"
         },
         {
-          "bytes": 11049,
+          "bytes": 11095,
           "path": ".claude/skills/demo-tenant-safety-designer/evals/trigger-evals.json",
-          "sha256": "884aed50d09d99b55cb155d0aebe408c8648919ee3b9e2ed6064e1103c0c1586"
+          "sha256": "bfb304384abe939b2dd4dd44ae00ebc5ded24dfe3ff28d92a2d77c9f75b7c381"
         },
         {
           "bytes": 3577,
@@ -6886,6 +8043,46 @@
         "bytes": 4888,
         "normalized_sha256": "c1524ed26d686da92dc19dfbebfd4ca46c545b8421d7861e2f548f4e9f4d7547",
         "raw_sha256": "c1524ed26d686da92dc19dfbebfd4ca46c545b8421d7861e2f548f4e9f4d7547"
+      }
+    },
+    "design-orchestrator": {
+      "files": [
+        {
+          "bytes": 25224,
+          "path": ".claude/skills/design-orchestrator/SKILL.md",
+          "sha256": "41e4de25b1c8283800def5fe6c4ca09a120eb134af23101b1ae3c05cd9ccb7f1"
+        },
+        {
+          "bytes": 11842,
+          "path": ".claude/skills/design-orchestrator/evals/evals.json",
+          "sha256": "41084b8d98c08ac4bb7cea6696da40bfc0e750c47e2db23de4dc318bd942aff2"
+        },
+        {
+          "bytes": 5971,
+          "path": ".claude/skills/design-orchestrator/evals/trigger-evals.json",
+          "sha256": "57f82e5b1d161fb17fe56c3799c7c5b910d56c46afa07428a84ca490ec3bd594"
+        },
+        {
+          "bytes": 12065,
+          "path": ".claude/skills/design-orchestrator/references/play-orders.md",
+          "sha256": "d833fa9487e217cc36382a051f97e9cbed24516923d09d3298a318e53eeb3c80"
+        }
+      ],
+      "frontmatter": {
+        "description_present": true,
+        "disable_model_invocation": null,
+        "name": "design-orchestrator",
+        "parse_ok": true,
+        "sentinel": false,
+        "unreadable_reason": null
+      },
+      "has_evals": true,
+      "has_references": true,
+      "has_trigger_evals": true,
+      "skill_md": {
+        "bytes": 25224,
+        "normalized_sha256": "41e4de25b1c8283800def5fe6c4ca09a120eb134af23101b1ae3c05cd9ccb7f1",
+        "raw_sha256": "41e4de25b1c8283800def5fe6c4ca09a120eb134af23101b1ae3c05cd9ccb7f1"
       }
     },
     "design-review-facilitator": {
@@ -7006,6 +8203,46 @@
         "bytes": 9809,
         "normalized_sha256": "a38cc95779d1821843055f326305c798cab8a025a2498053fb731c129fea08cd",
         "raw_sha256": "a38cc95779d1821843055f326305c798cab8a025a2498053fb731c129fea08cd"
+      }
+    },
+    "disaster-recovery-plan-author": {
+      "files": [
+        {
+          "bytes": 16472,
+          "path": ".claude/skills/disaster-recovery-plan-author/SKILL.md",
+          "sha256": "aac101c0524478984e984325df90aa862555d44b1aff843e6e98aee1916d2289"
+        },
+        {
+          "bytes": 12828,
+          "path": ".claude/skills/disaster-recovery-plan-author/evals/evals.json",
+          "sha256": "b18f042d808860fe080ac7cb94f1abcae204d3e4392c6b17827a00e6a203f7ca"
+        },
+        {
+          "bytes": 6852,
+          "path": ".claude/skills/disaster-recovery-plan-author/evals/trigger-evals.json",
+          "sha256": "ec3a59e932431c50affa63e9cac1862672a4fa3b9ef6f9d8e56666e57507f63c"
+        },
+        {
+          "bytes": 11317,
+          "path": ".claude/skills/disaster-recovery-plan-author/references/dr-plan-template.md",
+          "sha256": "cbb03eee15ac3ba8cec097def0218f4d01e1a4e41bc38d1a956dcb1a6fddd58f"
+        }
+      ],
+      "frontmatter": {
+        "description_present": true,
+        "disable_model_invocation": null,
+        "name": "disaster-recovery-plan-author",
+        "parse_ok": true,
+        "sentinel": false,
+        "unreadable_reason": null
+      },
+      "has_evals": true,
+      "has_references": true,
+      "has_trigger_evals": true,
+      "skill_md": {
+        "bytes": 16472,
+        "normalized_sha256": "aac101c0524478984e984325df90aa862555d44b1aff843e6e98aee1916d2289",
+        "raw_sha256": "aac101c0524478984e984325df90aa862555d44b1aff843e6e98aee1916d2289"
       }
     },
     "docs-as-code-architect": {
@@ -7261,9 +8498,9 @@
           "sha256": "6789eee2563014cfa2ec23442d4dee7479d1c990d17fbcee4782e11de0bd2c70"
         },
         {
-          "bytes": 6689,
+          "bytes": 6735,
           "path": ".claude/skills/environment-parity-reviewer/evals/trigger-evals.json",
-          "sha256": "2937a075421da80c07b75107bfe326522db2c60a6efe799e7b342ee4a3a080a6"
+          "sha256": "168fc689cb25666040697dd785f92951f35453aa287de6f91b6878c05a4902f0"
         },
         {
           "bytes": 8015,
@@ -7576,9 +8813,9 @@
           "sha256": "02b7ad834ebd86b60a4a82805e69281439e1f2ac30ce9e42ba339ec1a6dcec41"
         },
         {
-          "bytes": 10729,
+          "bytes": 10775,
           "path": ".claude/skills/extensibility-boundary-designer/evals/trigger-evals.json",
-          "sha256": "96a844fc1a8e945ead5fa29ff9717b32457ba8eca351aaa95f5993f1447788c8"
+          "sha256": "5f028bcc7d8708b42919bdcb50b73e5a405a51b64a8740fdf397d4bc8b5e004f"
         },
         {
           "bytes": 3208,
@@ -8126,9 +9363,9 @@
     "horizontal-scalability-reviewer": {
       "files": [
         {
-          "bytes": 12063,
+          "bytes": 12052,
           "path": ".claude/skills/horizontal-scalability-reviewer/SKILL.md",
-          "sha256": "9b1870cef2948d0f0efe7b97c1eff94f4708d23718113d5aad1110a6e8bde793"
+          "sha256": "f971384bb1c3ce3e8d03c33590c7180d7d58b7e5124df9ef0a09b23dbd3a82bb"
         },
         {
           "bytes": 4710,
@@ -8153,9 +9390,9 @@
       "has_references": false,
       "has_trigger_evals": true,
       "skill_md": {
-        "bytes": 12063,
-        "normalized_sha256": "9b1870cef2948d0f0efe7b97c1eff94f4708d23718113d5aad1110a6e8bde793",
-        "raw_sha256": "9b1870cef2948d0f0efe7b97c1eff94f4708d23718113d5aad1110a6e8bde793"
+        "bytes": 12052,
+        "normalized_sha256": "f971384bb1c3ce3e8d03c33590c7180d7d58b7e5124df9ef0a09b23dbd3a82bb",
+        "raw_sha256": "f971384bb1c3ce3e8d03c33590c7180d7d58b7e5124df9ef0a09b23dbd3a82bb"
       }
     },
     "human-agent-trust-reviewer": {
@@ -8441,9 +9678,9 @@
     "inter-agent-comms-reviewer": {
       "files": [
         {
-          "bytes": 13105,
+          "bytes": 13030,
           "path": ".claude/skills/inter-agent-comms-reviewer/SKILL.md",
-          "sha256": "eb421773e3fc70de1722784c56897e750c50399a8ce9fe379feb7b36c2c3d9c8"
+          "sha256": "ac7a5f1cc62f3e23ccde1c3ab260df6b20b7e9f231937e1560ccecdd7aacd63c"
         },
         {
           "bytes": 4797,
@@ -8473,9 +9710,9 @@
       "has_references": true,
       "has_trigger_evals": true,
       "skill_md": {
-        "bytes": 13105,
-        "normalized_sha256": "eb421773e3fc70de1722784c56897e750c50399a8ce9fe379feb7b36c2c3d9c8",
-        "raw_sha256": "eb421773e3fc70de1722784c56897e750c50399a8ce9fe379feb7b36c2c3d9c8"
+        "bytes": 13030,
+        "normalized_sha256": "ac7a5f1cc62f3e23ccde1c3ab260df6b20b7e9f231937e1560ccecdd7aacd63c",
+        "raw_sha256": "ac7a5f1cc62f3e23ccde1c3ab260df6b20b7e9f231937e1560ccecdd7aacd63c"
       }
     },
     "interface-first-designer": {
@@ -8483,7 +9720,7 @@
         {
           "bytes": 4744,
           "path": ".claude/skills/interface-first-designer/SKILL.md",
-          "sha256": "9d74614e25fc815a1ec0d38f9ff352ec1af1576f3aa576c42414484f4c2a87ce"
+          "sha256": "c75663e378279b432511e97d69ff7e952d84b1fd32bd58f6a995180a10c6e96e"
         },
         {
           "bytes": 3409,
@@ -8514,8 +9751,8 @@
       "has_trigger_evals": true,
       "skill_md": {
         "bytes": 4744,
-        "normalized_sha256": "9d74614e25fc815a1ec0d38f9ff352ec1af1576f3aa576c42414484f4c2a87ce",
-        "raw_sha256": "9d74614e25fc815a1ec0d38f9ff352ec1af1576f3aa576c42414484f4c2a87ce"
+        "normalized_sha256": "c75663e378279b432511e97d69ff7e952d84b1fd32bd58f6a995180a10c6e96e",
+        "raw_sha256": "c75663e378279b432511e97d69ff7e952d84b1fd32bd58f6a995180a10c6e96e"
       }
     },
     "intra-tenant-scope-architect": {
@@ -8886,9 +10123,9 @@
           "sha256": "8ff10bd00e3830cac9a505df1f65c0ccfd65027db27f2a45ecbf3b2fbfadbc3d"
         },
         {
-          "bytes": 4800,
+          "bytes": 4846,
           "path": ".claude/skills/local-ci-mirror-preflight/evals/trigger-evals.json",
-          "sha256": "10e78a25d367c1b967af95b3454e461077fb7eb1f0119d4f2f9908785335880c"
+          "sha256": "fd42f5c5a6223fc6ae3cf96aa570b288b0d4dbaf6ff706c275b4ad8104f90e6d"
         },
         {
           "bytes": 5605,
@@ -8956,9 +10193,9 @@
     "membership-invitation-designer": {
       "files": [
         {
-          "bytes": 8719,
+          "bytes": 8747,
           "path": ".claude/skills/membership-invitation-designer/SKILL.md",
-          "sha256": "4d78b890a18f367c8adede645cf62691ebf0ac7ea432f0ed81e961d736125819"
+          "sha256": "5d28bf6e03ea0a7b52c5e50f0743a031109523531a652b90cf95ad48186af3c0"
         },
         {
           "bytes": 3516,
@@ -8983,9 +10220,9 @@
       "has_references": false,
       "has_trigger_evals": true,
       "skill_md": {
-        "bytes": 8719,
-        "normalized_sha256": "4d78b890a18f367c8adede645cf62691ebf0ac7ea432f0ed81e961d736125819",
-        "raw_sha256": "4d78b890a18f367c8adede645cf62691ebf0ac7ea432f0ed81e961d736125819"
+        "bytes": 8747,
+        "normalized_sha256": "5d28bf6e03ea0a7b52c5e50f0743a031109523531a652b90cf95ad48186af3c0",
+        "raw_sha256": "5d28bf6e03ea0a7b52c5e50f0743a031109523531a652b90cf95ad48186af3c0"
       }
     },
     "memory-context-poisoning-reviewer": {
@@ -9041,9 +10278,9 @@
           "sha256": "4a8f9e205654207167f9fa253aa30f8ab4648003c38c10cd1fa40101d6e98e8d"
         },
         {
-          "bytes": 3349,
+          "bytes": 3395,
           "path": ".claude/skills/merge-is-deploy-governance/evals/trigger-evals.json",
-          "sha256": "122a0c6bbd3523c7aff80823ca5403332d73c6ddbd87594073be2a2720384c67"
+          "sha256": "0fac8ab59b7f47ca56364218181d385766c29e9ff921333502a530cb38a5cfad"
         },
         {
           "bytes": 6386,
@@ -9071,14 +10308,14 @@
     "mobile-journey-test-designer": {
       "files": [
         {
-          "bytes": 6714,
+          "bytes": 11400,
           "path": ".claude/skills/mobile-journey-test-designer/SKILL.md",
-          "sha256": "0cba3e154cc4efbe86b9c0be8ca67a40377bb6654a3ff90f8ed336121fe10af6"
+          "sha256": "c06ad76350bd9968080ab18c69b5bd65c3277efd76a103a16f8e08be56778adf"
         },
         {
-          "bytes": 3176,
+          "bytes": 6857,
           "path": ".claude/skills/mobile-journey-test-designer/evals/evals.json",
-          "sha256": "b157b8e8bf5e3627d495c286aa1ba18b4cc84ac0b321447e37ed771664a46c64"
+          "sha256": "11b4d4f3593dd91aacf85f9c5f0edda378876f604a70db9e1eea5da5570b4510"
         },
         {
           "bytes": 3514,
@@ -9098,32 +10335,32 @@
       "has_references": false,
       "has_trigger_evals": true,
       "skill_md": {
-        "bytes": 6714,
-        "normalized_sha256": "0cba3e154cc4efbe86b9c0be8ca67a40377bb6654a3ff90f8ed336121fe10af6",
-        "raw_sha256": "0cba3e154cc4efbe86b9c0be8ca67a40377bb6654a3ff90f8ed336121fe10af6"
+        "bytes": 11400,
+        "normalized_sha256": "c06ad76350bd9968080ab18c69b5bd65c3277efd76a103a16f8e08be56778adf",
+        "raw_sha256": "c06ad76350bd9968080ab18c69b5bd65c3277efd76a103a16f8e08be56778adf"
       }
     },
     "mobile-viewport-craft": {
       "files": [
         {
-          "bytes": 14201,
+          "bytes": 20019,
           "path": ".claude/skills/mobile-viewport-craft/SKILL.md",
-          "sha256": "f70c87a0ce1c2750b670cbd4dab9db1ab44e9f17cc5c1075bd4b7e82e41056c2"
+          "sha256": "75e51039943878dec6658d56c8ab93be33ed197ca520421139999d0e5156f8dc"
         },
         {
-          "bytes": 6091,
+          "bytes": 9167,
           "path": ".claude/skills/mobile-viewport-craft/evals/evals.json",
-          "sha256": "25e604d6bb8f19f32452dc074fdcc29e7ad5f1a09da069d56c9c9301befae2c5"
+          "sha256": "be7d235bb3673cc79b5386ee97192bd83e5db76e7faa8b34daae41454aafe2c3"
         },
         {
-          "bytes": 3125,
+          "bytes": 4977,
           "path": ".claude/skills/mobile-viewport-craft/evals/trigger-evals.json",
-          "sha256": "0b2404f870aa1f5862d650bd8d60788c9da258b57160aa64a7cc57d7a270fb19"
+          "sha256": "b1ad860242cc12ee7aff9e0555419361121c505ddc47fb9522e4ccf9ad3e000b"
         },
         {
-          "bytes": 3818,
+          "bytes": 7999,
           "path": ".claude/skills/mobile-viewport-craft/references/mobile-viewport-sheet.md",
-          "sha256": "0191d52ebec6efbddf126016b0f0fa098109a31fbf92c465b78557859a40c0ec"
+          "sha256": "6f13832dfbbfa2e7ee16851743412f985db724cddeace8b3cd9b29ea9a68987e"
         }
       ],
       "frontmatter": {
@@ -9138,9 +10375,9 @@
       "has_references": true,
       "has_trigger_evals": true,
       "skill_md": {
-        "bytes": 14201,
-        "normalized_sha256": "f70c87a0ce1c2750b670cbd4dab9db1ab44e9f17cc5c1075bd4b7e82e41056c2",
-        "raw_sha256": "f70c87a0ce1c2750b670cbd4dab9db1ab44e9f17cc5c1075bd4b7e82e41056c2"
+        "bytes": 20019,
+        "normalized_sha256": "75e51039943878dec6658d56c8ab93be33ed197ca520421139999d0e5156f8dc",
+        "raw_sha256": "75e51039943878dec6658d56c8ab93be33ed197ca520421139999d0e5156f8dc"
       }
     },
     "model-context-designer": {
@@ -9223,6 +10460,36 @@
         "raw_sha256": "66fd2aa6dd7998438bececfdb4272ee1a6b68c47962ec488b7558d323c3fab4c"
       }
     },
+    "model-routing-policy": {
+      "files": [
+        {
+          "bytes": 6692,
+          "path": ".claude/skills/model-routing-policy/SKILL.md",
+          "sha256": "0c863621e19671f466b2f5984a49eb96fb5f137f1a56d7cfdd8accf681c62cbe"
+        },
+        {
+          "bytes": 3130,
+          "path": ".claude/skills/model-routing-policy/evals/evals.json",
+          "sha256": "deaba9fcbee751b51a8e7b8be543866d0ea7df777fac12c6853a767cdb3369cc"
+        }
+      ],
+      "frontmatter": {
+        "description_present": true,
+        "disable_model_invocation": null,
+        "name": "model-routing-policy",
+        "parse_ok": true,
+        "sentinel": false,
+        "unreadable_reason": null
+      },
+      "has_evals": true,
+      "has_references": false,
+      "has_trigger_evals": false,
+      "skill_md": {
+        "bytes": 6692,
+        "normalized_sha256": "0c863621e19671f466b2f5984a49eb96fb5f137f1a56d7cfdd8accf681c62cbe",
+        "raw_sha256": "0c863621e19671f466b2f5984a49eb96fb5f137f1a56d7cfdd8accf681c62cbe"
+      }
+    },
     "modernization-cutover-planner": {
       "files": [
         {
@@ -9236,9 +10503,9 @@
           "sha256": "c3638a838aa4089ab29fb1defbc7f8a1fc4d4a66dedc7e19f04ff06d92b195f1"
         },
         {
-          "bytes": 10563,
+          "bytes": 10609,
           "path": ".claude/skills/modernization-cutover-planner/evals/trigger-evals.json",
-          "sha256": "7eb7d3f40849f64ad6e5ece0e1d86c095be44d1e1f21fc7c8d356d9db1b88e31"
+          "sha256": "b87c93428194fc075c0c06facaac0fbc396cf208864a6dc8546b78b14a9f6a92"
         },
         {
           "bytes": 3026,
@@ -9856,24 +11123,24 @@
     "plan-audit-reviewer": {
       "files": [
         {
-          "bytes": 7353,
+          "bytes": 11660,
           "path": ".claude/skills/plan-audit-reviewer/SKILL.md",
-          "sha256": "e055fce01fc55371c331ce71af4b0721397d78ec1ba2ca2fe013899846b1af86"
+          "sha256": "8b8ff3e87aa4689bfbce48b7480dfac622fcd46aed3410100f10830c83e2e689"
         },
         {
-          "bytes": 3177,
+          "bytes": 6961,
           "path": ".claude/skills/plan-audit-reviewer/evals/evals.json",
-          "sha256": "8f84588080b7cf91db9753379766ed47cc1515014223cfd47ebbf12612ef2f58"
+          "sha256": "2dd349b2c1f62b363243fe07ab2835ef86bc544e7f597b16b5786f2d2c49c896"
         },
         {
-          "bytes": 5021,
+          "bytes": 5569,
           "path": ".claude/skills/plan-audit-reviewer/evals/trigger-evals.json",
-          "sha256": "b4e527f85f6765cef911fc3df4194f2d5f60aee3bc4c4092e2a05f9e67501010"
+          "sha256": "3cea832500a658fe88c1f441712f61228e26ef9604cc89580ee1153eeb1c12e6"
         },
         {
-          "bytes": 2299,
+          "bytes": 3566,
           "path": ".claude/skills/plan-audit-reviewer/references/plan-audit-checklist.md",
-          "sha256": "27928bd205d5b5a4c57caacce72b481c2b9841f5b8ce01e97c9da18c97550fb3"
+          "sha256": "e31f2e3e8af5cccceb73606cbe3edae25e7598b1aa8337f1b448a70a4a67bce2"
         }
       ],
       "frontmatter": {
@@ -9888,9 +11155,9 @@
       "has_references": true,
       "has_trigger_evals": true,
       "skill_md": {
-        "bytes": 7353,
-        "normalized_sha256": "e055fce01fc55371c331ce71af4b0721397d78ec1ba2ca2fe013899846b1af86",
-        "raw_sha256": "e055fce01fc55371c331ce71af4b0721397d78ec1ba2ca2fe013899846b1af86"
+        "bytes": 11660,
+        "normalized_sha256": "8b8ff3e87aa4689bfbce48b7480dfac622fcd46aed3410100f10830c83e2e689",
+        "raw_sha256": "8b8ff3e87aa4689bfbce48b7480dfac622fcd46aed3410100f10830c83e2e689"
       }
     },
     "plan-entitlement-architect": {
@@ -9936,24 +11203,24 @@
     "plan-of-record-author": {
       "files": [
         {
-          "bytes": 6244,
+          "bytes": 14605,
           "path": ".claude/skills/plan-of-record-author/SKILL.md",
-          "sha256": "86d2d6e3d52ad96d9f165041a6219c0d0bbce39d1c352b523f0c4ad2dd697634"
+          "sha256": "42e64baf8d9efcde8f4f319e8ea793c663721727dc14bf5afcc80bab43fff309"
         },
         {
-          "bytes": 4025,
+          "bytes": 8190,
           "path": ".claude/skills/plan-of-record-author/evals/evals.json",
-          "sha256": "774593d54923b82076e393f3254d962d5716f96be2702d7d27f3dd8475cb4afe"
+          "sha256": "b694937f9e5b229741f3bafc36c708ff25eae0bacac5f7433e9b833f24d4b743"
         },
         {
-          "bytes": 5608,
+          "bytes": 6196,
           "path": ".claude/skills/plan-of-record-author/evals/trigger-evals.json",
-          "sha256": "03b33458ee55d20fb0b106c3f4967bcb49b482a4940d62aef751a7aa48f7bc0e"
+          "sha256": "63a737f1560fccc3c5ab73862fb2fb94720f30caf344c0eb9024109c9e0d74c6"
         },
         {
-          "bytes": 1973,
+          "bytes": 3095,
           "path": ".claude/skills/plan-of-record-author/references/plan-of-record-package.md",
-          "sha256": "a2509f23892bf16eb43bbe1130bc4ac5eb2221bb5f529252e141c34290e492be"
+          "sha256": "102a4222e61218d16187ffddece8a0dcea508d207ed4579f5e61c5e76c2b86b9"
         }
       ],
       "frontmatter": {
@@ -9968,9 +11235,9 @@
       "has_references": true,
       "has_trigger_evals": true,
       "skill_md": {
-        "bytes": 6244,
-        "normalized_sha256": "86d2d6e3d52ad96d9f165041a6219c0d0bbce39d1c352b523f0c4ad2dd697634",
-        "raw_sha256": "86d2d6e3d52ad96d9f165041a6219c0d0bbce39d1c352b523f0c4ad2dd697634"
+        "bytes": 14605,
+        "normalized_sha256": "42e64baf8d9efcde8f4f319e8ea793c663721727dc14bf5afcc80bab43fff309",
+        "raw_sha256": "42e64baf8d9efcde8f4f319e8ea793c663721727dc14bf5afcc80bab43fff309"
       }
     },
     "playwright-e2e-engineer": {
@@ -10181,9 +11448,9 @@
           "sha256": "78e63929042a85b989b36f56355e84c67c0f632dc558c5fcf115aec70ad796c8"
         },
         {
-          "bytes": 10034,
+          "bytes": 10080,
           "path": ".claude/skills/production-safe-smoke-tester/evals/trigger-evals.json",
-          "sha256": "df0875b43a913d3ece5282f1a243dfc70e8d99cf5e79dcada006ca9258797c7d"
+          "sha256": "8767d594da1712ce15e143e5d93429a1543d52f3eb2d288f09e6c5de2d80965d"
         },
         {
           "bytes": 2651,
@@ -10251,14 +11518,14 @@
     "project-orchestrator": {
       "files": [
         {
-          "bytes": 42794,
+          "bytes": 48730,
           "path": ".claude/skills/project-orchestrator/SKILL.md",
-          "sha256": "3ef1f0ba8b350385aaf5b0a2929c38d2e3f24c176875635129fa139ef22f0584"
+          "sha256": "eba373213f6433f8dfa76699d0a71c5b085dcafaaffa03257896818b3c53ba56"
         },
         {
-          "bytes": 77868,
+          "bytes": 81098,
           "path": ".claude/skills/project-orchestrator/evals/evals.json",
-          "sha256": "108a0bc6d6cb0844328c322ab901b10ef600b97a2272e58576b46a485d522b7e"
+          "sha256": "a64be83041bcd548ff837111e77207947028ad1eb1e51294fc7779d0e899a2a5"
         },
         {
           "bytes": 4078,
@@ -10266,9 +11533,14 @@
           "sha256": "1e26ff84f1fc9bd3853f6d79c3b326bb82bffd535d6d3030b23a2fbb6129c744"
         },
         {
-          "bytes": 22454,
+          "bytes": 685,
+          "path": ".claude/skills/project-orchestrator/references/answer-shape.md",
+          "sha256": "9f1e24f9c5ef7d369a8c8b6f0e3dcced5efe1b5b8d57bdb961d73d2840188715"
+        },
+        {
+          "bytes": 31501,
           "path": ".claude/skills/project-orchestrator/references/project-state-template.md",
-          "sha256": "902f982e9b1314f644aa341319c129757c5461c606edbda8264943c5de4e22d5"
+          "sha256": "8e3f26d5b3d375e9e44076a8f3066d67a2e48657850ab68a9afa914d191bba93"
         },
         {
           "bytes": 10024,
@@ -10288,9 +11560,9 @@
       "has_references": true,
       "has_trigger_evals": true,
       "skill_md": {
-        "bytes": 42794,
-        "normalized_sha256": "3ef1f0ba8b350385aaf5b0a2929c38d2e3f24c176875635129fa139ef22f0584",
-        "raw_sha256": "3ef1f0ba8b350385aaf5b0a2929c38d2e3f24c176875635129fa139ef22f0584"
+        "bytes": 48730,
+        "normalized_sha256": "eba373213f6433f8dfa76699d0a71c5b085dcafaaffa03257896818b3c53ba56",
+        "raw_sha256": "eba373213f6433f8dfa76699d0a71c5b085dcafaaffa03257896818b3c53ba56"
       }
     },
     "promotion-packet-writer": {
@@ -10491,6 +11763,46 @@
         "bytes": 10965,
         "normalized_sha256": "3790e36b85b90751b13b2ac10b186c70de5d4d477de7b117942106438f11f277",
         "raw_sha256": "3790e36b85b90751b13b2ac10b186c70de5d4d477de7b117942106438f11f277"
+      }
+    },
+    "qa-orchestrator": {
+      "files": [
+        {
+          "bytes": 23849,
+          "path": ".claude/skills/qa-orchestrator/SKILL.md",
+          "sha256": "f3099a6aba35a34df4d416844399686d44418ff6cc912d897a94e47b9d7886cf"
+        },
+        {
+          "bytes": 9022,
+          "path": ".claude/skills/qa-orchestrator/evals/evals.json",
+          "sha256": "9bc260902829dbbd87bcc7da6688bc30a51a7f1808636dadfd998c82e8c8ed7f"
+        },
+        {
+          "bytes": 5348,
+          "path": ".claude/skills/qa-orchestrator/evals/trigger-evals.json",
+          "sha256": "c1330ba396c89ea7c7ac5b4ac8e7b207fd9baf3fbe9ef3a8ffb6a7054ffd7fa9"
+        },
+        {
+          "bytes": 6881,
+          "path": ".claude/skills/qa-orchestrator/references/play-orders.md",
+          "sha256": "e4303945b8ff4422b1f7e8c624acbbb0f6d15daf2e66dce7f319db306d9c6458"
+        }
+      ],
+      "frontmatter": {
+        "description_present": true,
+        "disable_model_invocation": null,
+        "name": "qa-orchestrator",
+        "parse_ok": true,
+        "sentinel": false,
+        "unreadable_reason": null
+      },
+      "has_evals": true,
+      "has_references": true,
+      "has_trigger_evals": true,
+      "skill_md": {
+        "bytes": 23849,
+        "normalized_sha256": "f3099a6aba35a34df4d416844399686d44418ff6cc912d897a94e47b9d7886cf",
+        "raw_sha256": "f3099a6aba35a34df4d416844399686d44418ff6cc912d897a94e47b9d7886cf"
       }
     },
     "qa-strategy-architect": {
@@ -10731,54 +12043,54 @@
     "release-readiness-reviewer": {
       "files": [
         {
-          "bytes": 10663,
+          "bytes": 72115,
           "path": ".claude/skills/release-readiness-reviewer/SKILL.md",
-          "sha256": "9d1cd8091385e537f823c6b8d78be4b180f2599fc354129ec8f735389dd5d305"
+          "sha256": "65942c5bef13efa7ee8f250eefe77cc7dccefefb276ae2836258d51bc3688608"
         },
         {
-          "bytes": 4950,
+          "bytes": 72385,
           "path": ".claude/skills/release-readiness-reviewer/evals/evals.json",
-          "sha256": "15e062eacbff52a3f99f495f9b1fcb6f797ca707d95ad3a34dca628831daa1e3"
+          "sha256": "f4fea5daef418489be73cc05acf3fe318aacfd222dcdfa60a85e32459103711b"
         },
         {
-          "bytes": 2958,
+          "bytes": 3004,
           "path": ".claude/skills/release-readiness-reviewer/evals/trigger-evals.json",
-          "sha256": "7633f53376b9c10c0a470dee814e13ccbe4de4f26ad4e5e0abf6c99f465478ee"
+          "sha256": "3600acc281cb39032e7157801d40fa684737777987b45e50f58da36de2b9c358"
         },
         {
-          "bytes": 3645,
+          "bytes": 24969,
           "path": ".claude/skills/release-readiness-reviewer/references/readiness-evidence.md",
-          "sha256": "d03ee7b15768ee0498024bedbce58a98f9d2c8201cb6be23128be9e8bccc71ca"
+          "sha256": "26413bdcbf4d016a34a3ad1e6fd41d4679c61523586969b0d77f535bff02fcfe"
         }
       ],
       "frontmatter": {
         "description_present": true,
-        "disable_model_invocation": null,
+        "disable_model_invocation": true,
         "name": "release-readiness-reviewer",
         "parse_ok": true,
-        "sentinel": false,
+        "sentinel": true,
         "unreadable_reason": null
       },
       "has_evals": true,
       "has_references": true,
       "has_trigger_evals": true,
       "skill_md": {
-        "bytes": 10663,
-        "normalized_sha256": "9d1cd8091385e537f823c6b8d78be4b180f2599fc354129ec8f735389dd5d305",
-        "raw_sha256": "9d1cd8091385e537f823c6b8d78be4b180f2599fc354129ec8f735389dd5d305"
+        "bytes": 72115,
+        "normalized_sha256": "65942c5bef13efa7ee8f250eefe77cc7dccefefb276ae2836258d51bc3688608",
+        "raw_sha256": "65942c5bef13efa7ee8f250eefe77cc7dccefefb276ae2836258d51bc3688608"
       }
     },
     "requirements-gathering-facilitator": {
       "files": [
         {
-          "bytes": 16061,
+          "bytes": 20031,
           "path": ".claude/skills/requirements-gathering-facilitator/SKILL.md",
-          "sha256": "db5c6795ae85bbf07faa5a791702e76edf09a0305399600f56d34975029b8c37"
+          "sha256": "f60ed8dac29ee95644c2f7b4f8ad566af66abf3244340272ca328b32a47813df"
         },
         {
-          "bytes": 14547,
+          "bytes": 24410,
           "path": ".claude/skills/requirements-gathering-facilitator/evals/evals.json",
-          "sha256": "5e51c3687fc2130934313761c2fda9fe8818d0c7be6c2a41d4cd17f62b8fb727"
+          "sha256": "330d3fc43f59d265791b0ce771bb7da2c53b35cc4dd45f6f1f7bc4ce01c2e93c"
         },
         {
           "bytes": 2837,
@@ -10786,9 +12098,9 @@
           "sha256": "33913fc048d70ade47ce361fc5611b492b0a33ca2486a51681fd65bd3740b706"
         },
         {
-          "bytes": 6524,
+          "bytes": 7580,
           "path": ".claude/skills/requirements-gathering-facilitator/references/elicitation-sheet.md",
-          "sha256": "fbd4f381627d19b6f406458644fb27305cdb5169c5b3e9f6f66c1779378aea7b"
+          "sha256": "03ac9ea3bfc3a46ab4dccf47f932da357efcd237ceb755379f2efd44b76771cf"
         }
       ],
       "frontmatter": {
@@ -10803,9 +12115,9 @@
       "has_references": true,
       "has_trigger_evals": true,
       "skill_md": {
-        "bytes": 16061,
-        "normalized_sha256": "db5c6795ae85bbf07faa5a791702e76edf09a0305399600f56d34975029b8c37",
-        "raw_sha256": "db5c6795ae85bbf07faa5a791702e76edf09a0305399600f56d34975029b8c37"
+        "bytes": 20031,
+        "normalized_sha256": "f60ed8dac29ee95644c2f7b4f8ad566af66abf3244340272ca328b32a47813df",
+        "raw_sha256": "f60ed8dac29ee95644c2f7b4f8ad566af66abf3244340272ca328b32a47813df"
       }
     },
     "resilience-architecture-reviewer": {
@@ -11131,9 +12443,9 @@
           "sha256": "57dcdc3d3fa94263ed1e212e6dc476c230952e27ccca57a69416e9204f3c32d4"
         },
         {
-          "bytes": 3044,
+          "bytes": 3090,
           "path": ".claude/skills/rollback-runbook-author/evals/trigger-evals.json",
-          "sha256": "6c58229218b10de5330a3b382e615b688aa7bf630f491cc1901048b96c2e1114"
+          "sha256": "9a2f8d314d46abe3efb6e5ab94cb50f727b28c6a9f6748a329f09743d5ad52e0"
         },
         {
           "bytes": 3225,
@@ -11278,7 +12590,7 @@
         {
           "bytes": 6471,
           "path": ".claude/skills/saas-offboarding-architect/SKILL.md",
-          "sha256": "4a9eeb61861af543fef1dab8e17d3c5bb04cb3ee19938dadffb51907d4338633"
+          "sha256": "699ebfcfbcfd6896833f344702bcb493f5d5c814391151a4ff9d0260b754e5ba"
         },
         {
           "bytes": 3472,
@@ -11309,8 +12621,8 @@
       "has_trigger_evals": true,
       "skill_md": {
         "bytes": 6471,
-        "normalized_sha256": "4a9eeb61861af543fef1dab8e17d3c5bb04cb3ee19938dadffb51907d4338633",
-        "raw_sha256": "4a9eeb61861af543fef1dab8e17d3c5bb04cb3ee19938dadffb51907d4338633"
+        "normalized_sha256": "699ebfcfbcfd6896833f344702bcb493f5d5c814391151a4ff9d0260b754e5ba",
+        "raw_sha256": "699ebfcfbcfd6896833f344702bcb493f5d5c814391151a4ff9d0260b754e5ba"
       }
     },
     "saas-platform-architect": {
@@ -11366,9 +12678,9 @@
           "sha256": "7692be1d601a8895c66d396885b9cdf75e15fa4639b2b46d73ee9deb4e137b12"
         },
         {
-          "bytes": 10534,
+          "bytes": 10580,
           "path": ".claude/skills/saas-timezone-architect/evals/trigger-evals.json",
-          "sha256": "ae69869697d2c5f1e0ba681c234d1c34fffe4d0d66bfd8c5dc969108469432ec"
+          "sha256": "56d3e1754e4cddb656a37a6ded3740ae87a51a41c52610fd4044015ea78e4ad6"
         },
         {
           "bytes": 3737,
@@ -11508,12 +12820,47 @@
         "raw_sha256": "a74d2a22579cf93f737725aa0c54197b5d496a9f33a291a93c2cf2073cd7d076"
       }
     },
+    "screen-composition-designer": {
+      "files": [
+        {
+          "bytes": 12093,
+          "path": ".claude/skills/screen-composition-designer/SKILL.md",
+          "sha256": "341c1e1c9716027da80e80a94350907e70b0b9996c77f71d18483c5432496afe"
+        },
+        {
+          "bytes": 6876,
+          "path": ".claude/skills/screen-composition-designer/evals/evals.json",
+          "sha256": "747418f4cbe663d3d61ccb75f7e5c405164f290cdeaa3aa3848ad3908abd9d32"
+        },
+        {
+          "bytes": 8865,
+          "path": ".claude/skills/screen-composition-designer/evals/trigger-evals.json",
+          "sha256": "0a32ccb58a4571330735605a47c19cc3f8f4d4949525ab7f07dce998ad22ba76"
+        }
+      ],
+      "frontmatter": {
+        "description_present": true,
+        "disable_model_invocation": null,
+        "name": "screen-composition-designer",
+        "parse_ok": true,
+        "sentinel": false,
+        "unreadable_reason": null
+      },
+      "has_evals": true,
+      "has_references": false,
+      "has_trigger_evals": true,
+      "skill_md": {
+        "bytes": 12093,
+        "normalized_sha256": "341c1e1c9716027da80e80a94350907e70b0b9996c77f71d18483c5432496afe",
+        "raw_sha256": "341c1e1c9716027da80e80a94350907e70b0b9996c77f71d18483c5432496afe"
+      }
+    },
     "screenshot-evidence-planner": {
       "files": [
         {
           "bytes": 15823,
           "path": ".claude/skills/screenshot-evidence-planner/SKILL.md",
-          "sha256": "4f03a057160509eeb89529242415ab0e8be244cc34dcb2b558c3a4d170c9b46e"
+          "sha256": "09eeccc9577ba446fa8a8ca7b409d7d1cb63118b9ed6c9785b5f240cbbe6a9ed"
         },
         {
           "bytes": 7655,
@@ -11544,8 +12891,8 @@
       "has_trigger_evals": true,
       "skill_md": {
         "bytes": 15823,
-        "normalized_sha256": "4f03a057160509eeb89529242415ab0e8be244cc34dcb2b558c3a4d170c9b46e",
-        "raw_sha256": "4f03a057160509eeb89529242415ab0e8be244cc34dcb2b558c3a4d170c9b46e"
+        "normalized_sha256": "09eeccc9577ba446fa8a8ca7b409d7d1cb63118b9ed6c9785b5f240cbbe6a9ed",
+        "raw_sha256": "09eeccc9577ba446fa8a8ca7b409d7d1cb63118b9ed6c9785b5f240cbbe6a9ed"
       }
     },
     "search-architecture-designer": {
@@ -11721,9 +13068,9 @@
           "sha256": "aeca9261b7a1b229890a46a00683bf8afa80a53126bcab672f3fd95f22f6f91a"
         },
         {
-          "bytes": 9747,
+          "bytes": 9793,
           "path": ".claude/skills/security-impact-note-author/evals/trigger-evals.json",
-          "sha256": "9168bcfe1626bb37643c9fe39737cc902f89fbf2247d098439eb8086c74697f8"
+          "sha256": "bb65b52281de8f1d780066526f4c403f5b19430cb4ede470b83d5beb35656623"
         },
         {
           "bytes": 2382,
@@ -11833,7 +13180,7 @@
         {
           "bytes": 5508,
           "path": ".claude/skills/security-regression-harness-designer/SKILL.md",
-          "sha256": "e940253d9b3ca72073ba7f64ae9da6efbdde6016d81d5a68682dd1fc3ce51c7c"
+          "sha256": "88871611e312679391a07b24a016ac5324c10867eacb39631f558427eedd47c6"
         },
         {
           "bytes": 3592,
@@ -11864,8 +13211,8 @@
       "has_trigger_evals": true,
       "skill_md": {
         "bytes": 5508,
-        "normalized_sha256": "e940253d9b3ca72073ba7f64ae9da6efbdde6016d81d5a68682dd1fc3ce51c7c",
-        "raw_sha256": "e940253d9b3ca72073ba7f64ae9da6efbdde6016d81d5a68682dd1fc3ce51c7c"
+        "normalized_sha256": "88871611e312679391a07b24a016ac5324c10867eacb39631f558427eedd47c6",
+        "raw_sha256": "88871611e312679391a07b24a016ac5324c10867eacb39631f558427eedd47c6"
       }
     },
     "security-scan-orchestrator": {
@@ -12058,6 +13405,46 @@
         "raw_sha256": "cc3f16da24772799a09fba984f80969ad8723cce93ec8c345b26db95b1e189f2"
       }
     },
+    "site-resilience-architect": {
+      "files": [
+        {
+          "bytes": 16308,
+          "path": ".claude/skills/site-resilience-architect/SKILL.md",
+          "sha256": "099cd24113ecb91a38c2270264b4c58da61edeea93bfd9b8b48224f43b7d9d00"
+        },
+        {
+          "bytes": 7973,
+          "path": ".claude/skills/site-resilience-architect/evals/evals.json",
+          "sha256": "a0f138490286d330994b2000e450dc4aecc6dfc5d9f7e00df5b7bb28923063c9"
+        },
+        {
+          "bytes": 5111,
+          "path": ".claude/skills/site-resilience-architect/evals/trigger-evals.json",
+          "sha256": "39e108cf0e30d67913f54d6a3aa77502c18375cf13e23929b49afe66db615b6f"
+        },
+        {
+          "bytes": 9766,
+          "path": ".claude/skills/site-resilience-architect/references/topology-ladder.md",
+          "sha256": "8f37e2e36af1fe39e55af14ec6aa0039deb0eb119aa502bea07b4bb7ed8f9ac5"
+        }
+      ],
+      "frontmatter": {
+        "description_present": true,
+        "disable_model_invocation": null,
+        "name": "site-resilience-architect",
+        "parse_ok": true,
+        "sentinel": false,
+        "unreadable_reason": null
+      },
+      "has_evals": true,
+      "has_references": true,
+      "has_trigger_evals": true,
+      "skill_md": {
+        "bytes": 16308,
+        "normalized_sha256": "099cd24113ecb91a38c2270264b4c58da61edeea93bfd9b8b48224f43b7d9d00",
+        "raw_sha256": "099cd24113ecb91a38c2270264b4c58da61edeea93bfd9b8b48224f43b7d9d00"
+      }
+    },
     "skill-deprecation-planner": {
       "files": [
         {
@@ -12141,14 +13528,14 @@
     "skill-selection-advisor": {
       "files": [
         {
-          "bytes": 29271,
+          "bytes": 31202,
           "path": ".claude/skills/skill-selection-advisor/SKILL.md",
-          "sha256": "9046bf0d0995188f58eba50d73e27c01f47dae42d69ea2b8fe38345ab87aac21"
+          "sha256": "2b3f6919b0d4712475a97d1fc568118160cf20825b382db0445dd9cf30c44fda"
         },
         {
-          "bytes": 12295,
+          "bytes": 14405,
           "path": ".claude/skills/skill-selection-advisor/evals/evals.json",
-          "sha256": "fdad5fefd3a0903e595d221aea7a0e6bc07d45a86710827ae46b1206ec27c3d6"
+          "sha256": "d5cc063d4cd9cc3cd5b699c993738e6918689d99856675d36c4875089910a5a2"
         },
         {
           "bytes": 4767,
@@ -12168,9 +13555,9 @@
       "has_references": false,
       "has_trigger_evals": true,
       "skill_md": {
-        "bytes": 29271,
-        "normalized_sha256": "9046bf0d0995188f58eba50d73e27c01f47dae42d69ea2b8fe38345ab87aac21",
-        "raw_sha256": "9046bf0d0995188f58eba50d73e27c01f47dae42d69ea2b8fe38345ab87aac21"
+        "bytes": 31202,
+        "normalized_sha256": "2b3f6919b0d4712475a97d1fc568118160cf20825b382db0445dd9cf30c44fda",
+        "raw_sha256": "2b3f6919b0d4712475a97d1fc568118160cf20825b382db0445dd9cf30c44fda"
       }
     },
     "skill-usage-instrumenter": {
@@ -12501,9 +13888,9 @@
           "sha256": "8a11cfa9164b4e2c17c626f86f45d0b3b98a06d0189061a2ff7bf010403a0aa9"
         },
         {
-          "bytes": 9991,
+          "bytes": 10037,
           "path": ".claude/skills/state-machine-modeler/evals/trigger-evals.json",
-          "sha256": "87db5c09b995858cece4b784940beddc778cc8914d881e3c5636c6644f5df300"
+          "sha256": "162d61140ba90afd09cce52be01c785acbb080e016a05a3845e8af82045eebcf"
         },
         {
           "bytes": 3091,
@@ -12701,9 +14088,9 @@
           "sha256": "2bcb2fc030a464581413ce4bccf263c85f710b3e5f19611c7905dbb72958bd7e"
         },
         {
-          "bytes": 11355,
+          "bytes": 11401,
           "path": ".claude/skills/subscription-lifecycle-designer/evals/trigger-evals.json",
-          "sha256": "8cb06d6e62a73af68170c49f7438d03f792973b93bed29bc385583030a84ed79"
+          "sha256": "548416e43f06d92ad0024ae5e871e5a35ef43159fb6b95306c40dada7b679b59"
         },
         {
           "bytes": 3888,
@@ -12771,9 +14158,9 @@
     "superadmin-observability-console-designer": {
       "files": [
         {
-          "bytes": 21311,
+          "bytes": 21318,
           "path": ".claude/skills/superadmin-observability-console-designer/SKILL.md",
-          "sha256": "37cebb01b0a7c601fa0f72cd07ce1bb4df438a516680a116ed300896b0bfe3f5"
+          "sha256": "4d434f81766577360ab055673a87852d3deb6a2cc0c33a21f43bd64288857bc3"
         },
         {
           "bytes": 8024,
@@ -12803,9 +14190,9 @@
       "has_references": true,
       "has_trigger_evals": true,
       "skill_md": {
-        "bytes": 21311,
-        "normalized_sha256": "37cebb01b0a7c601fa0f72cd07ce1bb4df438a516680a116ed300896b0bfe3f5",
-        "raw_sha256": "37cebb01b0a7c601fa0f72cd07ce1bb4df438a516680a116ed300896b0bfe3f5"
+        "bytes": 21318,
+        "normalized_sha256": "4d434f81766577360ab055673a87852d3deb6a2cc0c33a21f43bd64288857bc3",
+        "raw_sha256": "4d434f81766577360ab055673a87852d3deb6a2cc0c33a21f43bd64288857bc3"
       }
     },
     "supply-chain-security-reviewer": {
@@ -12821,9 +14208,9 @@
           "sha256": "b689bd14d08bb4ad0a41d10051b679e671ecb631c7debfb8234525aa3c260040"
         },
         {
-          "bytes": 3703,
+          "bytes": 3749,
           "path": ".claude/skills/supply-chain-security-reviewer/evals/trigger-evals.json",
-          "sha256": "4e2974e2a9e706327777106d86145d88a1031fe4a924dda9a634f638300f7e30"
+          "sha256": "f4245995116ad8b1fd856c3af8b84989cfbe802690dd5337ecc682519ed1989d"
         },
         {
           "bytes": 12979,
@@ -13011,9 +14398,9 @@
           "sha256": "0ca860db10553d4267009a666bd0b665ece187742024168c881fcd2e72b5f3a6"
         },
         {
-          "bytes": 10252,
+          "bytes": 10298,
           "path": ".claude/skills/technical-debt-classifier/evals/trigger-evals.json",
-          "sha256": "0bfca1e4e480767fe4121ec8fded6ba4179623cc2294bcd20a46ebe09a8107cc"
+          "sha256": "c79d5bed02ba91b714cbde3c70cd2a307f25de004ddec565d13f4cd070c1364d"
         },
         {
           "bytes": 2958,
@@ -13081,19 +14468,19 @@
     "tenant-modeler": {
       "files": [
         {
-          "bytes": 11015,
+          "bytes": 12610,
           "path": ".claude/skills/tenant-modeler/SKILL.md",
-          "sha256": "456631dc14f1ba1b833a40d0684a4443b65c86d681d444fb5724fa6ff98511aa"
+          "sha256": "58b44f57054777c76d245060050c710018d69fb24fce97bdb436c63d66efa530"
         },
         {
-          "bytes": 4426,
+          "bytes": 9118,
           "path": ".claude/skills/tenant-modeler/evals/evals.json",
-          "sha256": "0a4f8f7838cb89f2694afd4998020c6f2574371d76e34a0aedce5ccf6eb49270"
+          "sha256": "90527bd764083a529fa236cacf946ed8649d896f214e74be232bad3917913a29"
         },
         {
-          "bytes": 2421,
+          "bytes": 6164,
           "path": ".claude/skills/tenant-modeler/evals/trigger-evals.json",
-          "sha256": "6a3e7bdf62715b5632e4a411556b79d78a360b2b49bc0965ad93f9eab33f2cef"
+          "sha256": "c4b0938a37f42f6a66526eb5192904149e36fea39bfbcb23dda481b064f64692"
         },
         {
           "bytes": 2947,
@@ -13113,9 +14500,9 @@
       "has_references": true,
       "has_trigger_evals": true,
       "skill_md": {
-        "bytes": 11015,
-        "normalized_sha256": "456631dc14f1ba1b833a40d0684a4443b65c86d681d444fb5724fa6ff98511aa",
-        "raw_sha256": "456631dc14f1ba1b833a40d0684a4443b65c86d681d444fb5724fa6ff98511aa"
+        "bytes": 12610,
+        "normalized_sha256": "58b44f57054777c76d245060050c710018d69fb24fce97bdb436c63d66efa530",
+        "raw_sha256": "58b44f57054777c76d245060050c710018d69fb24fce97bdb436c63d66efa530"
       }
     },
     "tenant-provisioning-designer": {
@@ -13526,9 +14913,9 @@
           "sha256": "185d5588327af6cff34ba0e588d044ebfbe1f33c27a656ebe35ac3e0a9ef7dff"
         },
         {
-          "bytes": 9200,
+          "bytes": 9246,
           "path": ".claude/skills/ux-design-iteration/evals/trigger-evals.json",
-          "sha256": "42e082bbd56aeb6191bfdd80a9c2ff8fc7499f26d8f80e18ffff788809cf0ce9"
+          "sha256": "13b3fe92f67db1ba9197efaa0600bad2bf71110db2ed09be83f56caa3e29be4d"
         },
         {
           "bytes": 28666,
@@ -13746,6 +15133,9 @@
   },
   "starter": {
     "declared_paths": [
+      ".claude/skills/aegis-feedback-tracker/SKILL.md",
+      ".claude/skills/aegis-feedback-tracker/references/accuracy-privacy-and-saving.md",
+      ".claude/skills/aegis-feedback-tracker/references/tracker-file-formats.md",
       ".claude/skills/agent-startup-context-gate/SKILL.md",
       ".claude/skills/agent-startup-context-gate/references/context-source-checklist.md",
       ".claude/skills/agent-startup-context-gate/references/shared-local-resource-coordination.md",
@@ -13761,6 +15151,7 @@
       ".claude/skills/domain-modeler/references/domain-artifacts.md",
       ".claude/skills/human-approval-boundary/SKILL.md",
       ".claude/skills/human-approval-boundary/references/consumer-manual-only-policy.md",
+      ".claude/skills/model-routing-policy/SKILL.md",
       ".claude/skills/phased-work-handoff-designer/SKILL.md",
       ".claude/skills/phased-work-handoff-designer/references/handoff-sheet.md",
       ".claude/skills/plan-audit-reviewer/SKILL.md",
@@ -13770,6 +15161,7 @@
       ".claude/skills/product-spec-writer/SKILL.md",
       ".claude/skills/product-spec-writer/references/product-spec-sheet.md",
       ".claude/skills/project-orchestrator/SKILL.md",
+      ".claude/skills/project-orchestrator/references/answer-shape.md",
       ".claude/skills/project-orchestrator/references/project-state-template.md",
       ".claude/skills/project-orchestrator/references/recording-and-authority.md",
       ".claude/skills/release-readiness-reviewer/SKILL.md",
@@ -13780,6 +15172,7 @@
       ".claude/skills/scoped-approval-register/references/register-format.md",
       ".claude/skills/screenshot-evidence-planner/SKILL.md",
       ".claude/skills/screenshot-evidence-planner/references/evidence-rules.md",
+      ".claude/skills/skill-selection-advisor/SKILL.md",
       ".claude/skills/tech-spec-writer/SKILL.md",
       ".claude/skills/tech-spec-writer/references/tech-spec-sheet.md",
       ".claude/skills/test-plan-designer/SKILL.md",
@@ -13789,6 +15182,7 @@
       "CLAUDE.md"
     ],
     "declared_skills": [
+      "aegis-feedback-tracker",
       "agent-startup-context-gate",
       "ai-sdlc-operating-model",
       "architecture-designer",
@@ -13796,6 +15190,7 @@
       "code-reviewer",
       "domain-modeler",
       "human-approval-boundary",
+      "model-routing-policy",
       "phased-work-handoff-designer",
       "plan-audit-reviewer",
       "plan-of-record-author",
@@ -13805,13 +15200,14 @@
       "requirements-gathering-facilitator",
       "scoped-approval-register",
       "screenshot-evidence-planner",
+      "skill-selection-advisor",
       "tech-spec-writer",
       "test-plan-designer"
     ],
     "error": null,
     "parsed": true,
     "present": true,
-    "sha256": "47a6b7e46dd1c16138dd8e05c6f6b09a370b60b91bf8a4b301144520993c8484"
+    "sha256": "b60156a07cd70adf5f1c71fd8ed8840b76aab01a2160c5e1886c0f4dca05a39f"
   },
   "tool": {
     "name": "skill-preservation-guard",

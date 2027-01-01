@@ -109,16 +109,21 @@ category.
   - **Merge-base exists:** the requirement text and IDs must exist at the gated
     change's merge-base commit (or an earlier commit) and be human-approved
     through `human-approval-boundary`; the approval must be anchored in an
-    external immutable record with a server-side or otherwise independently
-    verifiable timestamp (issue or PR comment id, or external
-    approval-register entry) or in a gate-time human-approval-boundary
+    independent immutable approval record or in a content-bound snapshot of the
+    editable approval carrying the author, record id, server-side creation
+    timestamp and exact content hash, independently anchored (for example an
+    external approval-register entry or a gate-time human-approval-boundary
     confirmation captured as an immutable confirmation ID or record retrievable
-    independently of gate-output prose, not an in-repo file alone. Record the
-    merge-base commit.
+    independently of gate-output prose, not an in-repo file alone). A bare issue
+    or PR comment id, an unanchored snapshot, or an editable comment alone fails
+    closed. Record the merge-base commit.
   - **No merge-base (unborn repository, orphan branch or unrelated history):**
-    both the requirement text/IDs and the approval must each be in an external
-    immutable record with an independently verifiable timestamp before the
-    change's first work; the gate-time route is not available. "The change's
+    both the requirement text/IDs and the approval must each be in an independent
+    immutable record or a content-bound snapshot carrying the author, record id,
+    server-side creation timestamp and exact content hash, independently anchored,
+    with an independently verifiable timestamp before the change's first work;
+    the gate-time route is not available. A bare issue or PR comment id, an
+    unanchored snapshot, or an editable comment alone fails closed. "The change's
     first work" is the earliest separately established, independently verifiable server-side event attributable to work on the change itself (for example the first pushed or PR-visible commit, or PR creation where attributable to work), excluding the requirement and approval records and any record-only update. A requirement or approval record cannot be the earliest external record establishing first work, and a PR update cannot establish commencement merely because its timestamp is independently verifiable. If that event cannot be established independently of those records, fail closed and treat the local-only variant as unavailable. Record the source of that event;
     record the absence of a merge-base and its reason.
   A worktree file, filesystem mtime or note written by the gate agent is not
@@ -168,13 +173,18 @@ Scope contract:  <expected files/dirs>
       they explicitly establish it. Record the human approver, approval date,
       requirement IDs and scope. With a merge-base, the requirement text and
       IDs exist at that merge-base or earlier, and the approval is anchored in
-      an external immutable record with a server-side or otherwise
-      independently verifiable timestamp or in a gate-time
-      `human-approval-boundary` confirmation captured as an immutable
-      confirmation ID or record retrievable independently of gate-output
-      prose, not an in-repo file alone. With no merge-base (unborn, orphan or
-      unrelated history), both the requirement text/IDs and the approval are
-      external immutable records with independently verifiable timestamps
+      an independent immutable approval record or a content-bound snapshot
+      carrying the author, record id, server-side creation timestamp and exact
+      content hash, independently anchored (for example an external
+      approval-register entry or a gate-time `human-approval-boundary`
+      confirmation captured as an immutable confirmation ID or record
+      retrievable independently of gate-output prose, not an in-repo file
+      alone); a bare issue or PR comment id, an unanchored snapshot, or an
+      editable comment alone fails closed. With no merge-base (unborn, orphan
+      or unrelated history), both the requirement text/IDs and the approval are
+      each an independent immutable record or a content-bound snapshot carrying
+      the author, record id, server-side creation timestamp and exact content
+      hash, independently anchored, with independently verifiable timestamps
       before the change's first work, whose server-side source is recorded;
       the gate-time route is unavailable. Record the merge-base commit or the
       absence and reason. A requirement written or edited in the gated change
@@ -218,12 +228,16 @@ Scope contract:  <expected files/dirs>
   hosted service, account or tenant backend, hosting-dependent artifacts
   appear, or the requirement/approval evidence is missing: with a merge-base,
   the requirement text and IDs are absent at the merge-base or earlier, or the
-  approval lacks the human approver, date, IDs or scope, or an external
-  immutable anchor or a gate-time human-approval-boundary confirmation
-  captured as an immutable confirmation ID or record retrievable independently
-  of gate-output prose; with no merge-base, either the requirement text/IDs or
-  the approval is not an external immutable record with an independently
-  verifiable pre-change timestamp, or the change's first-work timestamp is
+  approval lacks the human approver, date, IDs or scope, or lacks an
+  independent immutable approval record or a content-bound snapshot carrying
+  the author, record id, server-side creation timestamp and exact content hash,
+  independently anchored (for example an external approval-register entry or a
+  gate-time human-approval-boundary confirmation captured as an immutable
+  confirmation ID or record retrievable independently of gate-output prose); a
+  bare issue or PR comment id, an unanchored snapshot, or an editable comment
+  alone fails closed; with no merge-base, either the requirement text/IDs or
+  the approval is not an independent immutable record or content-bound snapshot
+  with an independently verifiable pre-change timestamp, or the change's first-work timestamp is
   unavailable → reject the local-only variant, keep the hosted evidence floor
   (the missing CI remains blocking), and surface the conflict or missing
   approval evidence for the human to resolve.

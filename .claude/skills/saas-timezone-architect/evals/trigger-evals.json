@@ -209,7 +209,7 @@
     },
     {
       "id": "saas-timezone-architect-negative-14",
-      "prompt": "Decide whether this release is ready to ship against the release-readiness checks.",
+      "prompt": "Explicitly invoke release-readiness-reviewer. Decide whether this release is ready to ship against the release-readiness checks.",
       "expected_skill": "release-readiness-reviewer",
       "should_not_trigger": [
         "saas-timezone-architect"

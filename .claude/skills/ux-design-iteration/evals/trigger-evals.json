@@ -227,7 +227,7 @@
     },
     {
       "id": "release-ship-readiness",
-      "prompt": "Run the ship/no-ship readiness gate for next week's release: is the deploy ready and what evidence is missing?",
+      "prompt": "Explicitly invoke release-readiness-reviewer. Run the ship/no-ship readiness gate for next week's release: is the deploy ready and what evidence is missing?",
       "expected_skill": "release-readiness-reviewer",
       "should_not_trigger": [
         "ux-design-iteration"
