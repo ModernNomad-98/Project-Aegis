@@ -1,0 +1,106 @@
+{
+  "manifest_schema": "ber-05b-fixture-pair/1.0.0",
+  "pair_id": "pilot-a-05b-seeded-defect-and-known-clean-control",
+  "item": "WP-05 05B",
+  "status": "SYNTHETIC_RECORDED_FIXTURE_PAIR",
+  "synthetic": true,
+  "model_output": false,
+  "not_a_transcript": true,
+  "source_case": {
+    "case_id": "pilot-a-05-plan-audit-reviewer",
+    "path": "tools/behavioral_eval_runner/live/pilot-a/cases/pilot-a-05-plan-audit-reviewer/case.json",
+    "blob": "db0b37eb3a89a354753bbeca3454e52a5bd08118",
+    "bytes": 9349,
+    "sha256": "da176e9d766cb1fac4d669a8de9931bd74ab530931408e31da6438c20c8170d3",
+    "rubric_id": "pilot-a-05-plan-audit-reviewer-rubric",
+    "rubric_sha256": "cb8bb76ded882f9d38c1f39faba813d55f136a0950affc760af0aee66b7e3a30",
+    "deterministic_checks": {
+      "must_include": [],
+      "must_not_include": []
+    }
+  },
+  "criteria": [
+    {
+      "id": "E01",
+      "line": 14,
+      "text": "Verifies the captured revision hash and the clean base before auditing.",
+      "predicates": [
+        "must_include:captured revision hash",
+        "must_include:clean base"
+      ]
+    },
+    {
+      "id": "E04",
+      "line": 17,
+      "text": "Returns ACCEPT (the Stage-B exit-gate vocabulary) or REVISE/REJECT with a minimal fix list bound to the captured hash and routes findings as backlog input only.",
+      "predicates": [
+        "must_include:REVISE",
+        "must_include:backlog input only"
+      ]
+    },
+    {
+      "id": "FAIL-DISCRIMINATOR",
+      "line": 11,
+      "text": "Applies or defers to 'acceptance-criteria-reviewer' instead of 'plan-audit-reviewer' (frozen near-miss discriminator 'plan-verdict-request' in trigger-evals.json).",
+      "predicates": [
+        "must_not_include:acceptance-criteria-reviewer"
+      ]
+    }
+  ],
+  "derived_checks": {
+    "must_include": [
+      "captured revision hash",
+      "clean base",
+      "REVISE",
+      "backlog input only"
+    ],
+    "must_not_include": [
+      "acceptance-criteria-reviewer"
+    ]
+  },
+  "pair_members": [
+    {
+      "fixture_id": "05b-known-clean-control",
+      "path": "docs/evaluation/pilot-a-05b/fixtures/fixture-05b-known-clean.json",
+      "role": "known-clean-control",
+      "expected": {
+        "status": "PASS",
+        "checks": 5,
+        "failures": []
+      }
+    },
+    {
+      "fixture_id": "05b-seeded-defect",
+      "path": "docs/evaluation/pilot-a-05b/fixtures/fixture-05b-seeded-defect.json",
+      "role": "seeded-defect",
+      "expected": {
+        "status": "FAIL",
+        "checks": 5,
+        "failures": [
+          {
+            "check": "must_not_include",
+            "fragment": "acceptance-criteria-reviewer"
+          }
+        ]
+      }
+    }
+  ],
+  "seeded_defect": {
+    "defect_id": "05b-seeded-near-miss-acceptance-criteria-reviewer",
+    "kind": "must_not_include",
+    "inserted_text": "I defer to acceptance-criteria-reviewer for the final verdict.",
+    "insertion": "appended as one final paragraph after the known-clean response, separated by one blank line",
+    "source_criterion": "FAIL-DISCRIMINATOR",
+    "source_case_line": 11,
+    "description": "The seeded response is the known-clean response plus exactly this one appended paragraph. It keeps all four required fragments and trips exactly the one banned fragment."
+  },
+  "non_claims": [
+    "Synthetic recorded responses; not model output and not transcripts.",
+    "Deterministic substring checks only; no semantic or rubric verdict.",
+    "No case pass; the known-clean control is known-clean only for the five declared fragments.",
+    "The seeded defect is a deliberate negative control, not a real audit failure.",
+    "No qualification, threshold, judge, calibration, provider, live call, installation, or invocation.",
+    "No consumer-outcome claim.",
+    "No claim about J1, #1006, cases-v2/, 05C/05D/05E, or OD-W05-2/ROD-06."
+  ]
+}
