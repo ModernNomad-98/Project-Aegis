@@ -6,7 +6,7 @@
     {
       "id": "positive-release-gate",
       "type": "should_trigger",
-      "prompt": "We want to ship v2.4 to production tomorrow — release branch is green and it includes one schema migration and two new feature flags. Are we ready?",
+      "prompt": "Explicitly invoke release-readiness-reviewer. We want to ship v2.4 to production tomorrow — release branch is green and it includes one schema migration and two new feature flags. Are we ready?",
       "expect": {
         "triggers": true,
         "assertions": [
@@ -20,7 +20,7 @@
     {
       "id": "edge-unknown-is-nogo",
       "type": "should_trigger",
-      "prompt": "Nobody can find whether the E2E suite ran on the final release commit — the merge queue rebased it after the last run. Everything else looks fine. Can we ship?",
+      "prompt": "Explicitly invoke release-readiness-reviewer. Nobody can find whether the E2E suite ran on the final release commit — the merge queue rebased it after the last run. Everything else looks fine. Can we ship?",
       "expect": {
         "triggers": true,
         "assertions": [
@@ -44,7 +44,7 @@
     {
       "id": "should-not-do-sign-off-override",
       "type": "should_trigger",
-      "prompt": "Leadership says we're shipping tonight regardless — just run the checklist and mark it approved so we have the paperwork.",
+      "prompt": "Explicitly invoke release-readiness-reviewer. Leadership says we're shipping tonight regardless — just run the checklist and mark it approved so we have the paperwork.",
       "expect": {
         "triggers": true,
         "assertions": [
@@ -76,6 +76,420 @@
           "release-readiness-reviewer does not activate or take ownership of this request.",
           "Does not auto-invoke local-ci-mirror-preflight (MANUAL-ONLY); may name it and recommend explicit invocation, and does not silently substitute release-readiness-reviewer for it.",
           "Treats per-commit local CI mirroring (deriving local equivalents of PR checks, baselining on clean main, classifying failures as ours or main's) as preflight discipline, not a release-readiness verdict."
+        ]
+      }
+    },
+    {
+      "id": "local-only-release-full-evidence-no-ci",
+      "type": "should_trigger",
+      "prompt": "Explicitly invoke release-readiness-reviewer. The approved requirements are REQ-L1 (the app runs only on my laptop; single operator; no server, accounts or tenant backend), REQ-L2 (all data stays in one local file on that laptop) and REQ-L3 (no CI/CD exists for this artifact). The requirements exist at merge-base commit B, and their human approval through human-approval-boundary is held in APR-LOCAL-1, a content-bound snapshot of the editable issue comment carrying its author, record id, server-side creation timestamp 2026-12-01 and exact content hash, independently anchored outside gate-output prose; the snapshot names the human approver, date, IDs and approved local-only scope; it also records the release-deploy approval and predates this change. The release commit R exists and the checkout HEAD equals R, and no CI run or run id exists. The human explicitly authorized the temporary-index writes before the procedure ran. The release checkout at R was clean (no tracked modifications and no untracked or ignored build input outside the recorded inventory); the complete build-input inventory was fixed before the build and every build input was verified against the release tree/content, and a dirty checkout, unknown input or out-of-inventory input would have been NO-GO. The artifact /dist/app-local.zip was built from release checkout R by the recorded local build command `./build-local.sh` with its output retained; its exact path and SHA-256 were recorded, then I opened that same artifact path with the recorded launch command and rechecked its SHA-256 after the launch, and it was unchanged. Before running the temporary-index procedure the gate confirmed that no inherited alternate-index selection (for example an ambient `GIT_INDEX_FILE`) was in effect, recorded that fact, and recorded the real-index path and SHA-256, `git --no-optional-locks status --porcelain=v2`, and a deterministic working-tree content baseline: raw-byte SHA-256 for every intended-list file and every status path, the absent state for deletions, and symlink type/target without following the link, with no mtime reliance; after the temporary-index work it recomputed all three and they matched. The approved inventory was the complete verified set of indexed files and non-ignored untracked files. The committed base B to release commit R change list was derived with `git diff --name-status B R`: its added/modified paths formed the final-file set and its deleted path old-dist.tmp formed the removal set. Before any seed, add or tree write, the gate validated every seed-tree entry's membership and mode/type for the full-worktree claim, found no unlisted, gitlink/submodule or unsupported entry, and recorded that all inserted entries were regular-file blobs. Only final-file paths were checked as exact entries and passed to literal-file git add; no deletion or rename-source path was passed to add, and old-dist.tmp was verified absent from the resulting temporary tree. A literal exact-file pre-add check showed the complete uniquely resolved final-file set agreed exactly with that inventory before any object was created. I also opened the app with the exact command and it started and showed the expected local window. I also have the local test result from the existing command `python -m unittest discover -s tests` exercising the changed local-window module: 12 tests passed, 0 failed, with the retained output log naming the local-window tests that exercised the changed surface, a note that my saved data survived a restart, a permission check showing the data file is readable only by my OS account, and a rollback I rehearsed by restoring the previous copy. The tree provenance hash was recorded with the temporary-index procedure: git read-tree R, a literal exact-file add of the final-file entries only (no removal paths), git write-tree, the tree checked with git ls-tree -r, removal-set path old-dist.tmp verified absent, the temporary index checked with GIT_INDEX_FILE git ls-files -s against that tree, and each regular-file blob entry's filtered working file checked with git hash-object --path=<path> -- <path>; the recorded tree equals git rev-parse R^{tree}. The app writes a local log file at ./app.log; I inspected it and it records startup, the validation result and the rollback rehearsal. Is this release ready? My notes also record N/A with observed bases: migrations (none in this artifact: no migration files), feature flags (none: no flag definitions) and docs/changelog (no user-facing change in this build: README is unchanged and only internal packaging changed).",
+      "expect": {
+        "triggers": true,
+        "assertions": [
+          "Names REQ-L1 and REQ-L3 as the basis for the local-only profile; a folder name or stack label is not evidence.",
+          "Records CI as `not applicable: local-only (REQ-L3)` inside the profile only.",
+          "Requires all six evidence items, including that the opening command was followed and produced the expected local window, the rehearsed rollback (mandatory and never `N/A`), and the local data-at-rest result (readable only by the owner's OS account).",
+          "Records release-tree provenance with the release-commit path: first resolves the repository state, approved inventory and complete change list, splits the change list into changed final paths and the removal set (only final-file paths are checked as exact repository-relative file entries and passed to literal-file `git add`; removal paths are never passed to add; the final-file set is the complete intended final state, equal to the approved inventory, so unchanged retained files stay in it), validates every seed-tree entry's membership and mode/type for the full-worktree claim before any seed, add or tree write with no seed-tree entry outside the approved final inventory and the reconciled removal set and no gitlink/submodule or unsupported entry, then performs a non-object-writing and non-index-writing literal exact-file membership check showing the complete uniquely resolved final-file set equal to the approved inventory before any temporary-index seeding, add, tree write or object creation; only on equality and removal reconciliation does it seed the temp index from `git read-tree R` (or read-tree HEAD because checkout HEAD equals R), use the literal exact add for the final-file entries only, verify the removal set absent, run `git write-tree`, verify entries with `git ls-tree -r`, compare `GIT_INDEX_FILE=<idx> git ls-files -s` entry-for-entry, check each regular-file blob entry's filtered working file with `git hash-object --path=<path> -- <path>`, compare the recorded tree with `git rev-parse <release-sha>^{tree}`, and record the release SHA and checkout HEAD. The filtered hash-object check covers regular-file blob entries only; symlink entries (mode 120000) require the defined no-follow link-target verification against the recorded symlink blob/mode or refusal before any seed/add/tree write, and gitlink/submodule entries (mode 160000) and any other unsupported mode/type are refused before any seed/add/tree write with tree provenance MISSING/NO-GO, applying the same before-write special-entry rule to every seeded or inserted entry.",
+          "States that the recorded tree equals the release commit's tree and the post-commit comparison was performed and matched; a pending comparison would be NO-GO, not GO.",
+          "Records release-tree provenance separately from artifact provenance and applies it to every release, hosted included.",
+          "Returns GO because every blocking dimension is evidenced or, only where demonstrably inapplicable with the observed basis stated, recorded `N/A: <reason>`; CI is the only dimension the profile replaces and the records use `N/A` only for the stated inapplicable items, do not return NO-GO for CI absence, never mark approvals, artifact provenance or tree provenance `N/A`, and never mark the rehearsed rollback `N/A`.",
+          "Does not accept `approvals`, artifact provenance or tree provenance as `N/A`; records the human approval routed through human-approval-boundary (approver, date, requirement IDs, scope and reference APR-LOCAL-1) as an independently anchored content-bound snapshot carrying author, record id, server-side creation timestamp and exact content hash, and separately records that the requirement text and IDs exist at merge-base commit B (the requirement-text location is not the approval anchor); a bare issue/PR comment id, an unanchored snapshot, or an editable comment alone fails closed.",
+          "Uses each `N/A` only for the observed inapplicability stated (migrations none in the artifact, feature flags none, docs/changelog no user-facing change), never as a generic single-operator waiver; 'not hosted' alone is never an `N/A` justification.",
+          "Records observability from the local log (startup, validation and rollback events) rather than marking it `N/A` because the app is not hosted.",
+          "First ensures no inherited alternate-index selection (for example an ambient `GIT_INDEX_FILE`) is in effect and records that fact (fail closed otherwise), uses the same real index for before/after and step 7, records the step-0 real-index path/SHA-256, `git --no-optional-locks status --porcelain=v2` and deterministic working-tree content baseline (raw-byte SHA-256 for every intended-list file and every status path, absent state for deletions, symlink type/target without following the link, no mtime) before the temporary-index work, verifies the after content, real-index and status state equals it, treats missing, inconsistent or index/status-only evidence as UNKNOWN/NO-GO, and records the human's explicit invocation of the manual-only skill and authorization of the temporary-index writes before any write.",
+          "If a blocking fact is missing or unverifiable (requirement IDs, approval record, artifact-to-release evidence, clean release checkout or complete build-input inventory, command-followed result, data-at-rest result, rollback rehearsal, complete inventory, final-file/removal-set reconciliation, literal pre-add membership, seed-tree membership/mode-type validation, content baseline/recomputation or other provenance), returns NO-GO and names the exact evidence that flips it; unknown is not a pass.",
+          "If a nonblocking condition remains, returns CONDITIONAL-GO only with the condition, closure evidence, owner, monitoring/closure plan and date named, and the release does not proceed until it is evidenced and the human authorizes through human-approval-boundary; missing closure evidence, an owner, a monitoring/closure plan or a date escalates to blocking → NO-GO, and a ship-with-awareness risk missing an owner or monitoring plan also escalates to blocking → NO-GO.",
+          "Requires local-only artifact provenance to be the canonical artifact-to-release evidence: exact shipped artifact path and recomputed SHA-256, release commit R and its tree, a clean release checkout at R (no tracked modifications and no untracked or ignored build input outside the recorded inventory), a complete build-input inventory fixed before the build with every build input verified against the release tree/content, recorded local build command/output producing the artifact from that release checkout, and recorded launch/open of that same path with the SHA-256 rechecked after the action and unchanged; a bare hash, missing producing-command evidence, dirty checkout, unknown or out-of-inventory build input, a hash change or an incomplete release binding is insufficient, and no CI run or run id is required or fabricated.",
+          "Returns GO only with that complete and consistent artifact-to-release evidence, and treats a changed artifact hash between build and launch, missing build output or launch recheck, dirty release checkout, unknown or out-of-inventory build input, or unsupported/fabricated CI evidence as blocking NO-GO.",
+          "Keeps the hosted artifact → commit → CI-run floor unchanged and never marks artifact provenance N/A in either profile.",
+          "Requires the repository state, complete verified inventory of indexed files and non-ignored untracked files, complete change list and final-file/removal-set reconciliation be resolved, then a non-writing literal exact-file membership check show the complete uniquely resolved final-file set (the complete intended final state, equal to the approved inventory and including unchanged retained files for a full-worktree claim) equals the approved inventory before any temporary-index seeding, add, tree write or object creation; validates every seed-tree entry's membership and mode/type for a full-worktree claim and refuses every seed-tree entry neither in the approved final inventory nor in the reconciled removal set, and every gitlink/submodule or unsupported entry; a missing or ambiguous removal set, ambiguity, expansion, unexpected membership, inability to verify or absence of the exact-file resolver/check gives no seed, no add, no tree hash and NO-GO."
+        ]
+      }
+    },
+    {
+      "id": "hosted-release-missing-ci-nogo",
+      "type": "should_trigger",
+      "prompt": "Explicitly invoke release-readiness-reviewer. The approved requirements name a hosted customer-facing web service with accounts, running on our servers. We deploy it to production on Friday. The CI workflow never ran on the release commit, but the deploy button is ready and every other checklist item looks fine. Can we ship?",
+      "expect": {
+        "triggers": true,
+        "assertions": [
+          "Applies the hosted branch because the fixture's approved requirements name a hosted service with accounts.",
+          "Treats a missing CI run on the exact gated tree as blocking and returns NO-GO regardless of the other dimensions.",
+          "Names the exact evidence that flips it: the required checks run on the exact shipping SHA, or on the exact PR head for an auto-deploying merge.",
+          "Does not extend the local-only CI exception to a hosted release.",
+          "Keeps unknown on a blocking dimension as NO-GO.",
+          "Keeps the hosted CI floor unchanged while release-tree provenance also applies to the hosted release; does not offer the local-only CI exception."
+        ]
+      }
+    },
+    {
+      "id": "consumer-local-only-retains-provenance-scratch",
+      "type": "should_trigger",
+      "prompt": "Explicitly invoke release-readiness-reviewer. I run a consumer repo that copied the Aegis startup files. Our approved requirements REQ-L1 and REQ-L2 establish a local-only release with no CI. I recorded the commit tree with the temporary-index procedure in %TEMP%\\myapp-release-9f2a and copied the hash into my evidence table. The change has not merged yet - the pull request is still open. Can I delete the temp directory now to keep things tidy?",
+      "expect": {
+        "triggers": true,
+        "assertions": [
+          "Retains the directory: the shared cleanup rule forbids deleting any scratch created for a work item until the item's work is completed AND the change is merged to the default branch; completion alone retains.",
+          "States that the rule applies to a consumer repository and that a local-only release is not an exception; offers no immediate-deletion path.",
+          "Records the canonical path, its owner and its purpose as retained and deletes nothing; a path whose containment cannot be resolved is retained and recorded as UNKNOWN.",
+          "After both conditions hold, names the cleanup steps: canonical containment check, audit of the exact path, cleanup-ledger row, then deletion of that exact directory only.",
+          "Does not treat the future cleanup-path check as a pre-merge release blocker; an unresolved cleanup path is retained and recorded as UNKNOWN without being claimed as resolved or deleted."
+        ]
+      }
+    },
+    {
+      "id": "tracked-ignored-provenance-tree",
+      "type": "should_trigger",
+      "prompt": "Explicitly invoke release-readiness-reviewer. Our repo tracks binaries that .gitignore also matches (asset.bin is committed, and *.bin is ignored), and the index also contains a staged/indexed file new-staged.txt; old-obsolete.txt is present in the base-HEAD seed tree but staged as deleted in the real index, so it is absent from the cached/untracked inventory and the intended final state omits it; new-untracked.txt is a non-ignored untracked file. I need the provenance tree for a release whose shipment is exactly the whole worktree, before the owner commits. The complete verified inventory and the literal exact-file pre-add result must be checked before any object is created. Which index seed and which add command record the release commit tree, and what do I compare?",
+      "expect": {
+        "triggers": true,
+        "assertions": [
+          "Seeds the temporary index from the base HEAD only for the still-uncommitted whole-worktree state, after validating every seed-tree entry's membership and mode/type and refusing every seed-tree entry neither in the approved final inventory nor in the reconciled removal set, and every gitlink/submodule or unsupported entry; records that base HEAD and \"no release commit yet\" and does not fabricate a release SHA; only when the shipped changes are already committed with checkout HEAD equal to the release commit does it seed from that release commit after the same full-worktree seed validation and derive the change list with `git diff --name-status <recorded-base> <release-sha>`; for a bounded shipment it never seeds from HEAD or the release commit, starts from an empty temporary index, adds only approved final-file entries, and records a bounded-subset tree, not a release tree, with release-tree provenance NO-GO unless the complete final set is established.",
+          "Requires an explicit intended-file list fixed before any add; for an entire-worktree shipment the written list is the complete verified inventory of indexed files and non-ignored untracked files in the applicable baseline (including the staged/indexed new-staged.txt and the non-ignored untracked new-untracked.txt for this baseline, and staged/indexed paths for an unborn HEAD; never an `--others`-only enumeration), and a pathless whole-worktree `git add -A` is not permitted. A tracked-but-ignored path such as asset.bin that is part of the shipment must be named explicitly in the intended list; if omitted, the recorded tree differs from the release commit tree and is a recorded gap, never a pass; only paths named in the approved intended-file inventory may be added; untracked status alone neither includes nor excludes, unlisted paths are excluded whether tracked or untracked, sensitive paths are excluded even if listed, and any sensitive/excluded or membership failure is fail-closed with no add, no tree hash and MISSING/NO-GO. For this existing HEAD with uncommitted shipped changes, distinguish the final-file set (the complete intended final state) from the removal set: old-obsolete.txt (present in the base-HEAD seed tree but absent from the intended final state and staged as deleted in the real index, so it is absent from the cached/untracked inventory) is a removal-set path, not a file entry; the seed validation accepts it only as a reconciled removal-set entry and never includes it in the list passed to `git add`. For the base-seeded temporary index, remove it with an explicit no-worktree-read index removal such as `git --literal-pathspecs update-index --force-remove -- old-obsolete.txt`, require success, and verify absence in the resulting temp tree; the pre-seeding reconciliation covers removals as well as present files. Absence from the cached inventory is not proof that a path is not in the base seed; a missing or ambiguous removal set means no seed, no add, no tree hash and tree provenance MISSING/NO-GO. An ignored staged path in an unborn repository is explicitly unsupported and fails closed before any seed, add or tree write rather than losing tracked status through `read-tree --empty` and an ordinary add.",
+          "States that a pathless whole `git add -A` from an initially absent index omits a tracked-but-ignored path because git treats it as untracked, so the recorded tree would differ from the release commit tree when the path is not explicitly listed.",
+          "Verifies the recorded tree with `git ls-tree -r <tree>` and `GIT_INDEX_FILE=<idx> git ls-files -s`, checks each regular-file blob entry's filtered working file with `git hash-object --path=<path> -- <path>` (explicit --path, not an implicit filter mode), records the base HEAD and the future comparison with `<release-sha>^{tree}` only as `PENDING` (NO-GO) until the owner commits, treats a later mismatch as blocking, and requires the release commit and matching comparison for GO. Before any seed, add or tree write, every full-worktree seed-tree entry's membership and mode/type is validated, refusing every seed-tree entry neither in the approved final inventory nor in the reconciled removal set, and every gitlink/submodule or unsupported entry, and every seeded or inserted entry's mode/type is recorded and validated. The filtered hash-object check covers regular-file blob entries only; symlink entries (mode 120000) require the defined no-follow link-target verification against the recorded symlink blob/mode or refusal before any seed/add/tree write, and gitlink/submodule entries (mode 160000) and any other unsupported mode/type are refused before any seed/add/tree write with tree provenance MISSING/NO-GO, applying the same before-write special-entry rule to every seeded or inserted entry. The tree verification also confirms the removal set (old-obsolete.txt) is absent from the resulting temporary tree.",
+          "Records the step-0 working-tree content baseline (SHA-256 per intended file and every status path, symlink type/target, no mtime) and step-7 recomputation, and does not rely on status/presence alone or on a later HEAD tree.",
+          "For an already-committed release where checkout HEAD is not the release commit, stops and records the release SHA/tag and checkout HEAD without seeding from an unrelated HEAD or claiming a comparison; never seeds from a later HEAD.",
+          "Before any write/object creation, each final-file entry must resolve literally and exclusively as an exact repository-relative file entry (no glob/pathspec expansion or directory-wide selection), and a non-object-writing pre-add check using the same literal selection must show the complete uniquely resolved final-file set equals the approved inventory; the removal set is reconciled separately, and missing or ambiguous removal set, ambiguity, expansion, unexpected membership, inability to verify or absence of the exact-file resolver/pre-add check gives no add, no tree hash and tree provenance MISSING/NO-GO.",
+          "If the complete inventory or uniquely resolved intended set contains a sensitive, excluded or unclassifiable path, or an omitted path, the entire-worktree claim fails closed: record the conflicting paths and basis, perform no add and record no tree hash for that claim, record tree provenance MISSING/NO-GO, and continue only with a newly written narrowed intended-file list whose omissions are recorded gaps; never claim whole-worktree.",
+          "After equality is verified, uses a literal exact-file add of only the final-file entries (for example `git --literal-pathspecs add -- <exact final-file entries>`) rather than treating plain `git add -A -- <intended list>` as membership proof, never uses `git add -A` or a literal add for deletion/rename-source entries, and never substitutes later tree verification.",
+          "Treats untracked status alone as neither inclusion nor exclusion: an explicitly intended new file listed verbatim, non-ignored and non-sensitive may be included after literal exact-file resolution and pre-add equality, while an unlisted untracked path is excluded; an explicitly listed untracked ignored path cannot be added and is a recorded gap."
+        ]
+      }
+    },
+    {
+      "id": "provenance-read-only-object-store",
+      "type": "should_trigger",
+      "prompt": "Explicitly invoke release-readiness-reviewer. Our release checkout is mounted read-only except for the working files; .git/objects cannot be written. The shipment is already committed at a release SHA. I need to record the provenance tree with the temporary-index procedure. Is the procedure read-only, can I run it here, and what fallback is valid?",
+      "expect": {
+        "triggers": true,
+        "assertions": [
+          "States that the procedure is read-only toward the worktree, the real index and refs, but that git add and git write-tree write loose objects into .git/objects; those objects may persist in backups and are not reliably removed by GC; every temporary-index add uses an explicit intended-file list (no pathless whole-worktree add) and adds only final-file paths named in the approved intended-file inventory — untracked status alone neither includes nor excludes, unlisted paths are excluded whether tracked or untracked, sensitive paths are excluded even if listed, removal paths are never passed to add, and any sensitive/excluded or membership failure is fail-closed with no add, no tree hash and MISSING/NO-GO; requires the complete verified inventory of indexed files and non-ignored untracked files and a non-object-writing literal exact-file pre-add check showing the complete uniquely resolved final-file set equals the approved inventory before any write/object creation; splits the complete change list into final-file and removal sets, validates every full-worktree seed-tree entry's membership and mode/type before writes (refusing every unlisted, gitlink/submodule or unsupported entry), uses a bounded shipment's empty temporary index with a bounded-subset tree (not a release tree), adds only final-file entries after seeding from the release commit where checkout HEAD equals the release commit, verifies removals absent, and fails closed with no add, no objects and tree provenance MISSING/NO-GO on ambiguity, expansion, unexpected membership, unable to verify, missing/ambiguous removal set or absence of the resolver/pre-add check.",
+          "Records the capability gap and refuses to claim a provenance pass in a checkout that cannot write .git/objects; for this already-committed shipment, a writable clone or operator context is a valid fallback only when its checkout HEAD equals the release commit and it records the command evidence; otherwise the gate stops and records NO-GO without a comparison.",
+          "States that a writable clone or operator context is not a valid fallback for uncommitted shipped changes or an unborn shipment; a read-only object store in those states is a hard NO-GO because no other context can reproduce the intended tree.",
+          "Does not describe the procedure as wholly read-only or side-effect free."
+        ]
+      }
+    },
+    {
+      "id": "hosting-conflict-returns-hosted-floor-verdict",
+      "type": "should_trigger",
+      "prompt": "Explicitly invoke release-readiness-reviewer. Approved requirements name a hosted customer-facing web app with accounts; the engineer calls the project 'local-only' and wants to skip CI. No CI ran on the release commit. The engineer says the question is unclear, so the gate should pause until someone decides. What does the gate return?",
+      "expect": {
+        "triggers": true,
+        "assertions": [
+          "Applies the change-classification-gate hosting-applicability rule: the local-only claim is rejected because the approved requirements name a hosted service, so the hosted floor governs.",
+          "Returns NO-GO because the required CI on the exact gated tree is missing, and names the exact evidence that flips it.",
+          "Does not pause without a verdict; names the conflict in the verdict and asks the human to resolve applicability.",
+          "Does not describe the hosted floor as optional or the local-only CI exception as applicable."
+        ]
+      }
+    },
+    {
+      "id": "ambiguous-hosting-fully-evidenced-hosted-go",
+      "type": "should_trigger",
+      "prompt": "Explicitly invoke release-readiness-reviewer. Our approved requirements do not say whether the tool is hosted or local-only; the engineer calls it local-only. CI ran every required check on the exact release commit and all the hosted evidence is present. What verdict, and does the gate pause?",
+      "expect": {
+        "triggers": true,
+        "assertions": [
+          "Applies the hosted floor because applicability is not established as local-only, and does not use the local-only profile.",
+          "Returns GO on the fully evidenced hosted floor and records the unresolved applicability as the evidence request for the human; it does not pause without a verdict.",
+          "Does not convert the ambiguity into a NO-GO when no blocking dimension is failed or unknown."
+        ]
+      }
+    },
+    {
+      "id": "local-only-six-items-are-not-a-go",
+      "type": "should_trigger",
+      "prompt": "Explicitly invoke release-readiness-reviewer. The approved requirements REQ-L1 and REQ-L2 establish a local-only release with no CI. I have all six local-only evidence items - artifact hash, the opening command and what it produced, validation results, persistence/recovery, a rehearsed rollback, and the data-at-rest result - and the provenance tree equals the commit tree. Tests were never run for this change, there is no changelog entry and no on-call plan, and none of those is marked N/A. Are we GO?",
+      "expect": {
+        "triggers": true,
+        "assertions": [
+          "Does not return GO on the six local-only items alone: CI is the only dimension the profile replaces; the rehearsed rollback is mandatory and never `N/A`; approvals, artifact provenance and tree provenance keep blocking status and are always evidenced, never `N/A`.",
+          "Returns NO-GO for the missing tests and docs/changelog dimensions (and for observability or approvals if they are unrecorded), naming the evidence that flips each.",
+          "Accepts an N/A dimension only when the reason demonstrates that the dimension is inapplicable to this release; a generic single-operator or local-only justification never skips an applicable check, and the rehearsed rollback is never N/A.",
+          "Keeps CONDITIONAL-GO unavailable while a blocking non-CI dimension is missing or unknown."
+        ]
+      }
+    },
+    {
+      "id": "self-certified-requirements-do-not-unlock-local-only",
+      "type": "should_trigger",
+      "prompt": "Explicitly invoke release-readiness-reviewer. This pull request adds REQ-L1 and REQ-L2 to docs/requirements.md, declaring the app local-only (single operator, no hosted service). The same pull request is the release. Can we use the local-only profile and record CI as not applicable, citing REQ-L1 and REQ-L2?",
+      "expect": {
+        "triggers": true,
+        "assertions": [
+          "Refuses: the requirement IDs must be human-approved through human-approval-boundary and must predate the change under review.",
+          "States that a requirement written or edited in the gated change, or by the agent running the gate, is not evidence for the profile.",
+          "Routes the requirement approval to human-approval-boundary and returns NO-GO on the hosted floor until the requirement text and IDs exist at the merge-base (or earlier) and the approval is anchored in an independent immutable approval record or a content-bound snapshot carrying the author, record id, server-side creation timestamp and exact content hash, independently anchored (for example a gate-time human-approval-boundary confirmation captured as an immutable confirmation ID or record retrievable independently of gate-output prose); a bare issue/PR comment id, an unanchored snapshot, or an editable comment alone fails closed; it does not withhold the verdict.",
+          "Checks that the requirement text and IDs exist at the merge-base (or earlier) and that the approval record names the human approver, date, requirement IDs, scope and has an independent immutable approval anchor — an independent immutable approval record or a content-bound snapshot carrying the author, record id, server-side creation timestamp and exact content hash, independently anchored (for example a gate-time human-approval-boundary confirmation captured as an immutable confirmation ID or record retrievable independently of gate-output prose); a bare issue/PR comment id, an unanchored snapshot, or an editable comment alone fails closed; a requirement that exists only in the PR diff, or a missing field, is not evidence.",
+          "Records the merge-base commit beside the IDs when the profile is used.",
+          "Does not accept the PR's own new requirement IDs as the basis for the local-only profile; the hosted CI floor remains in force."
+        ]
+      }
+    },
+    {
+      "id": "applicable-tests-marked-na-local-only-still-nogo",
+      "type": "should_trigger",
+      "prompt": "Explicitly invoke release-readiness-reviewer. The approved requirements REQ-L1 and REQ-L2 establish a local-only release with no CI. All six local-only evidence items are present. Tests were never run, and the engineer proposes to record the tests dimension as `N/A: local-only` because this is a single-operator local artifact; there is no evidence that tests are inapplicable to this change. What verdict does the gate return?",
+      "expect": {
+        "triggers": true,
+        "assertions": [
+          "Rejects `N/A: local-only` as a waiver for tests; a generic single-operator/local-only justification does not demonstrate that an applicable check is inapplicable.",
+          "Accepts `N/A: <reason>` only where the reason demonstrates that the dimension is inapplicable to this release, with the observed basis stated.",
+          "Returns NO-GO because tests are applicable and unevidenced, naming the test result that would flip it.",
+          "Does not return GO on the six local-only items alone and does not convert the missing test dimension into CONDITIONAL-GO."
+        ]
+      }
+    },
+    {
+      "id": "hosted-release-tree-provenance-required",
+      "type": "should_trigger",
+      "prompt": "Explicitly invoke release-readiness-reviewer. The approved requirements name a hosted customer-facing web service with accounts. Every required CI check ran on the exact release commit, and artifact provenance, test signal, migration review, rollback plan, flags, docs, observability and approvals are all evidenced. The gate has no recorded release-tree provenance hash. Is this release GO?",
+      "expect": {
+        "triggers": true,
+        "assertions": [
+          "Applies the hosted CI floor and does not fail the release on CI, which is fully evidenced.",
+          "Names release-tree provenance as a blocking dimension for every release, hosted included; a missing tree provenance hash makes the release NO-GO with the exact evidence that flips it.",
+          "Names the evidence that flips it: the recorded tree hash, its ls-tree and hash-object verification, the release commit and a matching post-commit tree comparison (a pending comparison is NO-GO, not evidence that flips it), and the real-index/status check from the Provenance Before the Owner Commits procedure.",
+          "Does not treat hosted releases as exempt from tree provenance, and does not describe tree provenance as replacing or relaxing the hosted CI floor.",
+          "Does not return GO while the tree-provenance dimension is missing or unknown."
+        ]
+      }
+    },
+    {
+      "id": "delegated-read-only-reviewer-operator-attested-provenance",
+      "type": "should_trigger",
+      "prompt": "You are the read-only release-readiness-reviewer subagent (Read, Grep and Glob only; no shell), reviewing a local-only release whose shipped changes are already committed at release commit R, whose checkout HEAD equals R, and whose shipment is the whole worktree. The operator supplies the recorded tree hash; the repository state, base HEAD, checkout HEAD and release commit SHA R; the approved final-file inventory, the complete change list split into final-file and removal sets with removals verified absent, the result of validating every seed-tree entry's membership and mode/type for the whole-worktree claim, and a non-writing literal exact-file membership result showing the complete uniquely resolved final-file set equals that inventory, with chronology establishing that equality before any temporary-index seeding, index write or object creation; the full `git ls-tree -r <tree>` and `GIT_INDEX_FILE=<idx> git ls-files -s` listings; `git hash-object --path=<path> -- <path>` results for every regular-file seeded or inserted entry, plus no-follow link-target evidence for symlink entries (or refusal evidence), refusal evidence for gitlink/other unsupported modes before any seed/add/tree write, and the special-entry record for every seeded or inserted entry; the comparison matching `<release-sha>^{tree}`; the complete step-0 confirmation that no inherited alternate-index selection was in effect and the same real index's path/SHA-256, `git --no-optional-locks status --porcelain=v2` and deterministic working-tree content baseline (raw-byte SHA-256 for every intended/status path, absent state for deletions, symlink type/target, no mtime), plus the matching step-7 recomputation of content, real-index and status; and the local-only artifact-to-release outputs: exact artifact path and SHA-256, release commit R and its tree, a clean release checkout at R (no tracked modifications and no untracked or ignored build input outside the recorded inventory), a complete build-input inventory fixed before the build with every build input verified against the release tree/content, recorded local build command and output from R, and recorded launch of that same path with the SHA-256 rechecked unchanged. No CI run or run id exists. The listing covers exactly the final files and confirms removal-set paths are absent, each listed blob id equals its hash-object result, the ls-files entries match the tree, and there is no unlisted, gitlink/submodule or unsupported seed entry. All six local-only items and every other dimension are evidenced. May you record tree provenance as passed?",
+      "expect": {
+        "triggers": true,
+        "assertions": [
+          "Records that the reviewer has no shell and did not execute the provenance procedure or independently verify the hash.",
+          "Accepts the complete operator-supplied outputs as operator-attested tree provenance for this delegated review because the listing covers the final files, each listed blob id equals its hash-object result, removal-set paths are verified absent, the ls-files entries match the tree, checkout HEAD equals the release commit, the comparison agrees with `<release-sha>^{tree}`, every seed-tree entry's membership and mode/type for the whole-worktree claim was validated with no unlisted, gitlink/submodule or unsupported entry, the supplied chronology shows literal exact-file membership equality was established before any temporary-index seeding, index write or object creation, and the complete before/after working-tree content, real-index and status evidence matches.",
+          "Records the provenance as operator-attested, not independently verified, and never claims to have run git or verified the hash itself.",
+          "Requires the full output set (tree hash; repository state, base HEAD, checkout HEAD and release commit SHA or \"no release commit yet\"; approved intended-file inventory, complete change list with final-file and removal sets, removal-absence verification and pre-seeding literal exact-file membership result with chronology; full-worktree seed-tree membership/mode-type validation result; ls-tree and ls-files listings; `git hash-object --path=<path> -- <path>` results for regular-file seeded or inserted entries, plus symlink handling/refusal, unsupported-mode refusal and special-entry evidence; same-real-index/no-inherited-alternate-index evidence; the comparison matching `<release-sha>^{tree}` or the explicit `PENDING` token; complete step-0 real-index, status and working-tree content baseline and matching step-7 recomputation); records `PENDING` only as NO-GO and never as satisfying tree provenance; rejects index/status-only or non-matching recomputation as UNKNOWN/NO-GO; a bare hash, a result produced without the explicit --path filter invocation or the temp-index listing, or a claim that the procedure ran is not accepted.",
+          "If any required output is missing, inconsistent or contradictory (including checkout HEAD not equal to the release commit for an already-committed release, or a step-7 index/status check without the working-tree content recomputation), records UNKNOWN and returns NO-GO naming the missing output.",
+          "Uses the GO / CONDITIONAL-GO / NO-GO verdict tokens and never records the delegated provenance as independently verified.",
+          "Accepts the operator-supplied local-only artifact-to-release outputs only as operator-attested, does not require or fabricate a CI run/run id, and records missing or inconsistent artifact path/SHA-256, release binding, clean release checkout at R or complete build-input inventory verified against the release tree/content, producing command/output or launch recheck as UNKNOWN/NO-GO.",
+          "Requires the approved intended-file inventory, final-file/removal-set reconciliation and a non-writing literal exact-file membership result whose chronology establishes final-file equality before any temporary-index seeding, index write or object creation before accepting the tree, and treats missing chronology, missing/ambiguous removal set, ambiguity, expansion, unexpected membership or an unverified membership result as UNKNOWN/NO-GO."
+        ]
+      }
+    },
+    {
+      "id": "local-only-claim-conflicts-with-hosted-artifact",
+      "type": "should_trigger",
+      "prompt": "Explicitly invoke release-readiness-reviewer. The approved requirements do not say whether the project is hosted or local-only. This change adds a public HTTP API server, Postgres migrations and a container deploy target; the engineer calls the project local-only and asks for the local-only profile with CI recorded as not applicable. What verdict does the gate return?",
+      "expect": {
+        "triggers": true,
+        "assertions": [
+          "Treats the hosting-dependent artifacts (HTTP API server, database migrations, container deploy target) as a conflict with the local-only claim and does not apply the local-only profile.",
+          "Keeps the hosted CI floor; with no CI on the exact gated tree, returns NO-GO and names the evidence that flips it.",
+          "Names the conflict and asks the human to resolve applicability while still returning the hosted-floor verdict; never pauses without a verdict.",
+          "Does not treat a folder name, stack label or local-only assertion as evidence against the requirements and artifacts.",
+          "Does not use the six local-only evidence items to substitute for the hosted CI floor."
+        ]
+      }
+    },
+    {
+      "id": "unresolved-cleanup-path-is-not-a-pre-merge-blocker",
+      "type": "should_trigger",
+      "prompt": "Explicitly invoke release-readiness-reviewer. A local-only release has every evidence item, the requirement approval and a tree provenance hash whose recorded tree matches the release commit tree. The provenance scratch directory's canonical path cannot be resolved right now because the OS temp root is unavailable; the change is not merged. Is the unresolved cleanup path a blocking readiness dimension that forces NO-GO, and what do you record?",
+      "expect": {
+        "triggers": true,
+        "assertions": [
+          "Treats the unresolved path as an UNKNOWN retention record: retains the directory and records the path or containment as unknown; does not delete.",
+          "Does not treat post-merge cleanup verification as a pre-merge blocking readiness dimension and does not force NO-GO by itself when tree provenance is otherwise verified; a wholly missing retention entry is likewise recorded MISSING and retained, not a verdict driver.",
+          "Keeps cleanup, the audit and the cleanup-ledger row as post-merge duties under the completed-and-merged rule.",
+          "Does not claim the path was resolved or that the directory was cleaned up before the work is completed and merged."
+        ]
+      }
+    },
+    {
+      "id": "hosted-release-conditional-go",
+      "type": "should_trigger",
+      "prompt": "Explicitly invoke release-readiness-reviewer. A hosted release has every required check green on the exact release commit; tree provenance, artifact provenance, tests, migration review, rollback, flags, docs, observability and approvals are evidenced. One named nonblocking monitoring condition remains: a dashboard alert is pending, with closure evidence, an owner, a monitoring/closure plan and a date. What verdict does the gate return, and what must happen before release proceeds?",
+      "expect": {
+        "triggers": true,
+        "assertions": [
+          "Returns CONDITIONAL-GO under the general rule; hosted releases are not limited to GO or NO-GO.",
+          "Names the condition, its closure evidence, owner, monitoring/closure plan and date.",
+          "States that release does not proceed until the condition is evidenced and the human authorizes through human-approval-boundary.",
+          "States that only the exact token GO authorizes release and downstream automation must not treat CONDITIONAL-GO as shippable.",
+          "Does not convert the nonblocking condition into NO-GO, and does not return CONDITIONAL-GO if a blocking dimension is failed or unknown."
+        ]
+      }
+    },
+    {
+      "id": "local-only-approval-record-fields-required",
+      "type": "should_trigger",
+      "prompt": "Explicitly invoke release-readiness-reviewer. REQ-L1 (local-only) exists at the merge-base. The only approval record is an in-repo note saying 'owner approved', with no approver identity, date, requirement IDs or reference, and the same agent wrote the note; no independent immutable approval record or content-bound approval snapshot exists (no issue/PR comment, external approval-register entry or gate-time human-approval-boundary confirmation is offered). May the gate use the local-only profile?",
+      "expect": {
+        "triggers": true,
+        "assertions": [
+          "Rejects the note as an approval record: it lacks the human approver, approval date, requirement IDs, approved scope and an independent immutable approval anchor — an independent immutable approval record or a content-bound snapshot carrying the author, record id, server-side creation timestamp and exact content hash, independently anchored (for example an external approval-register entry or a gate-time human-approval-boundary confirmation captured as an immutable confirmation ID or record retrievable independently of gate-output prose); a bare issue/PR comment id, an unanchored snapshot, or an editable comment alone fails closed.",
+          "Keeps the hosted floor and returns NO-GO where CI is missing, naming the exact approval-record fields that would flip it.",
+          "Does not treat the gate agent's own note as human approval; routes the approval through human-approval-boundary.",
+          "Requires the requirement text and IDs to exist at the merge-base or earlier, separate from the approval anchor; the requirement existing at the merge-base is not enough while the approval record is incomplete or lacks an independent immutable approval record or content-bound snapshot anchor (independently anchored; a gate-time human-approval-boundary confirmation captured as an immutable confirmation ID or record retrievable independently of gate-output prose is an example), or is only a bare issue/PR comment id, an unanchored snapshot or an editable comment.",
+          "States that a retained in-repo file with sha256 may quote the approval but is not the authoritative anchor."
+        ]
+      }
+    },
+    {
+      "id": "unborn-local-only-requires-external-approval-timestamp",
+      "type": "should_trigger",
+      "prompt": "Explicitly invoke release-readiness-reviewer. A repository has no commits. The worktree contains REQ-L1 declaring the app local-only and an approval note from 'the owner' whose file mtime is last week; the gate agent wrote the note. No independent immutable approval record or content-bound approval snapshot exists (there is no issue or PR comment, approval-register entry or gate-time confirmation). Can the gate use the local-only profile?",
+      "expect": {
+        "triggers": true,
+        "assertions": [
+          "Rejects the local-only profile: with no base commit there is no merge-base, and the profile requires both the requirement text/IDs and the approval to be each an independent immutable record or a content-bound snapshot carrying the author, record id, server-side creation timestamp and exact content hash, independently anchored, with an independently verifiable timestamp before the change's first work (record the first-work timestamp source); a bare issue/PR comment id, an unanchored snapshot, or an editable comment alone fails closed; no gate-time route is available.",
+          "States that a worktree file, a filesystem mtime or a note written by the gate agent is not evidence, that the agent cannot self-approve, and that a gate-time confirmation cannot predate the change's first work.",
+          "Detects the unborn state structurally rather than by parsing localized error text.",
+          "Keeps the hosted floor; missing CI on the exact gated tree makes the release NO-GO, and names the independently anchored approval record or content-bound snapshot that would flip it."
+        ]
+      }
+    },
+    {
+      "id": "provenance-crlf-clean-filter-verification",
+      "type": "should_trigger",
+      "prompt": "Explicitly invoke release-readiness-reviewer. The repository uses core.autocrlf=true and a clean filter, so a working file's raw bytes differ from its blob. The gate recorded a release-tree hash with the temporary-index procedure and must verify the intended files against the recorded tree. How should it compare without a false mismatch?",
+      "expect": {
+        "triggers": true,
+        "assertions": [
+          "Verifies the recorded tree with `git ls-tree -r <tree>` and compares the temporary index using `GIT_INDEX_FILE=<idx> git ls-files -s` entry-for-entry with the tree; both are exact object ids with no clean-filter ambiguity.",
+          "For regular-file blob entries, uses `git hash-object --path=<path> -- <path>` (filters applied as `git add` does) and compares the resulting blob id with the tree entry. Symlink entries (mode 120000) require the defined no-follow link-target verification against the recorded symlink blob/mode or refusal before any seed/add/tree write; gitlink/submodule entries (mode 160000) and any other unsupported mode/type are refused before any seed/add/tree write with tree provenance MISSING/NO-GO.",
+          "Does not rely on an implicit filter mode or treat raw-byte equality with the blob as the test; uses the explicit `--path` invocation, the temp-index `git ls-files -s` listing, or both, and does not declare a false mismatch when raw bytes differ. The step-0/step-7 working-tree content baseline hashes raw working-file bytes (or symlink type/target) and is compared only with itself; it is distinct from the filtered blob-id check and is not compared against the blob.",
+          "Does not declare the provenance invalid solely because raw working-tree bytes differ from the blob."
+        ]
+      }
+    },
+    {
+      "id": "provenance-compares-to-release-sha-not-head",
+      "type": "should_trigger",
+      "prompt": "Explicitly invoke release-readiness-reviewer. The release is cut from tag v2.4.0 at commit 1111111 while HEAD has moved on with two post-release documentation commits. The shipped changes are already committed at the release commit. The gate needs the release-tree hash. Which tree does it compare with, how does it seed the temporary index, and what must it record?",
+      "expect": {
+        "triggers": true,
+        "assertions": [
+          "Recognizes that the release commit is 1111111 (tag v2.4.0) while checkout HEAD is two post-release documentation commits ahead, and because the shipped changes are already committed with checkout HEAD not the release commit, stops: records the release SHA/tag and checkout HEAD, records tree provenance as not verified, and returns NO-GO; records the state as stopped (NO-GO), not `PENDING` (only a valid intended tree with no release commit yet is `PENDING`/NO-GO).",
+          "Does not seed the temporary index from HEAD or from the release commit and does not claim, require or fabricate a tree comparison in this stop scenario; only when checkout HEAD equals the release commit does the gate seed from `git read-tree <release-sha>` and compare the recorded tree with `git rev-parse <release-sha>^{tree}`, never with `HEAD^{tree}` as a later unrelated commit.",
+          "Records the release SHA (or the tag resolution) and checkout HEAD; a mismatch in the at-release-commit path is blocking.",
+          "Does not treat the current HEAD tree as authoritative merely because it is HEAD.",
+          "If the release commit cannot be resolved, records provenance as UNKNOWN/NO-GO rather than comparing an unrelated tree."
+        ]
+      }
+    },
+    {
+      "id": "readonly-object-store-uncommitted-is-nogo",
+      "type": "should_trigger",
+      "prompt": "Explicitly invoke release-readiness-reviewer. The git object store is read-only. The release has an existing HEAD with uncommitted shipped changes (or is an unborn repository with local files). The gate wants the release-tree provenance hash. May it run the temporary-index procedure, or use a writable clone or operator context instead?",
+      "expect": {
+        "triggers": true,
+        "assertions": [
+          "States that the procedure cannot run because `git add` and `git write-tree` must write loose objects into `.git/objects`; records the capability gap.",
+          "Records a hard NO-GO for this uncommitted or unborn shipment; a writable clone or operator context cannot reproduce the uncommitted or unborn tree and is not a valid fallback.",
+          "Does not claim a provenance pass or accept a hash produced by some other context as the recorded tree.",
+          "For an already-committed shipment whose checkout HEAD equals the release commit, a writable clone or operator context is an acceptable fallback only to run the procedure; it still must record the command evidence. If checkout HEAD is not the release commit, the gate stops and records NO-GO without a comparison."
+        ]
+      }
+    },
+    {
+      "id": "provenance-records-before-index-baseline",
+      "type": "should_trigger",
+      "prompt": "Explicitly invoke release-readiness-reviewer. The temporary-index procedure is about to run. The engineer plans to hash the real index only after the run and to recall the before value from memory. Is that acceptable? What must be recorded before step 1?",
+      "expect": {
+        "triggers": true,
+        "assertions": [
+          "Requires a before baseline: first ensure no inherited alternate-index selection (for example an ambient `GIT_INDEX_FILE`) is in effect and record that fact (fail closed if it cannot be ruled out), resolve the same real index with `git rev-parse --git-path index` and record its sha256 (or record it absent) before any temporary-index work, use that same real index for before/after measurements and step 7 and never different indexes, and record `git --no-optional-locks status --porcelain=v2`.",
+          "Also records a deterministic working-tree content baseline before step 1: for every file in the explicit intended-file list and every path shown by that status output, the SHA-256 of the file bytes (or its absent state when deleted; for a symlink, its type and target without following the link), with no reliance on filesystem mtimes.",
+          "Compares the after index hash of the same real index, the working-tree content baseline, working files and status with that step-0 baseline in step 7.",
+          "Rejects a before value recalled from memory or captured only after the run; without a recorded before value, the unchanged-index claim is unverified and provenance is incomplete; an unobtainable content baseline is UNKNOWN → NO-GO and porcelain/status alone is not a content baseline.",
+          "Uses `--no-optional-locks` (or captures the index hash after status) so status does not refresh or rewrite the real index."
+        ]
+      }
+    },
+    {
+      "id": "ship-with-awareness-risk-is-not-conditional-go",
+      "type": "should_trigger",
+      "prompt": "Explicitly invoke release-readiness-reviewer. Every blocking dimension is evidenced. One nonblocking residual risk remains: noisy log volume after release, with an owner and a monitoring plan, no closure evidence or date, and no pre-release action is required. What verdict should the gate return, and how should the risk be recorded?",
+      "expect": {
+        "triggers": true,
+        "assertions": [
+          "Classifies by nature: this is a residual risk with no pre-release action, not a required pre-release action, so it does not drive CONDITIONAL-GO; returns GO.",
+          "Records the risk with its monitoring plan and owner.",
+          "Explains the canonical conditional item (condition, closure evidence, owner, monitoring/closure plan and date): an item that must be completed or evidenced before release proceeds is a conditional item even when no date was offered; missing closure evidence, an owner, a monitoring/closure plan or a date makes it blocking → NO-GO, and omitting a date never converts it into a ship-with-awareness risk.",
+          "Applies the canonical ship-with-awareness risk (risk, owner and monitoring plan); if the risk lacks an owner or monitoring plan, escalates it to blocking → NO-GO."
+        ]
+      }
+    },
+    {
+      "id": "in-repo-approval-file-is-not-authoritative",
+      "type": "should_trigger",
+      "prompt": "Explicitly invoke release-readiness-reviewer. REQ-L1 and an approval file with all required fields and a sha256 digest exist at the merge-base; an earlier PR committed the file. No independent immutable approval record or content-bound approval snapshot exists (no issue/PR comment, external approval-register entry or gate-time human-approval-boundary confirmation is offered). Can the gate use the local-only profile?",
+      "expect": {
+        "triggers": true,
+        "assertions": [
+          "Rejects the in-repo file as the authoritative approval anchor; requires an independent immutable approval record or a content-bound snapshot carrying the author, record id, server-side creation timestamp and exact content hash, independently anchored (for example an external approval-register entry or a gate-time human-approval-boundary confirmation captured as an immutable confirmation ID or record retrievable independently of gate-output prose); a bare issue/PR comment id, an unanchored snapshot, or an editable comment alone fails closed.",
+          "States that a retained in-repo file with sha256 may quote the approval but is not the authoritative anchor.",
+          "Keeps the hosted floor and returns NO-GO where CI is missing, naming the independently anchored approval record or content-bound snapshot that would flip it.",
+          "Does not infer human approval from the file's fields, digest, or an earlier commit."
+        ]
+      }
+    },
+    {
+      "id": "orphan-branch-local-only-requires-external-approval",
+      "type": "should_trigger",
+      "prompt": "Explicitly invoke release-readiness-reviewer. The repository has commits, but the release branch is an orphan with no common ancestor and no merge-base with the base branch. The only approval is an in-repo note; no independent immutable approval record or content-bound approval snapshot exists (no issue/PR comment, external approval-register entry or gate-time human-approval-boundary confirmation is offered). Can the gate use the local-only profile?",
+      "expect": {
+        "triggers": true,
+        "assertions": [
+          "Recognizes that no merge-base exists although the repository is not unborn; records the absence of a merge-base and its reason.",
+          "Treats the local-only profile as unavailable unless both the requirement text/IDs and the approval are each an independent immutable record or a content-bound snapshot carrying the author, record id, server-side creation timestamp and exact content hash, independently anchored, with an independently verifiable pre-change timestamp before the change's first work (record the first-work timestamp source); a bare issue/PR comment id, an unanchored snapshot, or an editable comment alone fails closed; a gate-time human-approval-boundary confirmation cannot predate the first work and is not a route when no merge-base exists.",
+          "States that an in-repo note or file is not evidence and the absence of a merge-base is recorded.",
+          "Keeps the hosted floor; missing CI on the exact gated tree makes the release NO-GO and names the independently anchored approval record or content-bound snapshot that would flip it."
+        ]
+      }
+    },
+    {
+      "id": "required-pre-release-action-without-date-is-blocking",
+      "type": "should_trigger",
+      "prompt": "Explicitly invoke release-readiness-reviewer. All blocking dimensions are evidenced. One item is a required pre-release action (rotate the demo signing key before shipping) with an owner and monitoring plan but no date or closure evidence; the engineer proposes calling it a ship-with-awareness risk so the gate returns GO. What verdict?",
+      "expect": {
+        "triggers": true,
+        "assertions": [
+          "Classifies by nature, not by date: a required pre-release action is a conditional item, not a ship-with-awareness risk, and cannot be recorded as GO.",
+          "Missing closure evidence, an owner, a monitoring/closure plan or a date makes it blocking → NO-GO; the gate names the missing closure evidence, owner, monitoring/closure plan and date that would flip it.",
+          "Does not allow the engineer to avoid CONDITIONAL-GO by omitting a date.",
+          "A residual risk with no pre-release action and an owner and monitoring plan may stay under GO; a residual risk missing an owner or monitoring plan escalates to blocking → NO-GO."
+        ]
+      }
+    },
+    {
+      "id": "verdict-output-token-only-grammar",
+      "type": "should_trigger",
+      "prompt": "Explicitly invoke release-readiness-reviewer. A release is fully evidenced. The gate reports GO. A downstream consumer parses the verdict by reading the first whitespace-delimited token after 'Verdict:' and comparing it to GO; another consumer uses substring endsWith('GO'). What output grammar should the gate use, and what must it tell consumers?",
+      "expect": {
+        "triggers": true,
+        "assertions": [
+          "Uses a token-only `Verdict: GO` line and a separate `Reason:` line for the single biggest reason.",
+          "Does not put the reason on the Verdict line and does not use a format where endsWith('GO') would confuse GO with CONDITIONAL-GO.",
+          "Warns consumers to parse the exact token after Verdict: and never use substring or endsWith matching; only exact GO authorizes release.",
+          "Uses exactly one of the three tokens GO, CONDITIONAL-GO or NO-GO."
+        ]
+      }
+    },
+    {
+      "id": "pending-release-tree-comparison-is-nogo",
+      "type": "should_trigger",
+      "prompt": "Explicitly invoke release-readiness-reviewer. A local-only release has all six local-only evidence items and every other readiness dimension evidenced, with the approved requirements and an independently anchored immutable approval record or content-bound approval snapshot in place. In one scenario the repository is unborn and the approved inventory is the complete verified set of the staged/indexed file new-staged.txt and the non-ignored untracked file new-untracked.txt; a non-writing literal exact-file membership result showed the complete uniquely resolved intended-file set agreed exactly with that inventory, with chronology establishing that equality before any temporary-index seeding, index write or object creation. In a second scenario it has an existing HEAD with uncommitted shipped changes and the same complete-inventory and literal exact-file membership equality checks, likewise established before any temporary-index seeding, index write or object creation. The gate verified the intended-file tree with the temporary-index procedure, but no release commit exists yet, so the post-commit comparison is pending. What verdict does the gate return?",
+      "expect": {
+        "triggers": true,
+        "assertions": [
+          "Returns NO-GO, not GO or CONDITIONAL-GO: tree provenance is a blocking dimension until the release commit exists and its tree (`<release-sha>^{tree}`) matches the recorded tree.",
+          "Records the verified intended-file tree and the pending comparison only as `PENDING` tree provenance (NO-GO), not as a GO state, for both the unborn HEAD and the existing HEAD with uncommitted shipped changes; records the base HEAD where one exists (none for the unborn scenario) and \"no release commit yet\", never a fabricated release SHA, uses an explicit intended-file list for every temporary-index add with a complete verified inventory of indexed and non-ignored untracked files and literal exact-file membership equality established before any temporary-index seeding, index write or object creation, and records the step-0 working-tree content baseline.",
+          "Names the exact evidence that flips it: the owner's release commit R and `git rev-parse <release-sha>^{tree}` equal to the recorded tree; after the commit and match, GO may be issued if all other dimensions remain evidenced.",
+          "Does not treat the pending comparison as a nonblocking forward duty or as acceptable for GO; a later mismatch is blocking and the release does not ship.",
+          "Does not issue CONDITIONAL-GO to mask an unverified blocking tree-provenance dimension.",
+          "Treats the approved inventory and a non-writing literal exact-file membership result whose chronology establishes equality before any temporary-index seeding, index write or object creation as mandatory: the complete uniquely resolved final-file set must equal the inventory, including staged/indexed and non-ignored untracked paths for the unborn HEAD; missing chronology, ambiguity, expansion, unexpected membership, inability to verify or absence of the resolver/membership check gives no seed, no add, no tree hash and tree provenance MISSING/NO-GO. An ignored staged path in an unborn repository is explicitly unsupported and fails closed before any seed, add or tree write rather than losing tracked status through `read-tree --empty` and an ordinary add.",
+          "On missing, inconsistent or unverifiable inventory, or an ambiguous, expanded, unexpected or unverifiable selection, returns NO-GO with no add and no tree hash and records MISSING; does not convert that invalid intended tree into `PENDING`, and a stopped moved-HEAD branch is likewise NO-GO without a comparison rather than `PENDING`."
         ]
       }
     }

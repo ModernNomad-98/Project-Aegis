@@ -85,7 +85,68 @@ Class → validation floor (full matrix with examples:
 | qa-test-only | test run proving intent | no |
 | refactor | behavior-preservation proof (tests before/after) | broad/multi-module: **yes** |
 | bug-fix | failing case reproduced → passing | no |
-| release-deploy | full gate: CI green + evidence + rollback plan | **yes** |
+| release-deploy | full gate: CI green + evidence + rollback plan; when approved requirements establish local-only, the local-only variant below applies instead of CI | **yes** |
+
+## Hosting Applicability for Release-Deploy
+
+Classify hosting applicability from the **approved requirements and artifacts**,
+not from the agent's "local-only" label, a folder name or a stack label.
+Hosting-dependent artifacts in the gated change or release — for example
+server/API handlers, database or tenant/account code, IaC, or hosted deploy
+targets — are affirmative hosted evidence only when the approved requirements or
+artifacts establish actual hosting dependence (for example a remote/externally
+reachable service, remote database/tenant backend, deployed infrastructure or
+hosted deploy target). A loopback-only handler, embedded/local database or
+local-only deployment is not hosted evidence solely because of its technology
+category.
+
+- **Local-only variant:** allowed only when the approved requirements
+  explicitly establish that no hosted service, account or tenant backend, or
+  infrastructure applies (single operator, local artifact only). Record the
+  requirement IDs and the approval reference (human approver, approval date,
+  IDs, approved scope). Separate where the requirement evidence lives from
+  where the approval is anchored:
+  - **Merge-base exists:** the requirement text and IDs must exist at the gated
+    change's merge-base commit (or an earlier commit) and be human-approved
+    through `human-approval-boundary`; the approval must be anchored in an
+    independent immutable approval record or in a content-bound snapshot of the
+    editable approval carrying the author, record id, server-side creation
+    timestamp and exact content hash, independently anchored (for example an
+    external approval-register entry or a gate-time human-approval-boundary
+    confirmation captured as an immutable confirmation ID or record retrievable
+    independently of gate-output prose, not an in-repo file alone). A bare issue
+    or PR comment id, an unanchored snapshot, or an editable comment alone fails
+    closed. Record the merge-base commit.
+  - **No merge-base (unborn repository, orphan branch or unrelated history):**
+    both the requirement text/IDs and the approval must each be in an independent
+    immutable record or a content-bound snapshot carrying the author, record id,
+    server-side creation timestamp and exact content hash, independently anchored,
+    with an independently verifiable timestamp before the change's first work;
+    the gate-time route is not available. A bare issue or PR comment id, an
+    unanchored snapshot, or an editable comment alone fails closed. "The change's
+    first work" is the earliest separately established, independently verifiable server-side event attributable to work on the change itself (for example the first pushed or PR-visible commit, or PR creation where attributable to work), excluding the requirement and approval records and any record-only update. A requirement or approval record cannot be the earliest external record establishing first work, and a PR update cannot establish commencement merely because its timestamp is independently verifiable. If that event cannot be established independently of those records, fail closed and treat the local-only variant as unavailable. Record the source of that event;
+    record the absence of a merge-base and its reason.
+  A worktree file, filesystem mtime or note written by the gate agent is not
+  evidence. A requirement written or edited in the gated change, or authored by
+  the agent running the gate, is not evidence. The release gate's local-only
+  evidence criteria then apply instead of the hosted CI floor, and CI is
+  recorded as `not applicable: local-only (<requirement IDs>)`.
+- **Hosted floor:** when the requirements name a hosted service, accounts, a
+  tenant backend or infrastructure, or hosting-dependent artifacts appear, the
+  change stays release-deploy with the full CI-green evidence floor. A missing
+  CI run on the exact gated tree remains blocking, so the release gate returns
+  NO-GO.
+- **Unknown, silent or conflicting evidence:** do not choose the local-only
+  variant. A local-only claim that conflicts with hosted-dependent artifacts is
+  a conflict; surface it and ask the human to resolve host applicability rather
+  than guessing; until then apply the hosted floor.
+
+**Precedence.** This section is the single source of the hosting-applicability
+rule; `release-readiness-reviewer` consumes it by pointer, and its restatement
+and the summary in `references/classification-matrix.md` are derived from this
+section. Whatever this section decides about the floor, the release gate records
+that floor's verdict. A conflicting or unknown applicability never suspends the
+release gate's verdict and never authorises the local-only variant.
 
 ## Output Format
 
@@ -107,11 +168,44 @@ Scope contract:  <expected files/dirs>
 - [ ] Approval-required classes routed to `human-approval-boundary` before work.
 - [ ] Scope contract stated with an explicit file set.
 - [ ] Validation plan meets every class floor, or the gap is escalated.
+- [ ] For release-deploy, hosting applicability is read from the approved
+      requirements and artifacts; the local-only variant is used only when
+      they explicitly establish it. Record the human approver, approval date,
+      requirement IDs and scope. With a merge-base, the requirement text and
+      IDs exist at that merge-base or earlier, and the approval is anchored in
+      an independent immutable approval record or a content-bound snapshot
+      carrying the author, record id, server-side creation timestamp and exact
+      content hash, independently anchored (for example an external
+      approval-register entry or a gate-time `human-approval-boundary`
+      confirmation captured as an immutable confirmation ID or record
+      retrievable independently of gate-output prose, not an in-repo file
+      alone); a bare issue or PR comment id, an unanchored snapshot, or an
+      editable comment alone fails closed. With no merge-base (unborn, orphan
+      or unrelated history), both the requirement text/IDs and the approval are
+      each an independent immutable record or a content-bound snapshot carrying
+      the author, record id, server-side creation timestamp and exact content
+      hash, independently anchored, with independently verifiable timestamps
+      before the change's first work, whose server-side source is recorded;
+      the gate-time route is unavailable. Record the merge-base commit or the
+      absence and reason. A requirement written or edited in the gated change
+      or by the gate agent is not evidence; a conflicting claim (including
+      hosting-dependent artifacts) is surfaced to the human with the hosted
+      floor kept.
 
 ## Gotchas
 
 - "Quick fix" prompts routinely hide schema or security surface — inspect the
   files before classifying, not after.
+- A "local-only" label is not a requirement: only approved requirement IDs
+  that establish no hosted surface can take the release-deploy local-only
+  variant.
+- A hosting-dependent artifact counts only when the approved requirements or
+  artifacts establish actual hosting dependence (a remote/externally reachable
+  service, remote database/tenant backend, deployed infrastructure or hosted
+  deploy target). A loopback-only handler, embedded/local database or local-only
+  deployment is not hosted evidence solely because of its technology category;
+  unknown, silent or conflicting evidence still keeps the hosted floor under
+  the precedence rule above.
 - A docs task that edits agent-instruction files (CLAUDE.md and kin) is NOT
   docs-only: instruction files steer future automated behavior. Treat as
   ai-agentic.
@@ -130,6 +224,23 @@ Scope contract:  <expected files/dirs>
   → stop and ask.
 - A class's validation floor cannot be met (e.g., no test runner available for
   a backend change) → stop and surface the gap instead of shipping below floor.
+- A release is claimed "local-only" while the approved requirements name a
+  hosted service, account or tenant backend, hosting-dependent artifacts
+  appear, or the requirement/approval evidence is missing: with a merge-base,
+  the requirement text and IDs are absent at the merge-base or earlier, or the
+  approval lacks the human approver, date, IDs or scope, or lacks an
+  independent immutable approval record or a content-bound snapshot carrying
+  the author, record id, server-side creation timestamp and exact content hash,
+  independently anchored (for example an external approval-register entry or a
+  gate-time human-approval-boundary confirmation captured as an immutable
+  confirmation ID or record retrievable independently of gate-output prose); a
+  bare issue or PR comment id, an unanchored snapshot, or an editable comment
+  alone fails closed; with no merge-base, either the requirement text/IDs or
+  the approval is not an independent immutable record or content-bound snapshot
+  with an independently verifiable pre-change timestamp, or the change's first-work timestamp is
+  unavailable → reject the local-only variant, keep the hosted evidence floor
+  (the missing CI remains blocking), and surface the conflict or missing
+  approval evidence for the human to resolve.
 
 ## Supporting Files
 

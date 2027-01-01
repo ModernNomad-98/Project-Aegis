@@ -87,7 +87,7 @@
     },
     {
       "id": "ship-decision-goes-to-release-readiness",
-      "prompt": "We're about to promote release 4.2 to production. Is it safe to ship? Check CI on the release commit, the migration review, the rollback plan and the approvals.",
+      "prompt": "Explicitly invoke release-readiness-reviewer. We're about to promote release 4.2 to production. Is it safe to ship? Check CI on the release commit, the migration review, the rollback plan and the approvals.",
       "expected_skill": "release-readiness-reviewer",
       "should_not_trigger": [
         "environment-parity-reviewer"

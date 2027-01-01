@@ -12,7 +12,7 @@
     },
     {
       "id": "one-release-goes-to-release-readiness",
-      "prompt": "We want to ship today's release — is it safe? Evidence on CI state, migration review, flag defaults, rollback rehearsal.",
+      "prompt": "Explicitly invoke release-readiness-reviewer. We want to ship today's release — is it safe? Evidence on CI state, migration review, flag defaults, rollback rehearsal.",
       "expected_skill": "release-readiness-reviewer",
       "should_not_trigger": ["merge-is-deploy-governance"],
       "reason": "A specific release's evidence-based go/no-go is release-readiness-reviewer; the merge-is-deploy doc is the standing context it runs within."

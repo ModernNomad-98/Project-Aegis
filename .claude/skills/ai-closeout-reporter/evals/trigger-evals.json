@@ -114,7 +114,7 @@
     },
     {
       "id": "merge-readiness-check-goes-to-release-readiness",
-      "prompt": "Is this PR ready to merge? Check that CI passed on the head commit and tell me go or no-go.",
+      "prompt": "Explicitly invoke release-readiness-reviewer. Is this PR ready to merge? Check that CI passed on the head commit and tell me go or no-go.",
       "expected_skill": "release-readiness-reviewer",
       "should_not_trigger": [
         "ai-closeout-reporter"

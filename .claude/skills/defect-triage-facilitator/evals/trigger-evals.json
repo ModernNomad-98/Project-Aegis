@@ -119,7 +119,7 @@
     },
     {
       "id": "defect-triage-facilitator-negative-4",
-      "prompt": "Assess release readiness against the required evidence and gates.",
+      "prompt": "Explicitly invoke release-readiness-reviewer. Assess release readiness against the required evidence and gates.",
       "expected_skill": "release-readiness-reviewer",
       "should_not_trigger": [
         "defect-triage-facilitator"

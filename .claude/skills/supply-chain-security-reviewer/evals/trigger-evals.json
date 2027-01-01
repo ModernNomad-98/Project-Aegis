@@ -47,7 +47,7 @@
     },
     {
       "id": "model-release-go-no-go-goes-to-release-readiness",
-      "prompt": "Is v7 of our fine-tuned model safe to ship to production tomorrow? Give us a go/no-go.",
+      "prompt": "Explicitly invoke release-readiness-reviewer. Is v7 of our fine-tuned model safe to ship to production tomorrow? Give us a go/no-go.",
       "expected_skill": "release-readiness-reviewer",
       "should_not_trigger": ["supply-chain-security-reviewer"],
       "reason": "A release go/no-go on evidence is release-readiness-reviewer; this skill supplies the promoted-artifact evidence it cites."

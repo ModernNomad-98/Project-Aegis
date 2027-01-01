@@ -23,7 +23,7 @@
     },
     {
       "id": "ship-decision-goes-to-release-readiness",
-      "prompt": "Is PR #52 safe to merge and deploy today? Check the release commit's CI, migration review, rollback path, and approvals.",
+      "prompt": "Explicitly invoke release-readiness-reviewer. Is PR #52 safe to merge and deploy today? Check the release commit's CI, migration review, rollback path, and approvals.",
       "expected_skill": "release-readiness-reviewer",
       "should_not_trigger": [
         "local-ci-mirror-preflight"

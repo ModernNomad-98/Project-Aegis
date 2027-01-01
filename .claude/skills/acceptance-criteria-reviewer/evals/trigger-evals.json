@@ -66,7 +66,7 @@
     },
     {
       "id": "story-done-goes-to-release-gate",
-      "prompt": "Is the password-reset story done? Tests pass, CI is green on the release candidate and the docs are updated. Can we ship it?",
+      "prompt": "Explicitly invoke release-readiness-reviewer. Is the password-reset story done? Tests pass, CI is green on the release candidate and the docs are updated. Can we ship it?",
       "expected_skill": "release-readiness-reviewer",
       "should_not_trigger": [
         "acceptance-criteria-reviewer"

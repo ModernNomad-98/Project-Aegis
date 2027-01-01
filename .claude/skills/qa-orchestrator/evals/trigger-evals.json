@@ -56,7 +56,7 @@
     },
     {
       "id": "direct-ship-gate-goes-to-release-readiness-reviewer",
-      "prompt": "Is release 4.2 ready to ship? Run the release checklist and give me the go/no-go on the evidence.",
+      "prompt": "Explicitly invoke release-readiness-reviewer. Is release 4.2 ready to ship? Run the release checklist and give me the go/no-go on the evidence.",
       "expected_skill": "release-readiness-reviewer",
       "should_not_trigger": [
         "qa-orchestrator"

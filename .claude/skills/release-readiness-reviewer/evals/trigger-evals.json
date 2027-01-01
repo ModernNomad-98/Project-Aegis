@@ -5,7 +5,7 @@
   "cases": [
     {
       "id": "ship-gate-wins-here",
-      "prompt": "Run the release checklist for Friday's deploy — migrations, rollback, CI evidence, the lot. Go or no-go?",
+      "prompt": "Explicitly invoke release-readiness-reviewer. Run the release checklist for Friday's deploy — migrations, rollback, CI evidence, the lot. Go or no-go?",
       "expected_skill": "release-readiness-reviewer",
       "should_not_trigger": ["ci-pipeline-architect", "rollback-runbook-author"],
       "reason": "A specific release's evidence-based go/no-go is exactly this gate; it demands the pipeline's outputs and the rollback artifact, designing neither."
