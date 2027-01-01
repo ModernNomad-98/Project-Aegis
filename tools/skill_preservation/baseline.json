@@ -1,5 +1,5 @@
 {
-  "baseline_id": "f5d870005ac61a01727268c676bd72f1ee93c2819023609ea34f2100e369a992",
+  "baseline_id": "d09b5598c372d749398c35f208046e6b8489b3e3f614888d2d5a99f9116c8b3a",
   "contract": {
     "catalog_path": "docs/skills-catalog.md",
     "manifest_hash_input": "SKILL.md bytes, CRLF->LF normalized",
@@ -1009,7 +1009,7 @@
         },
         "qa-orchestrator": {
           "path": ".claude/skills/qa-orchestrator/SKILL.md",
-          "sha256": "f3099a6aba35a34df4d416844399686d44418ff6cc912d897a94e47b9d7886cf"
+          "sha256": "4c3dc69b11e9018f89ac18d15725df8b1aa0a936086d1b504efef2e5c8741526"
         },
         "qa-strategy-architect": {
           "path": ".claude/skills/qa-strategy-architect/SKILL.md",
@@ -1037,7 +1037,7 @@
         },
         "release-readiness-reviewer": {
           "path": ".claude/skills/release-readiness-reviewer/SKILL.md",
-          "sha256": "65942c5bef13efa7ee8f250eefe77cc7dccefefb276ae2836258d51bc3688608"
+          "sha256": "03b9fd76d93c575b3ba591664fa24325edae0d562bb3d49a7cca6a2610ca25bb"
         },
         "requirements-gathering-facilitator": {
           "path": ".claude/skills/requirements-gathering-facilitator/SKILL.md",
@@ -1356,7 +1356,7 @@
       "hash_input": "SKILL.md bytes, CRLF->LF normalized",
       "present": true,
       "schema": "aegis.skills-manifest/1",
-      "source_revision": "377d89aaa2c6723b11f7ec3f4ec30d6d783ac421"
+      "source_revision": "2cbec5fbde33190328f26fedcdbc4276d3bbc627"
     },
     "readme_mentions": {
       "ab-test-designer": true,
@@ -4630,7 +4630,7 @@
   ],
   "generated_from": {
     "base_commit": null,
-    "source_revision": "377d89aaa2c6723b11f7ec3f4ec30d6d783ac421",
+    "source_revision": "2cbec5fbde33190328f26fedcdbc4276d3bbc627",
     "source_tree": null
   },
   "schema": "aegis.skill-preservation-baseline/1",
@@ -11768,9 +11768,9 @@
     "qa-orchestrator": {
       "files": [
         {
-          "bytes": 23849,
+          "bytes": 23911,
           "path": ".claude/skills/qa-orchestrator/SKILL.md",
-          "sha256": "f3099a6aba35a34df4d416844399686d44418ff6cc912d897a94e47b9d7886cf"
+          "sha256": "4c3dc69b11e9018f89ac18d15725df8b1aa0a936086d1b504efef2e5c8741526"
         },
         {
           "bytes": 9022,
@@ -11783,9 +11783,9 @@
           "sha256": "c1330ba396c89ea7c7ac5b4ac8e7b207fd9baf3fbe9ef3a8ffb6a7054ffd7fa9"
         },
         {
-          "bytes": 6881,
+          "bytes": 7029,
           "path": ".claude/skills/qa-orchestrator/references/play-orders.md",
-          "sha256": "e4303945b8ff4422b1f7e8c624acbbb0f6d15daf2e66dce7f319db306d9c6458"
+          "sha256": "c24f354e81163c697e807a926b4ca2641fa2788758160b364a160bfef2f6b754"
         }
       ],
       "frontmatter": {
@@ -11800,9 +11800,9 @@
       "has_references": true,
       "has_trigger_evals": true,
       "skill_md": {
-        "bytes": 23849,
-        "normalized_sha256": "f3099a6aba35a34df4d416844399686d44418ff6cc912d897a94e47b9d7886cf",
-        "raw_sha256": "f3099a6aba35a34df4d416844399686d44418ff6cc912d897a94e47b9d7886cf"
+        "bytes": 23911,
+        "normalized_sha256": "4c3dc69b11e9018f89ac18d15725df8b1aa0a936086d1b504efef2e5c8741526",
+        "raw_sha256": "4c3dc69b11e9018f89ac18d15725df8b1aa0a936086d1b504efef2e5c8741526"
       }
     },
     "qa-strategy-architect": {
@@ -12043,14 +12043,14 @@
     "release-readiness-reviewer": {
       "files": [
         {
-          "bytes": 72115,
+          "bytes": 73844,
           "path": ".claude/skills/release-readiness-reviewer/SKILL.md",
-          "sha256": "65942c5bef13efa7ee8f250eefe77cc7dccefefb276ae2836258d51bc3688608"
+          "sha256": "03b9fd76d93c575b3ba591664fa24325edae0d562bb3d49a7cca6a2610ca25bb"
         },
         {
-          "bytes": 72385,
+          "bytes": 73150,
           "path": ".claude/skills/release-readiness-reviewer/evals/evals.json",
-          "sha256": "f4fea5daef418489be73cc05acf3fe318aacfd222dcdfa60a85e32459103711b"
+          "sha256": "af42fc5d373877ddb174996e6037b9499cce1735a882971c9d3847c21b237428"
         },
         {
           "bytes": 3004,
@@ -12058,9 +12058,9 @@
           "sha256": "3600acc281cb39032e7157801d40fa684737777987b45e50f58da36de2b9c358"
         },
         {
-          "bytes": 24969,
+          "bytes": 25677,
           "path": ".claude/skills/release-readiness-reviewer/references/readiness-evidence.md",
-          "sha256": "26413bdcbf4d016a34a3ad1e6fd41d4679c61523586969b0d77f535bff02fcfe"
+          "sha256": "9fb6bc3d39eab6c4cb4745194fce4458530ccb495a8bfad26f3fa66c42e79e8c"
         }
       ],
       "frontmatter": {
@@ -12075,9 +12075,9 @@
       "has_references": true,
       "has_trigger_evals": true,
       "skill_md": {
-        "bytes": 72115,
-        "normalized_sha256": "65942c5bef13efa7ee8f250eefe77cc7dccefefb276ae2836258d51bc3688608",
-        "raw_sha256": "65942c5bef13efa7ee8f250eefe77cc7dccefefb276ae2836258d51bc3688608"
+        "bytes": 73844,
+        "normalized_sha256": "03b9fd76d93c575b3ba591664fa24325edae0d562bb3d49a7cca6a2610ca25bb",
+        "raw_sha256": "03b9fd76d93c575b3ba591664fa24325edae0d562bb3d49a7cca6a2610ca25bb"
       }
     },
     "requirements-gathering-facilitator": {

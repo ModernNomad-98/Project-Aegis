@@ -1,6 +1,6 @@
 {
   "schema": "aegis.skills-manifest/1",
-  "source_revision": "377d89aaa2c6723b11f7ec3f4ec30d6d783ac421",
+  "source_revision": "2cbec5fbde33190328f26fedcdbc4276d3bbc627",
   "hash_input": "SKILL.md bytes, CRLF->LF normalized",
   "skills": [
     {
@@ -896,7 +896,7 @@
     {
       "name": "qa-orchestrator",
       "path": ".claude/skills/qa-orchestrator/SKILL.md",
-      "sha256": "f3099a6aba35a34df4d416844399686d44418ff6cc912d897a94e47b9d7886cf"
+      "sha256": "4c3dc69b11e9018f89ac18d15725df8b1aa0a936086d1b504efef2e5c8741526"
     },
     {
       "name": "qa-strategy-architect",
@@ -931,7 +931,7 @@
     {
       "name": "release-readiness-reviewer",
       "path": ".claude/skills/release-readiness-reviewer/SKILL.md",
-      "sha256": "65942c5bef13efa7ee8f250eefe77cc7dccefefb276ae2836258d51bc3688608"
+      "sha256": "03b9fd76d93c575b3ba591664fa24325edae0d562bb3d49a7cca6a2610ca25bb"
     },
     {
       "name": "requirements-gathering-facilitator",
