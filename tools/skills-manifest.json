@@ -1,6 +1,6 @@
 {
   "schema": "aegis.skills-manifest/1",
-  "source_revision": "2a0a88ed4487083d4acf25889e41d0a5e70f1896",
+  "source_revision": "2e730e85f1444403a570bb83901eec9e31d30866",
   "hash_input": "SKILL.md bytes, CRLF->LF normalized",
   "skills": [
     {
@@ -851,7 +851,7 @@
     {
       "name": "product-spec-writer",
       "path": ".claude/skills/product-spec-writer/SKILL.md",
-      "sha256": "a8fef31f8992436dd2fb75cf9575b293373dda45362fa950481573299d1185cc"
+      "sha256": "073772b17f29237a5fc31890491ed49e1f0789b481212caa8b898050d4c22038"
     },
     {
       "name": "production-safe-smoke-tester",

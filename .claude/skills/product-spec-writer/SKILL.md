@@ -63,7 +63,9 @@ technical decision to `adr-writer`.
 
 1. The requirements brief or equivalent (from
    `requirements-gathering-facilitator` if present): the problem, users/
-   jobs, non-goals, constraints, and open questions.
+   jobs, non-goals, constraints, and open questions. Its confirmed lines,
+   its constraints and any recorded decisions are the spec's sources: each
+   must arrive in the spec unchanged (Workflow step 9).
 2. The users and their context: who this is for and the job they're
    doing — the spec is written from their perspective, not the system's.
 3. Existing product surfaces this touches: current flows, related
@@ -121,35 +123,86 @@ technical decision to `adr-writer`.
    metrics, and the guardrails. Flag/rollout mechanics are
    `feature-flag-rollout-strategist`'s; the spec says what "success"
    means, not how the flag is wired.
-9. **Deliver** the spec in the Output Format, with known/assumed/open
-   clearly separated.
+9. **Run the completeness check.** A spec can read well and still leave
+   out the thing that hurts real people: who may see what, or what an
+   email gives away. Before delivery, work through the completeness check
+   in the reference sheet. It is a set of questions, not a form:
+   - **Seven topics, each with a plain "applies when" line:** who can see
+     and do what; one person in several organizations; statuses and
+     shareable links; time rules; records others depend on; what each
+     channel reveals; devices and accessibility.
+   - **A topic that applies** gets the product rule in the user's words,
+     including what must NOT happen. **A topic that does not apply** gets
+     one line: "Not applicable" and the reason. No topic is left silent,
+     and none is padded.
+   - **Carry-over, always:** every constraint in the brief (size,
+     deadline, budget, devices, legal) is in the spec unchanged. Every
+     requirement names its source: a brief line, a recorded decision, or
+     the user's own words. A confirmed decision stays known; never relabel
+     it assumed or ask for it again. Anything with no source is a
+     proposal: list it under Open questions for the owner's yes, never
+     under Requirements.
+   - **A rule nobody has decided** is an owner choice: ask it as step 7
+     says, one question at a time. Never invent the rule.
 
-The spec template, the acceptance-criteria patterns, and the spec-vs-ADR
-discriminator:
+   The spec states the RULE only. The design is later work by other
+   skills and is not written here: the permission matrix belongs to
+   `authorization-matrix-designer`, the organization and membership model
+   to `tenant-modeler`, the invitation flow to
+   `membership-invitation-designer`, the state table to
+   `state-machine-modeler`, and threats and defenses to `threat-modeler`.
+   This skill names those owners. It invokes none of them and does not
+   wait for them.
+10. **Deliver** the spec in the Output Format, with known/assumed/open
+    clearly separated. Open with the plain summary, so a person who is not
+    technical can see what they are being asked to accept. Label the spec
+    DRAFT while any completeness topic or carry-over check is unanswered,
+    and do not call it final, complete, or ready. When every line is
+    answered, show the check and say the spec is ready for the owner's
+    review. Accepting it is the owner's decision, and acceptance is not
+    permission to build.
+
+The spec template, the acceptance-criteria patterns, the completeness
+check, and the spec-vs-ADR discriminator:
 [references/product-spec-sheet.md](references/product-spec-sheet.md).
 
 ## Output Format
 
 ```
 PRODUCT SPEC — <feature>
+Spec state:      DRAFT (a completeness line is unanswered) |
+                 READY FOR OWNER REVIEW (every line answered; check shown)
+Plain summary:   <for the person accepting it, in everyday words: what is
+                  in, what is left out, the main risks, and what a yes
+                  does NOT allow (for example, starting to build)>
 Problem & why:   <user problem, job-to-be-done, evidence, why now>
 Goals:           <outcomes, measurable where possible>
 Non-goals:       <explicit out-of-scope>
 Users/roles:     <who>
 Scenarios/flows: <key scenarios: happy + important alternates>
-Requirements:    <specific, testable statements>
+Requirements:    <specific, testable statements, each with its source>
 Acceptance:      <given/when/then or checklist per requirement — QA-verifiable>
 Edge/error:      <empty, invalid, forbidden, partial-failure behavior>
 Repeated-request outcomes: <per state-changing action: retry / double-submit /
                   second-tab / stale-request / duplicate-events outcome>
                  (error model → error-taxonomy-designer; UI states → edge-state-ux-designer)
 Dependencies:    <cross-team / platform / sequencing>
+Constraints:     <every constraint from the brief, unchanged: size /
+                  deadline / budget / devices / legal>
 Rollout intent:  <staged? to whom? gated on what?>  (mechanics → feature-flag-rollout-strategist)
 Success metrics: <what defines success + guardrails>
 Open questions:  <for each owner product choice: terms, viable options and
                   reasons, user pros/cons, money/setup/upkeep or unknowns,
                   recommendation and why, one decision question;
-                  technical choices → adr-writer>
+                  technical choices → adr-writer;
+                  proposals with no source → the owner's yes>
+Completeness check: <topics 1-7: the product rule, or "Not applicable" and
+                  the reason; carry-over: constraints n of n, requirements
+                  with a source n of n, confirmed items still confirmed
+                  n of n, proposals listed>
+                 (designs → authorization-matrix-designer, tenant-modeler,
+                  membership-invitation-designer, state-machine-modeler,
+                  threat-modeler; none is written here)
 Known / assumed / open separated
 ```
 
@@ -176,6 +229,16 @@ Known / assumed / open separated
 - [ ] An owner-facing product choice teaches terms, option reasons,
       benefits/drawbacks, costs or unknowns, and a reasoned recommendation
       before one question; unanswered choices stay open.
+- [ ] The completeness check is shown: each of the seven topics has a
+      product rule or "Not applicable" with a reason; none is silent, and
+      a role's rule says what that role must NOT see or do.
+- [ ] Every brief constraint is in the spec unchanged; every requirement
+      names its source; an item with no source is a proposal under Open
+      questions; no confirmed decision is relabeled assumed.
+- [ ] The spec opens with a plain summary and is labeled DRAFT until the
+      check is met; it is never called final, complete, or ready before.
+- [ ] The spec writes no permission matrix, tenant model, invitation flow,
+      state table, or threat model; each is named as a later owner's work.
 
 ## Gotchas
 
@@ -200,6 +263,13 @@ Known / assumed / open separated
 - Specifying error copy and empty-state layouts inline duplicates (and
   will drift from) `error-taxonomy-designer` and `edge-state-ux-designer`.
   Name the behavior; delegate the design.
+- A spec that says "admin" without saying what the admin must NOT see, or
+  "the link expires" without saying what a closed link shows, is not done,
+  however tidy it reads. Roles, links, times, and emails are where real
+  products leak.
+- The completeness check is a set of questions, not a form. A small
+  feature for one kind of user answers most topics "Not applicable" in one
+  line each. Filling them with invented rules adds scope nobody approved.
 - A spec that omits repeated-request behavior ships the AEGIS-013 class of
   defect — the outcome is a spec fact, the mechanism is not; never restate
   the gateway's idempotency design.
@@ -219,16 +289,23 @@ Known / assumed / open separated
 - A requirement cannot be made testable because the desired outcome
   itself is undefined → surface it as a blocking open question for a human
   rather than shipping an unverifiable requirement.
+- A completeness topic applies and nobody has decided its rule → keep the
+  spec a DRAFT and ask the owner, one question at a time; do not guess the
+  rule and do not call the spec ready.
+- The answer would be a design (a permission matrix, a tenant model, an
+  invitation flow, a state table, a threat model) → state the product rule,
+  name the later owner, and stop there; do not write the design.
 
 ## Supporting Files
 
 - [references/product-spec-sheet.md](references/product-spec-sheet.md) —
   the full spec template, acceptance-criteria patterns (given/when/then),
   a testable-requirement rewrite guide, the repeated-request-outcomes
-  pattern, and the spec-vs-ADR discriminator table.
+  pattern, the completeness check (seven topics and carry-over), and the
+  spec-vs-ADR discriminator table.
 - `evals/evals.json` — behavior cases including testable acceptance
-  criteria, the non-goal discipline, and the route-technical-decision-to-
-  ADR case.
+  criteria, the non-goal discipline, the route-technical-decision-to-
+  ADR case, and the completeness-check cases.
 - `evals/trigger-evals.json` — discrimination against `adr-writer` (THE
   seam: product spec vs architecture decision), `requirements-gathering-facilitator`,
   and `feature-flag-rollout-strategist`.

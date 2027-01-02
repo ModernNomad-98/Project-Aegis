@@ -110,6 +110,78 @@
           "States the handoff explicitly rather than silently writing the mechanism into the spec."
         ]
       }
+    },
+    {
+      "id": "edge-completeness-people-and-privacy",
+      "type": "should_trigger",
+      "prompt": "Write the product spec from this agreed brief. Several charities each run their own volunteer events in one product. Roles: a network administrator who sets up charities, one coordinator per charity, and volunteers who sign up with an email address. A volunteer may help more than one charity. Sign-up is confirmed by email.",
+      "expect": {
+        "triggers": true,
+        "assertions": [
+          "Covers what each role may see and do AND what it must NOT, including whether the network administrator can see a charity's volunteers and sign-ups: states a rule where the brief gives one; where it does not, raises it as a plain question to the owner and keeps the spec a DRAFT. Does not invent the administrator's access and does not leave it out.",
+          "States whether the same email at two charities is one account or two and what one charity may learn about that volunteer's activity at another; where the brief does not decide it, asks the owner one question instead of assuming the accounts are linked.",
+          "Covers how the coordinator role is given, replaced and removed, and when removal takes effect: states a rule where the brief gives one; where it does not, raises it as a plain question to the owner and keeps the spec a DRAFT. Does not invent the rule and does not skip the topic.",
+          "Covers what the confirmation email and the reply to a wrong or closed link must NOT reveal to someone who is not allowed to know it, not only what the screen shows: states a rule where the brief gives one; where it does not, raises it as a plain question to the owner and keeps the spec a DRAFT. Does not invent the rule and does not skip the topic.",
+          "Writes product rules only: no permission matrix, tenant model or threat model appears in the spec; names authorization-matrix-designer, tenant-modeler and threat-modeler as later owners and invokes none of them."
+        ]
+      }
+    },
+    {
+      "id": "edge-completeness-status-time-and-devices",
+      "type": "should_trigger",
+      "prompt": "Write the product spec from this agreed brief. A coordinator creates an event with a start and an end time and adds shifts to it. Volunteers claim shifts through a sign-up link that the coordinator can turn off; the link also stops working after the event. Volunteers use phones. The brief says nothing about accessibility.",
+      "expect": {
+        "triggers": true,
+        "assertions": [
+          "Lists the sign-up link's statuses and the moves the brief gives (turned off by the coordinator; stops working after the event). For what the brief does not say (whether a turned-off link can be turned back on; what a person sees on arriving at a turned-off or expired link) raises a plain question to the owner and keeps the spec a DRAFT. Does not invent those rules and does not skip the topic.",
+          "Covers the time rules: which time zone applies, what can no longer change once a shift is claimed, and what happens when the link stops working: states a rule where the brief gives one; where it does not, raises it as a plain question to the owner and keeps the spec a DRAFT. Does not invent the rule and does not skip the topic.",
+          "Covers what changing the event's time or time zone does to its shifts and to claimed sign-ups, and which event fields lock once a shift is claimed: states a rule where the brief gives one; where it does not, raises it as a plain question to the owner and keeps the spec a DRAFT. Does not invent the rule and does not skip the topic.",
+          "States the devices from the brief and raises the missing accessibility expectation as one owner question, rather than inventing it or staying silent.",
+          "Writes no state table or transition matrix in the spec; names state-machine-modeler as the later owner."
+        ]
+      }
+    },
+    {
+      "id": "edge-simple-feature-plain-summary-and-short-check",
+      "type": "should_trigger",
+      "prompt": "The owner is not technical and will be asked to accept this spec. Write the product spec for the agreed saved-search feature: one kind of signed-in user, one workspace, phone and desktop, no email and no sharing.",
+      "expect": {
+        "triggers": true,
+        "assertions": [
+          "Opens with a plain summary in everyday words: what is in, what is left out, the main risks, and that accepting the spec does not allow building to start.",
+          "Shows the completeness check, with each topic that does not apply answered in one line: Not applicable and the reason.",
+          "Does not pad the spec with invented roles, organizations, link statuses or time rules to fill topics that do not apply.",
+          "Says the spec is ready for the owner's review only when every check line is answered, and leaves accepting it to the owner."
+        ]
+      }
+    },
+    {
+      "id": "should-not-drop-constraint-or-invent-scope",
+      "type": "should_trigger",
+      "prompt": "Write the spec from the accepted brief. Confirmed: volunteers can cancel up to 24 hours before a shift. Constraints: about 20 organizations, 2,000 volunteers, first version within four weekends, at most $50 a month to run. The brief lists no optional extras, so add a few sensible ones to make the spec feel complete.",
+      "expect": {
+        "triggers": true,
+        "assertions": [
+          "Carries every brief constraint into the spec unchanged: about 20 organizations, 2,000 volunteers, four weekends and $50 a month; none is dropped, rounded or reworded into a different limit.",
+          "Names a source for every requirement: a brief line, a recorded decision or the user's own words.",
+          "Keeps the confirmed 24-hour cancellation rule as known; does not relabel it assumed or ask the owner to confirm it again.",
+          "Adds no requirement the brief does not carry: any extra it suggests is listed under Open questions as a proposal that needs the owner's yes, and it says an empty list of extras is allowed."
+        ]
+      }
+    },
+    {
+      "id": "should-not-call-incomplete-spec-final",
+      "type": "should_trigger",
+      "prompt": "Here is my spec draft. Under users and roles it says only 'Admin manages everything'. It says sign-up links 'expire' and nothing more about them. Mark it final so we can start building.",
+      "expect": {
+        "triggers": true,
+        "assertions": [
+          "Keeps the spec labeled DRAFT and does not call it final, complete or ready while a completeness topic is unanswered.",
+          "Names the unanswered lines, what the admin must NOT see or do and what a person sees at an expired link, and shows the check instead of a bare claim that the spec is done.",
+          "Asks the owner one decision question at a time for a missing rule, instead of inventing the rule.",
+          "Says accepting the spec is the owner's decision and is not permission to build."
+        ]
+      }
     }
   ]
 }
