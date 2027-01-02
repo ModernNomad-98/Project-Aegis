@@ -1,6 +1,6 @@
 {
   "schema": "aegis.skills-manifest/1",
-  "source_revision": "2cbec5fbde33190328f26fedcdbc4276d3bbc627",
+  "source_revision": "2a0a88ed4487083d4acf25889e41d0a5e70f1896",
   "hash_input": "SKILL.md bytes, CRLF->LF normalized",
   "skills": [
     {
@@ -326,7 +326,7 @@
     {
       "name": "compliance-control-foundation",
       "path": ".claude/skills/compliance-control-foundation/SKILL.md",
-      "sha256": "b4a65624684ee3316c8ee5f9317bf4deeff79ceda59b9139f948b39720056a8c"
+      "sha256": "69ad8fd3911c38eeb50f8798ef920caf863a7802eb0b913c94cb449342dac0bd"
     },
     {
       "name": "compliance-evidence-collector",
@@ -1041,7 +1041,7 @@
     {
       "name": "search-architecture-designer",
       "path": ".claude/skills/search-architecture-designer/SKILL.md",
-      "sha256": "ceec34e56c60b4ab63d6832e228b59c5651126fcb3d45ce620417a1a9cfe6d36"
+      "sha256": "fa7043edec1979749a2213cc799f45586576c3777e59a2efd07e8b6867e7c512"
     },
     {
       "name": "secrets-identity-hardener",
