@@ -16,7 +16,7 @@ the decision with you and your auditors.
 
 **Source-only links.** Links to skills or pages outside the starter package are source-repository links; in a consumer copy they do not resolve — copy the skill first (starter sections 4.1–4.2).
 
-**Before you start — what a starter install has.** The starter package installs none of these nine specialists (see the source-only starter-package page; manual-only skills are not installed). None of these nine is
+**Before you start — what a starter install has.** The starter package installs none of these nine specialists (see the source-only starter-package page). None of these nine is
 manual-only: all are model-invocable and design or assessment only. Copy each skill you
 need with the **selected-skills allow-list** route in the source-only `README.md` section "Using the skills in your own project": copy the allow-listed
 files for that skill (its `SKILL.md` and `references/`; do not copy `evals/`, which are

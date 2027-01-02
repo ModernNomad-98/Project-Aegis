@@ -16,7 +16,7 @@ and classifies defects; fixes are separate work.
 **Source-only links.** Links to skills or pages outside the starter package are source-repository links; in a consumer copy they do not resolve — copy the skill first (starter sections 4.1–4.2).
 
 **Before you start — install the QA skills.** The starter package does **not** include
-`qa-orchestrator` and installs **no** manual-only skill. This is a two-stage
+`qa-orchestrator` or a manual-only skill that tests your app. This is a two-stage
 copy using the selected-skills allow-list route in
 the source-only `README.md` section "Using the skills in your own project":
 1) copy `qa-orchestrator` itself; 2) invoke it, and it names the play order
@@ -126,8 +126,8 @@ conductor and the play's auto skills must first be copied through the
 selected-skills route; that is why the page starts with install, not with a
 pass.
 
-It is **not** a complete browser regression suite: the starter package installs
-no manual-only skill, so when the clickthrough conditions fail, the route is
+It is **not** a complete browser regression suite: the starter package does
+not install `clickthrough-test-engineer`, so when its conditions fail, the route is
 the written-walkthrough route (or a stop if `manual-test-case-creator` is
 missing **or no person can run the generated cases**) — never a claim that the
 browser was tested. There is no **always
