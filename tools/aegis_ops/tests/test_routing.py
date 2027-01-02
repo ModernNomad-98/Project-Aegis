@@ -156,6 +156,7 @@ class WorkflowTests(unittest.TestCase):
                 "changes",
                 "gate-guard",
                 "local-tool-tests",
+                "local-tool-tests-windows",
                 "tools-tests-linux",
                 "tools-tests-windows",
                 "validate-skills",
@@ -263,7 +264,9 @@ class WorkflowTests(unittest.TestCase):
 
     def test_local_tool_route_removed_is_refused(self) -> None:
         codes = self._local_tool_mutation(
-            "    if: needs.changes.outputs.local_tools == 'true'\n", ""
+            "  local-tool-tests:\n    needs: [changes]\n"
+            "    if: needs.changes.outputs.local_tools == 'true'\n",
+            "  local-tool-tests:\n    needs: [changes]\n",
         )
         self.assertIn("E1_LOCAL_TOOL_ROUTE", codes)
 
@@ -291,6 +294,67 @@ class WorkflowTests(unittest.TestCase):
             "  local-tool-tests:\n    permissions: write-all\n    needs: [changes]\n",
         )
         self.assertIn("E1_LOCAL_TOOL_PERMISSIONS", codes)
+
+    def test_windows_local_tool_route_removed_is_refused(self) -> None:
+        codes = self._local_tool_mutation(
+            "  local-tool-tests-windows:\n    needs: [changes]\n"
+            "    if: needs.changes.outputs.local_tools == 'true'\n",
+            "  local-tool-tests-windows:\n    needs: [changes]\n",
+        )
+        self.assertIn("E1_LOCAL_TOOL_ROUTE", codes)
+
+    def test_windows_local_tool_needs_removed_is_refused(self) -> None:
+        codes = self._local_tool_mutation(
+            "  local-tool-tests-windows:\n    needs: [changes]\n",
+            "  local-tool-tests-windows:\n",
+        )
+        self.assertIn("E1_LOCAL_TOOL_NEEDS", codes)
+
+    def test_windows_local_tool_permissions_widened_is_refused(self) -> None:
+        codes = self._local_tool_mutation(
+            "    runs-on: windows-latest\n    timeout-minutes: 15\n"
+            "    permissions:\n      contents: read\n",
+            "    runs-on: windows-latest\n    timeout-minutes: 15\n"
+            "    permissions:\n      contents: write\n",
+        )
+        self.assertIn("E1_LOCAL_TOOL_PERMISSIONS", codes)
+
+    def test_windows_local_tool_permission_after_comment_is_refused(self) -> None:
+        codes = self._local_tool_mutation(
+            "    runs-on: windows-latest\n    timeout-minutes: 15\n"
+            "    permissions:\n      contents: read\n",
+            "    runs-on: windows-latest\n    timeout-minutes: 15\n"
+            "    permissions:\n      contents: read\n"
+            "    # note\n      id-token: write\n",
+        )
+        self.assertIn("E1_LOCAL_TOOL_PERMISSIONS", codes)
+
+    def test_left_margin_line_in_last_job_is_refused(self) -> None:
+        # The reading of the jobs stops at a line that starts at the left
+        # margin. With the Windows job moved last, a comment there hid the
+        # permission written after it, and nothing else refused. The second
+        # line is the same comment after a tab: YAML readers differ on it, so
+        # the refusal must not depend on the line being a comment.
+        text = self._workflow_text()
+        start = text.index("  local-tool-tests-windows:\n")
+        end = text.index("  validate-skills:\n")
+        moved = text[:start] + text[end:] + "\n" + text[start:end]
+        self.assertTrue(routing.check_workflow_text(moved)["valid"])
+        block = (
+            "    runs-on: windows-latest\n    timeout-minutes: 15\n"
+            "    permissions:\n      contents: read\n"
+        )
+        self.assertEqual(1, moved.count(block))
+        for stop in ("# note", "\t# note"):
+            result = routing.check_workflow_text(
+                moved.replace(block, block + stop + "\n      id-token: write\n")
+            )
+            self.assertFalse(result["valid"], stop)
+            self.assertIn(
+                "E1_JOB_SET_CHANGED",
+                [issue["code"] for issue in result["issues"]],
+                stop,
+            )
 
 
 if __name__ == "__main__":

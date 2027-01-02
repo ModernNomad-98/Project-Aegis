@@ -2,15 +2,17 @@
 
 The matrix is closed over the six routed workflow checks.  'validate-skills'
 and 'gate-guard' are required and can never be routed away; an unmapped path
-fails closed.  The workflow declares one more advisory job,
-'local-tool-tests' (added 2026-11-21), which the matrix does not model: its
-routing flag is the separate 'local_tools' output, not a matrix input.  The
-analyser's job-set check is therefore separate from the matrix's check enum.
+fails closed.  The workflow declares two more advisory jobs,
+'local-tool-tests' (added 2026-11-21) and its Windows companion
+'local-tool-tests-windows' (added by PR #1315), which the matrix does not
+model: their routing flag is the separate 'local_tools' output, not a matrix
+input.  The analyser's job-set check is therefore separate from the matrix's
+check enum.
 The workflow analyser checks the E1 edit's bounded shape
 (routing/path-scope only): job set, required-job unconditionality, the push
 lane forcing every output true, the closed 'docs_skills' predicate, per-job
-advisory routing, the local-tool job's route (its needs, condition, declared
-output, push forcing and no permissions of its own) and pinned
+advisory routing, each local-tool job's route (its needs, condition, declared
+output, push forcing and its own job-level permissions) and pinned
 actions.  It does not write the workflow and it makes no settings or
 required-context claim.
 """
@@ -34,12 +36,19 @@ CHECKS = (
 )
 REQUIRED_CHECKS = ("gate-guard", "validate-skills")
 ADVISORY_CHECKS = ("windows-offline-checks", "tools-tests-linux", "tools-tests-windows")
-# Every job the E1 analyser must find in the workflow, in the order the
-# workflow declares them. It is wider than CHECKS: 'local-tool-tests' is an
-# advisory job the routing matrix does not enumerate (it routes on its own
-# 'local_tools' output), so adding it to CHECKS would fail every matrix
-# fixture with ROUTING_CHECK_MISSING.
-EXPECTED_WORKFLOW_JOBS = ("changes", "local-tool-tests") + tuple(
+# The two local-tool advisory jobs, each mapped to the only job-level
+# permissions entries it may declare: the Linux job declares no block (the
+# workflow-level 'contents: read' applies) and its Windows companion declares
+# exactly 'contents: read'.
+LOCAL_TOOL_JOB_PERMISSIONS: typing.Dict[str, typing.Optional[typing.List[str]]] = {
+    "local-tool-tests": None,
+    "local-tool-tests-windows": ["contents: read"],
+}
+# Every job the E1 analyser must find in the workflow. It is wider than
+# CHECKS: the local-tool jobs are advisory jobs the routing matrix does not
+# enumerate (they route on their own 'local_tools' output), so adding them to
+# CHECKS would fail every matrix fixture with ROUTING_CHECK_MISSING.
+EXPECTED_WORKFLOW_JOBS = ("changes",) + tuple(LOCAL_TOOL_JOB_PERMISSIONS) + tuple(
     name for name in CHECKS if name != "changes"
 )
 ROW_FIELDS = (
@@ -181,7 +190,7 @@ def validate_matrix(document: typing.Mapping[str, object]) -> typing.Dict[str, o
     }
 
 
-def _jobs(text: str) -> typing.Dict[str, typing.List[str]]:
+def _jobs(text: str, report: schema.Report) -> typing.Dict[str, typing.List[str]]:
     """Split the workflow's jobs block into name -> lines (shallow parse)."""
 
     lines = text.splitlines()
@@ -195,6 +204,15 @@ def _jobs(text: str) -> typing.Dict[str, typing.List[str]]:
         if not in_jobs:
             continue
         if line and not line.startswith(" "):
+            # The read of the jobs stops here. Whether the jobs block really
+            # ends here depends on what this line is (a comment, for one, ends
+            # nothing in YAML), and this shallow parse cannot tell. The lines
+            # after it are not read, so the workflow is refused.
+            report.add(
+                "E1_JOB_SET_CHANGED",
+                "the jobs must run to the end of the file: the read stopped "
+                "at a line that starts at the left margin, %r" % line,
+            )
             break
         if (
             line.startswith("  ")
@@ -234,11 +252,29 @@ def _job_needs(lines: typing.List[str]) -> typing.List[str]:
     return []
 
 
+def _job_permissions(lines: typing.List[str]) -> typing.Optional[typing.List[str]]:
+    """Return one job's own job-level permissions entries (None: no block)."""
+
+    for index, line in enumerate(lines):
+        if line.startswith("    permissions:"):
+            inline = line.split("permissions:", 1)[1].strip()
+            if inline:
+                return [inline]
+            entries: typing.List[str] = []
+            for follow in lines[index + 1 :]:
+                if follow.strip() and not re.match(r" {6}|\s*#", follow):
+                    break
+                if follow.strip():
+                    entries.append(follow.strip())
+            return entries
+    return None
+
+
 def check_workflow_text(text: str) -> typing.Dict[str, object]:
     """Check the bounded E1 shape of the validate-skills workflow."""
 
     report = schema.Report()
-    jobs = _jobs(text)
+    jobs = _jobs(text, report)
     expected_jobs = set(EXPECTED_WORKFLOW_JOBS)
     if set(jobs) != expected_jobs:
         report.add(
@@ -291,35 +327,44 @@ def check_workflow_text(text: str) -> typing.Dict[str, object]:
                 report.add("E1_ADVISORY_DOCS_SKIP", "%s must skip docs/skills-only PRs" % name)
         elif "needs.changes.outputs.tools == 'true'" not in condition:
             report.add("E1_ADVISORY_ROUTE", "%s must route on tools" % name)
-    # The local-tool advisory job (added 2026-11-21) is not a matrix row, so
-    # its E1 shape is guarded explicitly: a later edit must not drop the job,
+    # The local-tool advisory jobs (Linux added 2026-11-21, its Windows
+    # companion by PR #1315) are not matrix rows, so the E1 shape of each is
+    # guarded explicitly and on its own: a later edit must not drop the job,
     # drop its dependency on `changes`, widen its condition, stop declaring
-    # the output, stop forcing it on the push lane, or give it a write token.
-    local_job = jobs.get("local-tool-tests")
-    if local_job is None:
-        report.add(
-            "E1_LOCAL_TOOL_JOB_MISSING",
-            "the local-tool-tests job must stay in the workflow",
-        )
-    else:
+    # the output, stop forcing it on the push lane, or change its token.
+    for local_name, local_allowed in LOCAL_TOOL_JOB_PERMISSIONS.items():
+        local_job = jobs.get(local_name)
+        if local_job is None:
+            report.add(
+                "E1_LOCAL_TOOL_JOB_MISSING",
+                "the %s job must stay in the workflow" % local_name,
+            )
+            continue
         local_needs = _job_needs(local_job)
         if local_needs != ["changes"]:
             report.add(
                 "E1_LOCAL_TOOL_NEEDS",
-                "local-tool-tests must need exactly ['changes'], not %r"
-                % (local_needs,),
+                "%s must need exactly ['changes'], not %r"
+                % (local_name, local_needs),
             )
         local_if = _job_if(local_job)
         if local_if != "needs.changes.outputs.local_tools == 'true'":
             report.add(
                 "E1_LOCAL_TOOL_ROUTE",
-                "local-tool-tests must run only when local_tools is true, not %r"
-                % (local_if,),
+                "%s must run only when local_tools is true, not %r"
+                % (local_name, local_if),
             )
-        if re.search(r"(?m)^    permissions:", "\n".join(local_job)):
+        local_found = _job_permissions(local_job)
+        if local_allowed is None and local_found is not None:
             report.add(
                 "E1_LOCAL_TOOL_PERMISSIONS",
-                "local-tool-tests must add no permissions block of its own",
+                "%s must add no permissions block of its own" % local_name,
+            )
+        elif local_allowed is not None and local_found != local_allowed:
+            report.add(
+                "E1_LOCAL_TOOL_PERMISSIONS",
+                "%s must declare exactly the job permissions %r, not %r"
+                % (local_name, local_allowed, local_found),
             )
     local_output = "local_tools: $" + "{{ steps.filter.outputs.local_tools }}"
     if local_output not in changes_job_text:
