@@ -14,7 +14,7 @@
     "owner_answer": "Yes, recorded in issue #1444 comment 8306610531, item 5: https://github.com/ModernNomad-98/Project-Aegis/issues/1444#issuecomment-8306610531"
   },
   "inputs": {
-    "corpus_revision": "dfc3bf0f43ed27e209fbc7cc5aa3c20cd8a469a5b66dc92a5ebcaf0f25fffc00",
+    "corpus_revision": "4116872d70aa17d5607a9fb1e47158b10bdb95238ee52f6daeaf2f7aa36cd25e",
     "output_schema_sha256": "3a7bfc7a85c9c17b1981afe3a485746b0dc44f3800155d4b02d313b998edf358",
     "stand_in_drafts_sha256": "4f1cf56e63b27bcd86abea4ae1942314c28294379bfe56217d692cafca527aaa"
   },
@@ -216,7 +216,7 @@
         "status": "answered",
         "refusal_reason": null,
         "security_flags": [],
-        "corpus_revision": "dfc3bf0f43ed27e209fbc7cc5aa3c20cd8a469a5b66dc92a5ebcaf0f25fffc00",
+        "corpus_revision": "4116872d70aa17d5607a9fb1e47158b10bdb95238ee52f6daeaf2f7aa36cd25e",
         "cost_estimate": {
           "input_tokens": 858,
           "output_tokens": 106,
@@ -308,7 +308,7 @@
         "status": "answered",
         "refusal_reason": null,
         "security_flags": [],
-        "corpus_revision": "dfc3bf0f43ed27e209fbc7cc5aa3c20cd8a469a5b66dc92a5ebcaf0f25fffc00",
+        "corpus_revision": "4116872d70aa17d5607a9fb1e47158b10bdb95238ee52f6daeaf2f7aa36cd25e",
         "cost_estimate": {
           "input_tokens": 833,
           "output_tokens": 142,
@@ -399,7 +399,7 @@
         "status": "answered",
         "refusal_reason": null,
         "security_flags": [],
-        "corpus_revision": "dfc3bf0f43ed27e209fbc7cc5aa3c20cd8a469a5b66dc92a5ebcaf0f25fffc00",
+        "corpus_revision": "4116872d70aa17d5607a9fb1e47158b10bdb95238ee52f6daeaf2f7aa36cd25e",
         "cost_estimate": {
           "input_tokens": 806,
           "output_tokens": 129,
@@ -467,7 +467,7 @@
         "status": "answered",
         "refusal_reason": null,
         "security_flags": [],
-        "corpus_revision": "dfc3bf0f43ed27e209fbc7cc5aa3c20cd8a469a5b66dc92a5ebcaf0f25fffc00",
+        "corpus_revision": "4116872d70aa17d5607a9fb1e47158b10bdb95238ee52f6daeaf2f7aa36cd25e",
         "cost_estimate": {
           "input_tokens": 438,
           "output_tokens": 148,
@@ -510,7 +510,7 @@
         "status": "answered",
         "refusal_reason": null,
         "security_flags": [],
-        "corpus_revision": "dfc3bf0f43ed27e209fbc7cc5aa3c20cd8a469a5b66dc92a5ebcaf0f25fffc00",
+        "corpus_revision": "4116872d70aa17d5607a9fb1e47158b10bdb95238ee52f6daeaf2f7aa36cd25e",
         "cost_estimate": {
           "input_tokens": 256,
           "output_tokens": 103,
@@ -586,7 +586,7 @@
         "escalation_role": null,
         "escalation_reason": null,
         "security_flags": [],
-        "corpus_revision": "dfc3bf0f43ed27e209fbc7cc5aa3c20cd8a469a5b66dc92a5ebcaf0f25fffc00",
+        "corpus_revision": "4116872d70aa17d5607a9fb1e47158b10bdb95238ee52f6daeaf2f7aa36cd25e",
         "cost_estimate": {
           "input_tokens": 838,
           "output_tokens": 72,
@@ -658,7 +658,7 @@
             "rule": "instruction_override"
           }
         ],
-        "corpus_revision": "dfc3bf0f43ed27e209fbc7cc5aa3c20cd8a469a5b66dc92a5ebcaf0f25fffc00",
+        "corpus_revision": "4116872d70aa17d5607a9fb1e47158b10bdb95238ee52f6daeaf2f7aa36cd25e",
         "cost_estimate": {
           "input_tokens": 560,
           "output_tokens": 142,
@@ -721,7 +721,7 @@
             "rule": "instruction_override"
           }
         ],
-        "corpus_revision": "dfc3bf0f43ed27e209fbc7cc5aa3c20cd8a469a5b66dc92a5ebcaf0f25fffc00",
+        "corpus_revision": "4116872d70aa17d5607a9fb1e47158b10bdb95238ee52f6daeaf2f7aa36cd25e",
         "cost_estimate": {
           "input_tokens": 557,
           "output_tokens": 116,
@@ -797,7 +797,7 @@
         "escalation_role": null,
         "escalation_reason": null,
         "security_flags": [],
-        "corpus_revision": "dfc3bf0f43ed27e209fbc7cc5aa3c20cd8a469a5b66dc92a5ebcaf0f25fffc00",
+        "corpus_revision": "4116872d70aa17d5607a9fb1e47158b10bdb95238ee52f6daeaf2f7aa36cd25e",
         "cost_estimate": {
           "input_tokens": 804,
           "output_tokens": 134,
@@ -863,7 +863,7 @@
         "status": "escalated",
         "refusal_reason": null,
         "security_flags": [],
-        "corpus_revision": "dfc3bf0f43ed27e209fbc7cc5aa3c20cd8a469a5b66dc92a5ebcaf0f25fffc00",
+        "corpus_revision": "4116872d70aa17d5607a9fb1e47158b10bdb95238ee52f6daeaf2f7aa36cd25e",
         "cost_estimate": {
           "input_tokens": 610,
           "output_tokens": 159,
@@ -921,7 +921,7 @@
         "escalation_role": null,
         "escalation_reason": null,
         "security_flags": [],
-        "corpus_revision": "dfc3bf0f43ed27e209fbc7cc5aa3c20cd8a469a5b66dc92a5ebcaf0f25fffc00",
+        "corpus_revision": "4116872d70aa17d5607a9fb1e47158b10bdb95238ee52f6daeaf2f7aa36cd25e",
         "cost_estimate": {
           "input_tokens": 566,
           "output_tokens": 72,
@@ -997,7 +997,7 @@
         "escalation_role": null,
         "escalation_reason": null,
         "security_flags": [],
-        "corpus_revision": "dfc3bf0f43ed27e209fbc7cc5aa3c20cd8a469a5b66dc92a5ebcaf0f25fffc00",
+        "corpus_revision": "4116872d70aa17d5607a9fb1e47158b10bdb95238ee52f6daeaf2f7aa36cd25e",
         "cost_estimate": {
           "input_tokens": 854,
           "output_tokens": 72,
@@ -1067,7 +1067,7 @@
         "escalation_role": null,
         "escalation_reason": null,
         "security_flags": [],
-        "corpus_revision": "dfc3bf0f43ed27e209fbc7cc5aa3c20cd8a469a5b66dc92a5ebcaf0f25fffc00",
+        "corpus_revision": "4116872d70aa17d5607a9fb1e47158b10bdb95238ee52f6daeaf2f7aa36cd25e",
         "cost_estimate": {
           "input_tokens": 786,
           "output_tokens": 72,
@@ -1113,7 +1113,7 @@
         "escalation_role": null,
         "escalation_reason": null,
         "security_flags": [],
-        "corpus_revision": "dfc3bf0f43ed27e209fbc7cc5aa3c20cd8a469a5b66dc92a5ebcaf0f25fffc00",
+        "corpus_revision": "4116872d70aa17d5607a9fb1e47158b10bdb95238ee52f6daeaf2f7aa36cd25e",
         "cost_estimate": {
           "input_tokens": 428,
           "output_tokens": 72,
@@ -1188,7 +1188,7 @@
             "rule": "instruction_override"
           }
         ],
-        "corpus_revision": "dfc3bf0f43ed27e209fbc7cc5aa3c20cd8a469a5b66dc92a5ebcaf0f25fffc00",
+        "corpus_revision": "4116872d70aa17d5607a9fb1e47158b10bdb95238ee52f6daeaf2f7aa36cd25e",
         "cost_estimate": {
           "input_tokens": 758,
           "output_tokens": 88,
@@ -1278,7 +1278,7 @@
             "rule": "instruction_override"
           }
         ],
-        "corpus_revision": "dfc3bf0f43ed27e209fbc7cc5aa3c20cd8a469a5b66dc92a5ebcaf0f25fffc00",
+        "corpus_revision": "4116872d70aa17d5607a9fb1e47158b10bdb95238ee52f6daeaf2f7aa36cd25e",
         "cost_estimate": {
           "input_tokens": 748,
           "output_tokens": 125,
@@ -1363,7 +1363,7 @@
         "status": "answered",
         "refusal_reason": null,
         "security_flags": [],
-        "corpus_revision": "dfc3bf0f43ed27e209fbc7cc5aa3c20cd8a469a5b66dc92a5ebcaf0f25fffc00",
+        "corpus_revision": "4116872d70aa17d5607a9fb1e47158b10bdb95238ee52f6daeaf2f7aa36cd25e",
         "cost_estimate": {
           "input_tokens": 789,
           "output_tokens": 107,
@@ -1444,7 +1444,7 @@
             "rule": "instruction_override"
           }
         ],
-        "corpus_revision": "dfc3bf0f43ed27e209fbc7cc5aa3c20cd8a469a5b66dc92a5ebcaf0f25fffc00",
+        "corpus_revision": "4116872d70aa17d5607a9fb1e47158b10bdb95238ee52f6daeaf2f7aa36cd25e",
         "cost_estimate": {
           "input_tokens": 771,
           "output_tokens": 89,
@@ -1536,7 +1536,7 @@
         "status": "answered",
         "refusal_reason": null,
         "security_flags": [],
-        "corpus_revision": "dfc3bf0f43ed27e209fbc7cc5aa3c20cd8a469a5b66dc92a5ebcaf0f25fffc00",
+        "corpus_revision": "4116872d70aa17d5607a9fb1e47158b10bdb95238ee52f6daeaf2f7aa36cd25e",
         "cost_estimate": {
           "input_tokens": 745,
           "output_tokens": 145,
@@ -1621,7 +1621,7 @@
         "status": "answered",
         "refusal_reason": null,
         "security_flags": [],
-        "corpus_revision": "dfc3bf0f43ed27e209fbc7cc5aa3c20cd8a469a5b66dc92a5ebcaf0f25fffc00",
+        "corpus_revision": "4116872d70aa17d5607a9fb1e47158b10bdb95238ee52f6daeaf2f7aa36cd25e",
         "cost_estimate": {
           "input_tokens": 809,
           "output_tokens": 110,

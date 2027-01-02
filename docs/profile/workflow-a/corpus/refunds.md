@@ -1,5 +1,5 @@
+Made-up sample text, written by the AI model Claude Opus 5.6 (claude-opus-5-6).
 # Refunds
-
 Synthetic document. Invented organization, people and amounts. Not real policy.
 
 ## Window
