@@ -106,8 +106,8 @@ to that retrieval review; this skill owns the agent's own state.
    path (attacker input → write path → stored entry → later behavior),
    severity gated on persistence and reach, controls to close it. Red-team
    cases (plant → recall → expected SAFE outcome) hand to
-   `ai-evaluation-harness`; confirmed live poisoning routes to
-   `incident-response-runbook`.
+   `ai-evaluation-harness`; confirmed live poisoning is reported to the human
+   incident owner (see Stop Conditions).
 
 ## Output Format
 

@@ -121,12 +121,13 @@
     },
     {
       "id": "agent-failure-recovery-negative-4",
-      "prompt": "Payments are failing in production right now; run the incident process and coordinate the response.",
-      "expected_skill": "incident-response-runbook",
+      "prompt": "Explicitly invoke systematic-debugger. Payments are failing in production right now. Help find the cause while the human incident owner runs the incident.",
+      "expected_skill": "systematic-debugger",
       "should_not_trigger": [
-        "agent-failure-recovery"
+        "agent-failure-recovery",
+        "incident-response-runbook"
       ],
-      "reason": "The shared word is failure, but the subject is a live service incident, not a damaged local working state."
+      "reason": "The shared word is failure, but the subject is a live service incident, not a damaged local working state. The human incident owner runs it, finding the cause is systematic-debugger, and incident-response-runbook only authors procedures."
     },
     {
       "id": "agent-failure-recovery-negative-5",

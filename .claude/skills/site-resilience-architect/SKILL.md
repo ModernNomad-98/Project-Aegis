@@ -71,7 +71,7 @@ only; on-premises, colocation and hybrid hosting are explicitly out of scope.
 - Do NOT use when: the ask is capacity, scaling or load forecasting
   (horizontal-scalability-reviewer), an infrastructure-as-code diff
   (iac-reviewer), SLOs and paging (slo-reliability-architect), a live incident
-  (incident-response-runbook), or proof that backups restore
+  (the human incident owner), or proof that backups restore
   (database-backup-verifier, manual-only — a person must invoke it by name).
 
 ## Inputs to Inspect
@@ -233,7 +233,8 @@ Not covered:     on-premises, colocation and hybrid hosting (owner decision D2, 
   cloud-architecture-decider; this skill designs survival on the chosen
   platform, not the choice itself.
 - Asked to set SLOs, error budgets or paging -> hand off to
-  slo-reliability-architect; a live incident goes to incident-response-runbook.
+  slo-reliability-architect; a live incident goes to the human incident owner,
+  who follows the approved response runbook.
 
 ## Supporting Files
 

@@ -85,13 +85,14 @@
       "reason": "Executing and evidence-checking a restore is the manual-only backup verifier's procedure; the DR author cites the dated evidence and designs the test, but runs no restore."
     },
     {
-      "id": "live-incident-goes-to-runbook",
-      "prompt": "Production is down right now and customers cannot check out — what is the live response?",
-      "expected_skill": "incident-response-runbook",
+      "id": "live-incident-goes-to-human-owner-and-debugger",
+      "prompt": "Explicitly invoke systematic-debugger. Production is down right now and customers cannot check out. Help find the cause while the human incident owner runs the incident.",
+      "expected_skill": "systematic-debugger",
       "should_not_trigger": [
-        "disaster-recovery-plan-author"
+        "disaster-recovery-plan-author",
+        "incident-response-runbook"
       ],
-      "reason": "A live incident is the human incident owner's and the approved response procedure's; the DR author writes the plan before and after, never during."
+      "reason": "A live incident is the human incident owner's, following the approved response runbook; finding the cause is systematic-debugger, and incident-response-runbook only authors procedures. The DR author writes the plan before and after, never during."
     },
     {
       "id": "release-rollback-goes-to-author",

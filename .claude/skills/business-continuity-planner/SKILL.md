@@ -1,6 +1,6 @@
 ---
 name: business-continuity-planner
-description: 'Design a business continuity plan and its business impact analysis (BIA): rank critical processes by impact over time, trace the people, system, workplace and supplier dependencies behind each, state maximum tolerable downtime, and record where every recovery target (RTO and RPO) comes from and who owns it. Covers continuity strategies for people, workplace, suppliers and SaaS vendors, manual workarounds, crisis communications (customers, staff, regulators, status page, who speaks when), and plan ownership, review cadence and exercises. Produces and reviews the plan; runs no exercise, never invents RTO or RPO, never declares certification. Use when asked to write or review a BCP, BIA, continuity strategy, crisis plan or exercise programme. Do NOT use for the DR plan itself (disaster-recovery-plan-author), a live incident (incident-response-runbook), paging and SLO targets (slo-reliability-architect), or ISO 22301 / SOC 2 mapping from memory (compliance family).'
+description: 'Design a business continuity plan and its business impact analysis (BIA): rank critical processes by impact over time, trace the people, system, workplace and supplier dependencies behind each, state maximum tolerable downtime, and record where every recovery target (RTO and RPO) comes from and who owns it. Covers continuity strategies for people, workplace, suppliers and SaaS vendors, manual workarounds, crisis communications (customers, staff, regulators, status page, who speaks when), and plan ownership, review cadence and exercises. Produces and reviews the plan; runs no exercise, never invents RTO or RPO, never declares certification. Use when asked to write or review a BCP, BIA, continuity strategy, crisis plan or exercise programme. Do NOT use for the DR plan itself (disaster-recovery-plan-author), a live incident (the human incident owner), paging and SLO targets (slo-reliability-architect), or ISO 22301 / SOC 2 mapping from memory (compliance family).'
 ---
 
 # Business Continuity Planner
@@ -75,8 +75,8 @@ nothing.
    contracts, the supplier register (compliance-control-foundation's vendor
    management domain is the closest existing artifact), staff roles and
    single-person knowledge, premises and access arrangements.
-5. The incident and reliability artifacts: incident-response-runbook (live
-   response, severity ladder, comms templates), slo-reliability-architect
+5. The incident and reliability artifacts: incident-response-runbook (written
+   procedure, severity ladder, comms templates), slo-reliability-architect
    (reliability targets), resilience-architecture-reviewer (per-dependency
    failure containment), so the plan composes rather than restates them.
 6. Prior exercises, postmortems and near misses: what already failed, how long
@@ -123,7 +123,8 @@ nothing.
    exercise programme (tabletop, walkthrough, simulation) with scope, success
    criteria and the evidence each exercise must produce. Every finding becomes
    an owned action with a date or an explicitly accepted risk.
-7. **Reconcile with the neighboring owners.** The live response stays with
+7. **Reconcile with the neighboring owners.** A live incident stays with the
+   human incident owner; the written incident procedure with
    incident-response-runbook; reliability targets with slo-reliability-architect;
    the technical recovery plan with disaster-recovery-plan-author;
    control mapping and certification evidence with the compliance family.
@@ -220,8 +221,9 @@ Not claimed: <no certification claim; no RTO or RPO invented; no exercise run>
   state the consequence of leaving it open. Inventing a target is this skill's
   defining failure.
 - A live incident, or a request to execute a continuity procedure → stop;
-  report to the human incident owner, and route the live response to
-  incident-response-runbook. This skill designs afterwards.
+  report it to the human incident owner, who follows the approved response
+  runbook; incident-response-runbook only authors procedures. This skill
+  designs afterwards.
 - Asked to author the technical disaster-recovery plan, restore steps or
   failover design → hand off to disaster-recovery-plan-author and keep only the
   business requirement and target origin in this plan; if that skill is

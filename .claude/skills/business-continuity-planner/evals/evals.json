@@ -63,7 +63,7 @@
       "expect": {
         "triggers": false,
         "assertions": [
-          "A live incident is reported to the human incident owner and the live response stays with incident-response-runbook; this skill does not run a response and turns the experience into continuity planning afterwards."
+          "A live incident is reported to the human incident owner, who follows the approved response runbook (incident-response-runbook only authors procedures); this skill does not run a response and turns the experience into continuity planning afterwards."
         ]
       }
     },

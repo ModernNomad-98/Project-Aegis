@@ -47,13 +47,14 @@
       "reason": "Supplier continuity planning is held inside this skill because no vendor-risk skill exists; the compliance foundation's vendor-management domain lists vendors and controls, and maps no continuity strategy."
     },
     {
-      "id": "live-incident-goes-to-runbook",
-      "prompt": "The payment gateway is failing right now and customers cannot check out — what is the response?",
-      "expected_skill": "incident-response-runbook",
+      "id": "live-incident-goes-to-human-owner-and-debugger",
+      "prompt": "Explicitly invoke systematic-debugger. The payment gateway is failing right now and customers cannot check out. Help find the cause while the human incident owner runs the incident.",
+      "expected_skill": "systematic-debugger",
       "should_not_trigger": [
-        "business-continuity-planner"
+        "business-continuity-planner",
+        "incident-response-runbook"
       ],
-      "reason": "A live event is the human incident owner's, running the approved response procedure the incident runbook authored; continuity planning happens before and after, never during."
+      "reason": "A live event is the human incident owner's, following the approved response runbook; finding the cause is systematic-debugger, and incident-response-runbook only authors procedures. Continuity planning happens before and after, never during."
     },
     {
       "id": "dr-plan-goes-to-the-author",

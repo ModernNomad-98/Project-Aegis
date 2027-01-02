@@ -81,8 +81,9 @@ owner decision D71 (roadmap row #253), from candidate 5 of the
 - Do NOT use when: backup credentials must be stored, issued or rotated —
   `secrets-identity-hardener` *(manual-only)*.
 - Do NOT use when: the service is down and data must be recovered NOW —
-  that is an incident, owned by `incident-response-runbook`. This skill never
-  restores into production.
+  that is a live incident: report it to the human incident owner, who follows
+  the approved response runbook; `incident-response-runbook` only authors
+  procedures. This skill never restores into production.
 
 ## Inputs to Inspect
 
@@ -300,7 +301,7 @@ Handoffs: <resilience-architecture-reviewer | data-migration-runbook-author | se
 - The restore target is production, or its identifiers cannot be proven
   different from production → refuse the restore and report why; do not
   offer a workaround. Recovering production after an outage is an incident
-  for `incident-response-runbook`.
+  for the human incident owner, who follows the approved response runbook.
 - The restore would go over any existing database → refuse; restores go only
   into a new or proven-empty scratch target.
 - The scratch target would be reachable from the public internet or by
