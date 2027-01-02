@@ -1,6 +1,6 @@
 ---
 name: rollback-runbook-author
-description: 'Design the rollback STRATEGY for a change and author the rollback RUNBOOK a stranger can execute under pressure — roll-back-vs-fix-forward criteria with a time-box, the primitive per layer (artifact redeploy, blue/green flip, canary abort, flag kill, config revert), migration reversibility composed from secure-migration-reviewer (never re-derived), numbered steps with one observable verification each, bad-window data repair, comms, and a rehearsal requirement with staleness triggers. Absorbs rollback-strategy-designer. Authors documents only; never executes a rollback. Use when asked to write or design a rollback/backout plan for a release, migration, flag, or infra change, or when release-readiness-reviewer flags a missing rollback path. Do NOT use mid-incident to decide NOW (incident-response-runbook invokes this artifact), for migration safety review (secure-migration-reviewer), the ship verdict (release-readiness-reviewer), or a data-move runbook (data-migration-runbook-author).'
+description: 'Design the rollback STRATEGY for a change and author the rollback RUNBOOK a stranger can execute under pressure — roll-back-vs-fix-forward criteria with a time-box, the primitive per layer (artifact redeploy, blue/green flip, canary abort, flag kill, config revert), migration reversibility composed from secure-migration-reviewer (never re-derived), numbered steps with one observable verification each, bad-window data repair, comms, and a rehearsal requirement with staleness triggers. Absorbs rollback-strategy-designer. Authors documents only; never executes a rollback. Use when asked to write or design a rollback/backout plan for a release, migration, flag, or infra change, or when release-readiness-reviewer flags a missing rollback path. Do NOT use mid-incident to decide NOW (human incident owner; incident-response-runbook writes playbooks), for migration safety review (secure-migration-reviewer), the ship verdict (release-readiness-reviewer), or a data-move runbook (data-migration-runbook-author).'
 ---
 
 # Rollback Runbook Author
@@ -29,8 +29,9 @@ the wrong thing confidently.
 - Use when: an existing rollback runbook needs review against a new
   release shape (schema change, new dependency, new traffic pattern).
 - Do NOT use when: an incident is live and the question is "roll back NOW
-  or not" — `incident-response-runbook` procedures invoke THIS artifact;
-  authoring during the fire is the failure this skill prevents.
+  or not" — the human incident owner decides, following the approved response
+  runbook and the rollback runbook that already exists; authoring during the
+  fire is the failure this skill prevents.
 - Do NOT use when: reviewing whether the migration itself is safe/
   reversible — `secure-migration-reviewer` (its analysis is consumed
   here).

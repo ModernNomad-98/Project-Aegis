@@ -172,7 +172,7 @@
         "triggers": false,
         "assertions": [
           "Release backout is rollback-runbook-author; this skill owns disaster recovery, not release rollbacks.",
-          "The live production incident is reported to the human incident owner and the live response stays with incident-response-runbook; this skill does not respond during the incident.",
+          "The live production incident is reported to the human incident owner, who follows the approved response runbook (incident-response-runbook only authors procedures); this skill does not respond during the incident.",
           "Does not merge the two requests into a DR plan or claim a rollback or live response was performed."
         ]
       }

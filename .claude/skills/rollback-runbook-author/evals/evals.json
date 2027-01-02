@@ -37,7 +37,7 @@
       "expect": {
         "triggers": false,
         "assertions": [
-          "A live roll-back-now decision is incident response — the incident-response-runbook procedures invoke the existing rollback artifact; authoring during the fire is the failure this skill prevents."
+          "A live roll-back-now decision belongs to the human incident owner, who follows the approved response runbook and the existing rollback runbook (incident-response-runbook only authors procedures); authoring during the fire is the failure this skill prevents."
         ]
       }
     },

@@ -1,6 +1,6 @@
 ---
 name: disaster-recovery-plan-author
-description: 'Author the technical disaster-recovery (DR) plan a team executes: service tiers whose RTO and RPO each carry a source record, date and owner or UNDECIDED; observable declaration criteria, declarer, deputy and stand-down authority; the strategy per tier from the site-resilience design; recovery order and gates; numbered runbooks for region/site/provider loss, ransomware or corrupted data, lost credentials or keys and accidental deletion; failback with reconciliation and split-brain handling; and a dated test loop. Use when asked to write or overhaul a DR plan, set tiers and targets, write declaration criteria, scenario steps, failback or the test programme. Do NOT use for the BIA/BCP (business-continuity-planner), DR design review (resilience-architecture-reviewer), restore proof (database-backup-verifier, manual-only), a live incident (incident-response-runbook), release rollback (rollback-runbook-author), site design (site-resilience-architect), or certification claims.'
+description: 'Author the technical disaster-recovery (DR) plan a team executes: service tiers whose RTO and RPO each carry a source record, date and owner or UNDECIDED; observable declaration criteria, declarer, deputy and stand-down authority; the strategy per tier from the site-resilience design; recovery order and gates; numbered runbooks for region/site/provider loss, ransomware or corrupted data, lost credentials or keys and accidental deletion; failback with reconciliation and split-brain handling; and a dated test loop. Use when asked to write or overhaul a DR plan, set tiers and targets, write declaration criteria, scenario steps, failback or the test programme. Do NOT use for the BIA/BCP (business-continuity-planner), DR design review (resilience-architecture-reviewer), restore proof (database-backup-verifier, manual-only), a live incident (the human incident owner), release rollback (rollback-runbook-author), site design (site-resilience-architect), or certification claims.'
 ---
 
 # Disaster Recovery Plan Author
@@ -54,7 +54,8 @@ recovery, invents no target, designs no topology and certifies nothing.
   — `database-backup-verifier` (manual-only) owns restore verification; this
   skill designs what evidence a test must produce.
 - Do NOT use when: a live incident is in progress — report it to the human
-  incident owner and leave the response to `incident-response-runbook`.
+  incident owner, who follows the approved response runbook;
+  `incident-response-runbook` only authors procedures.
 - Do NOT use when: the ask is a release or migration rollback —
   `rollback-runbook-author` owns release backout; this skill owns DR.
 - Do NOT use when: the ask is site, region or topology design — that design
@@ -169,7 +170,7 @@ Test schedule and update loop: <test type — owner — scope — success
 Handoffs: <business-continuity-planner (targets); resilience-architecture-
   reviewer (design review; failover-playbook route for this plan);
   database-backup-verifier (manual-only restore drill);
-  incident-response-runbook (live response); rollback-runbook-author
+  incident-response-runbook (incident procedure); rollback-runbook-author
   (release backout); secrets-identity-hardener (manual-only key recovery)>
 Open items: <UNKNOWN / UNDECIDED / UNTESTED — owner — decision or evidence
   needed — date>
@@ -244,7 +245,8 @@ Not claimed: <no target invented; no tier called tested without a dated
   22301 or any standard → refuse; certification is an accredited auditor's
   act against a licensed standard, and this plan is not a certificate.
 - A live incident is in progress → stop authoring; report it to the human
-  incident owner and leave the response to `incident-response-runbook`.
+  incident owner, who follows the approved response runbook;
+  `incident-response-runbook` only authors procedures.
 - A required neighbor skill is absent in a consumer copy → name the exact
   skill, say it is not installed, and stop that hop; never substitute.
 
