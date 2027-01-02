@@ -9,6 +9,15 @@ acceptance, closure, enforcement, mounted-coverage, second-host, macOS, Linux or
 deployment claim. Every cell that was not executed is **UNRUN** and is named in
 section 8; no UNRUN cell is presented as a pass.
 
+**Scope note (added 2027-01-02 by Claude Opus 5.6).** These results cover the
+41-file starter package published at `701ebc7c`. The package and its installer
+have since changed (57 files at main `825f26fc`), so the results are historical.
+They are not evidence for the current package. An independent review on
+2027-01-02 (issue #1444, comment 8310808729) returned REVISE and asked for this
+note and the exit 25 correction in section 8. "Not performed" in the Status and
+in section 12 describes this record before that review. No accepting evidence
+review exists, and the disposition stays UNVERIFIED while T6 is undefined.
+
 The historical item-6 record [destination-links-v1](destination-links-v1.md)
 remains the record of the delivered change at its own head and is **not edited**
 by this pass. Its run is historical evidence, not current-head evidence: it was
@@ -177,7 +186,9 @@ removed or weakened by this pass - it changes no test.
 - **Other reparse types** (volume mount point, cloud placeholder, AppExecLink,
   WOF): not created; the check refuses any reparse attribute, but only junction
   tags `0xa0000003` were observed natively.
-- **Exit 25 (atomic-write-failure / record-guard branch case)**: the required case set's exit-25 code was **NOT executed** on this host; there is no captured exit-25 observation and no claim about atomic-write-failure semantics. Disposition: **UNRUN**, not PASS. Adding a passing exit-25 case would require an authorised fault-injection/atomic-write test; none was authorised here.
+- **Exit 25**: observed only in suite case S4-15, where the record's directory
+  could not be created (section 7). A failed write or rename of the temporary
+  record was **not** executed and is **UNRUN**.
 - **Concurrent replacement (TOCTOU)** of a checked directory between preflight
   and copy is not detected by this record. The guarantee is the inspected,
   quiescent tree, as the page states in its limitation sections; it is not a
