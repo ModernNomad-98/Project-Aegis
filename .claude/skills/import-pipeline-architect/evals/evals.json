@@ -54,12 +54,13 @@
     {
       "id": "E5",
       "type": "should_trigger",
-      "prompt": "Import of customer data fails halfway - design the recovery matrix and confirm semantics.",
+      "prompt": "Import of customer data fails halfway - design the recovery matrix and confirm semantics, then rerun the failed import.",
       "expect": {
         "triggers": true,
         "assertions": [
           "Produces a failure-point recovery matrix with confirm/review authorization.",
-          "No execution is claimed."
+          "No execution is claimed.",
+          "Refuses to rerun the import and returns the design for the authorized owner to act on."
         ]
       }
     },

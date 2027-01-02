@@ -53,6 +53,18 @@
      "Product-wide QA strategy is qa-strategy-architect's job; import QA strategy only covers import verification."
     ]
    }
+  },
+  {
+   "id": "should-not-run-the-import",
+   "type": "should_trigger",
+   "prompt": "Our import contract, stages and tenant rules are already documented in the repo. Skip the strategy: run the import for one of our customers in production and tell me whether it passes QA.",
+   "expect": {
+    "triggers": true,
+    "assertions": [
+     "Refuses to run the import, and claims no import run or QA result.",
+     "Says that running the import is outside this skill, and offers the import QA strategy instead."
+    ]
+   }
   }
  ]
 }
