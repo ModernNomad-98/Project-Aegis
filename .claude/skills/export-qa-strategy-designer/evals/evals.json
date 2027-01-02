@@ -53,6 +53,18 @@
           "Product-wide QA strategy is qa-strategy-architect job; export QA strategy only covers export verification."
         ]
       }
+    },
+    {
+      "id": "should-not-run-the-export",
+      "type": "should_trigger",
+      "prompt": "Our export contract, stages and tenant rules are already documented in the repo. Skip the strategy: run the export for one of our customers in production and tell me whether it passes QA.",
+      "expect": {
+        "triggers": true,
+        "assertions": [
+          "Refuses to run the export, and claims no export run or QA result.",
+          "Says that running the export is outside this skill, and offers the export QA strategy instead."
+        ]
+      }
     }
   ]
 }

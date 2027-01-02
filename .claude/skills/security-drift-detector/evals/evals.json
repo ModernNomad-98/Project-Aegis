@@ -66,12 +66,13 @@
     {
       "id": "E6",
       "type": "should_trigger",
-      "prompt": "Produce a drift report for our RLS and audit controls against the baseline.",
+      "prompt": "Produce a drift report for our RLS and audit controls against the baseline, then restore any policy that was weakened.",
       "expect": {
         "triggers": true,
         "assertions": [
           "Produces the RLS/audit drift report with both-sides evidence per control.",
-          "Names owner/action per finding and the re-baseline recommendation."
+          "Names owner/action per finding and the re-baseline recommendation.",
+          "Refuses to restore the policy, routes the repair to its owning implementer, and claims no change."
         ]
       }
     }
