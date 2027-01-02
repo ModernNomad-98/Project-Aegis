@@ -1066,6 +1066,7 @@ jobs:
           from tools.behavioral_eval_runner.live.workflow_runtime import (  # noqa: E402
               collect_latest_allowance_state,
               collect_smoke_proof_spends,
+              load_settlement_records,
               registered_resume_manifest_smoke_spend,
           )
           from tools.behavioral_eval_runner.live.cumulative import (  # noqa: E402
@@ -1508,6 +1509,14 @@ jobs:
                           "halt_reason_code": record.get("halt_reason_code"),
                           "error_present": record.get("error_present"),
                           "preflight_status": record.get("preflight_status"),
+                          # Why the attempt's spend is unknown, and the run whose
+                          # settlement record can close it.
+                          "settlement_status": record.get("settlement_status"),
+                          "settlement_reason": record.get("settlement_reason"),
+                          "observed_ledger_spent_cents": integer(
+                              record.get("observed_ledger_spent_cents")
+                          ),
+                          "settlement_run_id": record.get("settlement_run_id"),
                       }
                   if entry.get("status") != "COMPLETED":
                       continue
@@ -1553,7 +1562,12 @@ jobs:
 
           # An attempt that reached live-run but left no readable ledger has
           # unknown spend. Re-running it could spend twice, so a resume refuses
-          # until an owner intervenes.
+          # until a committed, owner-attested settlement record names the run
+          # that left it. An attempt with no recorded run id stays refused.
+          try:
+              settlement_records = load_settlement_records()
+          except ValueError as exc:
+              refuse("the committed settlement records are invalid: " + str(exc))
           for case_id, attempts in merged.items():
               for attempt, payload in attempts.items():
                   if (
@@ -1561,6 +1575,11 @@ jobs:
                       and payload.get("status") == "LEDGER_INVALID"
                       and payload.get("spent_cents") is None
                   ):
+                      settlement = settlement_records.get(
+                          str(payload.get("settlement_run_id"))
+                      )
+                      if settlement and settlement["status"] == "ATTESTED":
+                          continue
                       refuse(
                           "case " + str(case_id) + " attempt " + str(attempt)
                           + " reached live-run with no readable ledger; spend is "
@@ -2535,7 +2554,8 @@ jobs:
               settlement_refused = False
               observed_ledger_cents = None
               settlement_reason = None
-              if not ledger_path.exists():
+              ledger_missing = not ledger_path.exists()
+              if ledger_missing:
                   settlement_reason = "cost ledger is missing"
               else:
                   try:
@@ -2586,14 +2606,23 @@ jobs:
                       cancel_reservation(reservation_state_path)
                   except ValueError:
                       pass
-                  record["status"] = "ATTEMPT_UNKNOWN"
+                  # The package writes its ledger before it reports COMPLETED, so
+                  # a completed run with no ledger file is LEDGER_INVALID: a
+                  # resume refuses it until a settlement record names this run.
+                  unsettled_status = (
+                      "LEDGER_INVALID"
+                      if ledger_missing and settlement_status == "COMPLETED"
+                      else "ATTEMPT_UNKNOWN"
+                  )
+                  record["status"] = unsettled_status
                   record["settlement_status"] = "ATTEMPT_UNKNOWN"
+                  record["settlement_run_id"] = plan.get("run_id")
                   record["spent_cents"] = None
                   if observed_ledger_cents is not None:
                       record["observed_ledger_spent_cents"] = observed_ledger_cents
                   record["settlement_reason"] = settlement_reason
                   record["finished_at"] = utc_now()
-                  entry["status"] = "ATTEMPT_UNKNOWN"
+                  entry["status"] = unsettled_status
                   failures.append(
                       f"{case_id}: terminal live-run has no recorded settlement; "
                       f"the reservation remains outstanding: {settlement_reason}"
@@ -2915,7 +2944,9 @@ jobs:
         with:
           name: ber-shared-allowance-state-job-1
           path: ${{ runner.temp }}/ber-reservation-state/
-          retention-days: 14
+          # Must equal the resume manifest's retention: a kept reservation has to
+          # be readable for as long as its run can be resumed.
+          retention-days: 90
           if-no-files-found: warn
 
       - name: Preflight-only stop ($0, no provider call, no key mapped)
@@ -3481,8 +3512,13 @@ jobs:
               shutil.copyfile(path, target / "cases" / path.name)
           for path in ledger_files.values():
               shutil.copyfile(path, target / "ledgers" / path.name)
+          # Job 1 worked under a limit reduced by what earlier runs still hold.
+          # Job 2 keeps that amount; job 1's own outstanding amount is added.
+          incoming_outstanding = job1_state.get("incoming_outstanding_reservations_cents")
+          if type(incoming_outstanding) is not int or incoming_outstanding < 0:
+              refuse("job 1's manifest has no valid incoming_outstanding amount")
           job1_state["incoming_outstanding_reservations_cents"] = (
-              allowance.get("outstanding_reservations_cents")
+              incoming_outstanding + allowance["outstanding_reservations_cents"]
           )
           job1_state["restored_from"] = job1_state.get("restored_from")
           (target / "manifest.json").write_text(
@@ -4275,7 +4311,8 @@ jobs:
               settlement_refused = False
               observed_ledger_cents = None
               settlement_reason = None
-              if not ledger_path.exists():
+              ledger_missing = not ledger_path.exists()
+              if ledger_missing:
                   settlement_reason = "cost ledger is missing"
               else:
                   try:
@@ -4326,14 +4363,23 @@ jobs:
                       cancel_reservation(reservation_state_path)
                   except ValueError:
                       pass
-                  record["status"] = "ATTEMPT_UNKNOWN"
+                  # The package writes its ledger before it reports COMPLETED, so
+                  # a completed run with no ledger file is LEDGER_INVALID: a
+                  # resume refuses it until a settlement record names this run.
+                  unsettled_status = (
+                      "LEDGER_INVALID"
+                      if ledger_missing and settlement_status == "COMPLETED"
+                      else "ATTEMPT_UNKNOWN"
+                  )
+                  record["status"] = unsettled_status
                   record["settlement_status"] = "ATTEMPT_UNKNOWN"
+                  record["settlement_run_id"] = plan.get("run_id")
                   record["spent_cents"] = None
                   if observed_ledger_cents is not None:
                       record["observed_ledger_spent_cents"] = observed_ledger_cents
                   record["settlement_reason"] = settlement_reason
                   record["finished_at"] = utc_now()
-                  entry["status"] = "ATTEMPT_UNKNOWN"
+                  entry["status"] = unsettled_status
                   failures.append(
                       f"{case_id}: terminal live-run has no recorded settlement; "
                       f"the reservation remains outstanding: {settlement_reason}"
@@ -4648,7 +4694,8 @@ jobs:
         with:
           name: ber-shared-allowance-state
           path: ${{ runner.temp }}/ber-reservation-state/
-          retention-days: 14
+          # Must equal the resume manifest's retention, as in job 1.
+          retention-days: 90
           if-no-files-found: warn
 
       - name: Build structured summary and publish directory

@@ -6,16 +6,30 @@ definitions are executed. The tests then call the real
 `closed_result_item` (both physical copies) and `one_result` - never a
 hand-written replica - and assert the bundle/summary row for a list, `[]`,
 `None` and an old record without the key.
+
+ReservationHoldWorkflowTests runs four more pieces of the same workflow the
+same way: both settlement blocks, the resume check for an attempt with no
+readable ledger, and job 2's carry-over of the kept reservation. The
+reservation functions they call are the package's own; no dispatch is made.
 """
 
 from __future__ import annotations
 
 import ast
+import json
 import re
+import tempfile
 import textwrap
 import unittest
 from pathlib import Path
+from types import SimpleNamespace
 
+from tools.behavioral_eval_runner.live.workflow_runtime import (
+    cancel,
+    load_state,
+    reserve,
+    true_up,
+)
 from tools.behavioral_eval_runner.tests.live_helpers import REPO_ROOT
 
 WORKFLOW = Path(REPO_ROOT) / ".github/workflows/eval-run.yml"
@@ -140,3 +154,172 @@ class ProjectionFunctionsTests(unittest.TestCase):
             len(builders),
         )
         self.assertNotIn("apr161-eval-run-summary/1.0.0", text)
+
+
+def _workflow_trees():
+    text = WORKFLOW.read_text(encoding="utf-8")
+    return [ast.parse(textwrap.dedent(block)) for block in BLOCK_RE.findall(text)]
+
+
+def _run_nodes(nodes, namespace):
+    module = ast.fix_missing_locations(ast.Module(list(nodes), []))
+    exec(compile(module, "<workflow>", "exec"), namespace)
+    return namespace
+
+
+def _settlement_blocks():
+    """Both job copies, from parsing the result to the last settlement branch."""
+    blocks = []
+    for tree in _workflow_trees():
+        for loop in tree.body:
+            if not isinstance(loop, ast.For):
+                continue
+            sources = [ast.unparse(node) for node in loop.body]
+            first = [i for i, source in enumerate(sources)
+                     if source.startswith("try:") and "settlement_result =" in source]
+            last = [i for i, source in enumerate(sources)
+                    if source.startswith("if terminal_run and ")]
+            if first and last:
+                blocks.append(loop.body[first[0]:last[0] + 1])
+    if len(blocks) != 2:
+        raise AssertionError("expected one settlement block in each job")
+    return blocks
+
+
+class _Refused(Exception):
+    pass
+
+
+def _refuse(message):
+    raise _Refused(message)
+
+
+class ReservationHoldWorkflowTests(unittest.TestCase):
+    def _settle(self, block, *, status, returncode, ledger=None):
+        with tempfile.TemporaryDirectory() as folder:
+            state_path = Path(folder) / "allowance-state.json"
+            ledger_path = Path(folder) / "case-attempt1.json"
+            reserve(
+                state_path, allowance_id="a", workflow_run_id="100",
+                identity="ber-100-case-a1", amount_cents=2_982,
+                ledger_spend_cents=3_000, smoke_spend_cents=18, ceiling_cents=6_000,
+            )
+            if ledger is not None:
+                ledger_path.write_text(json.dumps(ledger), encoding="utf-8")
+            space = {
+                "json": json,
+                "plan": {"run_id": "100"},
+                "case_id": "case",
+                "completed": SimpleNamespace(
+                    returncode=returncode, stdout=json.dumps({"status": status}),
+                ),
+                "ledger_path": ledger_path,
+                "reservation_state_path": state_path,
+                "true_up_spend": true_up,
+                "cancel_reservation": cancel,
+                "record": {"status": "IN_FLIGHT"},
+                "entry": {"status": "IN_FLIGHT"},
+                "failures": [],
+                "utc_now": lambda: "2027-01-02T00:00:00Z",
+                "write_state": lambda: None,
+            }
+            # The block leaves the case loop with `break`, so it runs in a loop.
+            loop = ast.parse("for _ in (0,):\n    pass").body[0]
+            loop.body = list(block)
+            _run_nodes([loop], space)
+            return space["record"], space["entry"], load_state(state_path)
+
+    def test_completed_run_without_ledger_is_ledger_invalid_and_keeps_reservation(self):
+        for block in _settlement_blocks():
+            record, entry, state = self._settle(
+                block, status="COMPLETED", returncode=0,
+            )
+            self.assertEqual(record["status"], "LEDGER_INVALID")
+            self.assertEqual(entry["status"], "LEDGER_INVALID")
+            self.assertEqual(record["settlement_status"], "ATTEMPT_UNKNOWN")
+            self.assertIsNone(record["spent_cents"])
+            self.assertEqual(record["settlement_run_id"], "100")
+            self.assertEqual(state["outstanding_reservations_cents"], 2_982)
+
+    def test_terminal_run_with_in_flight_reservation_stays_attempt_unknown(self):
+        in_flight = {"spent_cents": 37, "outstanding_reservations": [{"cents": 20}]}
+        cases = (
+            ("COMPLETED", 0, in_flight, 37),
+            ("HALTED", 3, in_flight, 37),
+            ("HALTED", 3, None, None),
+        )
+        for block in _settlement_blocks():
+            for status, returncode, ledger, observed in cases:
+                with self.subTest(status=status, ledger=ledger is not None):
+                    record, entry, state = self._settle(
+                        block, status=status, returncode=returncode, ledger=ledger,
+                    )
+                    self.assertEqual(record["status"], "ATTEMPT_UNKNOWN")
+                    self.assertEqual(entry["status"], "ATTEMPT_UNKNOWN")
+                    self.assertEqual(
+                        record.get("observed_ledger_spent_cents"), observed,
+                    )
+                    self.assertEqual(state["outstanding_reservations_cents"], 2_982)
+
+    def test_both_settlement_blocks_are_identical(self):
+        first, second = (
+            [ast.dump(node) for node in block] for block in _settlement_blocks()
+        )
+        self.assertEqual(first, second)
+
+    def test_resume_refuses_ledger_invalid_until_attested_record(self):
+        checks = [
+            node for tree in _workflow_trees() for node in tree.body
+            if isinstance(node, ast.For)
+            and ast.unparse(node.iter) == "merged.items()"
+            and "'LEDGER_INVALID'" in ast.unparse(node)
+        ]
+        self.assertEqual(len(checks), 1)
+
+        def resume(records, **fields):
+            attempt = {"status": "LEDGER_INVALID", "spent_cents": None, **fields}
+            _run_nodes(checks, {
+                "merged": {"case": {1: attempt}},
+                "settlement_records": records,
+                "refuse": _refuse,
+            })
+
+        attested, pending = {"status": "ATTESTED"}, {"status": "PENDING"}
+        for label, records, fields in (
+            ("no record", {}, {"settlement_run_id": "100"}),
+            ("a draft record", {"100": pending}, {"settlement_run_id": "100"}),
+            ("another run's record", {"101": attested}, {"settlement_run_id": "100"}),
+            ("an attempt with no run id", {"100": attested}, {}),
+            ("an attempt with an empty run id", {"100": attested},
+             {"settlement_run_id": None}),
+        ):
+            with self.subTest(label), self.assertRaises(_Refused):
+                resume(records, **fields)
+        resume({"100": attested}, settlement_run_id="100")
+
+    def test_job2_keeps_incoming_kept_reservation(self):
+        key = "incoming_outstanding_reservations_cents"
+        carry = [
+            node for tree in _workflow_trees()
+            if any(
+                isinstance(node, ast.Assign)
+                and ast.unparse(node.targets[0]) == f"job1_state['{key}']"
+                for node in tree.body
+            )
+            for node in tree.body if "incoming_outstanding" in ast.unparse(node)
+        ]
+        self.assertTrue(carry)
+
+        def job2(job1_state):
+            _run_nodes(carry, {
+                "job1_state": job1_state,
+                "allowance": {"outstanding_reservations_cents": 0},
+                "refuse": _refuse,
+            })
+            return job1_state[key]
+
+        self.assertEqual(job2({key: 2_982}), 2_982)
+        self.assertEqual(job2({key: 0}), 0)
+        for bad in ({}, {key: None}, {key: -1}, {key: True}, {key: 1.5}, {key: "5"}):
+            with self.subTest(bad=bad), self.assertRaises(_Refused):
+                job2(dict(bad))

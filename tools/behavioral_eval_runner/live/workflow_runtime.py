@@ -1451,13 +1451,30 @@ def collect_allowance_history(
 
 def collect_latest_allowance_state(
     *, gh: Callable[..., Any], repository: str, work_dir: Path,
-    current_run_id: Any = None,
+    current_run_id: Any = None, settlement_records_dir: Any = None,
 ) -> dict[str, Any] | None:
-    """Consume the newest uploaded reservation/admission state from either
-    workflow. A present-but-unreadable latest state refuses; absent state is
-    reported as None (no fabricated zero)."""
+    """Return the total still held by every ended run of either workflow.
 
-    chosen: tuple[int, dict[str, Any]] | None = None
+    `outstanding_reservations_cents` adds, and never nets, two things: each
+    listed state's outstanding amount, unless an ATTESTED settlement record
+    names that run; and the uncounted cost in every ATTESTED record, which stays
+    counted after the state artifact is gone. A later run's state never replaces
+    an earlier run's hold. A PENDING record releases nothing: its hold counts in
+    full, from the record when the state is no longer listed.
+
+    The other fields come from the newest listed state and describe that run
+    only; callers read the total. A present-but-unreadable state, an invalid
+    record, or an ATTESTED record that does not match its listed state refuses.
+    No listed state and no record is None (no fabricated zero).
+    """
+
+    records = load_settlement_records(settlement_records_dir)
+    held_total = sum(
+        record["uncounted_spend_cents"] for record in records.values()
+        if record["status"] == SETTLEMENT_ATTESTED
+    )
+    listed: set[str] = set()
+    newest: tuple[int, dict[str, Any]] | None = None
     for workflow_file in ("eval-smoke.yml", "eval-run.yml"):
         for run in list_workflow_runs(gh, repository, workflow_file):
             if not isinstance(run, Mapping):
@@ -1479,10 +1496,45 @@ def collect_latest_allowance_state(
                 STATE_ARTIFACT_MEMBER, Path(work_dir) / "state",
             )
             validated = validate_state(payload)
+            listed.add(str(run_id))
+            record = records.get(str(run_id))
+            if record is not None and record["status"] == SETTLEMENT_ATTESTED:
+                if (
+                    record["workflow"] != workflow_file
+                    or record["state_identity"] != validated["identity"]
+                    or record["state_status"] != validated["status"]
+                    or record["held_cents"] != validated["outstanding_reservations_cents"]
+                ):
+                    raise ValueError(
+                        "the settlement record for run " + str(run_id)
+                        + " does not match that run's reservation state"
+                    )
+            else:
+                held_total += validated["outstanding_reservations_cents"]
             numeric_id = int(run_id) if isinstance(run_id, int) else 0
-            if chosen is None or numeric_id > chosen[0]:
-                chosen = (numeric_id, validated)
-    return None if chosen is None else chosen[1]
+            if newest is None or numeric_id > newest[0]:
+                newest = (numeric_id, validated)
+    for run_id, record in records.items():
+        if record["status"] == SETTLEMENT_PENDING and run_id not in listed:
+            held_total += record["held_cents"]
+    if newest is not None:
+        combined = dict(newest[1])
+    elif records:
+        combined = {
+            "schema": RESERVATION_STATE_SCHEMA,
+            "status": STATUS_CANCELLED,
+            "ledger_spend_cents": 0,
+            "smoke_spend_cents": 0,
+            "ceiling_cents": 0,
+        }
+    else:
+        return None
+    combined["outstanding_reservations_cents"] = held_total
+    if held_total and combined["status"] == STATUS_TRUE_UP:
+        # A settled status cannot carry an amount: the newest run settled, but
+        # an earlier hold or a recorded cost is still counted.
+        combined["status"] = STATUS_CANCELLED
+    return validate_state(combined)
 
 
 # ---- formerly live/reservations.py ----
@@ -1560,6 +1612,103 @@ def load_state(path: Any) -> dict[str, Any]:
     except (OSError, ValueError) as exc:
         raise ValueError("reservation state is unavailable") from exc
     return validate_state(payload)
+
+
+SETTLEMENT_RECORD_SCHEMA = "ber-reservation-settlement/1.0.0"
+SETTLEMENT_PENDING = "PENDING"
+SETTLEMENT_ATTESTED = "ATTESTED"
+#: Committed, owner-attested settlement records (see the README in that folder).
+SETTLEMENT_RECORDS_DIR = Path(__file__).resolve().parent / "reservation-settlements"
+SETTLEMENT_RECORD_KEYS = frozenset({
+    "schema",
+    "status",
+    "workflow",
+    "run_id",
+    "state_identity",
+    "state_status",
+    "held_cents",
+    "uncounted_spend_cents",
+    "evidence_ref",
+    "attested_by",
+    "attested_on",
+    "attestation_ref",
+    "limitations",
+})
+
+
+def validate_settlement_record(payload: Any) -> dict[str, Any]:
+    """Validate one settlement record; anything unexpected refuses."""
+    if not isinstance(payload, Mapping):
+        raise ValueError("a settlement record must be a JSON object")
+    if set(payload) != SETTLEMENT_RECORD_KEYS:
+        raise ValueError(
+            "a settlement record has unknown or missing fields: "
+            + str(sorted(SETTLEMENT_RECORD_KEYS.symmetric_difference(payload)))
+        )
+    if payload["schema"] != SETTLEMENT_RECORD_SCHEMA:
+        raise ValueError("unsupported settlement record schema: " + repr(payload["schema"]))
+    for field in (
+        "status", "workflow", "run_id", "state_identity", "state_status",
+        "evidence_ref", "attested_by", "attested_on", "attestation_ref",
+    ):
+        if not isinstance(payload[field], str):
+            raise ValueError("settlement record " + field + " must be a string")
+    if payload["status"] not in (SETTLEMENT_PENDING, SETTLEMENT_ATTESTED):
+        raise ValueError("a settlement record status must be PENDING or ATTESTED")
+    if payload["workflow"] not in ("eval-run.yml", "eval-smoke.yml"):
+        raise ValueError("a settlement record names an unknown workflow")
+    if not re.fullmatch(r"[1-9][0-9]*", payload["run_id"]):
+        raise ValueError("a settlement record run_id must be the GitHub run id")
+    if not payload["state_identity"].strip():
+        raise ValueError("a settlement record must name the state identity")
+    if payload["state_status"] not in (STATUS_RESERVED, STATUS_CANCELLED):
+        raise ValueError("a settlement record must name an unsettled state status")
+    held = strict_cents(payload["held_cents"], "settlement record held_cents")
+    uncounted = strict_cents(
+        payload["uncounted_spend_cents"], "settlement record uncounted_spend_cents"
+    )
+    if held == 0:
+        raise ValueError("a settlement record must name a hold above zero")
+    if uncounted > held:
+        raise ValueError("a settlement record cost is above its hold")
+    attestation = [
+        payload[field].strip()
+        for field in ("attested_by", "attested_on", "attestation_ref")
+    ]
+    if payload["status"] == SETTLEMENT_ATTESTED:
+        if not all(attestation) or not payload["evidence_ref"].strip():
+            raise ValueError("an ATTESTED settlement record needs evidence and attestation")
+    elif any(attestation):
+        raise ValueError("a PENDING settlement record cannot carry attestation fields")
+    limitations = payload["limitations"]
+    if not isinstance(limitations, list) or any(
+        not isinstance(item, str) for item in limitations
+    ):
+        raise ValueError("settlement record limitations must be a list of strings")
+    return dict(payload)
+
+
+def load_settlement_records(directory: Any = None) -> dict[str, dict[str, Any]]:
+    """Every settlement record in a folder, keyed by run id.
+
+    The default is the committed folder. A missing folder is an empty set; an
+    unreadable or invalid record, or two records for one run, refuses.
+    """
+    folder = SETTLEMENT_RECORDS_DIR if directory is None else Path(directory)
+    records: dict[str, dict[str, Any]] = {}
+    for path in sorted(folder.glob("*.json")):
+        try:
+            record = validate_settlement_record(
+                json.loads(path.read_text(encoding="utf-8"))
+            )
+        except (OSError, ValueError) as exc:
+            raise ValueError(
+                "settlement record " + path.name + " is invalid: " + str(exc)
+            ) from exc
+        if record["run_id"] in records:
+            raise ValueError("two settlement records name run " + record["run_id"])
+        records[record["run_id"]] = record
+    return records
 
 
 def reserve(path: Any, *, allowance_id: str, workflow_run_id: Any, identity: str,

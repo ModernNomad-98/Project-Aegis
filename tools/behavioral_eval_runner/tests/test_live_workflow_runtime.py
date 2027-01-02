@@ -506,6 +506,7 @@ class AllowanceHistoryTests(unittest.TestCase):
         )
         state = collect_latest_allowance_state(
             gh=fake, repository="o/r", work_dir=self.tmp,
+            settlement_records_dir=self.tmp / "no-settlement-records",
         )
         self.assertIsNotNone(state)
         self.assertEqual(state["outstanding_reservations_cents"], 126)
