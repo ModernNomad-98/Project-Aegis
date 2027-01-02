@@ -190,7 +190,7 @@ def validate_matrix(document: typing.Mapping[str, object]) -> typing.Dict[str, o
     }
 
 
-def _jobs(text: str) -> typing.Dict[str, typing.List[str]]:
+def _jobs(text: str, report: schema.Report) -> typing.Dict[str, typing.List[str]]:
     """Split the workflow's jobs block into name -> lines (shallow parse)."""
 
     lines = text.splitlines()
@@ -204,6 +204,15 @@ def _jobs(text: str) -> typing.Dict[str, typing.List[str]]:
         if not in_jobs:
             continue
         if line and not line.startswith(" "):
+            # The read of the jobs stops here. Whether the jobs block really
+            # ends here depends on what this line is (a comment, for one, ends
+            # nothing in YAML), and this shallow parse cannot tell. The lines
+            # after it are not read, so the workflow is refused.
+            report.add(
+                "E1_JOB_SET_CHANGED",
+                "the jobs must run to the end of the file: the read stopped "
+                "at a line that starts at the left margin, %r" % line,
+            )
             break
         if (
             line.startswith("  ")
@@ -265,7 +274,7 @@ def check_workflow_text(text: str) -> typing.Dict[str, object]:
     """Check the bounded E1 shape of the validate-skills workflow."""
 
     report = schema.Report()
-    jobs = _jobs(text)
+    jobs = _jobs(text, report)
     expected_jobs = set(EXPECTED_WORKFLOW_JOBS)
     if set(jobs) != expected_jobs:
         report.add(

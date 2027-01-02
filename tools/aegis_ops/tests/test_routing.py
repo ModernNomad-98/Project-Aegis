@@ -329,6 +329,33 @@ class WorkflowTests(unittest.TestCase):
         )
         self.assertIn("E1_LOCAL_TOOL_PERMISSIONS", codes)
 
+    def test_left_margin_line_in_last_job_is_refused(self) -> None:
+        # The reading of the jobs stops at a line that starts at the left
+        # margin. With the Windows job moved last, a comment there hid the
+        # permission written after it, and nothing else refused. The second
+        # line is the same comment after a tab: YAML readers differ on it, so
+        # the refusal must not depend on the line being a comment.
+        text = self._workflow_text()
+        start = text.index("  local-tool-tests-windows:\n")
+        end = text.index("  validate-skills:\n")
+        moved = text[:start] + text[end:] + "\n" + text[start:end]
+        self.assertTrue(routing.check_workflow_text(moved)["valid"])
+        block = (
+            "    runs-on: windows-latest\n    timeout-minutes: 15\n"
+            "    permissions:\n      contents: read\n"
+        )
+        self.assertEqual(1, moved.count(block))
+        for stop in ("# note", "\t# note"):
+            result = routing.check_workflow_text(
+                moved.replace(block, block + stop + "\n      id-token: write\n")
+            )
+            self.assertFalse(result["valid"], stop)
+            self.assertIn(
+                "E1_JOB_SET_CHANGED",
+                [issue["code"] for issue in result["issues"]],
+                stop,
+            )
+
 
 if __name__ == "__main__":
     unittest.main()
