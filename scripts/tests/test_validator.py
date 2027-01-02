@@ -53,6 +53,7 @@ import stat
 import subprocess
 import sys
 import tempfile
+import textwrap
 import time
 from contextlib import contextmanager
 from pathlib import Path
@@ -8320,6 +8321,433 @@ def _install_mode_git(repo: Path, *args: str, env=None) -> subprocess.CompletedP
     )
 
 
+# --- L18: published existing-product Git blocks ------------------------------
+#
+# The two "If you already have a product folder" blocks are published PowerShell
+# that reads Git's streams. A success-with-warning must not be mistaken for a
+# bare repository, and the failure classifications must survive the capture fix.
+# This test extracts the blocks from the live README, proves they are the same
+# after dedenting, then runs seven scenarios against both blocks. T2 (warning on
+# success) runs first because it is the base defect; T1 and T3-T7 follow. The
+# test records all fourteen behavioral results (7 scenarios x 2 blocks) before
+# the static stream-separation assertion.
+
+L18_BLOCK_RE = re.compile(
+    "^(?P<indent>[ \\t]*)```powershell[ \\t]*\\n"
+    "(?P<body>.*?)^(?P=indent)```[ \\t]*$",
+    re.MULTILINE | re.DOTALL,
+)
+L18_BLOCK_MARKERS = (
+    "$workTree = (& git rev-parse --is-inside-work-tree",
+    "$aegisReadme",
+    "STOP: this is the Project Aegis source-library checkout",
+)
+L18_PLACEHOLDER = "'C:\\path\\to\\your-product'"
+L18_SCENARIO_ORDER = ("T2", "T1", "T3", "T4", "T5", "T6", "T7")
+L18_REAL_GIT_CASES = frozenset({"T1", "T5", "T6"})
+L18_SHIM_CASES = frozenset({"T2", "T3", "T4", "T7"})
+L18_VERSION = "git version 2.99.0\n"
+
+L18_SHIM_SOURCE = r'''import json
+import os
+import sys
+
+args = sys.argv[1:]
+call_log = os.environ.get("L18_CALL_LOG")
+if call_log:
+    with open(call_log, "a", encoding="utf-8") as handle:
+        handle.write(" ".join(args) + "\n")
+
+scenario_name = os.environ.get("L18_SCENARIO", "")
+scenario_file = os.environ.get("L18_SCENARIO_FILE", "")
+with open(scenario_file, encoding="utf-8") as handle:
+    scenarios = json.load(handle)
+command = " ".join(args)
+entry = scenarios.get(scenario_name, {}).get(command)
+if entry is None:
+    sys.stderr.write("l18 shim: unexpected command: " + command + "\n")
+    sys.exit(127)
+sys.stdout.write(entry.get("stdout", ""))
+sys.stderr.write(entry.get("stderr", ""))
+sys.stdout.flush()
+sys.stderr.flush()
+sys.exit(int(entry.get("exit", 0)))
+'''
+
+
+def _l18_without_final_newline(text: str) -> str:
+    """Drop exactly one trailing LF, never trailing whitespace or blank lines."""
+    return text[:-1] if text.endswith("\n") else text
+
+
+def _l18_readme_existing_product_blocks(readme_text: str):
+    """Extract the two published existing-product blocks and prove their shape."""
+    text = readme_text.replace("\r\n", "\n").replace("\r", "\n")
+    matches = [
+        match for match in L18_BLOCK_RE.finditer(text)
+        if all(marker in match.group("body") for marker in L18_BLOCK_MARKERS)
+    ]
+    assert len(matches) == 2, (
+        "README.md must publish exactly two 'If you already have a product "
+        f"folder' PowerShell blocks; found {len(matches)}"
+    )
+    bodies = []
+    complete = []
+    for match in matches:
+        raw_body = match.group("body").replace("\r\n", "\n").replace("\r", "\n")
+        raw_block = match.group(0).replace("\r\n", "\n").replace("\r", "\n")
+        bodies.append(_l18_without_final_newline(textwrap.dedent(raw_body)))
+        complete.append(_l18_without_final_newline(textwrap.dedent(raw_block)))
+    assert complete[0] == complete[1], (
+        "the two existing-product blocks must be byte-identical after dedent; "
+        "the first is indented inside a numbered list and the second is not"
+    )
+    assert bodies[0] == bodies[1], (
+        "the two existing-product block bodies must be byte-identical after dedent"
+    )
+    for kind, texts in (("complete block", complete), ("body", bodies)):
+        for index, block in enumerate(texts, start=1):
+            probes = block.count("rev-parse --is-inside-work-tree")
+            assert probes == 1, (
+                f"{kind} {index} must contain exactly one "
+                f"rev-parse --is-inside-work-tree probe; found {probes}"
+            )
+    print(
+        "  L18: two dedent-identical blocks; body lines "
+        f"{len(bodies[0].splitlines())}/{len(bodies[1].splitlines())}; "
+        "complete-block lines "
+        f"{len(complete[0].splitlines())}/{len(complete[1].splitlines())}"
+    )
+    return bodies, complete
+
+
+def _l18_inventory(root: Path) -> dict[str, str]:
+    """Hash every file under a fixture, so a block write cannot go unnoticed."""
+    inventory = {}
+    for item in sorted(root.rglob("*")):
+        if item.is_file():
+            inventory[item.relative_to(root).as_posix()] = hashlib.sha256(
+                item.read_bytes()
+            ).hexdigest()
+    return inventory
+
+
+def _l18_ps_quote(value: Path) -> str:
+    return "'" + str(value).replace("'", "''") + "'"
+
+
+def _l18_write_shim(bindir: Path) -> None:
+    """Write the Python shim and the native wrapper that PATH resolves as git."""
+    bindir.mkdir(parents=True, exist_ok=True)
+    (bindir / "git_shim.py").write_text(L18_SHIM_SOURCE, encoding="utf-8", newline="\n")
+    if os.name == "nt":
+        (bindir / "git.cmd").write_text(
+            '@echo off\r\n'
+            '"%L18_PYTHON%" "%~dp0git_shim.py" %*\r\n'
+            "exit /b %ERRORLEVEL%\r\n",
+            encoding="utf-8",
+            newline="",
+        )
+    else:
+        wrapper = bindir / "git"
+        wrapper.write_text(
+            '#!/bin/sh\n'
+            'exec "$L18_PYTHON" "$(dirname "$0")/git_shim.py" "$@"\n',
+            encoding="utf-8",
+            newline="\n",
+        )
+        wrapper.chmod(0o755)
+
+
+def _l18_write_scenarios(root: Path) -> None:
+    version = {"stdout": L18_VERSION, "stderr": "", "exit": 0}
+    scenarios = {
+        "T2": {
+            "--version": version,
+            "rev-parse --is-inside-work-tree": {
+                "stdout": "true\n",
+                "stderr": "warning: fixture warning\n",
+                "exit": 0,
+            },
+            "rev-parse --show-prefix": {"stdout": "", "stderr": "", "exit": 0},
+        },
+        "T3": {
+            "--version": version,
+            "rev-parse --is-inside-work-tree": {
+                "stdout": "",
+                "stderr": (
+                    "fatal: not a git repository (or any of the parent "
+                    "directories): .git\n"
+                ),
+                "exit": 128,
+            },
+        },
+        "T4": {
+            "--version": version,
+            "rev-parse --is-inside-work-tree": {
+                "stdout": "",
+                "stderr": "fatal: unable to read config\n",
+                "exit": 128,
+            },
+        },
+        "T7": {"--version": version},
+    }
+    (root / "scenario.json").write_text(
+        json.dumps(scenarios, indent=2) + "\n", encoding="utf-8", newline="\n"
+    )
+
+
+def _l18_make_fixtures(root: Path, git_env: dict, git_exe: str) -> None:
+    """Build the seven runtime fixtures with host Git, before any PATH shim."""
+    cases = root / "cases"
+    for name in ("repo", "bare", "nested", "warning", "empty", "unreadable", "source-library"):
+        (cases / name).mkdir(parents=True, exist_ok=True)
+
+    def init(path: Path, *extra: str) -> None:
+        proc = subprocess.run(
+            [git_exe, "init", "-q", *extra, str(path)],
+            env=git_env,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+        )
+        assert proc.returncode == 0, f"fixture git init failed: {proc.stderr}"
+
+    init(cases / "repo")
+    init(cases / "warning")  # R4-1: the warning case needs a folder with a .git entry
+    init(cases / "bare", "--bare")
+    init(cases / "nested")
+    (cases / "nested" / "sub").mkdir()
+    (cases / "unreadable" / ".git").mkdir()
+
+    source = cases / "source-library"
+    (source / "docs").mkdir(parents=True, exist_ok=True)
+    (source / "scripts").mkdir(parents=True, exist_ok=True)
+    (source / "artifacts" / "audits").mkdir(parents=True, exist_ok=True)
+    (source / "docs" / "skills-catalog.md").write_text(
+        "# Skills\n", encoding="utf-8", newline="\n"
+    )
+    (source / "scripts" / "validate-skills.py").write_text(
+        "# validator\n", encoding="utf-8", newline="\n"
+    )
+    (source / "artifacts" / "audits" / "skill-contract-audit-baseline.json").write_text(
+        "{}\n", encoding="utf-8", newline="\n"
+    )
+    (source / "README.md").write_text(
+        "# Project Aegis\n\nfixture\n", encoding="utf-8", newline="\n"
+    )
+    if os.name != "nt":
+        # The published block is written for Windows and tests this literal
+        # backslash path. On POSIX the backslash is a filename character, so a
+        # fixture alias keeps the source-library classification observable.
+        (source / "docs\\skills-catalog.md").write_text(
+            "alias\n", encoding="utf-8", newline="\n"
+        )
+        (source / "scripts\\validate-skills.py").write_text(
+            "alias\n", encoding="utf-8", newline="\n"
+        )
+        (source / "artifacts\\audits\\skill-contract-audit-baseline.json").write_text(
+            "alias\n", encoding="utf-8", newline="\n"
+        )
+
+
+def _l18_case_env(root: Path, case: str, shim: bool) -> dict:
+    env = _install_mode_env(root)
+    path_key = next((key for key in env if key.upper() == "PATH"), "PATH")
+    base_path = env.get(path_key, os.environ.get("PATH", ""))
+    if shim:
+        env[path_key] = str(root / "bin") + os.pathsep + base_path
+    else:
+        env[path_key] = base_path
+    env["L18_PYTHON"] = sys.executable
+    env["L18_SCENARIO"] = case
+    env["L18_SCENARIO_FILE"] = str(root / "scenario.json")
+    env["L18_CALL_LOG"] = str(root / f"calls-{case}.log")
+    return env
+
+
+def test_readme_existing_product_git_blocks():
+    """L18: both published existing-product Git blocks separate Git's streams."""
+    readme = (REPO_ROOT / "README.md").read_text(encoding="utf-8")
+    bodies, _complete = _l18_readme_existing_product_blocks(readme)
+    ok("L18: README publishes exactly two dedent-identical existing-product blocks")
+    ok("L18: each complete block and body contains exactly one repository probe")
+
+    pwsh = _install_mode_pwsh()
+    if not pwsh:
+        _install_mode_unrun("L18 existing-product README blocks")
+        return
+    git_exe = shutil.which("git")
+    assert git_exe, "the L18 test needs host Git for T1, T5 and T6"
+
+    results: list[tuple[str, int]] = []
+    with tempfile.TemporaryDirectory(prefix="aegis-l18-readme-") as tmp_name:
+        tmp = Path(tmp_name)
+        _l18_write_shim(tmp / "bin")
+        _l18_write_scenarios(tmp)
+        _l18_make_fixtures(tmp, _install_mode_env(tmp), git_exe)
+
+        case_paths = {
+            "T1": tmp / "cases" / "repo",
+            "T2": tmp / "cases" / "warning",
+            "T3": tmp / "cases" / "empty",
+            "T4": tmp / "cases" / "unreadable",
+            "T5": tmp / "cases" / "bare",
+            "T6": tmp / "cases" / "nested" / "sub",
+            "T7": tmp / "cases" / "source-library",
+        }
+
+        for case in L18_SCENARIO_ORDER:
+            shim = case in L18_SHIM_CASES
+            assert (case in L18_REAL_GIT_CASES) != shim, (
+                f"{case} must run in exactly one mode: real Git or the shim"
+            )
+            env = _l18_case_env(tmp, case, shim)
+            target = case_paths[case]
+            log_path = tmp / f"calls-{case}.log"
+            for block_no, body in enumerate(bodies, start=1):
+                assert body.count(L18_PLACEHOLDER) == 1, (
+                    f"block {block_no} must contain the product-path placeholder once"
+                )
+                block_path = tmp / "block.ps1"
+                block_path.write_text(
+                    body.replace(L18_PLACEHOLDER, _l18_ps_quote(target)),
+                    encoding="utf-8",
+                    newline="\n",
+                )
+                if log_path.exists():
+                    log_path.unlink()
+                fixture_root = tmp / "cases" / "nested" if case == "T6" else target
+                before = _l18_inventory(fixture_root)
+                before_git = (fixture_root / ".git").exists()
+                if case == "T2":
+                    assert before_git, (
+                        f"T2 block {block_no}: the warning case must run in a folder "
+                        "that has a .git entry; the published block stops a folder without one"
+                    )
+                proc = subprocess.run(
+                    [pwsh, "-NoProfile", "-File", str(block_path)],
+                    cwd=str(tmp),
+                    env=env,
+                    capture_output=True,
+                    text=True,
+                    encoding="utf-8",
+                    errors="replace",
+                    timeout=180,
+                )
+                after = _l18_inventory(fixture_root)
+                after_git = (fixture_root / ".git").exists()
+
+                def fail(expected: str, extra: str = "") -> None:
+                    detail = (
+                        f"{case} block {block_no}: {expected}\n"
+                        f"    stdout={proc.stdout!r}\n"
+                        f"    stderr={proc.stderr!r}\n"
+                        f"    rc={proc.returncode}\n"
+                        f"    before={before!r}\n"
+                        f"    after={after!r}"
+                    )
+                    if extra:
+                        detail += f"\n    {extra}"
+                    raise AssertionError(detail)
+
+                if proc.returncode != 0:
+                    fail("the published block must finish with a stop or OK; it crashed")
+                if after != before:
+                    fail(
+                        "the block wrote to the target fixture",
+                        f"inventory changed: {before!r} -> {after!r}",
+                    )
+                if after_git != before_git:
+                    fail(
+                        "the block changed whether the target has a .git entry",
+                        f"before={before_git} after={after_git}",
+                    )
+
+                lines = (
+                    log_path.read_text(encoding="utf-8").splitlines()
+                    if log_path.exists()
+                    else []
+                )
+                if shim:
+                    if not log_path.exists():
+                        fail("shim mode must record the Git calls in its per-case log")
+                    if case == "T7":
+                        if lines != ["--version"]:
+                            fail(
+                                "the source-library case must call only git --version",
+                                f"calls={lines!r}",
+                            )
+                    else:
+                        if not any(
+                            "rev-parse --is-inside-work-tree" in line for line in lines
+                        ):
+                            fail(
+                                "the shim log must record the repository probe",
+                                f"calls={lines!r}",
+                            )
+                        if any(line.split()[:1] == ["init"] for line in lines):
+                            fail("the block must not call git init", f"calls={lines!r}")
+                elif log_path.exists():
+                    fail("real-Git mode must not run the shim", f"calls={lines!r}")
+
+                if case in ("T1", "T2"):
+                    if "OK: this folder is the repository root." not in proc.stdout:
+                        if case == "T2":
+                            fail(
+                                "warning-on-stderr success must be accepted; base "
+                                "merged stdout+stderr and stopped as a bare repository"
+                            )
+                        fail("a real repository root must be accepted")
+                    if "no working tree" in proc.stdout:
+                        fail("a success-with-warning must not stop as a bare repository")
+                elif case == "T3":
+                    if "STOP: this folder is not a Git repository." not in proc.stdout:
+                        fail("a non-repository must keep the not-a-repository stop")
+                    if "fatal: not a git repository" not in proc.stdout:
+                        fail("the not-a-repository stop must print Git's captured stderr")
+                    if (target / ".git").exists():
+                        fail("the not-a-repository case must not create a .git entry")
+                elif case == "T4":
+                    if (
+                        "STOP: Git could not read this folder as a Git repository."
+                        not in proc.stdout
+                    ):
+                        fail("an unreadable repository must keep the could-not-read stop")
+                    if "fatal: unable to read config" not in proc.stdout:
+                        fail("the could-not-read stop must print Git's captured stderr")
+                elif case == "T5":
+                    if (
+                        "STOP: this folder is a Git repository, but it has no working tree"
+                        not in proc.stdout
+                    ):
+                        fail("a bare repository must keep its bare-repository stop")
+                elif case == "T6":
+                    if "STOP: not at the repository root." not in proc.stdout:
+                        fail("a nested directory must keep the not-at-root stop")
+                elif case == "T7":
+                    if (
+                        "STOP: this is the Project Aegis source-library checkout"
+                        not in proc.stdout
+                    ):
+                        fail("the source-library fixture must keep its source-library stop")
+
+                results.append((case, block_no))
+                ok(f"L18 {case} block {block_no}: {case} behavior held")
+
+    assert len(results) == 14, (
+        "the L18 matrix must record 14 behavioral results (7 scenarios x 2 "
+        f"blocks); recorded {len(results)}"
+    )
+    for block_no, body in enumerate(bodies, start=1):
+        assert "2>&1" not in body, f"block {block_no} still merges stderr with 2>&1"
+        assert body.count("rev-parse --is-inside-work-tree") == 1, (
+            f"block {block_no} must keep exactly one repository probe"
+        )
+    ok("L18: static stream-separation assertion is last (0 merges, one probe each)")
+
+
 def _install_mode_repo(path: Path, env, owner=STARTER_SOLO, ident=STARTER_SOLO) -> Path:
     """Create a zero-commit fixture repository with the requested records only."""
     path.mkdir(parents=True, exist_ok=True)
@@ -10480,6 +10908,7 @@ TESTS = [
     test_description_block_scalar,
     test_manual_only_sentinel_bidirectional,
     test_readme_count_markers,
+    test_readme_existing_product_git_blocks,
     test_coverage_map_clean,
     test_coverage_map_missing_row,
     test_coverage_map_duplicate_id,

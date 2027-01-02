@@ -145,15 +145,27 @@ macOS and the evidence limits are recorded in the starter package's
        Write-Host 'The library is for reading and maintenance; open or create your own product folder instead.'
        return
    }
-   $workTree = (& git rev-parse --is-inside-work-tree 2>&1 | Out-String).Trim()
-   $probeExit = $LASTEXITCODE
+   $probeErr = $null
+   try {
+       $probeErr = [System.IO.Path]::GetTempFileName()
+       $workTree = (& git rev-parse --is-inside-work-tree 2>$probeErr | Out-String).Trim()
+       $probeExit = $LASTEXITCODE
+       $probeError = ([System.IO.File]::ReadAllText($probeErr, [System.Text.Encoding]::UTF8)).Trim()
+   } catch {
+       Write-Host 'STOP: this block could not capture Git''s repository check; the result is unknown.'
+       if ($_.Exception.Message) { Write-Host ('Detail: {0}' -f $_.Exception.Message) }
+       Write-Host 'Do not run git init. Check that Git works in this window, then run this block again.'
+       return
+   } finally {
+       if ($probeErr) { Remove-Item -LiteralPath $probeErr -Force -ErrorAction SilentlyContinue }
+   }
    if ($probeExit -ne 0) {
-       if ($workTree -match '(?m)^fatal: not a git repository' -and -not (Test-Path -LiteralPath '.git')) {
+       if ($probeError -match '(?m)^fatal: not a git repository' -and -not (Test-Path -LiteralPath '.git')) {
            Write-Host 'STOP: this folder is not a Git repository.'
-           Write-Host ('Git reported: {0}' -f $workTree)
+           Write-Host ('Git reported: {0}' -f $probeError)
        } else {
            Write-Host 'STOP: Git could not read this folder as a Git repository.'
-           Write-Host ('Git reported: {0}' -f $workTree)
+           Write-Host ('Git reported: {0}' -f $probeError)
            Write-Host 'Do not run git init for this error: fix the Git problem above, then run this block again.'
        }
        return
@@ -190,6 +202,9 @@ macOS and the evidence limits are recorded in the starter package's
    `STOP: this is the Project Aegis source-library checkout, not your product folder.`, you
    opened the library checkout, not a product folder: open your own product repository, or use the
    **If you are starting a new one** block below. If it prints
+   `STOP: this block could not capture Git's repository check; the result is unknown.`, the
+   block changed nothing and did not run `git init`: check that Git works in this window, then
+   run the block again. If it prints
    `STOP: this folder is a Git repository, but it has no working tree`, the folder is a bare
    repository (a Git repository with no working tree) or inside one. A bare repository has no
    working-tree folder to open, so clone it into a normal repository. If it prints
@@ -919,15 +934,27 @@ if ($aegisDocs -and $aegisValidator -and $aegisBaseline -and $aegisReadme) {
     Write-Host 'The library is for reading and maintenance; open or create your own product folder instead.'
     return
 }
-$workTree = (& git rev-parse --is-inside-work-tree 2>&1 | Out-String).Trim()
-$probeExit = $LASTEXITCODE
+$probeErr = $null
+try {
+    $probeErr = [System.IO.Path]::GetTempFileName()
+    $workTree = (& git rev-parse --is-inside-work-tree 2>$probeErr | Out-String).Trim()
+    $probeExit = $LASTEXITCODE
+    $probeError = ([System.IO.File]::ReadAllText($probeErr, [System.Text.Encoding]::UTF8)).Trim()
+} catch {
+    Write-Host 'STOP: this block could not capture Git''s repository check; the result is unknown.'
+    if ($_.Exception.Message) { Write-Host ('Detail: {0}' -f $_.Exception.Message) }
+    Write-Host 'Do not run git init. Check that Git works in this window, then run this block again.'
+    return
+} finally {
+    if ($probeErr) { Remove-Item -LiteralPath $probeErr -Force -ErrorAction SilentlyContinue }
+}
 if ($probeExit -ne 0) {
-    if ($workTree -match '(?m)^fatal: not a git repository' -and -not (Test-Path -LiteralPath '.git')) {
+    if ($probeError -match '(?m)^fatal: not a git repository' -and -not (Test-Path -LiteralPath '.git')) {
         Write-Host 'STOP: this folder is not a Git repository.'
-        Write-Host ('Git reported: {0}' -f $workTree)
+        Write-Host ('Git reported: {0}' -f $probeError)
     } else {
         Write-Host 'STOP: Git could not read this folder as a Git repository.'
-        Write-Host ('Git reported: {0}' -f $workTree)
+        Write-Host ('Git reported: {0}' -f $probeError)
         Write-Host 'Do not run git init for this error: fix the Git problem above, then run this block again.'
     }
     return
@@ -964,6 +991,9 @@ path, then run the block again. If it prints
 `STOP: this is the Project Aegis source-library checkout, not your product folder.`, you opened
 the library checkout, not a product folder: open your own product repository, or use the **If you
 are starting a new one** block below. If it prints
+`STOP: this block could not capture Git's repository check; the result is unknown.`, the block
+changed nothing and did not run `git init`: check that Git works in this window, then run the
+block again. If it prints
 `STOP: this folder is a Git repository, but it has no working tree`, the folder is a bare
 repository (a Git repository with no working tree) or inside one. A bare repository has no
 working-tree folder to open, so clone it into a normal repository. If it prints
