@@ -132,6 +132,21 @@ class ReservationHoldTests(unittest.TestCase):
             self._held(trial=[_state(100, 2_982)], smoke=[smoke]), 3_182,
         )
 
+    def test_waiting_rerun_keeps_its_first_attempts_hold_counted(self):
+        # A re-run waits for the shared lock while another run is admitted.
+        waiting = {**run(100, attempt=2, conclusion=None), "status": "queued"}
+        fake = FakeGH(
+            {"trial": [page([waiting])], "smoke": [page([])]},
+            {"100": [artifact(STATE_NAME)]},
+            {("100", STATE_NAME): ("allowance-state.json", _state(100, 2_982))},
+        )
+        state = workflow_runtime.collect_latest_allowance_state(
+            gh=fake, repository="o/r", work_dir=self.tmp / "work",
+            settlement_records_dir=self._records(),
+        )
+        self.assertIsNotNone(state)
+        self.assertEqual(state["outstanding_reservations_cents"], 2_982)
+
     def test_attested_settlement_replaces_hold_with_uncounted_spend(self):
         kept, settled = _state(100, 2_982), _record(100, 2_982, 37)
         with self.subTest("the state is still listed"):

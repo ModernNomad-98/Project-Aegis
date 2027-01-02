@@ -60,6 +60,8 @@ TRIAL_ARTIFACT_MEMBER = "manifest.json"
 # must be consumed rather than treated as a missing (UNKNOWN) record.
 JOB1_TRIAL_ARTIFACT_NAME = "ber-resume-manifest-job-1"
 TRIAL_ARTIFACT_NAMES = (TRIAL_ARTIFACT_NAME, JOB1_TRIAL_ARTIFACT_NAME)
+TRIAL_JOB2_NAME = "eval-run-job-2"
+PAID_STEP_PREFIX = "Run the remaining cases"
 STATE_ARTIFACT_NAME = "ber-shared-allowance-state"
 STATE_ARTIFACT_MEMBER = "allowance-state.json"
 JOB1_STATE_ARTIFACT_NAME = "ber-shared-allowance-state-job-1"
@@ -906,8 +908,59 @@ def _available_artifact_name(
 
 def _run_has_ended(run: Mapping[str, Any]) -> bool:
     # Enumerate every ended run regardless of conclusion: failed/cancelled runs
-    # can still have spent money and must not be skipped.
-    return run.get("status") == "completed"
+    # can still have spent money and must not be skipped. A re-run that is still
+    # waiting has an ended first attempt, whose money counts as well.
+    return run.get("status") == "completed" or run.get("run_attempt", 1) != 1
+
+
+def paid_step_may_have_started(
+    gh: Callable[..., Any], repository: str, run: Mapping[str, Any],
+    job_name: str | None = None,
+) -> bool:
+    """Whether a paid step of this trial run started, as far as GitHub can show.
+
+    False needs proof from the run's job list: every job (or every job called
+    `job_name`) was skipped whole, or its paid step is listed as skipped. An
+    ended job without a listed paid step is not proof. Neither is a list that
+    lacks the first attempt's jobs, the only ones that can pay: `filter=all` asks
+    for them, and a re-run without them, or a named job without one, refuses. An
+    empty list passes for a first attempt alone: GitHub gives it for a run that
+    was cancelled while it waited, before any job existed.
+    """
+    pages = _json_pages(
+        gh,
+        ["api", "--paginate", "--slurp",
+         "repos/" + repository + "/actions/runs/" + str(run.get("id"))
+         + "/jobs?filter=all&per_page=100"],
+        "job listing",
+    )
+    jobs: list[Any] = []
+    for page in pages:
+        if not isinstance(page.get("jobs"), list):
+            raise ValueError("a job listing page has no jobs list")
+        jobs.extend(page["jobs"])
+    if not pages or len(jobs) != pages[0].get("total_count"):
+        raise ValueError("job listing is incomplete")
+    if any(not isinstance(job, Mapping) for job in jobs):
+        raise ValueError("a job listing entry was not an object")
+    if job_name is not None:
+        jobs = [job for job in jobs if job.get("name") == job_name]
+    if job_name is not None or run.get("run_attempt", 1) != 1:
+        if not any(job.get("run_attempt") == 1 for job in jobs):
+            return True
+    for job in jobs:
+        if job.get("conclusion") == "skipped":
+            continue
+        paid = [
+            step.get("conclusion") for step in job.get("steps") or []
+            if isinstance(step, Mapping)
+            and str(step.get("name")).startswith(PAID_STEP_PREFIX)
+        ]
+        if any(conclusion != "skipped" for conclusion in paid):
+            return True
+        if not paid and _run_has_ended(run):
+            return True
+    return False
 
 
 def _fail_unknown(label: str) -> None:
@@ -1259,6 +1312,24 @@ def registered_resume_manifest_smoke_spend(
     return 0
 
 
+def _trial_ledger_spend(artifact_dir: Path) -> int:
+    """The sum of every cost ledger in one downloaded trial artifact.
+
+    The run step adds its total up from the same files. One that cannot be read
+    or has no valid cost refuses.
+    """
+    total = 0
+    for path in sorted((artifact_dir / "ledgers").glob("*.json")):
+        try:
+            ledger = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError) as exc:
+            raise ValueError("cost ledger " + path.name + " is unreadable") from exc
+        if not isinstance(ledger, Mapping):
+            raise ValueError("cost ledger " + path.name + " is not a JSON object")
+        total += strict_cents(ledger.get("spent_cents"), "cost ledger " + path.name)
+    return total
+
+
 def collect_latest_trial_spend(
     *, gh: Callable[..., Any], repository: str, work_dir: Path,
     current_run_id: Any = None, trial_workflow_file: str = "eval-run.yml",
@@ -1308,6 +1379,13 @@ def collect_latest_trial_spend(
             # A registered preflight-only run spent nothing; it contributes no
             # total and must not create a fabricated manifest record.
             continue
+        if artifact_name == JOB1_TRIAL_ARTIFACT_NAME and paid_step_may_have_started(
+            gh, repository, run, TRIAL_JOB2_NAME,
+        ):
+            _fail_unknown(
+                "ended trial run " + str(run_id) + " has only job 1's manifest, and "
+                "job 2's paid step may have started"
+            )
         payload = download_artifact_json(
             gh, repository, run_id, artifact_name,
             TRIAL_ARTIFACT_MEMBER, work_dir,
@@ -1321,6 +1399,9 @@ def collect_latest_trial_spend(
         smoke = smoke_spend_total(smoke_records)
         if spent < smoke:
             raise ValueError("trial manifest total is below its smoke spend")
+        # A job 2 that was cut short leaves job 1's total beside its own ledgers.
+        ledgers = _trial_ledger_spend(Path(work_dir) / ("artifact-" + str(run_id)))
+        spent = max(spent, ledgers + smoke)
         record = {
             "schema": validated["schema"],
             "spent": spent,

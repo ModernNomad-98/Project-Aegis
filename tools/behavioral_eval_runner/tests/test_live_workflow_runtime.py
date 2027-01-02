@@ -74,6 +74,8 @@ class FakeGH:
         self.run_pages = run_pages
         self.artifacts = artifacts
         self.payloads = payloads
+        self.jobs = {}
+        self.ledgers = {}
         self.calls = []
         self.download_requests = []
 
@@ -96,6 +98,13 @@ class FakeGH:
             elif "/artifacts" in joined:
                 run_id = joined.split("/actions/runs/")[1].split("/artifacts")[0]
                 payload = [{"total_count": len(self.artifacts[run_id]), "artifacts": self.artifacts[run_id]}]
+            elif "/jobs?" in joined:
+                # As GitHub does, list only the newest attempt unless asked for all.
+                jobs = self.jobs.get(joined.split("/actions/runs/")[1].split("/jobs")[0], [])
+                if "filter=all" not in joined:
+                    newest = max((item["run_attempt"] for item in jobs), default=1)
+                    jobs = [item for item in jobs if item["run_attempt"] == newest]
+                payload = [{"total_count": len(jobs), "jobs": jobs}]
             else:
                 payload = []
             return SimpleNamespace(returncode=0, stdout=json.dumps(payload), stderr="")
@@ -120,6 +129,9 @@ class FakeGH:
                 )
             self.download_requests.append((run_id, name, records[0].get("id")))
             out_dir.mkdir(parents=True, exist_ok=True)
+            for ledger_name, text in self.ledgers.get(run_id, {}).items():
+                (out_dir / "ledgers").mkdir(exist_ok=True)
+                (out_dir / "ledgers" / ledger_name).write_text(text, encoding="utf-8")
             member, payload = self.payloads[(run_id, name)]
             payload = dict(payload)
             if not payload.get("__no_defaults__"):
@@ -276,6 +288,28 @@ def run(run_id, attempt=1, conclusion="success", created_at=None, head_sha=HEAD_
 
 def page(items, total=None):
     return {"total_count": len(items) if total is None else total, "workflow_runs": items}
+
+
+def job(number, paid=None, attempt=1, **fields):
+    """One job-list entry of a trial run; `paid` is its paid step's conclusion.
+
+    The shapes are those GitHub returned for the trial runs of December 2026: a job
+    that was skipped whole has no steps.
+    """
+    return {
+        "name": f"eval-run-job-{number}", "run_attempt": attempt,
+        "status": "completed", "conclusion": "failure",
+        "steps": [
+            {"name": "Checkout", "conclusion": "success"},
+            {"name": "Run the remaining cases as resumable per-case chunks",
+             "conclusion": paid},
+        ],
+        **fields,
+    }
+
+
+#: Job 2 of a run whose job 1 failed, as GitHub lists it.
+JOB2_SKIPPED = job(2, conclusion="skipped", steps=[])
 
 
 _ARTIFACT_ID_SEQ = itertools.count(1000)
@@ -473,6 +507,7 @@ class AllowanceHistoryTests(unittest.TestCase):
                 },
             )},
         )
+        fake.jobs["901"] = [job(1, "failure"), JOB2_SKIPPED]
         trial = collect_latest_trial_spend(
             gh=fake, repository="o/r", work_dir=self.tmp,
         )
@@ -481,6 +516,13 @@ class AllowanceHistoryTests(unittest.TestCase):
             gh=fake, repository="o/r", work_dir=self.tmp,
         )
         self.assertEqual(history["ledger_spend_cents"], 3_940)
+        # Once job 2's paid step may have started, job 1's manifest is not the
+        # whole run's: the smoke admission, which reads this history, refuses.
+        fake.jobs["901"] = [job(1, "success"), job(2, None)]
+        with self.assertRaisesRegex(ValueError, "UNKNOWN, not zero"):
+            collect_allowance_history(
+                gh=fake, repository="o/r", work_dir=self.tmp,
+            )
 
     def test_job1_scoped_allowance_state_is_consumed_for_outstanding(self):
         # S4: a run that ended after job 1 (job 2 never ran) may hold only the

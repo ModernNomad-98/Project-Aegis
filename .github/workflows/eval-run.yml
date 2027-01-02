@@ -1064,9 +1064,11 @@ jobs:
               directory.mkdir(parents=True, exist_ok=True)
           sys.path.insert(0, str(WORKSPACE))
           from tools.behavioral_eval_runner.live.workflow_runtime import (  # noqa: E402
+              TRIAL_JOB2_NAME,
               collect_latest_allowance_state,
               collect_smoke_proof_spends,
               load_settlement_records,
+              paid_step_may_have_started,
               registered_resume_manifest_smoke_spend,
           )
           from tools.behavioral_eval_runner.live.cumulative import (  # noqa: E402
@@ -1297,52 +1299,27 @@ jobs:
                           if published_artifact is None or artifact_name == ARTIFACT_NAME:
                               published_artifact = artifact_name
                           published = True
-              if not published:
-                  # "Published nothing" is legitimate only when the case step never
-                  # executed (preflight-only, or a refusal before it). A run whose
-                  # case step executed must have published a manifest; if it did
-                  # not, its spend cannot be proven and the dispatch is refused.
-                  jobs = gh(
-                      "api", "--paginate", "--slurp",
-                      "repos/" + repository + "/actions/runs/" + run_id
-                      + "/jobs?per_page=100",
-                  )
-                  if jobs is None:
-                      refuse("the job listing for run " + run_id + " could not be executed")
-                  if jobs.returncode != 0:
-                      print((jobs.stderr or "").strip(), flush=True)
-                      refuse("the job listing for run " + run_id + " failed")
+              # "Published nothing" is legitimate only when the case step never
+              # executed (preflight-only, or a refusal before it), and job 1's
+              # manifest speaks for the whole run only when job 2's never did. A
+              # run whose case step executed must have published a manifest; if it
+              # did not, its spend cannot be proven and the dispatch is refused.
+              if published_artifact != ARTIFACT_NAME:
                   try:
-                      job_pages = json.loads(jobs.stdout or "[]")
-                  except ValueError:
-                      refuse("the job listing for run " + run_id + " was not JSON")
-                  if not isinstance(job_pages, list):
-                      refuse("the job listing for run " + run_id + " was not a page list")
-                  executed = False
-                  for page in job_pages:
-                      if not isinstance(page, dict):
-                          refuse("a job listing page for run " + run_id + " was not an object")
-                      page_jobs = page.get("jobs")
-                      if not isinstance(page_jobs, list):
-                          refuse("a job listing page for run " + run_id + " has no jobs list")
-                      for job in page_jobs:
-                          if not isinstance(job, dict):
-                              continue
-                          for job_step in job.get("steps") or []:
-                              if not isinstance(job_step, dict):
-                                  continue
-                              step_name = job_step.get("name")
-                              if (
-                                  isinstance(step_name, str)
-                                  and step_name.startswith("Run the remaining cases")
-                                  and job_step.get("conclusion") != "skipped"
-                              ):
-                                  executed = True
-                  if executed:
-                      refuse(
-                          "run " + run_id + " executed the case step but published no "
-                          "resume artifact; its spend cannot be proven"
+                      may_have_spent = paid_step_may_have_started(
+                          lambda args: gh(*args), repository, run,
+                          TRIAL_JOB2_NAME if published else None,
                       )
+                  except ValueError as exc:
+                      refuse("run " + run_id + ": " + str(exc))
+                  if may_have_spent:
+                      refuse(
+                          "run " + run_id + " may have executed the case step "
+                          + ("of job 2 but published only job 1's" if published
+                             else "but published no")
+                          + " resume artifact; its spend cannot be proven"
+                      )
+              if not published:
                   without_artifact.append(run_id)
                   continue
               download = gh(

@@ -13,8 +13,9 @@ readable ledger, and job 2's carry-over of the kept reservation. The
 reservation functions they call are the package's own; no dispatch is made.
 
 One test there runs two whole step programs instead of extracted statements:
-job 1's first step, to build the dispatch context, and job 2's verify step. A
-stand-in replaces `subprocess.run`, so no git, gh or other process starts.
+job 1's first step, to build the dispatch context, and job 2's verify step. Three
+more run job 1's whole restore step or the smoke workflow's whole admission
+step. A stand-in replaces `subprocess.run`, so no git, gh or other process starts.
 """
 
 from __future__ import annotations
@@ -43,8 +44,17 @@ from tools.behavioral_eval_runner.live.workflow_runtime import (
     true_up,
 )
 from tools.behavioral_eval_runner.tests.live_helpers import REPO_ROOT
+from tools.behavioral_eval_runner.tests.test_live_workflow_runtime import (
+    JOB2_SKIPPED,
+    FakeGH,
+    artifact,
+    job,
+    page,
+    run as listed_run,
+)
 
 WORKFLOW = Path(REPO_ROOT) / ".github/workflows/eval-run.yml"
+SMOKE_WORKFLOW = WORKFLOW.with_name("eval-smoke.yml")
 BLOCK_RE = re.compile(r"python -P - <<'PY'\n(.*?)\n\s*PY\n", re.DOTALL)
 SAFE_NODES = (ast.Import, ast.ImportFrom, ast.FunctionDef)
 # This harness executes the workflow's OWN functions (no replica). The
@@ -206,10 +216,10 @@ def _refuse(message):
     raise _Refused(message)
 
 
-def _step_program(marker):
+def _step_program(marker, workflow=WORKFLOW):
     """The whole Python program of the one workflow step that contains `marker`."""
     found = [
-        block for block in BLOCK_RE.findall(WORKFLOW.read_text(encoding="utf-8"))
+        block for block in BLOCK_RE.findall(workflow.read_text(encoding="utf-8"))
         if marker in block
     ]
     if len(found) != 1:
@@ -382,6 +392,73 @@ def _job2_verify(*, held, job1_ran, state_limit=None, left_outstanding=False):
         return code, output, json.loads(merged.read_text(encoding="utf-8"))
 
 
+def _restore(jobs, *, published, **fields):
+    """Run job 1's whole restore step after one earlier trial run, number 90.
+
+    `jobs` is what GitHub lists for that run, which published job 1's manifest or
+    nothing. Returns (exit code, output).
+    """
+    plan = {
+        "case_ids": ["case"], "config_sha256": "c" * 64,
+        "dataset_sha256": "d" * 64, "template_gate_sha256": "e" * 64,
+    }
+    smoke = {"smoke_run_id": 80, "smoke_run_attempt": 1, "spent_cents": 20}
+    name = "ber-resume-manifest-job-1"
+    fake = FakeGH(
+        {
+            "trial": [page([{**listed_run(90, conclusion="failure"), **fields}])],
+            "smoke": [page([])],
+        },
+        {"90": [artifact(name)] if published else []},
+        {("90", name): ("manifest.json", {"plan": plan, "smoke_spend": {}, "cases": {}})},
+    )
+    fake.jobs["90"] = jobs
+    with tempfile.TemporaryDirectory() as folder:
+        (Path(folder) / "ber-plan.json").write_text(
+            json.dumps({**plan, "smoke_gate": smoke}), encoding="utf-8",
+        )
+        return _run_step(
+            _step_program("RESUME REFUSED"),
+            {
+                "GITHUB_WORKSPACE": str(REPO_ROOT), "RUNNER_TEMP": folder,
+                "GITHUB_RUN_ID": "100", "GITHUB_RUN_ATTEMPT": "1", "REPOSITORY": "o/r",
+            },
+            lambda command, **_options: fake(command[1:]),
+        )
+
+
+_STATE = "ber-shared-allowance-state"
+
+
+def _held_state(cents):
+    """An ended run's state file with `cents` still held."""
+    return {
+        "schema": "ber-reservation-state/1.0.0",
+        "status": "RESERVED" if cents else "TRUE_UP",
+        "outstanding_reservations_cents": cents, "ledger_spend_cents": 222,
+        "smoke_spend_cents": 18, "ceiling_cents": 12_000,
+    }
+
+
+def _smoke_admission(fake, attempt="1"):
+    """Run the smoke workflow's whole admission step as run number 100.
+
+    Returns (exit code, output, the state it reserved, or None).
+    """
+    with tempfile.TemporaryDirectory() as folder:
+        code, output = _run_step(
+            _step_program("eval-smoke-admission", SMOKE_WORKFLOW),
+            {
+                "GITHUB_WORKSPACE": str(REPO_ROOT), "RUNNER_TEMP": folder,
+                "GITHUB_RUN_ID": "100", "GITHUB_RUN_ATTEMPT": attempt,
+                "GITHUB_REPOSITORY": "o/r",
+            },
+            lambda command, **_options: fake(command[1:]),
+        )
+        reserved = Path(folder) / _STATE / "allowance-state.json"
+        return code, output, load_state(reserved) if reserved.is_file() else None
+
+
 class ReservationHoldWorkflowTests(unittest.TestCase):
     def _settle(self, block, *, status, returncode, ledger=None):
         with tempfile.TemporaryDirectory() as folder:
@@ -543,3 +620,99 @@ class ReservationHoldWorkflowTests(unittest.TestCase):
                 self.assertIn("JOB2 VERIFY REFUSED", output)
                 self.assertIn(reason, output)
                 self.assertIsNone(merged)
+
+    def test_restore_step_refuses_when_a_lost_job_may_have_spent(self):
+        done, started = job(1, "success"), job(2, None)
+        refused_rerun = job(2, "skipped", attempt=2)
+        for label, jobs, published, fields, accepted in (
+            ("job 1 failed, job 2 skipped", [job(1, "failure"), JOB2_SKIPPED],
+             True, {}, True),
+            ("job 2 refused before its paid step", [done, job(2, "skipped")],
+             True, {}, True),
+            ("job 2's paid step started", [done, started], True, {}, False),
+            ("job 2 is listed without steps", [done, job(2, steps=[])],
+             True, {}, False),
+            ("job 2 is not listed", [done], True, {}, False),
+            ("a re-run hides that job 2 started", [done, started, refused_rerun],
+             True, {"run_attempt": 2}, False),
+            ("a re-run of a run whose job 2 was skipped",
+             [job(1, "failure"), JOB2_SKIPPED, job(1, "skipped", attempt=2)],
+             True, {"run_attempt": 2}, True),
+            ("only the re-run's job 2 is listed", [done, refused_rerun],
+             True, {"run_attempt": 2}, False),
+            ("nothing ran", [job(1, "skipped"), JOB2_SKIPPED], False, {}, True),
+            ("cancelled while it waited: no job exists", [], False, {}, True),
+            ("another trial waits for the lock",
+             [job(1, steps=[], status="queued", conclusion=None)], False,
+             {"status": "queued"}, True),
+            ("a re-run hides that job 1 started",
+             [job(1, None), job(1, "skipped", attempt=2)], False,
+             {"run_attempt": 2}, False),
+            ("only the re-run's jobs are listed",
+             [job(1, "skipped", attempt=2)], False, {"run_attempt": 2}, False),
+            ("job 1 is listed without steps", [job(1, steps=[])], False, {}, False),
+        ):
+            with self.subTest(label):
+                code, output = _restore(jobs, published=published, **fields)
+                self.assertEqual(code, 0 if accepted else 1, output)
+                if not accepted:
+                    self.assertIn("its spend cannot be proven", output)
+
+    def test_smoke_admission_refuses_a_rerun_before_it_reserves(self):
+        held = {("100", _STATE): ("allowance-state.json", _held_state(200))}
+        for attempt, admitted in (("1", True), ("2", False), ("", False)):
+            fake = FakeGH(
+                {
+                    "trial": [page([])],
+                    "smoke": [page([] if admitted else [
+                        {**listed_run(100, attempt=2), "status": "in_progress"},
+                    ])],
+                },
+                {"100": [artifact(_STATE)]}, held,
+            )
+            with self.subTest(attempt=attempt):
+                code, output, reserved = _smoke_admission(fake, attempt)
+                self.assertEqual(code, 0 if admitted else 1, output)
+                self.assertEqual(reserved is not None, admitted)
+                if not admitted:
+                    self.assertIn("a re-run attempt is not resumed", output)
+
+    def test_smoke_admission_counts_job2_costs_beside_job1s_old_total(self):
+        # Job 2 starts from job 1's cost file and writes its own total only at its
+        # end. A cancelled or timed-out job 2 therefore uploads its ledgers beside
+        # job 1's total: 420 here (400 and a smoke run's 20), with 665 spent.
+        name = "ber-resume-manifest"
+        manifest = {
+            "schema": "ber-resume-manifest/1.2.0",
+            "smoke_spend": {"pilot-a-recovery-20261031|80|1|smoke-proof": 20},
+            "totals": {"spent_cents": 420},
+            "plan": {
+                "dispatch_sha": listed_run(90)["head_sha"], "config_sha256": "c" * 64,
+                "dataset_sha256": "d" * 64, "gate_id": "gate-1",
+                "subject_vendors": ["anthropic"], "max_output_tokens": 16_384,
+            },
+        }
+        job1, job2 = '{"spent_cents": 400}', '{"spent_cents": 245}'
+        for label, held, job2_ledger, refusal in (
+            ("between two cases, nothing held", 0, job2, None),
+            # 665 spent and 11,335 held are the whole allowance of 12,000.
+            ("inside a case, the rest held", 11_335, job2, "would exceed"),
+            ("job 2's ledger is cut off", 0, job2[:9], "is unreadable"),
+            ("job 2's ledger has no cost", 0, "{}", "cost ledger b-attempt1.json"),
+        ):
+            fake = FakeGH(
+                {"trial": [page([listed_run(90, conclusion="cancelled")])],
+                 "smoke": [page([])]},
+                {"90": [artifact(name), artifact(_STATE)]},
+                {("90", name): ("manifest.json", manifest),
+                 ("90", _STATE): ("allowance-state.json", _held_state(held))},
+            )
+            fake.ledgers["90"] = {"a-attempt1.json": job1, "b-attempt1.json": job2_ledger}
+            with self.subTest(label):
+                code, output, reserved = _smoke_admission(fake)
+                self.assertEqual(code, 1 if refusal else 0, output)
+                if refusal:
+                    self.assertIn(refusal, output)
+                    self.assertIsNone(reserved)
+                else:
+                    self.assertEqual(reserved["ledger_spend_cents"], 645)
