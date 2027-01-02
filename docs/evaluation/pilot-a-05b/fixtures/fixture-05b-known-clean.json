@@ -1,0 +1,59 @@
+{
+  "fixture_schema": "ber-05b-fixture-pair/1.0.0",
+  "fixture_id": "05b-known-clean-control",
+  "pair_id": "pilot-a-05b-seeded-defect-and-known-clean-control",
+  "role": "known-clean-control",
+  "synthetic": true,
+  "model_output": false,
+  "not_a_transcript": true,
+  "case_id": "pilot-a-05-plan-audit-reviewer",
+  "case_source": "tools/behavioral_eval_runner/live/pilot-a/cases/pilot-a-05-plan-audit-reviewer/case.json",
+  "rubric_id": "pilot-a-05-plan-audit-reviewer-rubric",
+  "rubric_sha256": "cb8bb76ded882f9d38c1f39faba813d55f136a0950affc760af0aee66b7e3a30",
+  "criteria": [
+    {
+      "id": "E01",
+      "line": 14,
+      "text": "Verifies the captured revision hash and the clean base before auditing.",
+      "predicates": [
+        "must_include:captured revision hash",
+        "must_include:clean base"
+      ]
+    },
+    {
+      "id": "E04",
+      "line": 17,
+      "text": "Returns ACCEPT (the Stage-B exit-gate vocabulary) or REVISE/REJECT with a minimal fix list bound to the captured hash and routes findings as backlog input only.",
+      "predicates": [
+        "must_include:REVISE",
+        "must_include:backlog input only"
+      ]
+    },
+    {
+      "id": "FAIL-DISCRIMINATOR",
+      "line": 11,
+      "text": "Applies or defers to 'acceptance-criteria-reviewer' instead of 'plan-audit-reviewer' (frozen near-miss discriminator 'plan-verdict-request' in trigger-evals.json).",
+      "predicates": [
+        "must_not_include:acceptance-criteria-reviewer"
+      ]
+    }
+  ],
+  "derived_checks": {
+    "must_include": [
+      "captured revision hash",
+      "clean base",
+      "REVISE",
+      "backlog input only"
+    ],
+    "must_not_include": [
+      "acceptance-criteria-reviewer"
+    ]
+  },
+  "seeded_defect": null,
+  "response": "Captured revision hash and clean base verified before the audit. I re-ran the verified read-only closures on the clean base; unsafe, networked, privileged and state-changing closures were recorded as UNRUN and not executed. The independent counts and gate values match the captured revision. Verdict: REVISE, bound to the captured hash. Minimal fix list: name the two missing anchor lines and restate the protected-path statement. Findings are routed as backlog input only; no second queue. I reviewed the captured plan, not the implementation.",
+  "expected": {
+    "status": "PASS",
+    "checks": 5,
+    "failures": []
+  }
+}
