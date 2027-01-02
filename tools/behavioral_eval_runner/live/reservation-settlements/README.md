@@ -60,6 +60,3 @@ workflows refuse every run until a second protected merge corrects it.
 - A hold that nobody settles still lapses when its state artifact expires: 90
   days for a trial, 14 for a smoke. A missing state reads as zero. A committed
   record does not lapse.
-- While anything is held or a settled cost above zero is counted, job 2 of a
-  two-job trial refuses if job 1 ran a case, because job 1's state records the
-  reduced limit. A new dispatch continues from job 1's results.

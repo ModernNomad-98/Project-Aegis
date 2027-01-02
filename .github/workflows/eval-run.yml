@@ -3472,6 +3472,11 @@ jobs:
               state_dir / "allowance-state.json" if state_dir is not None else None
           )
           job1_ran = bool(job1_executed)
+          # Job 1 worked under a limit reduced by what earlier runs still hold.
+          incoming_outstanding = job1_state.get("incoming_outstanding_reservations_cents")
+          if type(incoming_outstanding) is not int or incoming_outstanding < 0:
+              refuse("job 1's manifest has no valid incoming_outstanding amount")
+          job1_ceiling = ceiling - incoming_outstanding
           if state_file is None or not state_file.is_file():
               if job1_ran:
                   refuse("job 1 ran cases but published no allowance state")
@@ -3479,7 +3484,7 @@ jobs:
                   "outstanding_reservations_cents": 0,
                   "ledger_spend_cents": 0,
                   "smoke_spend_cents": smoke_spend,
-                  "ceiling_cents": ceiling,
+                  "ceiling_cents": job1_ceiling,
               }
           else:
               try:
@@ -3493,8 +3498,8 @@ jobs:
                   "job 1 left an unsettled reserved exposure; job 2 may not spend "
                   "until it is resolved"
               )
-          if allowance.get("ceiling_cents") != ceiling:
-              refuse("job 1's allowance state ceiling is not the shared ceiling")
+          if allowance.get("ceiling_cents") != job1_ceiling:
+              refuse("job 1's allowance state ceiling is not the shared ceiling less the held amount")
           if (
               type(allowance.get("ledger_spend_cents")) is not int
               or type(allowance.get("smoke_spend_cents")) is not int
@@ -3512,11 +3517,7 @@ jobs:
               shutil.copyfile(path, target / "cases" / path.name)
           for path in ledger_files.values():
               shutil.copyfile(path, target / "ledgers" / path.name)
-          # Job 1 worked under a limit reduced by what earlier runs still hold.
           # Job 2 keeps that amount; job 1's own outstanding amount is added.
-          incoming_outstanding = job1_state.get("incoming_outstanding_reservations_cents")
-          if type(incoming_outstanding) is not int or incoming_outstanding < 0:
-              refuse("job 1's manifest has no valid incoming_outstanding amount")
           job1_state["incoming_outstanding_reservations_cents"] = (
               incoming_outstanding + allowance["outstanding_reservations_cents"]
           )

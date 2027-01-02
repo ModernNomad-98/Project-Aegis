@@ -11,19 +11,31 @@ ReservationHoldWorkflowTests runs four more pieces of the same workflow the
 same way: both settlement blocks, the resume check for an attempt with no
 readable ledger, and job 2's carry-over of the kept reservation. The
 reservation functions they call are the package's own; no dispatch is made.
+
+One test there runs two whole step programs instead of extracted statements:
+job 1's first step, to build the dispatch context, and job 2's verify step. A
+stand-in replaces `subprocess.run`, so no git, gh or other process starts.
 """
 
 from __future__ import annotations
 
 import ast
+import contextlib
+import hashlib
+import io
 import json
+import os
 import re
+import shutil
+import sys
 import tempfile
 import textwrap
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
+from unittest import mock
 
+from tools.behavioral_eval_runner.live.providers import JUDGE_PINS, SUBJECT_PINS
 from tools.behavioral_eval_runner.live.workflow_runtime import (
     cancel,
     load_state,
@@ -194,6 +206,182 @@ def _refuse(message):
     raise _Refused(message)
 
 
+def _step_program(marker):
+    """The whole Python program of the one workflow step that contains `marker`."""
+    found = [
+        block for block in BLOCK_RE.findall(WORKFLOW.read_text(encoding="utf-8"))
+        if marker in block
+    ]
+    if len(found) != 1:
+        raise AssertionError("expected exactly one workflow step with " + marker)
+    return textwrap.dedent(found[0])
+
+
+def _run_step(program, env, run):
+    """Run one whole step program in this process; return (exit code, output).
+
+    `run` replaces `subprocess.run`, so the step starts no process of its own.
+    """
+    printed = io.StringIO()
+    saved_path = list(sys.path)
+    try:
+        with mock.patch.dict(os.environ, env), \
+                mock.patch("subprocess.run", run), \
+                contextlib.redirect_stdout(printed), \
+                contextlib.redirect_stderr(printed):
+            try:
+                exec(compile(program, "<workflow step>", "exec"), {})
+            except SystemExit as stop:
+                return stop.code, printed.getvalue()
+    finally:
+        sys.path[:] = saved_path
+    return 0, printed.getvalue()
+
+
+def _offline(artifacts):
+    """A `subprocess.run` stand-in: job 1 succeeded; its artifacts are local folders."""
+    job1_text = WORKFLOW.read_text(encoding="utf-8").split("\n  eval-run-job-2:\n")[0]
+    job1 = {
+        "name": "eval-run-job-1", "status": "completed", "conclusion": "success",
+        "steps": [
+            {"name": name, "conclusion": "success"}
+            for name in re.findall(r"^      - name: (.+)$", job1_text, re.MULTILINE)
+        ],
+    }
+
+    def run(command, **_options):
+        if command[0] == "git" and "ls-files" in command:
+            return SimpleNamespace(returncode=0, stdout=b"", stderr=b"")
+        if command[:2] == ["gh", "api"]:
+            return SimpleNamespace(
+                returncode=0, stdout=json.dumps([{"jobs": [job1]}]), stderr="",
+            )
+        if command[:3] == ["gh", "run", "download"]:
+            source = artifacts / command[command.index("--name") + 1]
+            if not source.is_dir():
+                return SimpleNamespace(returncode=1, stdout="", stderr="")
+            shutil.copytree(
+                source, command[command.index("--dir") + 1], dirs_exist_ok=True,
+            )
+            return SimpleNamespace(returncode=0, stdout="", stderr="")
+        raise AssertionError("the step started an unexpected command: " + str(command[:3]))
+
+    return run
+
+
+def _working_limit(plan, state):
+    """A run step's working limit, from the workflow's own statement."""
+    found = [
+        node for tree in _workflow_trees() for node in tree.body
+        if isinstance(node, ast.Assign) and ast.unparse(node.targets[0]) == "CEILING"
+    ]
+    if len(found) != 2 or ast.dump(found[0]) != ast.dump(found[1]):
+        raise AssertionError("expected one CEILING statement, the same in both jobs")
+    return _run_nodes(found[:1], {"plan": plan, "state": state})["CEILING"]
+
+
+def _job2_verify(*, held, job1_ran, state_limit=None, left_outstanding=False):
+    """Run job 2's whole verify step on the records job 1 would publish.
+
+    The dispatch context comes from running job 1's first step whole. Job 1's
+    manifest and selection are built to pass the verify step's own checks. Its
+    state is written by the package's functions under the limit its run step
+    computes, unless `state_limit` is given. Returns (exit code, output, the
+    manifest job 2's run step would read, or None after a refusal).
+    """
+    live = "tools/behavioral_eval_runner/live/"
+    subject = SUBJECT_PINS["anthropic"]
+    with tempfile.TemporaryDirectory() as folder:
+        root = Path(folder)
+        artifacts = root / "artifacts"
+        context = artifacts / "ber-dispatch-context-job-1"
+        records = artifacts / "ber-resume-manifest-job-1"
+        for path in (context, records / "cases", records / "ledgers", root / "job2"):
+            path.mkdir(parents=True)
+        run = _offline(artifacts)
+        env = {
+            "GITHUB_WORKSPACE": str(REPO_ROOT), "GITHUB_SHA": "a" * 40,
+            "GITHUB_RUN_ID": "100", "GITHUB_RUN_ATTEMPT": "1", "REPOSITORY": "o/r",
+            "SUBJECT_MODEL": subject.model,
+            "JUDGE_MODEL": JUDGE_PINS[(subject.vendor, subject.model)].model,
+            "GATE_PATH": live + "gates/pilot-a-apr161.json",
+            "CASES_PATH": live + "pilot-a/cases",
+            "CONFIG_TEMPLATE_PATH": live + "config/pilot-a-trial-config.json",
+        }
+        code, output = _run_step(
+            _step_program("TEMPLATE_REVISION_PLACEHOLDER = "),
+            {**env, "RUNNER_TEMP": str(context)}, run,
+        )
+        if code != 0:
+            raise AssertionError("job 1's first step refused: " + output)
+        plan = json.loads((context / "ber-plan.json").read_text(encoding="utf-8"))
+        job1_ids = plan["case_ids"][:10]
+        ran = job1_ids if job1_ran else []
+        done = [] if job1_ran else job1_ids
+        cases = {}
+        for case_id in plan["case_ids"]:
+            cases[case_id] = {"status": "PENDING"}
+            if case_id in job1_ids:
+                result = json.dumps({"case_id": case_id}).encode("utf-8")
+                (records / "cases" / (case_id + ".json")).write_bytes(result)
+                cases[case_id] = {
+                    "status": "COMPLETED",
+                    "result_sha256": hashlib.sha256(result).hexdigest(),
+                }
+        (records / "ledgers" / "job-1.json").write_text(
+            json.dumps({"spent_cents": 400}), encoding="utf-8",
+        )
+        selection = {
+            "schema": "ber-job-case-selection/1.0.0", "job_index": 1,
+            "final_job": False, "fixed_selected_case_ids": job1_ids,
+            "full_case_count": 20, "full_planned_calls": 80,
+            "job_planned_calls_capacity": 40, "per_call_timeout_seconds": 300,
+            "dispatch_sha": plan["dispatch_sha"],
+            "dataset_sha256": plan["dataset_sha256"],
+            "unexecuted_case_ids": ran, "already_completed_case_ids": done,
+        }
+        manifest = {
+            "schema": "ber-resume-manifest/1.2.0", "plan": plan, "cases": cases,
+            "failures": [], "smoke_spend": {}, "totals": {"spent_cents": 400},
+            "job_layouts": [{
+                **selection, "executed_case_ids": ran, "skipped_case_ids": done,
+                "job_missing_case_ids": [],
+            }],
+            "last_dispatch": {
+                "job_index": 1, "final_job": False,
+                "ran_in_this_dispatch": ran, "skipped_as_complete": done,
+            },
+        }
+        if held is not _MISSING:
+            manifest["incoming_outstanding_reservations_cents"] = held
+        (records / "manifest.json").write_text(json.dumps(manifest), encoding="utf-8")
+        (records / "job-selection-job-1.json").write_text(
+            json.dumps(selection), encoding="utf-8",
+        )
+        if job1_ran:
+            state_path = (
+                artifacts / "ber-shared-allowance-state-job-1" / "allowance-state.json"
+            )
+            state_path.parent.mkdir()
+            if state_limit is None:
+                state_limit = _working_limit(plan, manifest)
+            reserve(
+                state_path, allowance_id="a", workflow_run_id="100",
+                identity="ber-100-case-a1", amount_cents=state_limit - 400,
+                ledger_spend_cents=0, smoke_spend_cents=0, ceiling_cents=state_limit,
+            )
+            if not left_outstanding:
+                true_up(state_path, spent_cents=400)
+        code, output = _run_step(
+            _step_program("JOB2 VERIFY REFUSED"),
+            {**env, "RUNNER_TEMP": str(root / "job2")}, run,
+        )
+        if code != 0:
+            return code, output, None
+        merged = root / "job2" / "ber-manifest" / "manifest.json"
+        return code, output, json.loads(merged.read_text(encoding="utf-8"))
+
+
 class ReservationHoldWorkflowTests(unittest.TestCase):
     def _settle(self, block, *, status, returncode, ledger=None):
         with tempfile.TemporaryDirectory() as folder:
@@ -314,6 +502,7 @@ class ReservationHoldWorkflowTests(unittest.TestCase):
             _run_nodes(carry, {
                 "job1_state": job1_state,
                 "allowance": {"outstanding_reservations_cents": 0},
+                "ceiling": 12_000,
                 "refuse": _refuse,
             })
             return job1_state[key]
@@ -323,3 +512,34 @@ class ReservationHoldWorkflowTests(unittest.TestCase):
         for bad in ({}, {key: None}, {key: -1}, {key: True}, {key: 1.5}, {key: "5"}):
             with self.subTest(bad=bad), self.assertRaises(_Refused):
                 job2(dict(bad))
+
+    def test_job2_verify_step_accepts_job1_reduced_limit_and_keeps_hold(self):
+        key = "incoming_outstanding_reservations_cents"
+        for held in (0, 37, 2_982):
+            for job1_ran in (True, False):
+                with self.subTest(held=held, job1_ran=job1_ran):
+                    code, output, merged = _job2_verify(held=held, job1_ran=job1_ran)
+                    self.assertEqual(code, 0, output)
+                    self.assertEqual(merged[key], held)
+                    # Job 2 works under the same reduced limit as job 1.
+                    self.assertEqual(
+                        _working_limit(merged["plan"], merged), 12_000 - held,
+                    )
+        for label, records, reason in (
+            ("no amount", {"held": _MISSING, "job1_ran": True},
+             "no valid incoming_outstanding amount"),
+            ("a negative amount", {"held": -1, "job1_ran": False},
+             "no valid incoming_outstanding amount"),
+            ("a state under the full limit while 37 is held",
+             {"held": 37, "job1_ran": True, "state_limit": 12_000},
+             "allowance state ceiling"),
+            ("job 1 left its own reservation outstanding",
+             {"held": 37, "job1_ran": True, "left_outstanding": True},
+             "unsettled reserved exposure"),
+        ):
+            with self.subTest(label):
+                code, output, merged = _job2_verify(**records)
+                self.assertEqual(code, 1, output)
+                self.assertIn("JOB2 VERIFY REFUSED", output)
+                self.assertIn(reason, output)
+                self.assertIsNone(merged)
