@@ -7,7 +7,7 @@ record-guard behaviour and records one Windows host's native execution. It is
 execution evidence only: it is **not** a review disposition, **not** acceptance,
 **not** E1/E1.5 closure, and **not** an uninstall, downgrade, arbitrary-version,
 second-host, macOS, Linux, hosted, real-consumer or all-or-nothing claim. Every
-cell that was not executed is named UNRUN in section 8.
+cell that was not executed is named UNRUN in section 8. **Now historical: see section 10.**
 
 The historical record
 [local-starter-transition-v1-to-v2.md](local-starter-transition-v1-to-v2.md) is
@@ -45,8 +45,8 @@ section 7.1 27,748 / `907dc863...`; section 7.3 2,074 / `9d4ae8e8...`; pin
 `ffb040c7` / tree `88a5aee4`; constants `fcff1124...` / 41 / 5,420), and
 the runner fails closed if those constants differ. No re-freeze was triggered.
 
-Paths under `_A/` are the local evidence workspace and are not committed; every
-retained file's bytes and sha256 are recorded here.
+Paths under `_A/` are the local evidence workspace and are not committed. The files these
+results rely on are listed here with bytes and sha256; other retained files are not listed.
 
 ## 2. Assembled starting fixture (disclosed)
 
@@ -184,3 +184,32 @@ One Windows host, point-in-time, at
 `701ebc7c3cee83058afb437ad911bc9f2ca8d8cb`. Any later change to the page, the
 P2/7.1/7.3 blocks, the installer, the pin or the record guard voids these cells and
 requires re-measurement and re-execution of the affected cases.
+
+The four notes below were added on 2027-01-02 by Claude Opus 5.6.
+
+**Scope.** The starter package is now 57 files (main `825f26fc`), and section 7.3
+of its page is marked Historical. These results are historical and show no
+upgrade to the current package.
+
+**Host.** The executor's own record of this run and of the first link-refusal run
+(`E14-E15-EXECUTION-EVIDENCE-2026-11-11.md`, 12,988 B, sha256
+`7b976b09a523a5ceeeeb975add5be3517b1705a2197b600668df3136d118d4e7`, section 3; listed
+in the [programme index](../../roadmaps/consumer-readiness-programme/registers/PROGRAMME-INDEX-2026-11-10.md))
+reports one Windows host: Windows 11 Business 10.0.26200, PowerShell 7.6.6, Git
+2.55.0.windows.5 and Python 3.14.7. That is the executor's report. This run's C1
+install record (`404aa815...`, section 4) confirms the PowerShell and Git versions.
+This run's raw files do not confirm the Windows or Python version, and no machine
+identifier was found in them.
+
+**Earlier kill attempts.** A retained helper script (`k1_supplement.py`, 7,227 B,
+sha256 `35eb41dd8765b0724115df7b3cee91fee30b8d799602f8ae1d2d263d64815b85`) says an
+earlier run stopped at 39 of 41 files on every K1 attempt, one file short of the
+intended 40. That run's output was not found, so its number of attempts and its
+other results are unknown. File times show that the results in section 4 were
+written after the runner's last edit; in them, K1 and K1b each reached 40 files on
+the first attempt.
+
+**Review.** An independent review on 2027-01-02 (issue #1444, comment 8310808729)
+returned REVISE and asked for these corrections. "Not performed" in sections 6, 8
+and 9 describes this record before that review. No accepting evidence review
+exists, and the disposition stays UNVERIFIED while T6 is undefined.
