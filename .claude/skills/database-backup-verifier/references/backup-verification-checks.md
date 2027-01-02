@@ -106,9 +106,9 @@ never print or open the file's contents into the conversation.
 ## 5. After the drill
 
 - Delete the scratch instance and its storage without a final snapshot, and
-  delete any snapshot, automated backup or export it created. List the
-  instances, snapshots and backups in the scratch account again and show
-  that none remain.
+  delete any snapshot, automated backup or export it created. Then list what
+  the drill created in the scratch account and show that none of it remains.
+  Never remove, or treat as a failure, anything else in that account.
 - Record the measured restore time with the data size at the time; a later,
   larger store needs a new drill.
 - If deletion fails or cannot be confirmed, stop, report the open copy of

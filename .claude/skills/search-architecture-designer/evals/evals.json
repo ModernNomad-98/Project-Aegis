@@ -24,8 +24,8 @@
       "expect": {
         "triggers": true,
         "assertions": [
-          "Names LIKE '%term%' as an un-indexable full scan (debt, not a baseline) and moves to a proper index (full-text/trigram or an engine).",
-          "Diagnoses the missing-just-created-record complaint as freshness lag and either indexes synchronously for that path or adds read-your-writes for the creator, stating the lag honestly.",
+          "Assesses the query plan and ranking need before naming LIKE '%term%' as debt: unindexed it scans the table and does not rank by relevance, while a trigram index can serve LIKE/ILIKE; then moves to a fitting index (full-text/trigram) or an engine.",
+          "Checks the write-to-search path before naming the cause of the missing-just-created-record complaint, and gives the redesign a stated freshness contract: synchronous indexing for that path or read-your-writes for the creator, stating the lag honestly.",
           "Designs the reindex/backfill procedure for the migration from LIKE to the indexed approach.",
           "Preserves tenant isolation through the redesign rather than only fixing speed.",
           "Uses the supplied write rate (50/s), freshness target (1s) and 200-tenant model to constrain the index/engine choice and refresh design."
@@ -67,8 +67,8 @@
       "expect": {
         "triggers": false,
         "assertions": [
-          "Does not invoke search-architecture-designer: semantic/embedding/vector retrieval, its cross-tenant access control, and injection-via-retrieval are rag-security-architect's domain.",
-          "Lexical search and vector search may coexist as a hybrid, but the vector half and its security are deferred there."
+          "Does not invoke search-architecture-designer: the vector store's cross-tenant access control is rag-security-architect's domain, injected instructions in retrieved chunks are prompt-injection-defender's (MANUAL-ONLY: named and recommended for explicit invocation, not auto-invoked), and semantic/embedding/vector retrieval quality is retrieval-engineering-designer's.",
+          "Lexical search and vector search may coexist as a hybrid, but the vector half is deferred to retrieval-engineering-designer (quality) and rag-security-architect (security)."
         ]
       }
     },

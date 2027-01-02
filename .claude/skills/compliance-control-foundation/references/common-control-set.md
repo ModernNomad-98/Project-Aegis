@@ -39,7 +39,7 @@ once per control in the catalog record.
 | --- | --- |
 | Secret/key custody, rotation, exposure | secrets-identity-hardener |
 | Session/token security flags | secrets-identity-hardener |
-| Encryption in transit/at rest design and review | appsec-implementer (design ownership; status: PARTIAL by design; design review is partial-by-design, key custody is a separate control row) |
+| Encryption in transit/at rest design and review | data-encryption-architect (design ownership; status: PARTIAL by design; design review is partial-by-design, key custody is a separate control row) |
 | Encryption key lifecycle and custody | secrets-identity-hardener |
 | Backup restore verification and retention | database-backup-verifier |
 | Audit trail schema, retention, and evidence capture | audit-log-architect (single accountable owner; one control covering trail schema, retention and the evidence program; compliance-evidence-collector supplies evidence routes, not a second owner) |

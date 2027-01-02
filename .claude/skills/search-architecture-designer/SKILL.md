@@ -1,6 +1,6 @@
 ---
 name: search-architecture-designer
-description: Design search/discovery for a multi-tenant SaaS — in-database full-text (tsvector / trigram) vs a dedicated search engine chosen by scale and relevance need; the indexing pipeline and its freshness lag; relevance/ranking; the per-tenant search-isolation boundary (every query AND every index scoped so results never cross tenants — the search leak); and the faceting/pagination seam. Produces the engine decision, indexing + freshness plan, ranking model, and the tenant-isolation contract. Use when adding search, autocomplete, or discovery, when search is slow, stale, or irrelevant, or when search results must be tenant-isolated. Do NOT use for AI/semantic vector retrieval and its security (rag-security-architect), the base data-store tenancy model (multi-tenant-data-architect), or cursor/pagination mechanics (pagination-cursor-designer) — this designs keyword/faceted search and defers those.
+description: Design search/discovery for a multi-tenant SaaS — in-database full-text (tsvector / trigram) vs a dedicated search engine chosen by scale and relevance need; the indexing pipeline and its freshness lag; relevance/ranking; the per-tenant search-isolation boundary (every query AND every index scoped so results never cross tenants — the search leak); and the faceting/pagination seam. Produces the engine decision, indexing + freshness plan, ranking model, and the tenant-isolation contract. Use when adding search, autocomplete, or discovery, when search is slow, stale, or irrelevant, or when search results must be tenant-isolated. Do NOT use for AI/semantic vector retrieval quality (retrieval-engineering-designer) or its security (rag-security-architect), the base data-store tenancy model (multi-tenant-data-architect), or cursor/pagination mechanics (pagination-cursor-designer) — this designs keyword/faceted search and defers those.
 ---
 
 # Search Architecture Designer
@@ -23,8 +23,9 @@ load-bearing part for multi-tenant — the search-isolation boundary that
 scopes every query AND every index so a result can never cross tenants. The
 deliverable is the engine decision with its tradeoffs, an indexing + freshness
 plan, a ranking model, and an explicit tenant-isolation contract. Semantic /
-vector retrieval and its security belong to `rag-security-architect`; this
-skill owns keyword and faceted search.
+vector retrieval quality belongs to `retrieval-engineering-designer` and its
+security to `rag-security-architect`; this skill owns keyword and faceted
+search.
 
 ## Use When
 
@@ -38,9 +39,12 @@ skill owns keyword and faceted search.
   `pg_trgm`) and a dedicated search engine, and the tradeoffs need laying out.
 - Use when: designing faceting/filtering and how it hands off to pagination.
 - Do NOT use when: the retrieval is SEMANTIC / vector / embedding-based for
-  an AI feature (RAG) — the store, its access control, and injection/leak
-  risks are `rag-security-architect`; this skill designs lexical search, and
-  the two may coexist (hybrid) with the vector half deferred there.
+  an AI feature (RAG) — retrieval quality (chunking, embeddings, fusion,
+  reranking) is `retrieval-engineering-designer`; the store, its access
+  control, and leak risks are `rag-security-architect`; injected
+  instructions in retrieved content are `prompt-injection-defender`
+  *(manual-only)*; this skill designs lexical search, and lexical and vector
+  search may coexist (hybrid) with the vector half deferred to those owners.
 - Do NOT use when: the subject is the base data-store tenancy model — how
   `tenant_id` scopes the primary tables, pooled vs siloed storage — that is
   `multi-tenant-data-architect`; this skill consumes that model and extends
@@ -147,7 +151,8 @@ Ranking:        <signals, boosts, tie-break, evaluation method, stable sort>
 Faceting + pagination: <facets/counts; stable sort/tiebreak → pagination-cursor-designer>
 Operations:     <index growth, reindex cost, freshness/error monitoring,
   engine-down degrade behavior>
-Boundaries:     vector/semantic retrieval → rag-security-architect;
+Boundaries:     vector/semantic retrieval → retrieval-engineering-designer (quality),
+  rag-security-architect (security);
   base tenancy model → multi-tenant-data-architect; pagination → pagination-cursor-designer
 Open questions / risks: <each with risk-if-wrong / who answers>
 ```
@@ -171,8 +176,9 @@ Open questions / risks: <each with risk-if-wrong / who answers>
       stable key is stated.
 - [ ] Engine-down behavior is defined and never silently returns empty as if
       "no results."
-- [ ] Vector/semantic retrieval is deferred to `rag-security-architect`; the
-      base tenancy model is consumed, not redesigned.
+- [ ] Vector/semantic retrieval is deferred to `retrieval-engineering-designer`
+      (quality) and `rag-security-architect` (security); the base tenancy
+      model is consumed, not redesigned.
 
 ## Gotchas
 
@@ -207,8 +213,10 @@ Open questions / risks: <each with risk-if-wrong / who answers>
   isolation; search isolation must extend the data model, not invent a
   weaker one.
 - The requirement is actually semantic/vector retrieval for an AI feature →
-  route the vector store, its access control, and injection/leak risks to
-  `rag-security-architect`; design only the lexical half here (or the hybrid
+  route retrieval quality to `retrieval-engineering-designer`, the vector
+  store, its access control, and leak risks to `rag-security-architect`, and
+  injected instructions in retrieved content to `prompt-injection-defender`
+  *(manual-only)*; design only the lexical half here (or the hybrid
   boundary).
 - A hard sub-second freshness requirement conflicts with the chosen async
   pipeline at the required scale → present the tradeoff (synchronous indexing
