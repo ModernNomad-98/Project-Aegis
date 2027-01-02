@@ -477,7 +477,25 @@ class ReplayAndSnapshotRegressionTests(unittest.TestCase):
                     self.assertEqual(len(meter.calls), 1)
                     spent = meter.spent_cents()
                     self.assertFalse(meter.halted)
-                    self.assertFalse(os.path.exists(snapshot))
+                    # The failed accounting snapshot must leave the durable
+                    # pre-dispatch outstanding reservation intact and must not
+                    # persist the accounted call that is only in memory.
+                    with open(snapshot, encoding="utf-8") as handle_in:
+                        outstanding_ledger = json.load(handle_in)
+                    self.assertEqual(outstanding_ledger["calls"], [])
+                    self.assertEqual(outstanding_ledger["call_count"], 0)
+                    self.assertEqual(outstanding_ledger["spent_cents"], 0)
+                    self.assertEqual(
+                        len(outstanding_ledger["outstanding_reservations"]), 1
+                    )
+                    outstanding = outstanding_ledger["outstanding_reservations"][0]
+                    self.assertEqual(
+                        outstanding["reservation_id"], handle.reservation_id
+                    )
+                    self.assertEqual(outstanding["call_ref"], handle.call_ref)
+                    self.assertEqual(
+                        outstanding["reserved_cents"], handle.reserved_cents
+                    )
                     replay = getattr(meter, method)(handle, **kwargs)
                     self.assertEqual(meter.attempts, 1)
                     self.assertEqual(len(meter.calls), 1)
@@ -489,6 +507,7 @@ class ReplayAndSnapshotRegressionTests(unittest.TestCase):
                     self.assertEqual(ledger["call_count"], 1)
                     self.assertEqual(ledger["spent_cents"], spent)
                     self.assertEqual(ledger["calls"], [replay])
+                    self.assertEqual(ledger["outstanding_reservations"], [])
                     self.assertIsNone(ledger["halt"])
 
 

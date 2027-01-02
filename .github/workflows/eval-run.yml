@@ -1064,8 +1064,11 @@ jobs:
               directory.mkdir(parents=True, exist_ok=True)
           sys.path.insert(0, str(WORKSPACE))
           from tools.behavioral_eval_runner.live.workflow_runtime import (  # noqa: E402
+              TRIAL_JOB2_NAME,
               collect_latest_allowance_state,
               collect_smoke_proof_spends,
+              load_settlement_records,
+              paid_step_may_have_started,
               registered_resume_manifest_smoke_spend,
           )
           from tools.behavioral_eval_runner.live.cumulative import (  # noqa: E402
@@ -1296,52 +1299,27 @@ jobs:
                           if published_artifact is None or artifact_name == ARTIFACT_NAME:
                               published_artifact = artifact_name
                           published = True
-              if not published:
-                  # "Published nothing" is legitimate only when the case step never
-                  # executed (preflight-only, or a refusal before it). A run whose
-                  # case step executed must have published a manifest; if it did
-                  # not, its spend cannot be proven and the dispatch is refused.
-                  jobs = gh(
-                      "api", "--paginate", "--slurp",
-                      "repos/" + repository + "/actions/runs/" + run_id
-                      + "/jobs?per_page=100",
-                  )
-                  if jobs is None:
-                      refuse("the job listing for run " + run_id + " could not be executed")
-                  if jobs.returncode != 0:
-                      print((jobs.stderr or "").strip(), flush=True)
-                      refuse("the job listing for run " + run_id + " failed")
+              # "Published nothing" is legitimate only when the case step never
+              # executed (preflight-only, or a refusal before it), and job 1's
+              # manifest speaks for the whole run only when job 2's never did. A
+              # run whose case step executed must have published a manifest; if it
+              # did not, its spend cannot be proven and the dispatch is refused.
+              if published_artifact != ARTIFACT_NAME:
                   try:
-                      job_pages = json.loads(jobs.stdout or "[]")
-                  except ValueError:
-                      refuse("the job listing for run " + run_id + " was not JSON")
-                  if not isinstance(job_pages, list):
-                      refuse("the job listing for run " + run_id + " was not a page list")
-                  executed = False
-                  for page in job_pages:
-                      if not isinstance(page, dict):
-                          refuse("a job listing page for run " + run_id + " was not an object")
-                      page_jobs = page.get("jobs")
-                      if not isinstance(page_jobs, list):
-                          refuse("a job listing page for run " + run_id + " has no jobs list")
-                      for job in page_jobs:
-                          if not isinstance(job, dict):
-                              continue
-                          for job_step in job.get("steps") or []:
-                              if not isinstance(job_step, dict):
-                                  continue
-                              step_name = job_step.get("name")
-                              if (
-                                  isinstance(step_name, str)
-                                  and step_name.startswith("Run the remaining cases")
-                                  and job_step.get("conclusion") != "skipped"
-                              ):
-                                  executed = True
-                  if executed:
-                      refuse(
-                          "run " + run_id + " executed the case step but published no "
-                          "resume artifact; its spend cannot be proven"
+                      may_have_spent = paid_step_may_have_started(
+                          lambda args: gh(*args), repository, run,
+                          TRIAL_JOB2_NAME if published else None,
                       )
+                  except ValueError as exc:
+                      refuse("run " + run_id + ": " + str(exc))
+                  if may_have_spent:
+                      refuse(
+                          "run " + run_id + " may have executed the case step "
+                          + ("of job 2 but published only job 1's" if published
+                             else "but published no")
+                          + " resume artifact; its spend cannot be proven"
+                      )
+              if not published:
                   without_artifact.append(run_id)
                   continue
               download = gh(
@@ -1508,6 +1486,14 @@ jobs:
                           "halt_reason_code": record.get("halt_reason_code"),
                           "error_present": record.get("error_present"),
                           "preflight_status": record.get("preflight_status"),
+                          # Why the attempt's spend is unknown, and the run whose
+                          # settlement record can close it.
+                          "settlement_status": record.get("settlement_status"),
+                          "settlement_reason": record.get("settlement_reason"),
+                          "observed_ledger_spent_cents": integer(
+                              record.get("observed_ledger_spent_cents")
+                          ),
+                          "settlement_run_id": record.get("settlement_run_id"),
                       }
                   if entry.get("status") != "COMPLETED":
                       continue
@@ -1553,7 +1539,12 @@ jobs:
 
           # An attempt that reached live-run but left no readable ledger has
           # unknown spend. Re-running it could spend twice, so a resume refuses
-          # until an owner intervenes.
+          # until a committed, owner-attested settlement record names the run
+          # that left it. An attempt with no recorded run id stays refused.
+          try:
+              settlement_records = load_settlement_records()
+          except ValueError as exc:
+              refuse("the committed settlement records are invalid: " + str(exc))
           for case_id, attempts in merged.items():
               for attempt, payload in attempts.items():
                   if (
@@ -1561,6 +1552,11 @@ jobs:
                       and payload.get("status") == "LEDGER_INVALID"
                       and payload.get("spent_cents") is None
                   ):
+                      settlement = settlement_records.get(
+                          str(payload.get("settlement_run_id"))
+                      )
+                      if settlement and settlement["status"] == "ATTESTED":
+                          continue
                       refuse(
                           "case " + str(case_id) + " attempt " + str(attempt)
                           + " reached live-run with no readable ledger; spend is "
@@ -2514,11 +2510,120 @@ jobs:
                   write_state()
                   enforce_ceiling()
                   break
+              # Settlement is decided only after the terminal result/returncode
+              # classification. A true-up requires a recognized terminal run
+              # (COMPLETED/exit 0 or HALTED/exit 3), a readable valid cost ledger,
+              # and a recorded settlement state with no unresolved in-flight
+              # reservation. Anything else keeps the reservation outstanding.
               try:
-                  settled = ledger_spent(ledger_path)
-                  true_up_spend(reservation_state_path, spent_cents=settled if settled is not None else 0)
+                  settlement_result = json.loads(completed.stdout)
               except ValueError:
-                  cancel_reservation(reservation_state_path)
+                  settlement_result = None
+              settlement_status = (
+                  settlement_result.get("status")
+                  if isinstance(settlement_result, dict)
+                  else None
+              )
+              terminal_run = (
+                  (completed.returncode == 0 and settlement_status == "COMPLETED")
+                  or (completed.returncode == 3 and settlement_status == "HALTED")
+              )
+              settlement_refused = False
+              observed_ledger_cents = None
+              settlement_reason = None
+              ledger_missing = not ledger_path.exists()
+              if ledger_missing:
+                  settlement_reason = "cost ledger is missing"
+              else:
+                  try:
+                      settlement_ledger = json.loads(
+                          ledger_path.read_text(encoding="utf-8")
+                      )
+                  except (OSError, ValueError):
+                      settlement_reason = "cost ledger is unreadable"
+                  else:
+                      if not isinstance(settlement_ledger, dict):
+                          settlement_reason = "cost ledger is not a JSON object"
+                      else:
+                          observed = settlement_ledger.get("spent_cents")
+                          outstanding = settlement_ledger.get(
+                              "outstanding_reservations"
+                          )
+                          if type(observed) is not int or observed < 0:
+                              settlement_reason = (
+                                  "cost ledger has no non-negative integer "
+                                  "spent_cents"
+                              )
+                          elif "outstanding_reservations" not in settlement_ledger:
+                              settlement_reason = (
+                                  "cost ledger has no outstanding_reservations "
+                                  "settlement record"
+                              )
+                          elif not isinstance(outstanding, list):
+                              settlement_reason = (
+                                  "cost ledger outstanding_reservations is not a list"
+                              )
+                          elif outstanding:
+                              observed_ledger_cents = observed
+                              settlement_reason = (
+                                  "cost ledger has unresolved in-flight "
+                                  "reservation(s)"
+                              )
+                          else:
+                              observed_ledger_cents = observed
+              if terminal_run and settlement_reason is None:
+                  try:
+                      true_up_spend(
+                          reservation_state_path, spent_cents=observed_ledger_cents
+                      )
+                  except ValueError:
+                      cancel_reservation(reservation_state_path)
+              elif terminal_run:
+                  try:
+                      cancel_reservation(reservation_state_path)
+                  except ValueError:
+                      pass
+                  # The package writes its ledger before it reports COMPLETED, so
+                  # a completed run with no ledger file is LEDGER_INVALID: a
+                  # resume refuses it until a settlement record names this run.
+                  unsettled_status = (
+                      "LEDGER_INVALID"
+                      if ledger_missing and settlement_status == "COMPLETED"
+                      else "ATTEMPT_UNKNOWN"
+                  )
+                  record["status"] = unsettled_status
+                  record["settlement_status"] = "ATTEMPT_UNKNOWN"
+                  record["settlement_run_id"] = plan.get("run_id")
+                  record["spent_cents"] = None
+                  if observed_ledger_cents is not None:
+                      record["observed_ledger_spent_cents"] = observed_ledger_cents
+                  record["settlement_reason"] = settlement_reason
+                  record["finished_at"] = utc_now()
+                  entry["status"] = unsettled_status
+                  failures.append(
+                      f"{case_id}: terminal live-run has no recorded settlement; "
+                      f"the reservation remains outstanding: {settlement_reason}"
+                  )
+                  write_state()
+                  break
+              else:
+                  try:
+                      cancel_reservation(reservation_state_path)
+                  except ValueError:
+                      pass
+                  settlement_refused = True
+                  record["settlement_status"] = "ATTEMPT_UNKNOWN"
+                  record["spent_cents"] = None
+                  if observed_ledger_cents is not None:
+                      record["observed_ledger_spent_cents"] = observed_ledger_cents
+                  record["settlement_reason"] = (
+                      settlement_reason or "live-run result is not terminal"
+                  )
+                  failures.append(
+                      f"{case_id}: non-terminal live-run has no recorded settlement; "
+                      f"the reservation remains outstanding: "
+                      f"{record['settlement_reason']}"
+                  )
               result_path = CASES_DIR / (case_id + ".json")
 
 
@@ -2556,7 +2661,9 @@ jobs:
                       result_path.read_bytes()
                   ).hexdigest()
                   record["status"] = "RESULT_INVALID"
-                  record["spent_cents"] = ledger_spent(ledger_path)
+                  record["spent_cents"] = (
+                      None if settlement_refused else ledger_spent(ledger_path)
+                  )
                   entry["status"] = "RESULT_INVALID"
                   write_state()
                   enforce_ceiling()
@@ -2591,7 +2698,9 @@ jobs:
               record["result_sha256"] = hashlib.sha256(
                   result_path.read_bytes()
               ).hexdigest()
-              record["spent_cents"] = ledger_spent(ledger_path)
+              record["spent_cents"] = (
+                  None if settlement_refused else ledger_spent(ledger_path)
+              )
               record["dispatched_calls"] = result.get("dispatched_calls")
               record["finished_at"] = utc_now()
               if completed.returncode != 0 and result.get("status") == "COMPLETED":
@@ -2812,7 +2921,9 @@ jobs:
         with:
           name: ber-shared-allowance-state-job-1
           path: ${{ runner.temp }}/ber-reservation-state/
-          retention-days: 14
+          # Must equal the resume manifest's retention: a kept reservation has to
+          # be readable for as long as its run can be resumed.
+          retention-days: 90
           if-no-files-found: warn
 
       - name: Preflight-only stop ($0, no provider call, no key mapped)
@@ -3338,6 +3449,11 @@ jobs:
               state_dir / "allowance-state.json" if state_dir is not None else None
           )
           job1_ran = bool(job1_executed)
+          # Job 1 worked under a limit reduced by what earlier runs still hold.
+          incoming_outstanding = job1_state.get("incoming_outstanding_reservations_cents")
+          if type(incoming_outstanding) is not int or incoming_outstanding < 0:
+              refuse("job 1's manifest has no valid incoming_outstanding amount")
+          job1_ceiling = ceiling - incoming_outstanding
           if state_file is None or not state_file.is_file():
               if job1_ran:
                   refuse("job 1 ran cases but published no allowance state")
@@ -3345,7 +3461,7 @@ jobs:
                   "outstanding_reservations_cents": 0,
                   "ledger_spend_cents": 0,
                   "smoke_spend_cents": smoke_spend,
-                  "ceiling_cents": ceiling,
+                  "ceiling_cents": job1_ceiling,
               }
           else:
               try:
@@ -3359,8 +3475,8 @@ jobs:
                   "job 1 left an unsettled reserved exposure; job 2 may not spend "
                   "until it is resolved"
               )
-          if allowance.get("ceiling_cents") != ceiling:
-              refuse("job 1's allowance state ceiling is not the shared ceiling")
+          if allowance.get("ceiling_cents") != job1_ceiling:
+              refuse("job 1's allowance state ceiling is not the shared ceiling less the held amount")
           if (
               type(allowance.get("ledger_spend_cents")) is not int
               or type(allowance.get("smoke_spend_cents")) is not int
@@ -3378,8 +3494,9 @@ jobs:
               shutil.copyfile(path, target / "cases" / path.name)
           for path in ledger_files.values():
               shutil.copyfile(path, target / "ledgers" / path.name)
+          # Job 2 keeps that amount; job 1's own outstanding amount is added.
           job1_state["incoming_outstanding_reservations_cents"] = (
-              allowance.get("outstanding_reservations_cents")
+              incoming_outstanding + allowance["outstanding_reservations_cents"]
           )
           job1_state["restored_from"] = job1_state.get("restored_from")
           (target / "manifest.json").write_text(
@@ -4151,11 +4268,120 @@ jobs:
                   write_state()
                   enforce_ceiling()
                   break
+              # Settlement is decided only after the terminal result/returncode
+              # classification. A true-up requires a recognized terminal run
+              # (COMPLETED/exit 0 or HALTED/exit 3), a readable valid cost ledger,
+              # and a recorded settlement state with no unresolved in-flight
+              # reservation. Anything else keeps the reservation outstanding.
               try:
-                  settled = ledger_spent(ledger_path)
-                  true_up_spend(reservation_state_path, spent_cents=settled if settled is not None else 0)
+                  settlement_result = json.loads(completed.stdout)
               except ValueError:
-                  cancel_reservation(reservation_state_path)
+                  settlement_result = None
+              settlement_status = (
+                  settlement_result.get("status")
+                  if isinstance(settlement_result, dict)
+                  else None
+              )
+              terminal_run = (
+                  (completed.returncode == 0 and settlement_status == "COMPLETED")
+                  or (completed.returncode == 3 and settlement_status == "HALTED")
+              )
+              settlement_refused = False
+              observed_ledger_cents = None
+              settlement_reason = None
+              ledger_missing = not ledger_path.exists()
+              if ledger_missing:
+                  settlement_reason = "cost ledger is missing"
+              else:
+                  try:
+                      settlement_ledger = json.loads(
+                          ledger_path.read_text(encoding="utf-8")
+                      )
+                  except (OSError, ValueError):
+                      settlement_reason = "cost ledger is unreadable"
+                  else:
+                      if not isinstance(settlement_ledger, dict):
+                          settlement_reason = "cost ledger is not a JSON object"
+                      else:
+                          observed = settlement_ledger.get("spent_cents")
+                          outstanding = settlement_ledger.get(
+                              "outstanding_reservations"
+                          )
+                          if type(observed) is not int or observed < 0:
+                              settlement_reason = (
+                                  "cost ledger has no non-negative integer "
+                                  "spent_cents"
+                              )
+                          elif "outstanding_reservations" not in settlement_ledger:
+                              settlement_reason = (
+                                  "cost ledger has no outstanding_reservations "
+                                  "settlement record"
+                              )
+                          elif not isinstance(outstanding, list):
+                              settlement_reason = (
+                                  "cost ledger outstanding_reservations is not a list"
+                              )
+                          elif outstanding:
+                              observed_ledger_cents = observed
+                              settlement_reason = (
+                                  "cost ledger has unresolved in-flight "
+                                  "reservation(s)"
+                              )
+                          else:
+                              observed_ledger_cents = observed
+              if terminal_run and settlement_reason is None:
+                  try:
+                      true_up_spend(
+                          reservation_state_path, spent_cents=observed_ledger_cents
+                      )
+                  except ValueError:
+                      cancel_reservation(reservation_state_path)
+              elif terminal_run:
+                  try:
+                      cancel_reservation(reservation_state_path)
+                  except ValueError:
+                      pass
+                  # The package writes its ledger before it reports COMPLETED, so
+                  # a completed run with no ledger file is LEDGER_INVALID: a
+                  # resume refuses it until a settlement record names this run.
+                  unsettled_status = (
+                      "LEDGER_INVALID"
+                      if ledger_missing and settlement_status == "COMPLETED"
+                      else "ATTEMPT_UNKNOWN"
+                  )
+                  record["status"] = unsettled_status
+                  record["settlement_status"] = "ATTEMPT_UNKNOWN"
+                  record["settlement_run_id"] = plan.get("run_id")
+                  record["spent_cents"] = None
+                  if observed_ledger_cents is not None:
+                      record["observed_ledger_spent_cents"] = observed_ledger_cents
+                  record["settlement_reason"] = settlement_reason
+                  record["finished_at"] = utc_now()
+                  entry["status"] = unsettled_status
+                  failures.append(
+                      f"{case_id}: terminal live-run has no recorded settlement; "
+                      f"the reservation remains outstanding: {settlement_reason}"
+                  )
+                  write_state()
+                  break
+              else:
+                  try:
+                      cancel_reservation(reservation_state_path)
+                  except ValueError:
+                      pass
+                  settlement_refused = True
+                  record["settlement_status"] = "ATTEMPT_UNKNOWN"
+                  record["spent_cents"] = None
+                  if observed_ledger_cents is not None:
+                      record["observed_ledger_spent_cents"] = observed_ledger_cents
+                  record["settlement_reason"] = (
+                      settlement_reason or "live-run result is not terminal"
+                  )
+                  failures.append(
+                      f"{case_id}: non-terminal live-run has no recorded settlement; "
+                      f"the reservation remains outstanding: "
+                      f"{record['settlement_reason']}"
+                  )
               result_path = CASES_DIR / (case_id + ".json")
 
 
@@ -4193,7 +4419,9 @@ jobs:
                       result_path.read_bytes()
                   ).hexdigest()
                   record["status"] = "RESULT_INVALID"
-                  record["spent_cents"] = ledger_spent(ledger_path)
+                  record["spent_cents"] = (
+                      None if settlement_refused else ledger_spent(ledger_path)
+                  )
                   entry["status"] = "RESULT_INVALID"
                   write_state()
                   enforce_ceiling()
@@ -4228,7 +4456,9 @@ jobs:
               record["result_sha256"] = hashlib.sha256(
                   result_path.read_bytes()
               ).hexdigest()
-              record["spent_cents"] = ledger_spent(ledger_path)
+              record["spent_cents"] = (
+                  None if settlement_refused else ledger_spent(ledger_path)
+              )
               record["dispatched_calls"] = result.get("dispatched_calls")
               record["finished_at"] = utc_now()
               if completed.returncode != 0 and result.get("status") == "COMPLETED":
@@ -4442,7 +4672,8 @@ jobs:
         with:
           name: ber-shared-allowance-state
           path: ${{ runner.temp }}/ber-reservation-state/
-          retention-days: 14
+          # Must equal the resume manifest's retention, as in job 1.
+          retention-days: 90
           if-no-files-found: warn
 
       - name: Build structured summary and publish directory

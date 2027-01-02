@@ -144,6 +144,15 @@ jobs:
               reserve,
           )
 
+          # A re-run keeps the run id, and the readers below skip that id, so the
+          # first attempt's hold would not be counted. eval-run refuses it too.
+          if os.environ.get("GITHUB_RUN_ATTEMPT") != "1":
+              print(
+                  "REFUSED: a re-run attempt is not resumed; dispatch a fresh run",
+                  flush=True,
+              )
+              raise SystemExit(1)
+
           def gh(args):
               return subprocess.run(["gh", *args], capture_output=True, text=True)
 
