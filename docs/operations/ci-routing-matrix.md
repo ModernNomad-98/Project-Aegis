@@ -8,7 +8,7 @@ trigger or job set.
 
 ## Matrix
 
-The closed matrix (`aegis.ops-routing/v1`) has one row per existing job:
+The closed matrix (`aegis.ops-routing/v1`) has one row for each of these six jobs:
 
 | Check | Required | Inputs | Never skip | Push lane |
 | --- | --- | --- | --- | --- |
@@ -18,6 +18,12 @@ The closed matrix (`aegis.ops-routing/v1`) has one row per existing job:
 | `windows-offline-checks` | no | `tools/**`, `requirements-ci.in`, `requirements-ci.txt` | no | runs |
 | `tools-tests-linux` | no | `tools/**`, `docs/instrumentation/workflow-outcomes-v1.schema.json` | no | runs |
 | `tools-tests-windows` | no | `tools/**`, `docs/instrumentation/workflow-outcomes-v1.schema.json` | no | runs |
+
+The workflow also has two advisory jobs that this page does not describe,
+`local-tool-tests` and `local-tool-tests-windows`; the
+[CI guide](../offline-ci.md#a-normal-verification-pass) says when they run. The
+generated `tools/skills-manifest.json` does not count as touching `tools/` when
+the workflow selects advisory jobs.
 
 Rules enforced by `tools/aegis_ops/routing.py`:
 
@@ -105,7 +111,7 @@ adds no runner, workflow, script or dependency. It is scoped to the affected
 paths and keeps a legitimate passing path for every job. C2.2's mechanical
 preflight is **consumed by reference**, not duplicated: this page does not
 re-implement preflight checks. Repo-wide adoption (T11) is not assumed; only
-these six jobs are described.
+these six jobs are in the matrix.
 
 **Measured-overhead justification (REPORTED; not re-measured here).** The
 efficiency review recorded 68.6% skipped workflow runs, 88.1% skipped DeepSeek

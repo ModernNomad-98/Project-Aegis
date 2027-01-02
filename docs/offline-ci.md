@@ -18,7 +18,8 @@ inputs; they do not run a live model evaluation.
    `tools-tests-windows` only when it touches `tools/` or
    `docs/instrumentation/workflow-outcomes-v1.schema.json`, and
    `local-tool-tests` and `local-tool-tests-windows` only when it touches
-   `scripts/`, `tools/` or `.github/workflows/validate-skills.yml`. A later
+   `scripts/`, `tools/` or `.github/workflows/validate-skills.yml`. The
+   generated `tools/skills-manifest.json` does not count as touching `tools/`. A later
    push starts new checks; older green results do not cover the new head.
 3. Read the job logs and retained evidence if a check fails. Fix a test or
    environment failure and rerun the new candidate. A documented protected
@@ -42,6 +43,10 @@ the base branch) and selects:
   `tools/` or `docs/instrumentation/workflow-outcomes-v1.schema.json`;
 - `local-tool-tests` and `local-tool-tests-windows` only when it touches
   `scripts/`, `tools/` or `.github/workflows/validate-skills.yml`.
+
+The generated `tools/skills-manifest.json` does not count as touching `tools/`:
+the job removes it from the list before it applies these rules. A pull request
+that changes only that file skips all five.
 
 A job the filter does not select is skipped. A pull request that touches
 none of those inputs skips all five, whatever else it changes — with two
@@ -70,7 +75,7 @@ unchanged.
 | `gate-guard` on Ubuntu | Detect changes to the merge gate and its enforcement surfaces | Existing required check; PR only | 5 minutes |
 | `tools-tests-linux` on Ubuntu | Host-bridge Node callback tests, setup routing-contract suite, delivery-control suite, readability-acceptance suite, usage-contract suite, skill-reachability suite, skill-preservation suite, plan-preservation suite and context-map suite | Isolated from the gates; not registered as required | 15 minutes |
 | `tools-tests-windows` on Windows | The same nine suite groups, plus a read-only ownership diagnostic (token user, default owner, elevation, temp-root owners) recorded before the delivery-control suite | Isolated from the gates; not registered as required | 20 minutes |
-| `local-tool-tests` on Ubuntu | The eight local-tool self-test suites — manifest ancestry (13 tests), evidence pack (16), scaffold (19), run-record (72), adopt (87 on Ubuntu CI at merged main `2ec773fd`; 61 at `37df3d7e`; 76 Ubuntu / 87 Windows at `23991c45`), guard (383 at `2ec773fd`; 343 at the earlier trees), Claude adapter (170) and resource-audit cleanup guard and hook (301) — 1,061 at merged main `2ec773fd`, 995 at `37df3d7e` and 1,010 at `23991c45`, each figure for the tree and platform it names. The first three run directly with `python -P -B`; the five Aegis tool suites run `python -m unittest discover` and need `python` on `PATH` and the runner's `git` binary, not a Git work tree | Advisory: path-filtered to a change under `scripts/`, `tools/` or `.github/workflows/validate-skills.yml`; a pull request touching only other `.github/` paths cannot run it, so there the post-merge push run is the binding proof; not registered as required | 10 minutes |
+| `local-tool-tests` on Ubuntu | The eight local-tool self-test suites — manifest ancestry (13 tests), evidence pack (16), scaffold (19), run-record (72), adopt (87 on Ubuntu CI at merged main `2ec773fd`; 61 at `37df3d7e`; 76 Ubuntu / 87 Windows at `23991c45`), guard (383 at `2ec773fd`; 343 at the earlier trees), Claude adapter (170) and resource-audit cleanup guard and hook (301) — 1,061 at merged main `2ec773fd`, 995 at `37df3d7e` and 1,010 at `23991c45`, each figure for the tree and platform it names. The first three run directly with `python -P -B`; the five Aegis tool suites run `python -m unittest discover` and need `python` on `PATH` and the runner's `git` binary, not a Git work tree | Advisory: path-filtered to a change under `scripts/`, `tools/` or `.github/workflows/validate-skills.yml` (the generated `tools/skills-manifest.json` does not count as touching `tools/`); a pull request touching only other `.github/` paths cannot run it, so there the post-merge push run is the binding proof; not registered as required | 10 minutes |
 | `local-tool-tests-windows` on Windows | The three host-dependent local-tool suites — guard (383 tests at merged main `2ec773fd`; 343 at the earlier trees), Claude adapter (170) and resource-audit cleanup guard and hook (301), 854 in total at `2ec773fd` (814 at the earlier trees) — plus a read-only record of whether the runner can create a file symlink, so the log states which branch of the escape case ran | Advisory: the same `local_tools` selection as `local-tool-tests`, including a change to `.github/workflows/validate-skills.yml`; not registered as required | 15 minutes |
 
 **Measured counts (2026-12-13; merged-main row added 2026-12-23).** The rows for `37df3d7e`, `23991c45` and `afa9bcee` were re-measured on 2026-12-13 from the `local-tool-tests` job logs and local Windows runs of the same eight suite groups. The merged-main row was measured on 2026-12-23 by the post-merge push run `51368727135` on `main` `2ec773fdbe2a220ec308655e48dc2ac718c91a3e` (`local-tool-tests` job `158707883668`); PR #1370's exact-head run `51362451975` at `6f9ce1161b8af20e345a9aafc89309e0123808a6` (`local-tool-tests` job `158686212490`) reports the same vector. Each figure belongs to the tree named beside it. The numbers are not interchangeable between trees, and the dated updates keep the figures as they stood on their own dates.
