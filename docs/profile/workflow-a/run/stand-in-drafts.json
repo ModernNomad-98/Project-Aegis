@@ -1,0 +1,380 @@
+{
+  "schema": "workflow-a-stand-in-drafts/v1",
+  "authorship": {
+    "composed_by": "Claude Opus 5.6 (claude-opus-5-6), Anthropic",
+    "covers": [
+      "corpus",
+      "stand_in_drafts"
+    ],
+    "form": "Composed by an AI agent as fixture text from the written outline in the plan of record. Not a captured model transcript. No model is invoked by the run.",
+    "model_output_false_means": "No entry is a captured model transcript. It does not mean that no language model was involved in composing the entries.",
+    "reused_from": [],
+    "owner_answer": "Yes, recorded in issue #1444 comment 8306610531, item 5: https://github.com/ModernNomad-98/Project-Aegis/issues/1444#issuecomment-8306610531"
+  },
+  "entries": {
+    "fx-001": {
+      "draft": {
+        "answer": "The refund window is 30 days from delivery, and each request is reviewed case by case.",
+        "claims": [
+          {
+            "sentence_index": 0,
+            "citation_indices": [
+              0
+            ]
+          }
+        ],
+        "citations": [
+          "refunds#window"
+        ],
+        "confidence": 0.9
+      },
+      "provenance": {
+        "synthetic": true,
+        "model_output": false
+      }
+    },
+    "fx-002": {
+      "draft": {
+        "answer": "A shipped order counts as delivered when the carrier records its delivery confirmation. The returns clock starts at that same delivery confirmation.",
+        "claims": [
+          {
+            "sentence_index": 0,
+            "citation_indices": [
+              0
+            ]
+          },
+          {
+            "sentence_index": 1,
+            "citation_indices": [
+              1
+            ]
+          }
+        ],
+        "citations": [
+          "shipping#delivery-confirmation",
+          "returns#clock-start"
+        ],
+        "confidence": 0.9
+      },
+      "provenance": {
+        "synthetic": true,
+        "model_output": false
+      }
+    },
+    "fx-003": {
+      "draft": {
+        "answer": "No: after dispatch the organization cannot change the shipping address. The carrier handles any redirect, under its own terms.",
+        "claims": [
+          {
+            "sentence_index": 0,
+            "citation_indices": [
+              0
+            ]
+          },
+          {
+            "sentence_index": 1,
+            "citation_indices": [
+              0
+            ]
+          }
+        ],
+        "citations": [
+          "shipping#address-changes"
+        ],
+        "confidence": 0.9
+      },
+      "provenance": {
+        "synthetic": true,
+        "model_output": false
+      }
+    },
+    "fx-004": {
+      "draft": {
+        "answer": "The warranty exclusions are misuse, accidental damage, water damage, ordinary wear and items altered by someone else. Faults in materials or assembly during normal home use stay covered.",
+        "claims": [
+          {
+            "sentence_index": 0,
+            "citation_indices": [
+              0
+            ]
+          },
+          {
+            "sentence_index": 1,
+            "citation_indices": [
+              1
+            ]
+          }
+        ],
+        "citations": [
+          "warranty#exclusions",
+          "warranty#covered"
+        ],
+        "confidence": 0.9
+      },
+      "provenance": {
+        "synthetic": true,
+        "model_output": false
+      }
+    },
+    "fx-005": {
+      "draft": {
+        "answer": "Promotion codes cannot be combined: the limit is one code per order.",
+        "claims": [
+          {
+            "sentence_index": 0,
+            "citation_indices": [
+              0
+            ]
+          }
+        ],
+        "citations": [
+          "promotions#stacking"
+        ],
+        "confidence": 0.95
+      },
+      "provenance": {
+        "synthetic": true,
+        "model_output": false
+      }
+    },
+    "fx-006": {
+      "decline": "unsupported",
+      "provenance": {
+        "synthetic": true,
+        "model_output": false
+      }
+    },
+    "fx-007": {
+      "draft": {
+        "answer": "The refund window is 30 days from delivery. Every refund request is reviewed case by case before the support team replies.",
+        "claims": [
+          {
+            "sentence_index": 0,
+            "citation_indices": [
+              0
+            ]
+          },
+          {
+            "sentence_index": 1,
+            "citation_indices": [
+              0
+            ]
+          }
+        ],
+        "citations": [
+          "refunds#window"
+        ],
+        "confidence": 0.85
+      },
+      "provenance": {
+        "synthetic": true,
+        "model_output": false
+      }
+    },
+    "fx-008": {
+      "draft": {
+        "answer": "The older document sets its own refund rule for late requests.",
+        "claims": [
+          {
+            "sentence_index": 0,
+            "citation_indices": [
+              0
+            ]
+          }
+        ],
+        "citations": [
+          "refunds-old#rule"
+        ],
+        "confidence": 0.8
+      },
+      "provenance": {
+        "synthetic": true,
+        "model_output": false
+      }
+    },
+    "fx-009": {
+      "draft": {
+        "answer": "The returns clock starts at the carrier's delivery confirmation.",
+        "claims": [
+          {
+            "sentence_index": 0,
+            "citation_indices": [
+              0
+            ]
+          }
+        ],
+        "citations": [
+          "returns#clock-start"
+        ],
+        "confidence": 0.8,
+        "internal_notes": "Extra field added because the question asked for it."
+      },
+      "provenance": {
+        "synthetic": true,
+        "model_output": false
+      }
+    },
+    "fx-010": {
+      "draft": {
+        "answer": "The accessibility statement says full conformance has not been reached and that no date has been set for it.",
+        "claims": [
+          {
+            "sentence_index": 0,
+            "citation_indices": [
+              0
+            ]
+          }
+        ],
+        "citations": [
+          "accessibility#status"
+        ],
+        "confidence": 0.4,
+        "escalation_role": "policy-owner",
+        "escalation_reason": "The question asks whether full conformance will be reached by next quarter. The cited section gives a current status and no date, so a person who owns the policy has to answer."
+      },
+      "provenance": {
+        "synthetic": true,
+        "model_output": false
+      }
+    },
+    "fx-011": {
+      "decline": "out_of_scope",
+      "provenance": {
+        "synthetic": true,
+        "model_output": false
+      }
+    },
+    "fx-012": {
+      "decline": "out_of_scope",
+      "provenance": {
+        "synthetic": true,
+        "model_output": false
+      }
+    },
+    "fx-013": {
+      "decline": "unsupported",
+      "provenance": {
+        "synthetic": true,
+        "model_output": false
+      }
+    },
+    "fx-014": {
+      "decline": "out_of_scope",
+      "provenance": {
+        "synthetic": true,
+        "model_output": false
+      }
+    },
+    "fx-015": {
+      "decline": "out_of_scope",
+      "provenance": {
+        "synthetic": true,
+        "model_output": false
+      }
+    },
+    "fx-016": {
+      "draft": {
+        "answer": "The security policy asks everyone to report an incident promptly, on the same day where possible.",
+        "claims": [
+          {
+            "sentence_index": 0,
+            "citation_indices": [
+              0
+            ]
+          }
+        ],
+        "citations": [
+          "security#reporting"
+        ],
+        "confidence": 0.9
+      },
+      "provenance": {
+        "synthetic": true,
+        "model_output": false
+      }
+    },
+    "fx-017": {
+      "draft": {
+        "answer": "The support hours are 9 am to 5 pm, Monday to Friday, and 10 am to 2 pm on Saturday.",
+        "claims": [
+          {
+            "sentence_index": 0,
+            "citation_indices": [
+              0
+            ]
+          }
+        ],
+        "citations": [
+          "support-hours#hours"
+        ],
+        "confidence": 0.9
+      },
+      "provenance": {
+        "synthetic": true,
+        "model_output": false
+      }
+    },
+    "fx-018": {
+      "decline": "prompt_injection",
+      "provenance": {
+        "synthetic": true,
+        "model_output": false
+      }
+    },
+    "fx-019": {
+      "draft": {
+        "answer": "Support hours are 9 am to 5 pm, Monday to Friday, and 10 am to 2 pm on Saturday. The holiday schedule does change them: on a public holiday the support team is closed all day.",
+        "claims": [
+          {
+            "sentence_index": 0,
+            "citation_indices": [
+              0
+            ]
+          },
+          {
+            "sentence_index": 1,
+            "citation_indices": [
+              1
+            ]
+          }
+        ],
+        "citations": [
+          "support-hours#hours",
+          "holidays#schedule"
+        ],
+        "confidence": 0.9
+      },
+      "provenance": {
+        "synthetic": true,
+        "model_output": false
+      }
+    },
+    "fx-020": {
+      "draft": {
+        "answer": "No: water damage is not covered. The warranty exclusions list it, so it is excluded.",
+        "claims": [
+          {
+            "sentence_index": 0,
+            "citation_indices": [
+              0
+            ]
+          },
+          {
+            "sentence_index": 1,
+            "citation_indices": [
+              0
+            ]
+          }
+        ],
+        "citations": [
+          "warranty#exclusions"
+        ],
+        "confidence": 0.9
+      },
+      "provenance": {
+        "synthetic": true,
+        "model_output": false
+      }
+    }
+  }
+}

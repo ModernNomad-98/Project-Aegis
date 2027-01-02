@@ -10,6 +10,23 @@ one workflow shape and describe it; they implement nothing, invoke no model, cal
 no provider, spend nothing, and claim no evaluation, effectiveness or
 qualification result. The workflow's execution is **UNRUN**.
 
+**Offline run note (2027-01-02).** Written by Claude Opus 5.6 (claude-opus-5-6), Anthropic. The owner did not write it.
+
+- **What exists now.** A bounded offline run of workflow A has been made. Its log is `workflow-a/evidence/offline-run-1/run-log.json`.
+- **No model, no provider, no network.** No model is invoked by the run, and no provider or network is contacted. The assistant's answer turn is replaced by 20 stand-in answers.
+- **Who wrote the inputs.** The 13 corpus documents and the 20 stand-in answers were composed by Claude Opus 5.6 (claude-opus-5-6), Anthropic, an AI agent, as fixture text. None is a captured model transcript, and `model_output: false` in the stand-in file means only that.
+- **Owner's answer on AI authorship.** The data card's Source row says "no model generation" and is unchanged. The owner was asked: "may an AI agent write the 13 made-up policy pages and 20 stand-in answers, with the AI model named in the files?" His recorded answer, to all five questions put to him together, is "Yes to all 5" ([issue #1444, comment 8306610531, item 5](https://github.com/ModernNomad-98/Project-Aegis/issues/1444#issuecomment-8306610531)).
+- **What decided the 20 results.** 7 of the 20 results are replays of a stand-in decline that no coded rule decided. 10 are stand-in answers that the coded checks did not veto. 3 were decided by a coded step: the citation check (fx-008), the schema check (fx-009) and the confidence threshold (fx-010). In fx-007, coded screening set the security flag.
+- **Negative cases.** NC-1 (unsupported question), NC-7 (real data or a live action) and the user-turn half of NC-2 (an instruction in the user's own message) were not decided by code. NC-6 (cost over the ceiling) has no fixture and was driven only by an input built inside a test. No negative case is recorded as passed from a replay.
+- **What the run leaves out.** The run log lists the design rules this run did not exercise. One is the user-turn injection rule, which says an instruction in the user's own message is refused.
+- **Older sentences.** Every sentence on this page and in the six workflow artifacts that calls the workflow design only, unrun, not implemented, or without a corpus or code describes the design item delivered by PR #1006 and is left as written. On this page these include the opening item description ("without building or running it"), the Status paragraph, the first non-claim, "The item creates documents only" and the closing "Prepared by" paragraph. In `workflow-a/retrieval-citation-contract.md` they include the Status line and "no implementation exists".
+
+| Added by the offline run | What it is |
+| --- | --- |
+| [workflow-a/corpus/](workflow-a/corpus/) | The 13 synthetic policy documents. |
+| [workflow-a/run/](workflow-a/run/) | The runner, its nine tests and the stand-in answers. |
+| [workflow-a/evidence/offline-run-1/run-log.json](workflow-a/evidence/offline-run-1/run-log.json) | The run log: what decided each result, what was not exercised, and the assumptions made. |
+
 **Base identity:** live `main` at `ffae0e78622c1ac445a39873b3a5c20bbc78bc2c`
 (tree `07b1f1eefa03ab85f7013cbe2f85250915cc529f`), measured before this branch's
 changes. Source options: `RECORDS/OUTCOME-9-PROFILE-OPTIONS.md`

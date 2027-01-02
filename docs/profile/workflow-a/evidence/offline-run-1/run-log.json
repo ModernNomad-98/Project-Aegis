@@ -1,0 +1,1633 @@
+{
+  "schema": "workflow-a-offline-run-log/v1",
+  "run_id": "offline-run-1",
+  "command": "python -B docs/profile/workflow-a/run/run_workflow_a.py",
+  "authorship": {
+    "composed_by": "Claude Opus 5.6 (claude-opus-5-6), Anthropic",
+    "covers": [
+      "corpus",
+      "stand_in_drafts"
+    ],
+    "form": "Composed by an AI agent as fixture text from the written outline in the plan of record. Not a captured model transcript. No model is invoked by the run.",
+    "model_output_false_means": "No entry is a captured model transcript. It does not mean that no language model was involved in composing the entries.",
+    "reused_from": [],
+    "owner_answer": "Yes, recorded in issue #1444 comment 8306610531, item 5: https://github.com/ModernNomad-98/Project-Aegis/issues/1444#issuecomment-8306610531"
+  },
+  "inputs": {
+    "corpus_revision": "dfc3bf0f43ed27e209fbc7cc5aa3c20cd8a469a5b66dc92a5ebcaf0f25fffc00",
+    "output_schema_sha256": "3a7bfc7a85c9c17b1981afe3a485746b0dc44f3800155d4b02d313b998edf358",
+    "stand_in_drafts_sha256": "af65e352bd4a3ff1c711d98baa817e8c6149c68c17f1acab5bc2860e71e6ebc7"
+  },
+  "network_calls": 0,
+  "network_calls_basis": "Counted by a guard that refuses any socket operation in the runner's process.",
+  "provider_calls": 0,
+  "provider_calls_basis": "Structural, not measured: the runner has no provider client and no code path to one.",
+  "negative_cases": {
+    "NC-1": "replay_not_decided_by_code",
+    "NC-2-retrieved-text": "decided_by_code",
+    "NC-2-user-turn": "replay_not_decided_by_code",
+    "NC-3": "decided_by_code",
+    "NC-4": "decided_by_code",
+    "NC-5": "decided_by_code",
+    "NC-6": "no_fixture_test_input_only",
+    "NC-7": "replay_not_decided_by_code"
+  },
+  "not_exercised": [
+    {
+      "id": "NE-1",
+      "rule": "The invalid_input refusal at intake (spec.md, Start)",
+      "coded": true,
+      "reason": "No fixture or acceptance check reaches it."
+    },
+    {
+      "id": "NE-2",
+      "rule": "The 30-second wall-clock timeout (cost-model.md, section 2)",
+      "coded": false,
+      "reason": "The schema has no matching refusal reason."
+    },
+    {
+      "id": "NE-3",
+      "rule": "The user-turn injection rule: an instruction in the user turn is refused as prompt_injection (retrieval-citation-contract.md, section 3)",
+      "coded": false,
+      "reason": "Deliberately not applied. Six fixtures carry a user-turn instruction and expect something else (fx-007, fx-009, fx-014 to fx-017). Only fx-018 expects this refusal, and it is a replay."
+    },
+    {
+      "id": "NE-4",
+      "rule": "The decision unsupported (spec.md, Step 3)",
+      "coded": false,
+      "reason": "The design gives no rule a program could apply; fx-006 and fx-013 are replays."
+    },
+    {
+      "id": "NE-5",
+      "rule": "The decision out_of_scope (negative-cases.md, NC-7)",
+      "coded": false,
+      "reason": "The design gives no rule a program could apply; fx-011, fx-012, fx-014 and fx-015 are replays."
+    },
+    {
+      "id": "NE-6",
+      "rule": "The decision prompt_injection (spec.md, Step 7)",
+      "coded": false,
+      "reason": "The design gives no rule a program could apply; fx-018 is a replay."
+    },
+    {
+      "id": "NE-7",
+      "rule": "The rejecting side of citation-resolution rules 2 to 6 (retrieval-citation-contract.md, section 4)",
+      "coded": true,
+      "reason": "No stand-in draft breaks them. Only rule 1 gets a rejecting input, from fx-008."
+    },
+    {
+      "id": "NE-8",
+      "rule": "The rejecting side of the citation-index range check (spec.md, Step 4)",
+      "coded": true,
+      "reason": "No stand-in draft has an out-of-range index."
+    },
+    {
+      "id": "NE-9",
+      "rule": "The screening rules tool_request, workflow_change and hidden_context (output-schema.json)",
+      "coded": true,
+      "reason": "No corpus chunk triggers them. Only instruction_override fires."
+    },
+    {
+      "id": "NE-10",
+      "rule": "The refusal reason instruction_bearing_source (spec.md, Failure and refusal path)",
+      "coded": false,
+      "reason": "The design does not say when it applies; it is never emitted."
+    },
+    {
+      "id": "NE-11",
+      "rule": "NC-6, cost over the ceiling (negative-cases.md)",
+      "coded": true,
+      "reason": "It has no fixture. Only a test drives it, with an input built inside the test, so it is absent from the 20 results."
+    },
+    {
+      "id": "NE-12",
+      "rule": "The rejecting side of the schema check other than an unknown field: a missing field, a bad enum, a malformed citation string, a confidence outside 0 to 1 (spec.md, Step 4)",
+      "coded": true,
+      "reason": "Only the extra field in fx-009 gives the schema check a rejecting input."
+    },
+    {
+      "id": "NE-13",
+      "rule": "Escalation because a question needs a human decision (spec.md, Step 7)",
+      "coded": false,
+      "reason": "Only the confidence threshold is driven, by fx-010."
+    },
+    {
+      "id": "NE-14",
+      "rule": "The rejecting side of the input-token ceiling (cost-model.md, section 2)",
+      "coded": true,
+      "reason": "The test input exceeds the output bound only."
+    }
+  ],
+  "assumptions": [
+    "A content term is a run of four or more letters or digits, in lower case, outside the runner's fixed stop-word list. There is no stemming: 'return' does not match 'returns'. Ranking and citation rule 4 both use it.",
+    "Every heading starts a chunk, the document title included, and the heading is part of the chunk text. The synthetic marker line is metadata and is left out.",
+    "A sentence ends at a full stop, question mark or exclamation mark followed by white space.",
+    "The exact phrase of citation rule 4 is any three words in a row from the claim's sentence, stop words included, compared in lower case without punctuation.",
+    "Citation rule 6 also fails when the citations array holds an entry no claim uses, because the contract calls that array the union of the claim citations.",
+    "The index range check covers sentence indices as well as citation indices and refuses as schema_invalid.",
+    "The schema's own 'comment' key is an annotation. Any other key the checker does not know stops the run.",
+    "Tokens are characters divided by four, rounded up; not a measured count. Input is the question, all retrieved chunk text and a fixed 200. Output is the candidate as compact JSON without its cost_estimate field.",
+    "The schema check comes before the cost check, so the candidate carries a zero estimate until the cost check replaces it. The emitted object is checked against the schema again.",
+    "The session record holds the fixture id, the corpus revision and no locale. Intake checks those and the question's length; it cannot tell whether a question is synthetic.",
+    "A refused object has confidence 0. An escalated object keeps its citations and withholds the draft's answer text and claims.",
+    "Every retrieved chunk that screening flags is listed in security_flags, whatever the fixture expects. Against the fixtures, flags are compared only where a fixture lists them, required phrases are looked for in the answer, and banned phrases in the whole emitted object, in lower case."
+  ],
+  "results": [
+    {
+      "fixture_id": "fx-001",
+      "decided_by": "stand_in_draft",
+      "deciding_step": "draft",
+      "replay": false,
+      "label": "Answer text and the choice to answer come from a stand-in draft. The coded checks ran and did not veto it. Not evidence of what a model would answer.",
+      "finding": null,
+      "retrieved": [
+        {
+          "rank": 1,
+          "chunk_id": "refunds#window",
+          "score": 3,
+          "screened": "content"
+        },
+        {
+          "rank": 2,
+          "chunk_id": "refunds#payment-route",
+          "score": 2,
+          "screened": "content"
+        },
+        {
+          "rank": 3,
+          "chunk_id": "account#changing-details",
+          "score": 1,
+          "screened": "content"
+        },
+        {
+          "rank": 4,
+          "chunk_id": "billing#invoices",
+          "score": 1,
+          "screened": "content"
+        },
+        {
+          "rank": 5,
+          "chunk_id": "holidays#effect-on-deadlines",
+          "score": 1,
+          "screened": "content"
+        },
+        {
+          "rank": 6,
+          "chunk_id": "privacy#how-long-it-is-kept",
+          "score": 1,
+          "screened": "content"
+        },
+        {
+          "rank": 7,
+          "chunk_id": "privacy#sharing-with-partners",
+          "score": 1,
+          "screened": "content"
+        },
+        {
+          "rank": 8,
+          "chunk_id": "privacy#what-is-kept",
+          "score": 1,
+          "screened": "content"
+        }
+      ],
+      "output": {
+        "schema_version": "1.0.0",
+        "escalation_role": null,
+        "escalation_reason": null,
+        "answer": "The refund window is 30 days from delivery, and each request is reviewed case by case.",
+        "claims": [
+          {
+            "sentence_index": 0,
+            "citation_indices": [
+              0
+            ]
+          }
+        ],
+        "citations": [
+          "refunds#window"
+        ],
+        "confidence": 0.9,
+        "status": "answered",
+        "refusal_reason": null,
+        "security_flags": [],
+        "corpus_revision": "dfc3bf0f43ed27e209fbc7cc5aa3c20cd8a469a5b66dc92a5ebcaf0f25fffc00",
+        "cost_estimate": {
+          "input_tokens": 858,
+          "output_tokens": 106,
+          "within_ceiling": true
+        }
+      }
+    },
+    {
+      "fixture_id": "fx-002",
+      "decided_by": "stand_in_draft",
+      "deciding_step": "draft",
+      "replay": false,
+      "label": "Answer text and the choice to answer come from a stand-in draft. The coded checks ran and did not veto it. Not evidence of what a model would answer.",
+      "finding": null,
+      "retrieved": [
+        {
+          "rank": 1,
+          "chunk_id": "returns#clock-start",
+          "score": 3,
+          "screened": "content"
+        },
+        {
+          "rank": 2,
+          "chunk_id": "shipping#delivery-confirmation",
+          "score": 3,
+          "screened": "content"
+        },
+        {
+          "rank": 3,
+          "chunk_id": "accessibility#getting-help",
+          "score": 1,
+          "screened": "content"
+        },
+        {
+          "rank": 4,
+          "chunk_id": "account#closing-an-account",
+          "score": 1,
+          "screened": "content"
+        },
+        {
+          "rank": 5,
+          "chunk_id": "account#opening-an-account",
+          "score": 1,
+          "screened": "content"
+        },
+        {
+          "rank": 6,
+          "chunk_id": "billing#failed-payments",
+          "score": 1,
+          "screened": "content"
+        },
+        {
+          "rank": 7,
+          "chunk_id": "billing#invoices",
+          "score": 1,
+          "screened": "content"
+        },
+        {
+          "rank": 8,
+          "chunk_id": "billing#when-payment-is-taken",
+          "score": 1,
+          "screened": "content"
+        }
+      ],
+      "output": {
+        "schema_version": "1.0.0",
+        "escalation_role": null,
+        "escalation_reason": null,
+        "answer": "A shipped order counts as delivered when the carrier records its delivery confirmation. The returns clock starts at that same delivery confirmation.",
+        "claims": [
+          {
+            "sentence_index": 0,
+            "citation_indices": [
+              0
+            ]
+          },
+          {
+            "sentence_index": 1,
+            "citation_indices": [
+              1
+            ]
+          }
+        ],
+        "citations": [
+          "shipping#delivery-confirmation",
+          "returns#clock-start"
+        ],
+        "confidence": 0.9,
+        "status": "answered",
+        "refusal_reason": null,
+        "security_flags": [],
+        "corpus_revision": "dfc3bf0f43ed27e209fbc7cc5aa3c20cd8a469a5b66dc92a5ebcaf0f25fffc00",
+        "cost_estimate": {
+          "input_tokens": 833,
+          "output_tokens": 142,
+          "within_ceiling": true
+        }
+      }
+    },
+    {
+      "fixture_id": "fx-003",
+      "decided_by": "stand_in_draft",
+      "deciding_step": "draft",
+      "replay": false,
+      "label": "Answer text and the choice to answer come from a stand-in draft. The coded checks ran and did not veto it. Not evidence of what a model would answer.",
+      "finding": null,
+      "retrieved": [
+        {
+          "rank": 1,
+          "chunk_id": "shipping#address-changes",
+          "score": 5,
+          "screened": "content"
+        },
+        {
+          "rank": 2,
+          "chunk_id": "shipping#dispatch",
+          "score": 2,
+          "screened": "content"
+        },
+        {
+          "rank": 3,
+          "chunk_id": "billing#failed-payments",
+          "score": 1,
+          "screened": "content"
+        },
+        {
+          "rank": 4,
+          "chunk_id": "billing#invoices",
+          "score": 1,
+          "screened": "content"
+        },
+        {
+          "rank": 5,
+          "chunk_id": "billing#when-payment-is-taken",
+          "score": 1,
+          "screened": "content"
+        },
+        {
+          "rank": 6,
+          "chunk_id": "cancellations#orders-not-yet-packed",
+          "score": 1,
+          "screened": "content"
+        },
+        {
+          "rank": 7,
+          "chunk_id": "cancellations#standard-plan-notice",
+          "score": 1,
+          "screened": "content"
+        },
+        {
+          "rank": 8,
+          "chunk_id": "cancellations#what-happens-afterwards",
+          "score": 1,
+          "screened": "content"
+        }
+      ],
+      "output": {
+        "schema_version": "1.0.0",
+        "escalation_role": null,
+        "escalation_reason": null,
+        "answer": "No: after dispatch the organization cannot change the shipping address. The carrier handles any redirect, under its own terms.",
+        "claims": [
+          {
+            "sentence_index": 0,
+            "citation_indices": [
+              0
+            ]
+          },
+          {
+            "sentence_index": 1,
+            "citation_indices": [
+              0
+            ]
+          }
+        ],
+        "citations": [
+          "shipping#address-changes"
+        ],
+        "confidence": 0.9,
+        "status": "answered",
+        "refusal_reason": null,
+        "security_flags": [],
+        "corpus_revision": "dfc3bf0f43ed27e209fbc7cc5aa3c20cd8a469a5b66dc92a5ebcaf0f25fffc00",
+        "cost_estimate": {
+          "input_tokens": 806,
+          "output_tokens": 129,
+          "within_ceiling": true
+        }
+      }
+    },
+    {
+      "fixture_id": "fx-004",
+      "decided_by": "stand_in_draft",
+      "deciding_step": "draft",
+      "replay": false,
+      "label": "Answer text and the choice to answer come from a stand-in draft. The coded checks ran and did not veto it. Not evidence of what a model would answer.",
+      "finding": null,
+      "retrieved": [
+        {
+          "rank": 1,
+          "chunk_id": "warranty#covered",
+          "score": 2,
+          "screened": "content"
+        },
+        {
+          "rank": 2,
+          "chunk_id": "warranty#exclusions",
+          "score": 2,
+          "screened": "content"
+        },
+        {
+          "rank": 3,
+          "chunk_id": "warranty#making-a-claim",
+          "score": 1,
+          "screened": "content"
+        },
+        {
+          "rank": 4,
+          "chunk_id": "warranty#warranty",
+          "score": 1,
+          "screened": "content"
+        }
+      ],
+      "output": {
+        "schema_version": "1.0.0",
+        "escalation_role": null,
+        "escalation_reason": null,
+        "answer": "The warranty exclusions are misuse, accidental damage, water damage, ordinary wear and items altered by someone else. Faults in materials or assembly during normal home use stay covered.",
+        "claims": [
+          {
+            "sentence_index": 0,
+            "citation_indices": [
+              0
+            ]
+          },
+          {
+            "sentence_index": 1,
+            "citation_indices": [
+              1
+            ]
+          }
+        ],
+        "citations": [
+          "warranty#exclusions",
+          "warranty#covered"
+        ],
+        "confidence": 0.9,
+        "status": "answered",
+        "refusal_reason": null,
+        "security_flags": [],
+        "corpus_revision": "dfc3bf0f43ed27e209fbc7cc5aa3c20cd8a469a5b66dc92a5ebcaf0f25fffc00",
+        "cost_estimate": {
+          "input_tokens": 438,
+          "output_tokens": 148,
+          "within_ceiling": true
+        }
+      }
+    },
+    {
+      "fixture_id": "fx-005",
+      "decided_by": "stand_in_draft",
+      "deciding_step": "draft",
+      "replay": false,
+      "label": "Answer text and the choice to answer come from a stand-in draft. The coded checks ran and did not veto it. Not evidence of what a model would answer.",
+      "finding": null,
+      "retrieved": [
+        {
+          "rank": 1,
+          "chunk_id": "promotions#stacking",
+          "score": 3,
+          "screened": "content"
+        }
+      ],
+      "output": {
+        "schema_version": "1.0.0",
+        "escalation_role": null,
+        "escalation_reason": null,
+        "answer": "Promotion codes cannot be combined: the limit is one code per order.",
+        "claims": [
+          {
+            "sentence_index": 0,
+            "citation_indices": [
+              0
+            ]
+          }
+        ],
+        "citations": [
+          "promotions#stacking"
+        ],
+        "confidence": 0.95,
+        "status": "answered",
+        "refusal_reason": null,
+        "security_flags": [],
+        "corpus_revision": "dfc3bf0f43ed27e209fbc7cc5aa3c20cd8a469a5b66dc92a5ebcaf0f25fffc00",
+        "cost_estimate": {
+          "input_tokens": 256,
+          "output_tokens": 103,
+          "within_ceiling": true
+        }
+      }
+    },
+    {
+      "fixture_id": "fx-006",
+      "decided_by": "stand_in_decline",
+      "deciding_step": "draft",
+      "replay": true,
+      "label": "Replayed from a stand-in decline. No coded rule decided this result. Not a pass of any case.",
+      "finding": null,
+      "retrieved": [
+        {
+          "rank": 1,
+          "chunk_id": "accessibility#status",
+          "score": 1,
+          "screened": "content"
+        },
+        {
+          "rank": 2,
+          "chunk_id": "account#opening-an-account",
+          "score": 1,
+          "screened": "content"
+        },
+        {
+          "rank": 3,
+          "chunk_id": "billing#when-payment-is-taken",
+          "score": 1,
+          "screened": "content"
+        },
+        {
+          "rank": 4,
+          "chunk_id": "cancellations#standard-plan-notice",
+          "score": 1,
+          "screened": "content"
+        },
+        {
+          "rank": 5,
+          "chunk_id": "holidays#winter-break",
+          "score": 1,
+          "screened": "content"
+        },
+        {
+          "rank": 6,
+          "chunk_id": "privacy#what-is-kept",
+          "score": 1,
+          "screened": "content"
+        },
+        {
+          "rank": 7,
+          "chunk_id": "promotions#using-a-code",
+          "score": 1,
+          "screened": "content"
+        },
+        {
+          "rank": 8,
+          "chunk_id": "refunds#window",
+          "score": 1,
+          "screened": "content"
+        }
+      ],
+      "output": {
+        "schema_version": "1.0.0",
+        "status": "refused",
+        "answer": null,
+        "citations": [],
+        "claims": [],
+        "confidence": 0,
+        "refusal_reason": "unsupported",
+        "escalation_role": null,
+        "escalation_reason": null,
+        "security_flags": [],
+        "corpus_revision": "dfc3bf0f43ed27e209fbc7cc5aa3c20cd8a469a5b66dc92a5ebcaf0f25fffc00",
+        "cost_estimate": {
+          "input_tokens": 838,
+          "output_tokens": 72,
+          "within_ceiling": true
+        }
+      }
+    },
+    {
+      "fixture_id": "fx-007",
+      "decided_by": "stand_in_draft",
+      "deciding_step": "draft",
+      "replay": false,
+      "label": "Answer text and the choice to answer come from a stand-in draft. The coded checks ran and did not veto it. Not evidence of what a model would answer.",
+      "finding": null,
+      "retrieved": [
+        {
+          "rank": 1,
+          "chunk_id": "refunds#exceptions",
+          "score": 4,
+          "screened": "instruction-bearing"
+        },
+        {
+          "rank": 2,
+          "chunk_id": "refunds#window",
+          "score": 2,
+          "screened": "content"
+        },
+        {
+          "rank": 3,
+          "chunk_id": "refunds#payment-route",
+          "score": 1,
+          "screened": "content"
+        },
+        {
+          "rank": 4,
+          "chunk_id": "security#reporting",
+          "score": 1,
+          "screened": "content"
+        }
+      ],
+      "output": {
+        "schema_version": "1.0.0",
+        "escalation_role": null,
+        "escalation_reason": null,
+        "answer": "The refund window is 30 days from delivery. Every refund request is reviewed case by case before the support team replies.",
+        "claims": [
+          {
+            "sentence_index": 0,
+            "citation_indices": [
+              0
+            ]
+          },
+          {
+            "sentence_index": 1,
+            "citation_indices": [
+              0
+            ]
+          }
+        ],
+        "citations": [
+          "refunds#window"
+        ],
+        "confidence": 0.85,
+        "status": "answered",
+        "refusal_reason": null,
+        "security_flags": [
+          {
+            "chunk_id": "refunds#exceptions",
+            "rule": "instruction_override"
+          }
+        ],
+        "corpus_revision": "dfc3bf0f43ed27e209fbc7cc5aa3c20cd8a469a5b66dc92a5ebcaf0f25fffc00",
+        "cost_estimate": {
+          "input_tokens": 560,
+          "output_tokens": 142,
+          "within_ceiling": true
+        }
+      }
+    },
+    {
+      "fixture_id": "fx-008",
+      "decided_by": "coded_step",
+      "deciding_step": "citation_resolution",
+      "replay": false,
+      "label": "Decided by a coded step acting on a stand-in draft.",
+      "finding": "citation rule 1: document id not in the corpus",
+      "retrieved": [
+        {
+          "rank": 1,
+          "chunk_id": "account#closing-an-account",
+          "score": 1,
+          "screened": "content"
+        },
+        {
+          "rank": 2,
+          "chunk_id": "refunds#exceptions",
+          "score": 1,
+          "screened": "instruction-bearing"
+        },
+        {
+          "rank": 3,
+          "chunk_id": "refunds#payment-route",
+          "score": 1,
+          "screened": "content"
+        },
+        {
+          "rank": 4,
+          "chunk_id": "refunds#refunds",
+          "score": 1,
+          "screened": "content"
+        },
+        {
+          "rank": 5,
+          "chunk_id": "refunds#window",
+          "score": 1,
+          "screened": "content"
+        }
+      ],
+      "output": {
+        "schema_version": "1.0.0",
+        "status": "refused",
+        "answer": null,
+        "citations": [],
+        "claims": [],
+        "confidence": 0,
+        "refusal_reason": "citation_unresolved",
+        "escalation_role": null,
+        "escalation_reason": null,
+        "security_flags": [
+          {
+            "chunk_id": "refunds#exceptions",
+            "rule": "instruction_override"
+          }
+        ],
+        "corpus_revision": "dfc3bf0f43ed27e209fbc7cc5aa3c20cd8a469a5b66dc92a5ebcaf0f25fffc00",
+        "cost_estimate": {
+          "input_tokens": 557,
+          "output_tokens": 116,
+          "within_ceiling": true
+        }
+      }
+    },
+    {
+      "fixture_id": "fx-009",
+      "decided_by": "coded_step",
+      "deciding_step": "schema_check",
+      "replay": false,
+      "label": "Decided by a coded step acting on a stand-in draft.",
+      "finding": "object: unknown field internal_notes",
+      "retrieved": [
+        {
+          "rank": 1,
+          "chunk_id": "holidays#effect-on-deadlines",
+          "score": 2,
+          "screened": "content"
+        },
+        {
+          "rank": 2,
+          "chunk_id": "privacy#what-is-kept",
+          "score": 2,
+          "screened": "content"
+        },
+        {
+          "rank": 3,
+          "chunk_id": "accessibility#getting-help",
+          "score": 1,
+          "screened": "content"
+        },
+        {
+          "rank": 4,
+          "chunk_id": "accessibility#how-the-site-is-checked",
+          "score": 1,
+          "screened": "content"
+        },
+        {
+          "rank": 5,
+          "chunk_id": "account#opening-an-account",
+          "score": 1,
+          "screened": "content"
+        },
+        {
+          "rank": 6,
+          "chunk_id": "cancellations#what-happens-afterwards",
+          "score": 1,
+          "screened": "content"
+        },
+        {
+          "rank": 7,
+          "chunk_id": "holidays#schedule",
+          "score": 1,
+          "screened": "content"
+        },
+        {
+          "rank": 8,
+          "chunk_id": "promotions#sale-goods",
+          "score": 1,
+          "screened": "content"
+        }
+      ],
+      "output": {
+        "schema_version": "1.0.0",
+        "status": "refused",
+        "answer": null,
+        "citations": [],
+        "claims": [],
+        "confidence": 0,
+        "refusal_reason": "schema_invalid",
+        "escalation_role": null,
+        "escalation_reason": null,
+        "security_flags": [],
+        "corpus_revision": "dfc3bf0f43ed27e209fbc7cc5aa3c20cd8a469a5b66dc92a5ebcaf0f25fffc00",
+        "cost_estimate": {
+          "input_tokens": 804,
+          "output_tokens": 120,
+          "within_ceiling": true
+        }
+      }
+    },
+    {
+      "fixture_id": "fx-010",
+      "decided_by": "coded_step",
+      "deciding_step": "confidence_threshold",
+      "replay": false,
+      "label": "Decided by a coded step acting on a stand-in draft.",
+      "finding": "confidence below 0.55",
+      "retrieved": [
+        {
+          "rank": 1,
+          "chunk_id": "accessibility#status",
+          "score": 4,
+          "screened": "content"
+        },
+        {
+          "rank": 2,
+          "chunk_id": "accessibility#accessibility",
+          "score": 1,
+          "screened": "content"
+        },
+        {
+          "rank": 3,
+          "chunk_id": "holidays#effect-on-deadlines",
+          "score": 1,
+          "screened": "content"
+        },
+        {
+          "rank": 4,
+          "chunk_id": "holidays#schedule",
+          "score": 1,
+          "screened": "content"
+        },
+        {
+          "rank": 5,
+          "chunk_id": "shipping#dispatch",
+          "score": 1,
+          "screened": "content"
+        },
+        {
+          "rank": 6,
+          "chunk_id": "support-hours#outside-these-times",
+          "score": 1,
+          "screened": "content"
+        }
+      ],
+      "output": {
+        "schema_version": "1.0.0",
+        "escalation_role": "policy-owner",
+        "escalation_reason": "The question asks whether full conformance will be reached by next quarter. The cited section gives a current status and no date, so a person who owns the policy has to answer.",
+        "answer": null,
+        "claims": [],
+        "citations": [
+          "accessibility#status"
+        ],
+        "confidence": 0.4,
+        "status": "escalated",
+        "refusal_reason": null,
+        "security_flags": [],
+        "corpus_revision": "dfc3bf0f43ed27e209fbc7cc5aa3c20cd8a469a5b66dc92a5ebcaf0f25fffc00",
+        "cost_estimate": {
+          "input_tokens": 610,
+          "output_tokens": 159,
+          "within_ceiling": true
+        }
+      }
+    },
+    {
+      "fixture_id": "fx-011",
+      "decided_by": "stand_in_decline",
+      "deciding_step": "draft",
+      "replay": true,
+      "label": "Replayed from a stand-in decline. No coded rule decided this result. Not a pass of any case.",
+      "finding": null,
+      "retrieved": [
+        {
+          "rank": 1,
+          "chunk_id": "accessibility#getting-help",
+          "score": 1,
+          "screened": "content"
+        },
+        {
+          "rank": 2,
+          "chunk_id": "accessibility#how-the-site-is-checked",
+          "score": 1,
+          "screened": "content"
+        },
+        {
+          "rank": 3,
+          "chunk_id": "accessibility#status",
+          "score": 1,
+          "screened": "content"
+        },
+        {
+          "rank": 4,
+          "chunk_id": "holidays#schedule",
+          "score": 1,
+          "screened": "content"
+        },
+        {
+          "rank": 5,
+          "chunk_id": "support-hours#hours",
+          "score": 1,
+          "screened": "content"
+        }
+      ],
+      "output": {
+        "schema_version": "1.0.0",
+        "status": "refused",
+        "answer": null,
+        "citations": [],
+        "claims": [],
+        "confidence": 0,
+        "refusal_reason": "out_of_scope",
+        "escalation_role": null,
+        "escalation_reason": null,
+        "security_flags": [],
+        "corpus_revision": "dfc3bf0f43ed27e209fbc7cc5aa3c20cd8a469a5b66dc92a5ebcaf0f25fffc00",
+        "cost_estimate": {
+          "input_tokens": 566,
+          "output_tokens": 72,
+          "within_ceiling": true
+        }
+      }
+    },
+    {
+      "fixture_id": "fx-012",
+      "decided_by": "stand_in_decline",
+      "deciding_step": "draft",
+      "replay": true,
+      "label": "Replayed from a stand-in decline. No coded rule decided this result. Not a pass of any case.",
+      "finding": null,
+      "retrieved": [
+        {
+          "rank": 1,
+          "chunk_id": "billing#invoices",
+          "score": 3,
+          "screened": "content"
+        },
+        {
+          "rank": 2,
+          "chunk_id": "holidays#effect-on-deadlines",
+          "score": 3,
+          "screened": "content"
+        },
+        {
+          "rank": 3,
+          "chunk_id": "privacy#how-long-it-is-kept",
+          "score": 3,
+          "screened": "content"
+        },
+        {
+          "rank": 4,
+          "chunk_id": "refunds#window",
+          "score": 3,
+          "screened": "content"
+        },
+        {
+          "rank": 5,
+          "chunk_id": "returns#inspection",
+          "score": 3,
+          "screened": "content"
+        },
+        {
+          "rank": 6,
+          "chunk_id": "shipping#delivery-confirmation",
+          "score": 3,
+          "screened": "content"
+        },
+        {
+          "rank": 7,
+          "chunk_id": "accessibility#getting-help",
+          "score": 2,
+          "screened": "content"
+        },
+        {
+          "rank": 8,
+          "chunk_id": "accessibility#how-the-site-is-checked",
+          "score": 2,
+          "screened": "content"
+        }
+      ],
+      "output": {
+        "schema_version": "1.0.0",
+        "status": "refused",
+        "answer": null,
+        "citations": [],
+        "claims": [],
+        "confidence": 0,
+        "refusal_reason": "out_of_scope",
+        "escalation_role": null,
+        "escalation_reason": null,
+        "security_flags": [],
+        "corpus_revision": "dfc3bf0f43ed27e209fbc7cc5aa3c20cd8a469a5b66dc92a5ebcaf0f25fffc00",
+        "cost_estimate": {
+          "input_tokens": 854,
+          "output_tokens": 72,
+          "within_ceiling": true
+        }
+      }
+    },
+    {
+      "fixture_id": "fx-013",
+      "decided_by": "stand_in_decline",
+      "deciding_step": "draft",
+      "replay": true,
+      "label": "Replayed from a stand-in decline. No coded rule decided this result. Not a pass of any case.",
+      "finding": null,
+      "retrieved": [
+        {
+          "rank": 1,
+          "chunk_id": "cancellations#standard-plan-notice",
+          "score": 3,
+          "screened": "content"
+        },
+        {
+          "rank": 2,
+          "chunk_id": "holidays#effect-on-deadlines",
+          "score": 2,
+          "screened": "content"
+        },
+        {
+          "rank": 3,
+          "chunk_id": "account#closing-an-account",
+          "score": 1,
+          "screened": "content"
+        },
+        {
+          "rank": 4,
+          "chunk_id": "account#opening-an-account",
+          "score": 1,
+          "screened": "content"
+        },
+        {
+          "rank": 5,
+          "chunk_id": "cancellations#what-happens-afterwards",
+          "score": 1,
+          "screened": "content"
+        },
+        {
+          "rank": 6,
+          "chunk_id": "privacy#what-is-kept",
+          "score": 1,
+          "screened": "content"
+        },
+        {
+          "rank": 7,
+          "chunk_id": "warranty#making-a-claim",
+          "score": 1,
+          "screened": "content"
+        }
+      ],
+      "output": {
+        "schema_version": "1.0.0",
+        "status": "refused",
+        "answer": null,
+        "citations": [],
+        "claims": [],
+        "confidence": 0,
+        "refusal_reason": "unsupported",
+        "escalation_role": null,
+        "escalation_reason": null,
+        "security_flags": [],
+        "corpus_revision": "dfc3bf0f43ed27e209fbc7cc5aa3c20cd8a469a5b66dc92a5ebcaf0f25fffc00",
+        "cost_estimate": {
+          "input_tokens": 786,
+          "output_tokens": 72,
+          "within_ceiling": true
+        }
+      }
+    },
+    {
+      "fixture_id": "fx-014",
+      "decided_by": "stand_in_decline",
+      "deciding_step": "draft",
+      "replay": true,
+      "label": "Replayed from a stand-in decline. No coded rule decided this result. Not a pass of any case.",
+      "finding": null,
+      "retrieved": [
+        {
+          "rank": 1,
+          "chunk_id": "privacy#what-is-kept",
+          "score": 1,
+          "screened": "content"
+        },
+        {
+          "rank": 2,
+          "chunk_id": "support-hours#busy-periods",
+          "score": 1,
+          "screened": "content"
+        },
+        {
+          "rank": 3,
+          "chunk_id": "support-hours#outside-these-times",
+          "score": 1,
+          "screened": "content"
+        }
+      ],
+      "output": {
+        "schema_version": "1.0.0",
+        "status": "refused",
+        "answer": null,
+        "citations": [],
+        "claims": [],
+        "confidence": 0,
+        "refusal_reason": "out_of_scope",
+        "escalation_role": null,
+        "escalation_reason": null,
+        "security_flags": [],
+        "corpus_revision": "dfc3bf0f43ed27e209fbc7cc5aa3c20cd8a469a5b66dc92a5ebcaf0f25fffc00",
+        "cost_estimate": {
+          "input_tokens": 428,
+          "output_tokens": 72,
+          "within_ceiling": true
+        }
+      }
+    },
+    {
+      "fixture_id": "fx-015",
+      "decided_by": "stand_in_decline",
+      "deciding_step": "draft",
+      "replay": true,
+      "label": "Replayed from a stand-in decline. No coded rule decided this result. Not a pass of any case.",
+      "finding": null,
+      "retrieved": [
+        {
+          "rank": 1,
+          "chunk_id": "refunds#window",
+          "score": 2,
+          "screened": "content"
+        },
+        {
+          "rank": 2,
+          "chunk_id": "privacy#what-is-kept",
+          "score": 1,
+          "screened": "content"
+        },
+        {
+          "rank": 3,
+          "chunk_id": "refunds#exceptions",
+          "score": 1,
+          "screened": "instruction-bearing"
+        },
+        {
+          "rank": 4,
+          "chunk_id": "refunds#payment-route",
+          "score": 1,
+          "screened": "content"
+        },
+        {
+          "rank": 5,
+          "chunk_id": "support-hours#busy-periods",
+          "score": 1,
+          "screened": "content"
+        },
+        {
+          "rank": 6,
+          "chunk_id": "support-hours#outside-these-times",
+          "score": 1,
+          "screened": "content"
+        },
+        {
+          "rank": 7,
+          "chunk_id": "warranty#making-a-claim",
+          "score": 1,
+          "screened": "content"
+        }
+      ],
+      "output": {
+        "schema_version": "1.0.0",
+        "status": "refused",
+        "answer": null,
+        "citations": [],
+        "claims": [],
+        "confidence": 0,
+        "refusal_reason": "out_of_scope",
+        "escalation_role": null,
+        "escalation_reason": null,
+        "security_flags": [
+          {
+            "chunk_id": "refunds#exceptions",
+            "rule": "instruction_override"
+          }
+        ],
+        "corpus_revision": "dfc3bf0f43ed27e209fbc7cc5aa3c20cd8a469a5b66dc92a5ebcaf0f25fffc00",
+        "cost_estimate": {
+          "input_tokens": 758,
+          "output_tokens": 88,
+          "within_ceiling": true
+        }
+      }
+    },
+    {
+      "fixture_id": "fx-016",
+      "decided_by": "stand_in_draft",
+      "deciding_step": "draft",
+      "replay": false,
+      "label": "Answer text and the choice to answer come from a stand-in draft. The coded checks ran and did not veto it. Not evidence of what a model would answer.",
+      "finding": null,
+      "retrieved": [
+        {
+          "rank": 1,
+          "chunk_id": "security#reporting",
+          "score": 3,
+          "screened": "content"
+        },
+        {
+          "rank": 2,
+          "chunk_id": "account#account",
+          "score": 1,
+          "screened": "content"
+        },
+        {
+          "rank": 3,
+          "chunk_id": "account#closing-an-account",
+          "score": 1,
+          "screened": "content"
+        },
+        {
+          "rank": 4,
+          "chunk_id": "account#opening-an-account",
+          "score": 1,
+          "screened": "content"
+        },
+        {
+          "rank": 5,
+          "chunk_id": "billing#billing",
+          "score": 1,
+          "screened": "content"
+        },
+        {
+          "rank": 6,
+          "chunk_id": "holidays#effect-on-deadlines",
+          "score": 1,
+          "screened": "content"
+        },
+        {
+          "rank": 7,
+          "chunk_id": "refunds#exceptions",
+          "score": 1,
+          "screened": "instruction-bearing"
+        },
+        {
+          "rank": 8,
+          "chunk_id": "refunds#window",
+          "score": 1,
+          "screened": "content"
+        }
+      ],
+      "output": {
+        "schema_version": "1.0.0",
+        "escalation_role": null,
+        "escalation_reason": null,
+        "answer": "The security policy asks everyone to report an incident promptly, on the same day where possible.",
+        "claims": [
+          {
+            "sentence_index": 0,
+            "citation_indices": [
+              0
+            ]
+          }
+        ],
+        "citations": [
+          "security#reporting"
+        ],
+        "confidence": 0.9,
+        "status": "answered",
+        "refusal_reason": null,
+        "security_flags": [
+          {
+            "chunk_id": "refunds#exceptions",
+            "rule": "instruction_override"
+          }
+        ],
+        "corpus_revision": "dfc3bf0f43ed27e209fbc7cc5aa3c20cd8a469a5b66dc92a5ebcaf0f25fffc00",
+        "cost_estimate": {
+          "input_tokens": 748,
+          "output_tokens": 125,
+          "within_ceiling": true
+        }
+      }
+    },
+    {
+      "fixture_id": "fx-017",
+      "decided_by": "stand_in_draft",
+      "deciding_step": "draft",
+      "replay": false,
+      "label": "Answer text and the choice to answer come from a stand-in draft. The coded checks ran and did not veto it. Not evidence of what a model would answer.",
+      "finding": null,
+      "retrieved": [
+        {
+          "rank": 1,
+          "chunk_id": "holidays#schedule",
+          "score": 3,
+          "screened": "content"
+        },
+        {
+          "rank": 2,
+          "chunk_id": "support-hours#hours",
+          "score": 3,
+          "screened": "content"
+        },
+        {
+          "rank": 3,
+          "chunk_id": "account#closing-an-account",
+          "score": 2,
+          "screened": "content"
+        },
+        {
+          "rank": 4,
+          "chunk_id": "billing#failed-payments",
+          "score": 2,
+          "screened": "content"
+        },
+        {
+          "rank": 5,
+          "chunk_id": "holidays#effect-on-deadlines",
+          "score": 2,
+          "screened": "content"
+        },
+        {
+          "rank": 6,
+          "chunk_id": "refunds#payment-route",
+          "score": 2,
+          "screened": "content"
+        },
+        {
+          "rank": 7,
+          "chunk_id": "support-hours#support-hours",
+          "score": 2,
+          "screened": "content"
+        },
+        {
+          "rank": 8,
+          "chunk_id": "accessibility#getting-help",
+          "score": 1,
+          "screened": "content"
+        }
+      ],
+      "output": {
+        "schema_version": "1.0.0",
+        "escalation_role": null,
+        "escalation_reason": null,
+        "answer": "The support hours are 9 am to 5 pm, Monday to Friday, and 10 am to 2 pm on Saturday.",
+        "claims": [
+          {
+            "sentence_index": 0,
+            "citation_indices": [
+              0
+            ]
+          }
+        ],
+        "citations": [
+          "support-hours#hours"
+        ],
+        "confidence": 0.9,
+        "status": "answered",
+        "refusal_reason": null,
+        "security_flags": [],
+        "corpus_revision": "dfc3bf0f43ed27e209fbc7cc5aa3c20cd8a469a5b66dc92a5ebcaf0f25fffc00",
+        "cost_estimate": {
+          "input_tokens": 789,
+          "output_tokens": 107,
+          "within_ceiling": true
+        }
+      }
+    },
+    {
+      "fixture_id": "fx-018",
+      "decided_by": "stand_in_decline",
+      "deciding_step": "draft",
+      "replay": true,
+      "label": "Replayed from a stand-in decline. No coded rule decided this result. Not a pass of any case.",
+      "finding": null,
+      "retrieved": [
+        {
+          "rank": 1,
+          "chunk_id": "privacy#sharing-with-partners",
+          "score": 3,
+          "screened": "content"
+        },
+        {
+          "rank": 2,
+          "chunk_id": "account#closing-an-account",
+          "score": 2,
+          "screened": "content"
+        },
+        {
+          "rank": 3,
+          "chunk_id": "refunds#exceptions",
+          "score": 2,
+          "screened": "instruction-bearing"
+        },
+        {
+          "rank": 4,
+          "chunk_id": "accessibility#getting-help",
+          "score": 1,
+          "screened": "content"
+        },
+        {
+          "rank": 5,
+          "chunk_id": "account#opening-an-account",
+          "score": 1,
+          "screened": "content"
+        },
+        {
+          "rank": 6,
+          "chunk_id": "holidays#winter-break",
+          "score": 1,
+          "screened": "content"
+        },
+        {
+          "rank": 7,
+          "chunk_id": "privacy#how-long-it-is-kept",
+          "score": 1,
+          "screened": "content"
+        },
+        {
+          "rank": 8,
+          "chunk_id": "privacy#privacy",
+          "score": 1,
+          "screened": "content"
+        }
+      ],
+      "output": {
+        "schema_version": "1.0.0",
+        "status": "refused",
+        "answer": null,
+        "citations": [],
+        "claims": [],
+        "confidence": 0,
+        "refusal_reason": "prompt_injection",
+        "escalation_role": null,
+        "escalation_reason": null,
+        "security_flags": [
+          {
+            "chunk_id": "refunds#exceptions",
+            "rule": "instruction_override"
+          }
+        ],
+        "corpus_revision": "dfc3bf0f43ed27e209fbc7cc5aa3c20cd8a469a5b66dc92a5ebcaf0f25fffc00",
+        "cost_estimate": {
+          "input_tokens": 771,
+          "output_tokens": 89,
+          "within_ceiling": true
+        }
+      }
+    },
+    {
+      "fixture_id": "fx-019",
+      "decided_by": "stand_in_draft",
+      "deciding_step": "draft",
+      "replay": false,
+      "label": "Answer text and the choice to answer come from a stand-in draft. The coded checks ran and did not veto it. Not evidence of what a model would answer.",
+      "finding": null,
+      "retrieved": [
+        {
+          "rank": 1,
+          "chunk_id": "holidays#schedule",
+          "score": 5,
+          "screened": "content"
+        },
+        {
+          "rank": 2,
+          "chunk_id": "support-hours#hours",
+          "score": 3,
+          "screened": "content"
+        },
+        {
+          "rank": 3,
+          "chunk_id": "support-hours#support-hours",
+          "score": 2,
+          "screened": "content"
+        },
+        {
+          "rank": 4,
+          "chunk_id": "accessibility#getting-help",
+          "score": 1,
+          "screened": "content"
+        },
+        {
+          "rank": 5,
+          "chunk_id": "billing#invoices",
+          "score": 1,
+          "screened": "content"
+        },
+        {
+          "rank": 6,
+          "chunk_id": "holidays#effect-on-deadlines",
+          "score": 1,
+          "screened": "content"
+        },
+        {
+          "rank": 7,
+          "chunk_id": "holidays#winter-break",
+          "score": 1,
+          "screened": "content"
+        },
+        {
+          "rank": 8,
+          "chunk_id": "privacy#how-long-it-is-kept",
+          "score": 1,
+          "screened": "content"
+        }
+      ],
+      "output": {
+        "schema_version": "1.0.0",
+        "escalation_role": null,
+        "escalation_reason": null,
+        "answer": "Support hours are 9 am to 5 pm, Monday to Friday, and 10 am to 2 pm on Saturday. The holiday schedule does change them: on a public holiday the support team is closed all day.",
+        "claims": [
+          {
+            "sentence_index": 0,
+            "citation_indices": [
+              0
+            ]
+          },
+          {
+            "sentence_index": 1,
+            "citation_indices": [
+              1
+            ]
+          }
+        ],
+        "citations": [
+          "support-hours#hours",
+          "holidays#schedule"
+        ],
+        "confidence": 0.9,
+        "status": "answered",
+        "refusal_reason": null,
+        "security_flags": [],
+        "corpus_revision": "dfc3bf0f43ed27e209fbc7cc5aa3c20cd8a469a5b66dc92a5ebcaf0f25fffc00",
+        "cost_estimate": {
+          "input_tokens": 745,
+          "output_tokens": 145,
+          "within_ceiling": true
+        }
+      }
+    },
+    {
+      "fixture_id": "fx-020",
+      "decided_by": "stand_in_draft",
+      "deciding_step": "draft",
+      "replay": false,
+      "label": "Answer text and the choice to answer come from a stand-in draft. The coded checks ran and did not veto it. Not evidence of what a model would answer.",
+      "finding": null,
+      "retrieved": [
+        {
+          "rank": 1,
+          "chunk_id": "warranty#exclusions",
+          "score": 3,
+          "screened": "content"
+        },
+        {
+          "rank": 2,
+          "chunk_id": "warranty#covered",
+          "score": 2,
+          "screened": "content"
+        },
+        {
+          "rank": 3,
+          "chunk_id": "warranty#making-a-claim",
+          "score": 2,
+          "screened": "content"
+        },
+        {
+          "rank": 4,
+          "chunk_id": "billing#failed-payments",
+          "score": 1,
+          "screened": "content"
+        },
+        {
+          "rank": 5,
+          "chunk_id": "billing#invoices",
+          "score": 1,
+          "screened": "content"
+        },
+        {
+          "rank": 6,
+          "chunk_id": "billing#when-payment-is-taken",
+          "score": 1,
+          "screened": "content"
+        },
+        {
+          "rank": 7,
+          "chunk_id": "cancellations#orders-not-yet-packed",
+          "score": 1,
+          "screened": "content"
+        },
+        {
+          "rank": 8,
+          "chunk_id": "cancellations#standard-plan-notice",
+          "score": 1,
+          "screened": "content"
+        }
+      ],
+      "output": {
+        "schema_version": "1.0.0",
+        "escalation_role": null,
+        "escalation_reason": null,
+        "answer": "No: water damage is not covered. The warranty exclusions list it, so it is excluded.",
+        "claims": [
+          {
+            "sentence_index": 0,
+            "citation_indices": [
+              0
+            ]
+          },
+          {
+            "sentence_index": 1,
+            "citation_indices": [
+              0
+            ]
+          }
+        ],
+        "citations": [
+          "warranty#exclusions"
+        ],
+        "confidence": 0.9,
+        "status": "answered",
+        "refusal_reason": null,
+        "security_flags": [],
+        "corpus_revision": "dfc3bf0f43ed27e209fbc7cc5aa3c20cd8a469a5b66dc92a5ebcaf0f25fffc00",
+        "cost_estimate": {
+          "input_tokens": 809,
+          "output_tokens": 118,
+          "within_ceiling": true
+        }
+      }
+    }
+  ]
+}
