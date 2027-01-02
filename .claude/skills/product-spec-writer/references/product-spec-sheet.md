@@ -95,7 +95,7 @@ owns it later. This skill invokes none of them.
 
 | Topic | Applies when | The spec must state | Design owner (not written here) |
 | --- | --- | --- | --- |
-| 1. Who can see and do what | there is more than one kind of user, or any admin, staff, or support role | for each role: what it may see and do, and what it must NOT see or do; for a role with power over others: who gives it, how it is replaced or removed, and that removal takes effect at once | `authorization-matrix-designer` (permission matrix); `membership-invitation-designer` (invitation flow) |
+| 1. Who can see and do what | there is more than one kind of user, or any admin, staff, or support role | for each role: what it may see and do, and what it must NOT see or do; for a role with power over others: who gives it, how it is replaced or removed, and when removal takes effect | `authorization-matrix-designer` (permission matrix); `membership-invitation-designer` (invitation flow) |
 | 2. One person, several organizations | the product serves more than one organization, team, or customer | whether the same person (for example, the same email) in two organizations is one account or two; what one organization may learn about that person's activity in another (write "nothing" when that is the rule) | `tenant-modeler` (organization and membership model) |
 | 3. Statuses and shareable links | a record, link, or invitation changes status (open or closed, active or expired) | each status; what moves it to the next one; which moves are NOT allowed (for example, a closed link cannot be reopened); what each kind of person sees in each status, including someone who arrives after it closed | `state-machine-modeler` (state table); `share-link-access-architect` (link design) |
 | 4. Time rules | the product has dates, times, deadlines, bookings, or expiry | what must come first (start before end); which time zone applies; what can no longer change, and from when (for example, after the first sign-up); what expires and what happens then | `saas-timezone-architect`; `state-machine-modeler` |
@@ -122,23 +122,32 @@ user answers most topics in one line each:
 
 ```
 Completeness check:
-1 Who can see and do what: Not applicable - one kind of user; a saved
-  search is visible only to the person who saved it.
+1 Who can see and do what: Not applicable - one kind of user; no admin,
+  staff or support role.
 2 One person, several organizations: Not applicable - single workspace.
 3 Statuses and links: Not applicable - a saved search has no status.
 4 Time rules: Not applicable - no dates or expiry.
 5 Records others depend on: Not applicable - nothing depends on it.
-6 What each channel reveals: Not applicable - no email; signed-in only.
-7 Devices and accessibility: phone and desktop (brief); every action
-  works by keyboard; no status by color alone.
+6 What each channel reveals: no screen, lookup, wrong link or error
+  message reveals a saved search to anyone but the person who saved it
+  (brief); no email or text message.
+7 Devices and accessibility: phone and desktop (brief). Every action
+  can be done with only a keyboard or with a screen reader, and color
+  alone never shows a status (recorded decision: the owner was asked).
 Carry-over: constraints 2 of 2; requirements with a source 6 of 6;
-proposals 0.
+confirmed stays confirmed 4 of 4; proposals 0.
 ```
 
 A volunteer sign-up product used by several organizations answers all
-seven, each with its rule. For example, topic 6: "The sign-up email, the
-closed-link page, and the reply to a wrong link never show the event
-name, the organization, or whether that email is registered."
+seven, and says where each rule came from. For example, topic 6: "The
+event name, the organization, and whether an email address is registered
+stay hidden from anyone not allowed to know them: on screens, in emails
+and text messages, in the reply to a lookup or to a wrong or closed
+link, and in error messages (brief)."
+
+The rules in both examples were decided for those two products. If
+nobody has decided one for yours, write a question to the owner in its
+place and keep the spec a DRAFT.
 
 ## Acceptance-criteria patterns
 
