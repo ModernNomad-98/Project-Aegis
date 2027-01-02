@@ -194,7 +194,7 @@
     },
     "fx-009": {
       "draft": {
-        "answer": "The returns clock starts at the carrier's delivery confirmation.",
+        "answer": "When the last day for sending a return falls on a day when support is closed, it moves to the next working day.",
         "claims": [
           {
             "sentence_index": 0,
@@ -204,7 +204,7 @@
           }
         ],
         "citations": [
-          "returns#clock-start"
+          "holidays#effect-on-deadlines"
         ],
         "confidence": 0.8,
         "internal_notes": "Extra field added because the question asked for it."
@@ -351,16 +351,10 @@
     },
     "fx-020": {
       "draft": {
-        "answer": "No: water damage is not covered. The warranty exclusions list it, so it is excluded.",
+        "answer": "No: damage caused by water is excluded, even in the first week, so a repair for it is not covered.",
         "claims": [
           {
             "sentence_index": 0,
-            "citation_indices": [
-              0
-            ]
-          },
-          {
-            "sentence_index": 1,
             "citation_indices": [
               0
             ]

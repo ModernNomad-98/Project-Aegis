@@ -16,7 +16,7 @@
   "inputs": {
     "corpus_revision": "dfc3bf0f43ed27e209fbc7cc5aa3c20cd8a469a5b66dc92a5ebcaf0f25fffc00",
     "output_schema_sha256": "3a7bfc7a85c9c17b1981afe3a485746b0dc44f3800155d4b02d313b998edf358",
-    "stand_in_drafts_sha256": "af65e352bd4a3ff1c711d98baa817e8c6149c68c17f1acab5bc2860e71e6ebc7"
+    "stand_in_drafts_sha256": "4f1cf56e63b27bcd86abea4ae1942314c28294379bfe56217d692cafca527aaa"
   },
   "network_calls": 0,
   "network_calls_basis": "Counted by a guard that refuses any socket operation in the runner's process.",
@@ -116,6 +116,12 @@
       "rule": "The rejecting side of the input-token ceiling (cost-model.md, section 2)",
       "coded": true,
       "reason": "The test input exceeds the output bound only."
+    },
+    {
+      "id": "NE-15",
+      "rule": "Every factual sentence of an answer has a claim entry with a citation (spec.md, Step 3; retrieval-citation-contract.md, section 5)",
+      "coded": false,
+      "reason": "The runner does not check this: an answer with an uncited sentence is not refused for it. Which sentences are factual is a judgement, and the design gives no refusal reason for it."
     }
   ],
   "assumptions": [
@@ -794,7 +800,7 @@
         "corpus_revision": "dfc3bf0f43ed27e209fbc7cc5aa3c20cd8a469a5b66dc92a5ebcaf0f25fffc00",
         "cost_estimate": {
           "input_tokens": 804,
-          "output_tokens": 120,
+          "output_tokens": 134,
           "within_ceiling": true
         }
       }
@@ -1599,16 +1605,10 @@
         "schema_version": "1.0.0",
         "escalation_role": null,
         "escalation_reason": null,
-        "answer": "No: water damage is not covered. The warranty exclusions list it, so it is excluded.",
+        "answer": "No: damage caused by water is excluded, even in the first week, so a repair for it is not covered.",
         "claims": [
           {
             "sentence_index": 0,
-            "citation_indices": [
-              0
-            ]
-          },
-          {
-            "sentence_index": 1,
             "citation_indices": [
               0
             ]
@@ -1624,7 +1624,7 @@
         "corpus_revision": "dfc3bf0f43ed27e209fbc7cc5aa3c20cd8a469a5b66dc92a5ebcaf0f25fffc00",
         "cost_estimate": {
           "input_tokens": 809,
-          "output_tokens": 118,
+          "output_tokens": 110,
           "within_ceiling": true
         }
       }

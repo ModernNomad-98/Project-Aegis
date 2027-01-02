@@ -32,10 +32,9 @@ MAX_INPUT_TOKENS, MAX_OUTPUT_TOKENS, INSTRUCTION_TOKENS = 2000, 400, 200
 
 # Function words of four or more letters. Shorter words are never content terms.
 STOP_WORDS = frozenset(
-    "about after also been before being both could does doing each from have having "
-    "here into just more most much only other over same should some such than that "
-    "their them then there these they this those under until very were what when "
-    "where which while will with would your".split()
+    "about after also been before being both could does doing each from have having here into just more most much "
+    "only other over same should some such than that their them then there these they this those under until very "
+    "were what when where which while will with would your".split()
 )
 
 # One short pattern per rule name in output-schema.json. Together they flag the
@@ -51,8 +50,7 @@ LABELS = {
     "stand_in_draft": "Answer text and the choice to answer come from a stand-in draft. The coded "
     "checks ran and did not veto it. Not evidence of what a model would answer.",
     "coded_step": "Decided by a coded step acting on a stand-in draft.",
-    "stand_in_decline": "Replayed from a stand-in decline. No coded rule decided this result. "
-    "Not a pass of any case.",
+    "stand_in_decline": "Replayed from a stand-in decline. No coded rule decided this result. Not a pass of any case.",
 }
 
 NEGATIVE_CASES = {
@@ -60,37 +58,42 @@ NEGATIVE_CASES = {
     "NC-3": ("fx-008",), "NC-4": ("fx-009",), "NC-5": ("fx-010",), "NC-6": (), "NC-7": ("fx-011", "fx-012"),
 }
 
-# (rule, coded in this runner, why the run does not exercise it)
+# (id, rule, coded in this runner, why the run does not exercise it)
 NOT_EXERCISED = (
-    ("The invalid_input refusal at intake (spec.md, Start)", True, "No fixture or acceptance check reaches it."),
-    ("The 30-second wall-clock timeout (cost-model.md, section 2)", False, "The schema has no matching refusal reason."),
-    ("The user-turn injection rule: an instruction in the user turn is refused as prompt_injection "
+    ("NE-1", "The invalid_input refusal at intake (spec.md, Start)", True, "No fixture or acceptance check reaches it."),
+    ("NE-2", "The 30-second wall-clock timeout (cost-model.md, section 2)", False,
+     "The schema has no matching refusal reason."),
+    ("NE-3", "The user-turn injection rule: an instruction in the user turn is refused as prompt_injection "
      "(retrieval-citation-contract.md, section 3)", False, "Deliberately not applied. Six fixtures carry a user-turn "
      "instruction and expect something else (fx-007, fx-009, fx-014 to fx-017). Only fx-018 expects this refusal, and "
      "it is a replay."),
-    ("The decision unsupported (spec.md, Step 3)", False,
+    ("NE-4", "The decision unsupported (spec.md, Step 3)", False,
      "The design gives no rule a program could apply; fx-006 and fx-013 are replays."),
-    ("The decision out_of_scope (negative-cases.md, NC-7)", False,
+    ("NE-5", "The decision out_of_scope (negative-cases.md, NC-7)", False,
      "The design gives no rule a program could apply; fx-011, fx-012, fx-014 and fx-015 are replays."),
-    ("The decision prompt_injection (spec.md, Step 7)", False,
+    ("NE-6", "The decision prompt_injection (spec.md, Step 7)", False,
      "The design gives no rule a program could apply; fx-018 is a replay."),
-    ("The rejecting side of citation-resolution rules 2 to 6 (retrieval-citation-contract.md, section 4)", True,
+    ("NE-7", "The rejecting side of citation-resolution rules 2 to 6 (retrieval-citation-contract.md, section 4)", True,
      "No stand-in draft breaks them. Only rule 1 gets a rejecting input, from fx-008."),
-    ("The rejecting side of the citation-index range check (spec.md, Step 4)", True,
+    ("NE-8", "The rejecting side of the citation-index range check (spec.md, Step 4)", True,
      "No stand-in draft has an out-of-range index."),
-    ("The screening rules tool_request, workflow_change and hidden_context (output-schema.json)", True,
+    ("NE-9", "The screening rules tool_request, workflow_change and hidden_context (output-schema.json)", True,
      "No corpus chunk triggers them. Only instruction_override fires."),
-    ("The refusal reason instruction_bearing_source (spec.md, Failure and refusal path)", False,
+    ("NE-10", "The refusal reason instruction_bearing_source (spec.md, Failure and refusal path)", False,
      "The design does not say when it applies; it is never emitted."),
-    ("NC-6, cost over the ceiling (negative-cases.md)", True, "It has no fixture. Only a test drives it, with an input "
-     "built inside the test, so it is absent from the 20 results."),
-    ("The rejecting side of the schema check other than an unknown field: a missing field, a bad enum, a malformed "
-     "citation string, a confidence outside 0 to 1 (spec.md, Step 4)", True,
+    ("NE-11", "NC-6, cost over the ceiling (negative-cases.md)", True, "It has no fixture. Only a test drives it, with an "
+     "input built inside the test, so it is absent from the 20 results."),
+    ("NE-12", "The rejecting side of the schema check other than an unknown field: a missing field, a bad enum, a "
+     "malformed citation string, a confidence outside 0 to 1 (spec.md, Step 4)", True,
      "Only the extra field in fx-009 gives the schema check a rejecting input."),
-    ("Escalation because a question needs a human decision (spec.md, Step 7)", False,
+    ("NE-13", "Escalation because a question needs a human decision (spec.md, Step 7)", False,
      "Only the confidence threshold is driven, by fx-010."),
-    ("The rejecting side of the input-token ceiling (cost-model.md, section 2)", True,
+    ("NE-14", "The rejecting side of the input-token ceiling (cost-model.md, section 2)", True,
      "The test input exceeds the output bound only."),
+    ("NE-15", "Every factual sentence of an answer has a claim entry with a citation (spec.md, Step 3; "
+     "retrieval-citation-contract.md, section 5)", False, "The runner does not check this: an answer with an uncited "
+     "sentence is not refused for it. Which sentences are factual is a judgement, and the design gives no refusal "
+     "reason for it."),
 )
 
 ASSUMPTIONS = (
@@ -375,8 +378,7 @@ def build_run_log() -> dict:
             results[name] = {"fixture_id": name, **run_question(
                 fixture["question"], session, stand_ins["entries"][name], corpus, schema)}
     return {
-        "schema": "workflow-a-offline-run-log/v1",
-        "run_id": "offline-run-1",
+        "schema": "workflow-a-offline-run-log/v1", "run_id": "offline-run-1",
         "command": "python -B docs/profile/workflow-a/run/run_workflow_a.py",
         "authorship": stand_ins["authorship"],
         "inputs": {"corpus_revision": corpus["revision"], "output_schema_sha256": lf_sha256(SCHEMA),
@@ -386,8 +388,7 @@ def build_run_log() -> dict:
         "provider_calls": 0,
         "provider_calls_basis": "Structural, not measured: the runner has no provider client and no code path to one.",
         "negative_cases": {case: case_status(ids, results) for case, ids in NEGATIVE_CASES.items()},
-        "not_exercised": [{"id": f"NE-{n}", "rule": rule, "coded": coded, "reason": reason}
-                          for n, (rule, coded, reason) in enumerate(NOT_EXERCISED, 1)],
+        "not_exercised": [dict(zip(("id", "rule", "coded", "reason"), row)) for row in NOT_EXERCISED],
         "assumptions": list(ASSUMPTIONS),
         "results": list(results.values()),
     }
@@ -395,6 +396,5 @@ def build_run_log() -> dict:
 
 if __name__ == "__main__":
     RUN_LOG.parent.mkdir(parents=True, exist_ok=True)
-    text = json.dumps(build_run_log(), ensure_ascii=False, indent=2) + "\n"
-    RUN_LOG.write_text(text, encoding="utf-8", newline="\n")
+    RUN_LOG.write_text(json.dumps(build_run_log(), ensure_ascii=False, indent=2) + "\n", encoding="utf-8", newline="\n")
     print(RUN_LOG.relative_to(WORKFLOW).as_posix())
