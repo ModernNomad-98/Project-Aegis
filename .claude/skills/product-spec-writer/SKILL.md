@@ -198,7 +198,8 @@ Open questions:  <for each owner product choice: terms, viable options and
                   proposals with no source → the owner's yes>
 Completeness check: <topics 1-7: the product rule, or "Not applicable" and
                   the reason; carry-over: constraints n of n, requirements
-                  with a source n of n, proposals listed>
+                  with a source n of n, confirmed items still confirmed
+                  n of n, proposals listed>
                  (designs → authorization-matrix-designer, tenant-modeler,
                   membership-invitation-designer, state-machine-modeler,
                   threat-modeler; none is written here)
