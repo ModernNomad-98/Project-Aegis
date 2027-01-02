@@ -1,6 +1,6 @@
 {
   "schema": "aegis.skills-manifest/1",
-  "source_revision": "2e730e85f1444403a570bb83901eec9e31d30866",
+  "source_revision": "8be136df4ef97a44acf92b5422722a2891027ac6",
   "hash_input": "SKILL.md bytes, CRLF->LF normalized",
   "skills": [
     {
@@ -251,7 +251,7 @@
     {
       "name": "business-continuity-planner",
       "path": ".claude/skills/business-continuity-planner/SKILL.md",
-      "sha256": "36924bfc04efd02eca1a3d9362cf1e403f591a962b14aa826495433820d84176"
+      "sha256": "30bf75feb0d517d89a763b31b4d5fe4337f770d2f7d11dda3d63a28e47aea94c"
     },
     {
       "name": "caching-strategy-designer",
@@ -406,7 +406,7 @@
     {
       "name": "database-backup-verifier",
       "path": ".claude/skills/database-backup-verifier/SKILL.md",
-      "sha256": "44233bbb9d3db3f2e70e8788b7e32d9dca2029ad602a645e5304ff3d55f82773"
+      "sha256": "1882d4cd84e761aea7efdd551b018b6dc9421e1b4c8679ed6ff04214fc5e00d1"
     },
     {
       "name": "defect-triage-facilitator",
@@ -446,7 +446,7 @@
     {
       "name": "disaster-recovery-plan-author",
       "path": ".claude/skills/disaster-recovery-plan-author/SKILL.md",
-      "sha256": "aac101c0524478984e984325df90aa862555d44b1aff843e6e98aee1916d2289"
+      "sha256": "c76fc3d45805b990769d17d47d52c48cbcb03f1f12a1a1935cfd45de98a596fc"
     },
     {
       "name": "docs-as-code-architect",
@@ -701,7 +701,7 @@
     {
       "name": "memory-context-poisoning-reviewer",
       "path": ".claude/skills/memory-context-poisoning-reviewer/SKILL.md",
-      "sha256": "4d4a8732670ef65cf99b956ff704164e99b986de705e7fc942466356f981522a"
+      "sha256": "1b9dbbe23d57026a8ddc2db1ad5f0e37f148309b252cc7790076b0089be88f0e"
     },
     {
       "name": "merge-is-deploy-governance",
@@ -981,7 +981,7 @@
     {
       "name": "rollback-runbook-author",
       "path": ".claude/skills/rollback-runbook-author/SKILL.md",
-      "sha256": "3f727f3cfc548633d76bcc4ad4e35f5c72f471f77b513c9d351cbc7df8641e9a"
+      "sha256": "c89e314a1cbc32c9109fefe6ffcdd1630c448e86d35e46be47b1468a5cae01be"
     },
     {
       "name": "route-protection-designer",
@@ -1106,7 +1106,7 @@
     {
       "name": "site-resilience-architect",
       "path": ".claude/skills/site-resilience-architect/SKILL.md",
-      "sha256": "099cd24113ecb91a38c2270264b4c58da61edeea93bfd9b8b48224f43b7d9d00"
+      "sha256": "8ded0cb7bbdf709637ef2e66fb6626452b5826724e13e5394ed174dfa36d4c0c"
     },
     {
       "name": "skill-deprecation-planner",
